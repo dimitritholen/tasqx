@@ -28,11 +28,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use serde_json::Value;
+use std::rc::Rc;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::list::{ListState, Mode};
-use crate::tui::task_row;
+use crate::tui::task_row::{self, cells};
 use crate::tui::{self, first_visible, line_at, rt_style, Hint, Key};
 
 /// Which notes the list holds, as `--archived` and `--all` ask.
@@ -67,6 +69,9 @@ pub struct Note {
     /// The body as it is stored, when sanitising it changed it.
     stored: Option<String>,
     first: String,
+    /// The start of the next line that says anything, for the preview.
+    second: String,
+    lines: usize,
     lower: String,
     project: String,
     added: String,
@@ -101,53 +106,35 @@ impl Note {
     /// says anything.
     fn preview(&self, w: usize, unicode: bool) -> Vec<String> {
         let mut out = task_row::title_lines(&self.first, w, 2, unicode);
-        if out.len() < 2 {
-            let mut said = self.body.lines().filter(|l| !l.trim().is_empty());
-            if let Some(line) = said.nth(1) {
-                out.extend(task_row::title_lines(&render::san(line), w, 1, unicode));
-            }
+        if out.len() < 2 && !self.second.is_empty() {
+            out.extend(task_row::title_lines(&self.second, w, 1, unicode));
         }
         out
     }
 
     /// The facts under the preview, whole ones that fit `room` cells: where
     /// it was filed, that it holds a link, how much there is to read. A note
-    /// whose edge says its state says when it was added here.
-    fn facts(&self, room: usize, unicode: bool) -> Vec<Unit> {
+    /// whose edge says its state says when it was added here. In the reader
+    /// the edge says the age, and the state comes first here.
+    fn facts(&self, reading: bool, room: usize, unicode: bool) -> Vec<Unit> {
         let mut units = vec![self.project_fact()];
-        if let Some(to) = &self.promoted {
-            units.push((format!("promoted to {to}"), "muted"));
-        }
-        if self.state().is_some() {
-            units.push((format!("added {}", self.added), "muted"));
+        let to = self.promoted.as_ref().map(|to| format!("promoted to {to}"));
+        if reading {
+            let state = to.unwrap_or_else(|| self.state().unwrap_or("open").to_string());
+            units.insert(0, (state, "muted"));
+        } else {
+            units.extend(to.map(|to| (to, "muted")));
+            if self.state().is_some() {
+                units.push((format!("added {}", self.added), "muted"));
+            }
         }
         if self.links {
             units.push(("holds a link".to_string(), "muted"));
         }
-        let lines = self.body.trim_end().lines().count();
-        if lines > 1 {
-            units.push((format!("{lines} lines"), "muted"));
+        if self.lines > 1 && !reading {
+            units.push((format!("{} lines", self.lines), "muted"));
         }
         fit_units(units, room, unicode)
-    }
-
-    /// The reader's ID line: the state in words, then where the note is
-    /// filed and that it holds a link. The age has the edge.
-    fn heading(&self, room: usize, unicode: bool) -> String {
-        let state = match (&self.promoted, self.archived) {
-            (Some(to), _) => format!("promoted to {to}"),
-            (None, true) => "archived".to_string(),
-            (None, false) => "open".to_string(),
-        };
-        let mut units = vec![(state, "muted"), self.project_fact()];
-        if self.links {
-            units.push(("holds a link".to_string(), "muted"));
-        }
-        let words: Vec<String> = fit_units(units, room, unicode)
-            .into_iter()
-            .map(|(t, _)| t)
-            .collect();
-        words.join(if unicode { "  ·  " } else { "  -  " })
     }
 
     /// What the store held under this note when it was read.
@@ -178,7 +165,15 @@ impl Note {
                 (false, _) => "a memory doc".to_string(),
             }
         });
+        // The preview cuts a line to the screen, so the start of one will do.
+        let mut said = body.lines().filter(|l| !l.trim().is_empty());
+        let second = said.nth(1).map_or_else(String::new, |l| {
+            render::san(&l.trim_start().chars().take(1000).collect::<String>())
+        });
+        let lines = body.trim_end().lines().count();
         Note {
+            second,
+            lines,
             id: render::san(v["id"].as_str().unwrap_or("")),
             short_id: v["short_id"].as_i64().unwrap_or(0),
             rev: v["_rev"].as_i64().unwrap_or(0),
@@ -272,6 +267,9 @@ pub struct App {
     kept: Option<Asked>,
     /// The line above the key bar: what the last write did, or why not.
     echo: Option<(String, bool)>,
+    /// The open note's text laid out, by (id, width, whether its first line is
+    /// in its row): a frame asks for it several times, and a scroll again.
+    wrapped: tui::memo::Memo<(String, usize, bool), Vec<String>>,
     unicode: bool,
     /// The help screen `?` opens (D302).
     help: tui::help::State,
@@ -289,6 +287,7 @@ impl App {
             seen: false,
             kept: None,
             echo: None,
+            wrapped: Default::default(),
             unicode,
             help: tui::help::State::default(),
         };
@@ -323,6 +322,7 @@ impl App {
         let held = self.selected().map(|n| n.id.clone());
         let at = self.ls.cursor;
         self.notes = notes;
+        self.wrapped.clear();
         self.refilter();
         match held.and_then(|id| self.ls.matches.iter().position(|&i| self.notes[i].id == id)) {
             Some(pos) => self.ls.cursor = pos,
@@ -534,11 +534,9 @@ impl App {
     fn cols(&self) -> Cols {
         let (mut id_w, mut edge_w) = (0, 0);
         for n in self.notes.iter().filter(|n| self.shown(n)) {
-            id_w = id_w.max(render::width(&n.handle()));
+            id_w = id_w.max(cells(&n.handle()));
             // The reader's edge says the age, whatever the row's says.
-            edge_w = edge_w
-                .max(render::width(n.edge()))
-                .max(render::width(&n.added));
+            edge_w = edge_w.max(cells(n.edge())).max(cells(&n.added));
         }
         Cols {
             width: self.ls.size.0 as usize,
@@ -562,7 +560,7 @@ impl App {
         };
         let room = |indent: usize| (self.ls.size.0 as usize).saturating_sub(indent + 1);
         let indent = self.cols().indent();
-        if said.iter().all(|s| render::width(s) <= room(indent)) {
+        if said.iter().all(|s| cells(s) <= room(indent)) {
             return (indent, said);
         }
         let wrap = |s: &String| task_row::title_lines(s, room(3), 3, self.unicode);
@@ -600,8 +598,9 @@ impl App {
         self.list_rows().saturating_sub(2).max(1)
     }
 
-    /// Where the reader opens the note: on the row it has in the list, moved
-    /// up only as far as its text needs. A text longer than the list leaves
+    /// Where the reader opens the note: on the row it has in the list, its
+    /// first line and its facts over the rest of its text, moved up only as
+    /// far as that text needs. A text longer than the list leaves
     /// one neighbour above it where there is room for one.
     fn reader(&self) -> Reader {
         let rows = self.list_rows();
@@ -613,14 +612,14 @@ impl App {
             0 => 0,
             n => n + 1,
         };
-        let room = rows.saturating_sub(1 + answer).max(1);
+        let room = rows.saturating_sub(2 + answer).max(1);
         let above = row.min(
             room.saturating_sub(body)
                 .max(usize::from(rows >= ROOM_FOR_A_NEIGHBOUR)),
         );
         Reader {
             above,
-            body: body.min(room - above).max(1),
+            body: body.min(room - above),
         }
     }
 
@@ -628,10 +627,23 @@ impl App {
         self.cols().under_w().max(8)
     }
 
-    fn body_lines(&self) -> Vec<String> {
-        self.selected()
-            .map(|n| wrap_body(&n.body, self.detail_width()))
-            .unwrap_or_default()
+    /// The open note's text under its first line. The row shows that line
+    /// already, unless it is too long for it or not quite the same: then the
+    /// text starts with it.
+    fn body_lines(&self) -> Rc<Vec<String>> {
+        let Some(n) = self.selected() else {
+            return Rc::default();
+        };
+        let width = self.detail_width();
+        let whole = cells(&n.first) <= self.cols().text_w();
+        self.wrapped.get((n.id.clone(), width, whole), || {
+            let rest = n.body.strip_prefix(&n.first).filter(|_| whole);
+            let rest = rest.and_then(|r| match r.strip_prefix('\n') {
+                None => r.is_empty().then_some(r),
+                some => some,
+            });
+            wrap_body(rest.unwrap_or(&n.body), width)
+        })
     }
 
     fn max_scroll(&self) -> usize {
@@ -653,9 +665,17 @@ impl App {
         };
         let promoted = self.selected().is_some_and(|n| n.promoted.is_some());
         let some = self.selected().is_some();
+        let moves = match self.ls.mode {
+            Mode::Detail => self.max_scroll() > 0,
+            _ => self.ls.matches.len() > 1,
+        };
         table
             .iter()
             .filter(|k| match k.keys {
+                "j / k / down / up"
+                | "space / b / pgdn / pgup"
+                | "g / G / home / end"
+                | "up / down" => moves,
                 "a" | "t" | "m" => some && !promoted,
                 "x" => some,
                 "enter" => some,
@@ -684,78 +704,100 @@ pub(crate) fn expand_tabs(line: &str) -> std::borrow::Cow<'_, str> {
         return line.into();
     }
     let mut out = String::with_capacity(line.len() + 8);
+    let mut at = 0;
     for (i, part) in line.split('\t').enumerate() {
         if i > 0 {
-            out.push_str(&" ".repeat(4 - render::width(&out) % 4));
+            let to_stop = 4 - at % 4;
+            out.push_str(&"    "[..to_stop]);
+            at += to_stop;
         }
         out.push_str(part);
+        at += cells(part);
     }
     out.into()
 }
 
 /// A body in lines of at most `width` cells, verbatim (D241): its own line
-/// breaks, its indentation and its runs of spaces are kept, and only the
-/// whitespace a wrap breaks at is spent. A word wider than the line, which is
-/// a URL more often than not, is broken across as many lines as it needs and
-/// never cut: the detail view exists to show a note whole.
+/// breaks, its blank lines, its indentation, its runs of spaces and the
+/// spaces at the end of a line are kept, and only the white space a wrap
+/// breaks at is spent. A word wider than the line, which is a URL more often
+/// than not, is broken across as many lines as it needs and never cut: the
+/// detail view exists to show a note whole.
+///
+/// Broken between grapheme clusters and measured in the cells the frame draws
+/// ([`cells`], D312): a space that carries a combining mark is a character
+/// like any other, and a joined emoji stays one.
 pub fn wrap_body(body: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
-    let cells = |c: char| render::width(c.encode_utf8(&mut [0; 4]));
     let mut out = Vec::new();
     for raw in body.lines() {
-        let mut line = String::new();
-        let mut used = 0;
-        // Whitespace waits here until the word after it is placed: kept when
-        // the word fits behind it, spent when the word wraps.
-        let mut gap = String::new();
-        let mut at_start = true;
-        let raw = expand_tabs(raw);
-        let mut rest: &str = &raw;
-        while !rest.is_empty() {
-            let ws = rest.starts_with(char::is_whitespace);
-            let end = rest
-                .find(|c: char| c.is_whitespace() != ws)
-                .unwrap_or(rest.len());
-            let (tok, tail) = rest.split_at(end);
-            rest = tail;
-            if ws {
-                gap.push_str(tok);
-                continue;
-            }
-            let (gw, w) = (render::width(&gap), render::width(tok));
-            if used + gw + w <= width {
-                line.push_str(&gap);
-                used += gw + w;
-                line.push_str(tok);
-            } else {
-                if used > 0 {
-                    out.push(std::mem::take(&mut line));
-                    used = 0;
-                } else if at_start && gw < width {
-                    // Indentation in front of a word too long for the
-                    // line: the indentation stays, the word breaks.
-                    line.push_str(&gap);
-                    used = gw;
-                }
-                for c in tok.chars() {
-                    let cw = cells(c);
-                    if used + cw > width && used > 0 {
-                        out.push(std::mem::take(&mut line));
-                        used = 0;
-                    }
-                    line.push(c);
-                    used += cw;
-                }
-            }
-            gap.clear();
-            at_start = false;
-        }
-        out.push(line);
-    }
-    while out.last().is_some_and(String::is_empty) {
-        out.pop();
+        wrap_line(&expand_tabs(raw), width, &mut out);
     }
     out
+}
+
+fn wrap_line(line: &str, width: usize, out: &mut Vec<String>) {
+    if cells(line) <= width {
+        out.push(line.to_string());
+        return;
+    }
+    let blank = |g: &str| g.chars().all(char::is_whitespace);
+    let (mut now, mut used) = (String::new(), 0);
+    // `text` after what `now` holds, on as many lines as it takes.
+    let spill = |now: &mut String, used: &mut usize, text: &str, out: &mut Vec<String>| {
+        for g in text.graphemes(true) {
+            let w = cells(g);
+            if *used + w > width && *used > 0 {
+                out.push(std::mem::take(now));
+                *used = 0;
+            }
+            now.push_str(g);
+            *used += w;
+        }
+    };
+    // White space waits here until the word after it is placed: kept when the
+    // word fits behind it, spent when the word wraps.
+    let mut gap = "";
+    // No word yet, so what there is is indentation.
+    let mut indented = true;
+    let mut rest = line;
+    while let Some(first) = rest.graphemes(true).next() {
+        let ws = blank(first);
+        let end = rest
+            .grapheme_indices(true)
+            .find(|(_, g)| blank(g) != ws)
+            .map_or(rest.len(), |(i, _)| i);
+        let (run, tail) = rest.split_at(end);
+        rest = tail;
+        if ws && indented {
+            // Indentation is text: it takes the cells it takes.
+            spill(&mut now, &mut used, run, out);
+            continue;
+        }
+        if ws {
+            gap = run;
+            continue;
+        }
+        let (gw, w) = (cells(gap), cells(run));
+        if used + gw + w <= width {
+            now.push_str(gap);
+            now.push_str(run);
+            used += gw + w;
+        } else {
+            // A word too long for the line starts right behind its
+            // indentation; any other wraps.
+            if used > 0 && !indented {
+                out.push(std::mem::take(&mut now));
+                used = 0;
+            }
+            spill(&mut now, &mut used, run, out);
+        }
+        gap = "";
+        indented = false;
+    }
+    // Spaces at the end, up to the edge: past it there is nothing to see.
+    now.push_str(task_row::head(gap, width.saturating_sub(used)).0);
+    out.push(now);
 }
 
 // ============================================================================
@@ -1016,7 +1058,7 @@ pub const CONFIRM_KEYS: &[Key] = &[
         keys: "n / esc",
         help: "keep it, as any other key does",
         footer: Some(Hint {
-            keys: "n",
+            keys: "n/esc",
             word: "keep",
             rank: 1,
         }),
@@ -1070,13 +1112,13 @@ pub(crate) type Unit = (String, &'static str);
 /// first is cut rather than dropped.
 pub(crate) fn fit_units(mut units: Vec<Unit>, room: usize, unicode: bool) -> Vec<Unit> {
     let used = |u: &[Unit]| -> usize {
-        u.iter().map(|(t, _)| render::width(t)).sum::<usize>() + 5 * u.len().saturating_sub(1)
+        u.iter().map(|(t, _)| cells(t)).sum::<usize>() + 5 * u.len().saturating_sub(1)
     };
     while units.len() > 1 && used(&units) > room {
         units.pop();
     }
     if let Some((first, _)) = units.first_mut() {
-        *first = render::truncate(first, room, unicode);
+        *first = task_row::cut(first, room, unicode);
     }
     units
 }
@@ -1154,15 +1196,21 @@ impl RowInk<'_> {
             if i == 0 {
                 spans.push(Span::styled(marker, accent));
                 if c.id_w > 0 {
-                    spans.push(Span::styled(render::pad(row.id, c.id_w + 1), quiet));
-                    spans.push(Span::styled(render::pad(row.mark, 2), accent));
+                    spans.push(Span::styled(
+                        task_row::fill(row.id, c.id_w + 1, true),
+                        quiet,
+                    ));
+                    spans.push(Span::styled(task_row::fill(row.mark, 2, true), accent));
                 }
             } else {
                 spans.push(Span::raw(" ".repeat(c.indent())));
             }
-            spans.push(Span::styled(render::pad(text, c.text_w()), words));
+            spans.push(Span::styled(
+                task_row::fill(text, c.text_w(), self.caps.unicode),
+                words,
+            ));
             if i == 0 {
-                let pad = c.edge_w.saturating_sub(render::width(row.edge));
+                let pad = c.edge_w.saturating_sub(cells(row.edge));
                 spans.push(Span::raw(" ".repeat(2 + pad)));
                 spans.push(Span::styled(row.edge.to_string(), quiet));
             }
@@ -1323,9 +1371,11 @@ fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
     ];
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
         let total = app.notes.iter().filter(|n| app.shown(n)).count();
+        let project = app.filter.project.as_ref();
+        let project = project.map_or_else(String::new, |p| format!("project {}", render::san(p)));
         head.extend(tui::search_spans(
             &tui::SearchLine {
-                filter: "",
+                filter: &project,
                 query: &app.ls.query,
                 searching: app.ls.mode == Mode::Search,
                 kept: app.ls.matches.len(),
@@ -1386,10 +1436,10 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
         let note = &app.notes[i];
         let on = n == app.ls.cursor;
         shown += 1;
-        let text = match (on, reading) {
-            (true, true) => vec![note.heading(c.text_w(), unicode)],
-            (true, false) => note.preview(c.text_w(), unicode),
-            (false, _) => vec![render::truncate(&note.first, c.text_w(), unicode)],
+        let text = if on && !reading {
+            note.preview(c.text_w(), unicode)
+        } else {
+            vec![task_row::cut(&note.first, c.text_w(), unicode)]
         };
         let row = Row {
             id: &note.handle(),
@@ -1407,12 +1457,11 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
         if !on {
             continue;
         }
+        let facts = note.facts(reading, c.under_w(), unicode);
+        ink.context(frame, area, y, c.indent(), facts);
+        y += 1;
         if reading {
             y = draw_body(app, frame, area, y, c.indent());
-        } else {
-            let facts = note.facts(c.under_w(), unicode);
-            ink.context(frame, area, y, c.indent(), facts);
-            y += 1;
         }
         if app.answer_rows() > 0 {
             // Under the text being read, a blank line sets the answer apart.
@@ -1427,13 +1476,10 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
 /// The note's text as it was written, from the line it is scrolled to.
 fn draw_body(app: &App, frame: &mut Frame, area: Rect, y: u16, indent: usize) -> u16 {
     let lines = app.body_lines();
-    let shown = lines
-        .into_iter()
-        .skip(app.ls.scroll)
-        .take(app.reader().body);
+    let shown = lines.iter().skip(app.ls.scroll).take(app.reader().body);
     let mut y = y;
     for line in shown {
-        let spans = vec![Span::raw(" ".repeat(indent)), Span::raw(line)];
+        let spans = vec![Span::raw(" ".repeat(indent)), Span::raw(line.clone())];
         line_at(frame, area, y, area.x, spans);
         y += 1;
     }
@@ -1819,7 +1865,9 @@ mod tests {
         let buf = draw(&a, 60, 24);
         let joined: String = (3..10).map(|y| row(&buf, y).trim().to_string()).collect();
         assert!(joined.contains(&url), "{}", all(&buf));
-        assert!(!all(&buf).contains('…'), "{}", all(&buf));
+        // Its row is one line; the text under it is the note.
+        assert!(!row(&buf, 3).contains(&url));
+        assert!((4..23).all(|y| !row(&buf, y).contains('…')), "{}", all(&buf));
     }
 
     #[test]
@@ -1845,6 +1893,104 @@ mod tests {
         assert_eq!(wrap_body("日本語 x", 6), ["日本語", "x"]);
         let url = format!("    https://example.com/{}", "a".repeat(30));
         assert_eq!(wrap_body(&url, 20).concat(), url, "the url was cut");
+    }
+
+    /// A note is what was typed: its trailing spaces, its blank lines at the
+    /// end and an indentation as wide as the screen are part of it (#74).
+    #[test]
+    fn wrap_body_keeps_trailing_spaces_blank_lines_and_a_wide_indent() {
+        assert_eq!(
+            wrap_body("a  \n   \nb\n\n\n", 8),
+            ["a  ", "   ", "b", "", ""]
+        );
+        let deep = format!("{}x", " ".repeat(10));
+        assert_eq!(wrap_body(&deep, 8), ["        ", "  x"]);
+        assert_eq!(wrap_body("one two ", 8), ["one two "]);
+        assert_eq!(wrap_body("one two   ", 8), ["one two "]);
+    }
+
+    /// Clusters are kept whole and measured as the frame draws them: a space
+    /// that carries an accent is a character, a joined emoji is not cut in
+    /// two, and Arabic pairs do not push the end of a word off the screen.
+    #[test]
+    fn wrap_body_measures_clusters_as_the_frame_draws_them() {
+        let accent = format!("{} \u{301}CAFE", "x".repeat(8));
+        assert_eq!(wrap_body(&accent, 8), ["xxxxxxxx", " \u{301}CAFE"]);
+        let coder = "\u{1f469}\u{200d}\u{1f4bb}";
+        assert_eq!(
+            wrap_body(&coder.repeat(3), 5),
+            [coder.repeat(2), coder.into()]
+        );
+        let arabic = format!("{}SUFFIX", "\u{644}\u{627}".repeat(34));
+        for w in [12, 47] {
+            let lines = wrap_body(&arabic, w);
+            assert_eq!(lines.concat(), arabic);
+            assert!(lines.iter().all(|l| task_row::cells(l) <= w), "{lines:?}");
+        }
+        let a = App::new(
+            vec![note(4, &arabic, "open", None)],
+            Filter::default(),
+            true,
+        );
+        let (_, text) = at(a, 56, 16, &[KeyCode::Enter]);
+        assert!(text.contains("SUFFIX"), "{text}");
+        assert!(text.contains("2d ago"), "the edge was pushed off:\n{text}");
+    }
+
+    /// The open note keeps its own first line in its row, says its state with
+    /// the other facts, and does not say that line twice.
+    #[test]
+    fn an_open_note_keeps_its_first_line_in_its_row() {
+        let (_, text) = at(inbox(), 80, 24, &[J, J, J, KeyCode::Enter]);
+        let y = y_of(&text, "\u{25b8} #11");
+        let line = |n: usize| text.lines().nth(n).unwrap();
+        assert!(line(y).contains("Packing list"), "{text}");
+        assert!(line(y + 1).contains("open  \u{b7}  api"), "{text}");
+        assert!(line(y + 2).contains("- charger"), "{text}");
+        assert_eq!(text.matches("Packing list").count(), 1, "{text}");
+        // A first line its row cannot show whole is read under it.
+        let (_, text) = at(inbox(), 80, 24, &[J, J, J, J, KeyCode::Enter]);
+        assert!(text.matches("The East Pier").count() > 4, "{text}");
+    }
+
+    /// The strip names no movement where there is nowhere to move, and both
+    /// keys that keep a note.
+    #[test]
+    fn the_strip_names_only_keys_that_do_something() {
+        let one = || {
+            App::new(
+                vec![note(4, "short", "open", None)],
+                Filter::default(),
+                true,
+            )
+        };
+        for keys in [&[][..], &[KeyCode::Enter]] {
+            let (_, text) = at(one(), 160, 24, keys);
+            let bar = text.lines().last().unwrap();
+            assert!(!bar.contains("j/k") && !bar.contains("ends"), "{bar}");
+            assert!(!bar.contains("page"), "{bar}");
+        }
+        let (_, text) = at(inbox(), 160, 24, &[]);
+        assert!(text.lines().last().unwrap().contains("j/k move"), "{text}");
+        let (_, text) = at(inbox(), 40, 12, &[X]);
+        let bar = text.lines().last().unwrap();
+        assert!(bar.contains("y remove permanently   n/esc keep"), "{bar}");
+    }
+
+    /// A search inside one project still says which project.
+    #[test]
+    fn the_project_stays_in_the_header_while_searching() {
+        let filter = Filter {
+            project: Some("api".into()),
+            query: "note".into(),
+            ..Filter::default()
+        };
+        let v = vec![note(3, "note 3", "open", None)];
+        let (_, text) = at(App::new(v, filter, true), 80, 24, &[]);
+        assert!(
+            text.lines().next().unwrap().contains("project api"),
+            "{text}"
+        );
     }
 
     /// Every key each table advertises changes something or asks for a
@@ -2058,13 +2204,16 @@ mod tests {
         assert_eq!(y_of(&list, "\u{25b8} #11"), y_of(&text, "\u{25b8} #11"));
         let col = |s: &str| {
             let l = text.lines().nth(y_of(&text, s)).unwrap();
-            l.find(s).unwrap()
+            l[..l.find(s).unwrap()].chars().count()
         };
         assert_eq!(col("- charger"), col("Packing list") + 2, "{text}");
         assert!(text.contains("    Sunday    08:10   10:40"), "{text}");
         let y = y_of(&text, "\u{25b8} #11");
         let head = text.lines().nth(y).unwrap();
-        assert!(head.contains("open") && head.contains("2d ago"), "{text}");
+        assert!(
+            head.contains("Packing list") && head.contains("2d ago"),
+            "{text}"
+        );
     }
 
     /// The whole note can be read at the smallest reviewed size.
@@ -2114,7 +2263,7 @@ mod tests {
                 );
                 let bar = text.lines().last().unwrap();
                 assert!(
-                    bar.contains("y remove permanently") && bar.contains("n keep"),
+                    bar.contains("y remove permanently") && bar.contains("n/esc keep"),
                     "{text}"
                 );
                 assert!(!bar.contains("archive"), "{text}");

@@ -121,8 +121,9 @@ search.
 
 `x` asks its question next to the note, which stays readable, and names its
 number. Only a plain lowercase `y` removes that note. Every other key keeps it,
-does nothing else, and leaves `Kept note #3.` where the question was. If the
-note changes while the question is open, nothing is removed.
+does nothing else, and leaves `Kept note #3.` where the question was. Keys typed
+before the question is on screen do not answer it. If the note changes while
+the question is open, nothing is removed.
 
 Each change says what it did on the line above the keys, and a refusal is
 shown there too: a note someone changed after the browser read it is

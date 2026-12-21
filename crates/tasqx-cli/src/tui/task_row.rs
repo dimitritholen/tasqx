@@ -426,6 +426,9 @@ fn grapheme_cells(g: &str) -> usize {
 
 /// `s`'s cells, as the buffer draws it.
 pub(crate) fn cells(s: &str) -> usize {
+    if s.is_ascii() {
+        return s.bytes().filter(|b| !b.is_ascii_control()).count();
+    }
     s.graphemes(true).map(grapheme_cells).sum()
 }
 
