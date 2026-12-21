@@ -162,6 +162,6 @@ fn every_served_method_has_a_documented_response_shape() {
     assert!(
         undocumented.is_empty(),
         "these methods answer with a shape nobody described: {undocumented:?} — add them to \
-         `result_shape` in crates/tasqx-core/src/response_docs.rs"
+         `result_shape` in crates/tasqx-core/src/response_docs/shapes.rs"
     );
 }

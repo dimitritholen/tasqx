@@ -893,8 +893,7 @@ crates/tasqx-core/src/remote.rs	file	843
 crates/tasqx-core/src/remote.rs	lines	48	impl Connector::call
 crates/tasqx-core/src/remote.rs	lines	57	impl std::fmt::Display for Error::fmt
 crates/tasqx-core/src/remote/conformance.rs	lines	78	run
-crates/tasqx-core/src/response_docs.rs	file	2374
-crates/tasqx-core/src/response_docs.rs	lines	277	result_shape
+crates/tasqx-core/src/response_docs/shapes.rs	lines	277	result_shape
 crates/tasqx-core/src/scheduler.rs	file	460
 crates/tasqx-core/src/storage/memory_index.rs	lines	138	migrate_memory
 crates/tasqx-core/src/storage/migrations.rs	lines	43	migrate
