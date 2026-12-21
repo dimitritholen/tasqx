@@ -18350,6 +18350,7 @@ large store at every size, and
 `theme::tests::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
 ramp.
 ### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole (task #70; amends D124's search line and key bar)
+### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole, and `work`'s chooser names the launch before Enter (tasks #70 and #72; amends D124's search line and key bar, D245's chooser)
 
 **Decision.**
 
@@ -18376,8 +18377,12 @@ ramp.
 - *The strip.* `enter read` in `pick`, not `open`. With a filter applied the
   slash reads `/ edit`, and `esc clear` outranks `j/k move`, so 56 columns
   still show how to get rid of the filter.
+- *The chooser.* `tasqx work` draws `pick`'s rows under its own name, with
+  `CHOOSE A TASK TO LAUNCH` in the header's colour where `pick` says `TASKS`,
+  and `enter launch` on its strip. Both stand at 56 columns.
 
 **Why.** The two states differed by one caret and the slash's colour, and in
 `mono` by the caret alone. After a query matched nothing, Backspace brought the list
 back with the first row highlighted, and `s` or Enter then acted on a task the
-reader had not chosen.
+reader had not chosen. The chooser was titled `pick`, so the only sign that
+Enter starts an agent there and reads a card here was one word on the bottom row.

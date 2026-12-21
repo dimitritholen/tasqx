@@ -358,8 +358,10 @@ and the claim is released. The agent's exit code is the command's.
 Every argument is optional:
 
 - `tasqx work` without a ref opens the [`pick`](Getting-Started.md) browser on
-  what `tasqx next` would answer. Enter launches. Tasks someone has claimed
-  and tasks that are already running are left out.
+  what `tasqx next` would answer, under the heading `CHOOSE A TASK TO LAUNCH`.
+  Enter launches the marked task; while you type a search, Enter only ends the
+  typing. Tasks someone has claimed and tasks that are already running are left
+  out.
 - Without `--agent`, tasqx uses the agent you chose last time. If only one is
   installed, it uses that one. Otherwise it asks once, with the default under
   Enter, and remembers the answer. `tasqx config set work.agent codex` changes

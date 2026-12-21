@@ -32,6 +32,9 @@ where the binaries, checksums and installers are.
   typed and the keys that undo it, and taking it back returns to the task you
   were on instead of the first row. The key bar says `enter read` and, with a
   filter applied, `/ edit`.
+- **`tasqx work` says that Enter launches before you press it** (D320). Its
+  chooser is titled `work`, with `CHOOSE A TASK TO LAUNCH` over the tasks. It
+  used to carry `pick`'s name and heading.
 
 ### Fixed
 

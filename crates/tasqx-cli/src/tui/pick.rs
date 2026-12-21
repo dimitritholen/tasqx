@@ -1130,7 +1130,8 @@ pub(crate) const CHOOSE_HELP: tui::help::Help = tui::help::Help {
     notes: &[(
         "enter",
         "launches the agent on the task under the cursor; nothing is read or \
-         started before that.",
+         started before that. While a search is typed, enter only ends the \
+         typing.",
     )],
 };
 
@@ -1218,7 +1219,7 @@ fn draw_list(
     // — or the query and how much of the list it kept. The query lives here
     // rather than on a line of its own, so the list does not move when a
     // search opens (the memory browser's lesson).
-    let name = "pick";
+    let name = if app.choose { "work" } else { "pick" };
     let mut head = vec![
         Span::raw(" "),
         Span::styled(name, sty("header")),
@@ -1270,8 +1271,15 @@ fn draw_list(
 
     // A quiet label where `list`'s column headings were: the rows carry no
     // columns to name any more (D312), and the order is the one thing about
-    // them the header does not already say.
-    let label = render::truncate("TASKS", w.saturating_sub(2), unicode);
+    // them the header does not already say. The chooser's label is not
+    // quiet: Enter launches an agent there, and the same rows only read in
+    // `pick`, so it says so before the key is pressed (D320).
+    let (label, label_style) = if app.choose {
+        ("CHOOSE A TASK TO LAUNCH", sty("header"))
+    } else {
+        ("TASKS", sty("table.label"))
+    };
+    let label = render::truncate(label, w.saturating_sub(2), unicode);
     // A query ranks by how well each task matches, not by urgency.
     let order = if app.ls.query.is_empty() {
         "by urgency"
@@ -1279,7 +1287,7 @@ fn draw_list(
         "by match"
     };
     let gap = w.saturating_sub(2 + render::width(&label) + render::width(order));
-    let mut spans = vec![Span::raw(" "), Span::styled(label, sty("table.label"))];
+    let mut spans = vec![Span::raw(" "), Span::styled(label, label_style)];
     if gap >= 3 {
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(Span::styled(order, sty("table.label")));
