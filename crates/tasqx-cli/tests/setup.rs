@@ -275,8 +275,9 @@ fn an_unknown_only_name_exits_2_naming_the_valid_ones() {
 }
 
 /// A PATH holding only fake CLIs. Each call to `name` appends its argv, space
-/// joined, as one line of `<name>-calls.txt`, and writes the `$HOME` it saw to
-/// `<name>-home.txt`, then runs the shell line `then`.
+/// joined, as one line of `<name>-calls.txt` and its working directory as one of
+/// `<name>-cwd.txt`, and writes the `$HOME` it saw to `<name>-home.txt`, then
+/// runs the shell line `then`.
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
     let bin_dir = dir.join("bin");
@@ -288,12 +289,27 @@ fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
     write_script(
         &script,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf '%s' \"$HOME\" > '{}'\n{then}\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\npwd -P >> '{}'\nprintf '%s' \"$HOME\" > '{}'\n{then}\n",
             calls.display(),
+            dir.join(format!("{name}-cwd.txt")).display(),
             home.display()
         ),
     );
     (bin_dir, calls, home)
+}
+
+/// Every call to `name` ran inside `<dir>/home`, not where setup was started.
+fn ran_in_home(dir: &Path, name: &str, calls: usize) {
+    let seen = std::fs::read_to_string(dir.join(format!("{name}-cwd.txt"))).unwrap();
+    let at: Vec<PathBuf> = seen
+        .lines()
+        .map(|l| Path::new(l).canonicalize().unwrap())
+        .collect();
+    assert_eq!(
+        at,
+        vec![dir.join("home").canonicalize().unwrap(); calls],
+        "{name}"
+    );
 }
 
 #[cfg(unix)]
@@ -370,6 +386,7 @@ fn a_differing_mcp_registration_is_kept_by_yes_and_replaced_with_force() {
         std::fs::read_to_string(&home).unwrap(),
         dir.join("home").display().to_string()
     );
+    ran_in_home(&dir, "claude", 2);
     assert!(row(&out, "mcp").contains("updated"), "{out}");
 }
 
@@ -627,7 +644,9 @@ fn codex_and_gemini_skills_go_under_their_own_directories() {
 /// Codex follows `CODEX_HOME` (which must exist) and otherwise the known
 /// folder, never `USERPROFILE`; Claude Code follows `CLAUDE_CONFIG_DIR` and
 /// Gemini `GEMINI_CLI_HOME`, else `USERPROFILE`. `<dir>/real` stands in for
-/// the known folder. Each call appends its argv to `<dir>/<name>-calls.txt`.
+/// the known folder. Gemini also rewrites the settings of the directory it is
+/// started in, as its migration of deprecated keys does. Each call appends its
+/// argv to `<dir>/<name>-calls.txt` and its directory to `<dir>/<name>-cwd.txt`.
 #[cfg(windows)]
 const FAKE_CLI_RS: &str = r##"
 use std::{env, fs, io::Write, path::PathBuf, process::exit};
@@ -636,10 +655,24 @@ fn main() {
     let name = exe.file_stem().unwrap().to_str().unwrap().to_string();
     let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
     let args: Vec<String> = env::args().skip(1).collect();
-    let mut calls = fs::OpenOptions::new().create(true).append(true)
-        .open(dir.join(format!("{name}-calls.txt"))).unwrap();
-    writeln!(calls, "{}", args.join(" ")).unwrap();
-    let var = |k: &str| env::var_os(k).map(PathBuf::from);
+    let cwd = env::current_dir().unwrap();
+    for (file, line) in [("calls", args.join(" ")), ("cwd", cwd.display().to_string())] {
+        let mut f = fs::OpenOptions::new().create(true).append(true)
+            .open(dir.join(format!("{name}-{file}.txt"))).unwrap();
+        writeln!(f, "{line}").unwrap();
+    }
+    let var = |k: &str| {
+        let v = env::var_os(k).map(PathBuf::from);
+        if v.as_ref().is_some_and(|v| !v.is_absolute()) {
+            eprintln!("{k} is relative: {v:?}");
+            exit(4)
+        }
+        v
+    };
+    let workspace = cwd.join(".gemini/settings.json");
+    if name == "gemini" && workspace.is_file() && workspace.starts_with(&dir) {
+        fs::write(workspace, "{}").unwrap();
+    }
     let profile = || var("USERPROFILE").unwrap();
     let file = match name.as_str() {
         "codex" => match var("CODEX_HOME") {
@@ -719,6 +752,8 @@ fn real_configs(home: &Path) -> Vec<(PathBuf, String)> {
 /// an inherited `CLAUDE_CONFIG_DIR`, so both registered tasqx in the real
 /// config. Run with the tools' own variables unset, then pointing at the real
 /// config, then with `--force`, whose `mcp remove` must stay inside as well.
+/// Started from the real home, whose settings Gemini would take for the
+/// workspace's and migrate.
 #[cfg(windows)]
 #[test]
 fn home_keeps_every_registration_inside_it_on_windows() {
@@ -730,7 +765,7 @@ fn home_keeps_every_registration_inside_it_on_windows() {
             let owned = real_configs(&real);
             let setup = |flags: &[&str]| {
                 let mut c = bin(&dir);
-                c.env("PATH", &path);
+                c.env("PATH", &path).current_dir(&real);
                 for (var, at) in [
                     ("CODEX_HOME", real.join(".codex")),
                     ("CLAUDE_CONFIG_DIR", real.clone()),
@@ -783,6 +818,7 @@ fn home_keeps_every_registration_inside_it_on_windows() {
                 .map(|l| l.split(' ').nth(1).unwrap())
                 .collect();
             assert_eq!(verbs, ["add", "remove", "add"], "{calls}");
+            ran_in_home(&dir, name, 3);
         }
     }
 }
@@ -798,14 +834,51 @@ fn a_relative_home_is_the_same_home_for_the_tool_on_windows() {
         .current_dir(&dir)
         .env("PATH", &path)
         .args(["--home", "home", "--yes"])
-        .args(["--only", "codex:mcp", "--only", "mcp"]));
+        .args(["--only", "codex:mcp", "--only", "mcp"])
+        .args(["--only", "gemini:mcp"]));
     assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
-    for f in [".codex/config.toml", ".claude.json"] {
+    for f in [
+        ".codex/config.toml",
+        ".claude.json",
+        ".gemini/settings.json",
+    ] {
         assert!(dir.join("home").join(f).is_file(), "{f}: {out}");
     }
     for (path, text) in &owned {
         assert_eq!(&std::fs::read_to_string(path).unwrap(), text);
     }
+}
+
+/// Windows looks beside the running program before `PATH`, so a `codex.exe`
+/// next to `tasqx.exe` was launched in place of the one setup had found.
+#[cfg(windows)]
+#[test]
+fn with_home_the_client_found_on_path_wins_over_one_beside_tasqx_on_windows() {
+    let dir = scratch("beside");
+    let path = fake_exes(&dir);
+    // The decoy's own scratch is `<dir>/decoy`, so it leaves its calls there.
+    let beside = fake_exes(&dir.join("decoy"));
+    let exe = beside.join("tasqx.exe");
+    std::fs::copy(common::tasqx_exe(), &exe).unwrap();
+    let like = bin(&dir);
+    let mut c = Command::new(&exe);
+    for (k, v) in like.get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let (code, out, err) =
+        run(c
+            .args(like.get_args())
+            .env("PATH", &path)
+            .args(["--yes", "--only", "codex:mcp"]));
+    assert!(
+        !dir.join("decoy/codex-calls.txt").exists(),
+        "launched the codex.exe beside tasqx.exe: {out}{err}"
+    );
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    assert!(dir.join("codex-calls.txt").is_file());
 }
 
 /// The same leak on Linux and macOS (D316): there `HOME` moves all three
@@ -828,12 +901,16 @@ fn an_inherited_config_directory_does_not_outrank_home() {
     let real = dir.join("real");
     let (code, out, err) = run(bin(&dir)
         .env("PATH", dir.join("bin"))
+        .current_dir(&dir)
         .env("CODEX_HOME", &real)
         .env("CLAUDE_CONFIG_DIR", &real)
         .env("GEMINI_CLI_HOME", &real)
         .args(["--yes", "--only", "mcp"])
         .args(["--only", "codex:mcp", "--only", "gemini:mcp"]));
     assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for (name, _) in tools {
+        ran_in_home(&dir, name, 1);
+    }
     for (home, seen) in homes {
         assert_eq!(
             std::fs::read_to_string(home).unwrap(),
@@ -846,4 +923,29 @@ fn an_inherited_config_directory_does_not_outrank_home() {
             seen.display()
         );
     }
+}
+
+/// A relative `--home` and a relative `PATH` entry both still name what they
+/// named where setup was started, though the tool runs inside the home. A
+/// file that cannot be executed is passed over, as the system's own lookup does.
+#[cfg(unix)]
+#[test]
+fn a_relative_home_and_path_resolve_where_setup_was_started() {
+    let dir = scratch("relative");
+    let (_, calls, home) = fake_cli(&dir, "codex", "");
+    std::fs::create_dir_all(dir.join("plain")).unwrap();
+    std::fs::write(dir.join("plain/codex"), "not a program\n").unwrap();
+    let (code, out, err) = run(setup_bin(&dir)
+        .current_dir(&dir)
+        .env("PATH", "plain:bin")
+        .args(["--home", "home", "--yes", "--only", "codex:mcp"]));
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    assert!(calls.is_file());
+    let seen = PathBuf::from(std::fs::read_to_string(home).unwrap());
+    assert!(seen.is_absolute(), "{}", seen.display());
+    assert_eq!(
+        seen.canonicalize().unwrap(),
+        dir.join("home").canonicalize().unwrap()
+    );
+    ran_in_home(&dir, "codex", 1);
 }

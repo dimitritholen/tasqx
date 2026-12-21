@@ -116,14 +116,37 @@ impl Tool {
     }
 }
 
-fn on_path(bin: &str) -> bool {
+/// The file `bin` names on `PATH`: an `.exe` on Windows (D159's ceiling, no
+/// `.cmd` shim). The first one that can be executed, as the system's own
+/// lookup picks it, or else the first there is, whose launch says what is wrong.
+fn find(bin: &str) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         format!("{bin}.exe")
     } else {
         bin.to_string()
     };
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(&name).is_file()))
+    let path = std::env::var_os("PATH")?;
+    let files = || {
+        std::env::split_paths(&path)
+            .map(|d| d.join(&name))
+            .filter(|f| f.is_file())
+    };
+    files().find(|f| executable(f)).or_else(|| files().next())
+}
+
+#[cfg(unix)]
+fn executable(f: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(f).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(windows)]
+fn executable(_: &Path) -> bool {
+    true
+}
+
+fn on_path(bin: &str) -> bool {
+    find(bin).is_some()
 }
 
 /// What `run` prints when none of the supported tools is on `PATH` (D224).
@@ -311,42 +334,62 @@ fn is_ours(entry: &Value) -> bool {
 /// The home setup reads and writes, and whether `--home` named it.
 pub struct Home {
     pub dir: PathBuf,
-    /// `--home` was given: nothing setup runs may write outside `dir` (D316).
+    /// `--home` was given: user config is written under `dir` only (D316).
     pub given: bool,
 }
 
-/// `<tool>`, with its home set to setup's, so `--home` reaches the profile
+/// What to launch for `tool`. With `--home`, the very file `find` detected:
+/// Windows looks beside `tasqx.exe` before `PATH`, and a relative `PATH` entry
+/// means something else once the tool starts in the home (D316).
+fn program(tool: &Tool, home: &Home) -> Result<PathBuf, String> {
+    if !home.given {
+        return Ok(tool.bin.into());
+    }
+    let found = find(tool.bin).ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
+    std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))
+}
+
+/// `program`, with its home set to setup's, so `--home` reaches the profile
 /// the tool writes as well as the one setup reads (D316).
-fn command(tool: &Tool, home: &Home) -> Result<std::process::Command, String> {
-    let mut c = std::process::Command::new(tool.bin);
-    c.env("HOME", &home.dir);
-    #[cfg(windows)]
-    c.env("USERPROFILE", &home.dir);
+fn command(tool: &Tool, home: &Home, program: &Path) -> Result<std::process::Command, String> {
+    let mut c = std::process::Command::new(program);
     // Codex puts its config under $CODEX_HOME when set, which would split what
     // setup reads (`<home>/.codex`) from where `codex mcp add` writes.
     c.env_remove("CODEX_HOME");
+    let mut dir = home.dir.clone();
     if home.given {
+        dir = std::path::absolute(&dir)
+            .map_err(|e| format!("failed: {}: {e}", home.dir.display()))?;
         let (var, sub) = tool.home_var;
         // `HOME` moves all three on Linux and macOS, so only an inherited
         // override can lead one out. On Windows Codex asks the known-folder
-        // API and ignores `USERPROFILE`, so each tool is told its directory.
+        // API and ignores `USERPROFILE`, so each tool is told its directory,
+        // which Codex refuses when it does not exist.
+        let at = if cfg!(windows) {
+            dir.join(sub)
+        } else {
+            dir.clone()
+        };
+        std::fs::create_dir_all(&at)
+            .map_err(|e| format!("failed: cannot create {}: {e}", at.display()))?;
         if cfg!(windows) {
-            let at = std::path::absolute(home.dir.join(sub))
-                .map_err(|e| format!("failed: {}: {e}", home.dir.display()))?;
-            // Codex refuses a `CODEX_HOME` that does not exist.
-            std::fs::create_dir_all(&at)
-                .map_err(|e| format!("failed: cannot create {}: {e}", at.display()))?;
             c.env(var, at);
         } else {
             c.env_remove(var);
         }
+        // Gemini migrates the settings of the directory it starts in, and
+        // Codex loads a project config from there.
+        c.current_dir(&dir);
     }
+    c.env("HOME", &dir);
+    #[cfg(windows)]
+    c.env("USERPROFILE", &dir);
     Ok(c)
 }
 
 /// Runs `<tool> <argv>` under setup's home.
 fn cli(tool: &Tool, home: &Home, argv: &[&str]) -> Result<(), String> {
-    let mut c = command(tool, home)?;
+    let mut c = command(tool, home, &program(tool, home)?)?;
     match c.args(argv).output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => Err(format!(
@@ -725,8 +768,9 @@ mod tests {
         }
     }
 
-    /// Task #141 (D316): the variables each tool is started with. Without
-    /// `--home`, setup leaves an inherited override alone, as before; with it,
+    /// Task #141 (D316): the variables and directory each tool is started with.
+    /// Without `--home`, setup launches the bare name where it was started and
+    /// leaves an inherited override alone, as before; with it,
     /// each tool is pointed inside the home on Windows and its override is
     /// cleared elsewhere, where `HOME` already moves it.
     #[test]
@@ -737,8 +781,12 @@ mod tests {
                 dir: tmp.clone(),
                 given,
             };
-            let mut v: Vec<_> = command(tool, &home)
-                .unwrap()
+            let c = command(tool, &home, Path::new(tool.bin)).unwrap();
+            assert_eq!(c.get_current_dir(), given.then_some(tmp.as_path()));
+            if !given {
+                assert_eq!(program(tool, &home).unwrap(), Path::new(tool.bin));
+            }
+            let mut v: Vec<_> = c
                 .get_envs()
                 .map(|(k, v)| {
                     let v = v.map(|v| v.to_string_lossy().into_owned());
