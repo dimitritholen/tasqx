@@ -210,7 +210,7 @@ fn config_list_reports_both_homes_with_their_source() {
     );
 }
 
-/// tasqx audit 2026-09 #223: `config.rs::Setting` has always carried a
+/// tasqx audit 2026-09 #223: `config::Setting` has always carried a
 /// `summary` — `config list --json` includes it per row — but
 /// `tasqx --json config get <key>` answered `{key, value}` with no way
 /// for a caller to learn what `tokens.enabled` or `otlp.port` actually do

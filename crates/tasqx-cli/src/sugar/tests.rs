@@ -474,7 +474,7 @@ fn modify_refuses_an_unrecognised_key_value_word_instead_of_destroying_the_title
 /// 0 — a blanket refusal would break `recur::advance_once`, `note:`,
 /// `C:\path`, ratios) and gains only a stderr warning. This asserts the
 /// warning function directly rather than capturing stderr — the same
-/// pattern `config_cmd.rs`'s `unknown_theme_warning` uses for its own
+/// pattern `config_cmd/effective.rs`'s `unknown_theme_warning` uses for its own
 /// `eprintln!`-fed message.
 #[test]
 fn add_warns_on_stderr_for_a_declined_key_but_still_stores_and_exits_0() {

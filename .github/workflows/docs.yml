@@ -38,7 +38,7 @@ jobs:
       - run: cargo build --release -p tasqx-cli
       - name: Render the guide
         # `tasqx docs` is static content: it opens no store and no daemon
-        # (lib.rs dispatches it before any backend exists), so nothing on this
+        # (dispatch.rs runs it before any backend exists), so nothing on this
         # runner is touched and no TASQX_DB is needed.
         run: |
           mkdir -p site

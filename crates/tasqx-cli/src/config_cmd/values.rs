@@ -198,7 +198,7 @@ pub(super) fn theme_problem(
 
 pub(crate) fn validate_setting(key: &str, value: &str) -> Result<(), ApiError> {
     // Dispatch on the registry's declared vocabulary, never the key string —
-    // config.rs declares `choices: Choices::Themes` precisely so callers do
+    // config/registry.rs declares `choices: Choices::Themes` precisely so callers do
     // not test keys. Matched on the key, a second Themes-valued setting
     // silently skipped validation: the `theme set bogus` bug this function
     // was created to fix, re-armed.

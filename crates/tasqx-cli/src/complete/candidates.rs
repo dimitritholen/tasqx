@@ -1230,7 +1230,7 @@ mod tests {
     ///
     /// Membership is read off clap's own arg table by the name the argument
     /// gives its value — the same technique, and the same fallback, as
-    /// `command.rs`'s `every_path_shaped_arg_declares_how_to_complete_it`. A
+    /// `command/tests.rs`'s `every_path_shaped_arg_declares_how_to_complete_it`. A
     /// list of `--project` sites kept in this test is the shape this repository
     /// keeps paying for: there are five today (`add`, `modify`, `chart
     /// burndown`, `use`, `archive`) and two of them are POSITIONALS, which is

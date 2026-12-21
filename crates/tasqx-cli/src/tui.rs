@@ -74,7 +74,7 @@ pub fn is_interactive(caps: &Caps) -> bool {
 ///
 /// Split out because the real `is_interactive` can only ever answer `false`
 /// under a test harness — cargo pipes stdout — so the policy would otherwise be
-/// untestable at exactly the point it just went wrong. Same move `config.rs`
+/// untestable at exactly the point it just went wrong. Same move `config/file.rs`
 /// makes by taking an explicit directory and `datetime.rs` by taking an
 /// explicit `now`.
 ///
@@ -2072,7 +2072,7 @@ mod tests {
 
     /// `IN_RAW_MODE` is a process-global, so the two tests that drive it have to
     /// be serialised or cargo's parallel test threads interleave one test's
-    /// arming with the other's assertion. Same reason `config.rs` takes an
+    /// arming with the other's assertion. Same reason `config/file.rs` takes an
     /// explicit directory instead of setting `$TASQX_CONFIG_DIR`.
     static RAW_FLAG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
