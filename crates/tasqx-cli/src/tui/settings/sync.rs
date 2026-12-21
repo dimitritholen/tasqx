@@ -502,7 +502,7 @@ impl App {
     /// only: any other held key has already done what it does.
     pub fn still_held(&mut self, key: &KeyEvent) {
         if self.is_asking() && matches!(key.code, KeyCode::Char('y' | 'Y')) {
-            self.warn("let go of y for a moment, then press it");
+            self.warn(crate::tui::keys::STILL_HELD);
         }
     }
 

@@ -1259,102 +1259,14 @@ pub(crate) fn apply_save(
     }
 }
 
-/// How long the input must be silent before what came earlier counts as over.
-/// Not zero: the Windows console answers a zero wait with "nothing" while a
-/// record that is no event (a bare Shift) stands before the next key.
-const QUIET: std::time::Duration = std::time::Duration::from_millis(20);
-
 /// Keys that come faster than one in this time are pasted text, where a paste
 /// arrives as keys. Nobody types a character and Enter within it.
 const PASTE_GAP: std::time::Duration = std::time::Duration::from_millis(10);
 
-/// The key that answers the disconnect question.
-const YES: ratatui::crossterm::event::KeyCode = ratatui::crossterm::event::KeyCode::Char('y');
-
-/// The screen's events, each with whether it only repeats a key that is still
-/// down. Everything the terminal sends is read through here, or a release would
-/// be missed.
-struct Keys<'a> {
-    input: &'a mut dyn tui::Input,
-    /// The keys that are down. The Windows console reports a held key as one
-    /// press after another and its release once, so a press of a key that
-    /// never came up is the same press, repeated.
-    down: std::collections::HashSet<ratatui::crossterm::event::KeyCode>,
-    /// Whether this terminal reports releases. Without them `down` says nothing.
-    releases: bool,
-    /// The `y` that disconnects, where no release is reported or one is made
-    /// up behind every press: there a pause has to tell them apart (D320).
-    yes: tui::list::KeyGate,
-    /// How long was waited since the last key.
-    waited: std::time::Duration,
-}
-
-impl<'a> Keys<'a> {
-    fn new(input: &'a mut dyn tui::Input) -> Self {
-        Keys {
-            releases: input.windows_console(),
-            input,
-            down: std::collections::HashSet::new(),
-            yes: tui::list::KeyGate::new(YES),
-            waited: std::time::Duration::ZERO,
-        }
-    }
-
-    fn next(
-        &mut self,
-        timeout: Option<std::time::Duration>,
-    ) -> std::io::Result<Option<(ratatui::crossterm::event::Event, bool)>> {
-        use ratatui::crossterm::event::Event;
-        let asked = self.input.now();
-        let event = self.input.next(timeout)?;
-        self.waited += self.input.now().saturating_duration_since(asked);
-        Ok(event.map(|event| {
-            let again = matches!(&event, Event::Key(key) if self.repeats(key));
-            (event, again)
-        }))
-    }
-
-    /// Take note of `key`; whether it only repeats a press seen before.
-    fn repeats(&mut self, key: &ratatui::crossterm::event::KeyEvent) -> bool {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
-        // Shift can change while a letter is down; it is the same key.
-        let code = match key.code {
-            KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
-            code => code,
-        };
-        let waited = std::mem::take(&mut self.waited);
-        self.yes.hear(&KeyEvent { code, ..*key }, waited);
-        let held = match key.kind {
-            KeyEventKind::Release => {
-                self.releases = true;
-                self.down.remove(&code);
-                false
-            }
-            KeyEventKind::Repeat => true,
-            KeyEventKind::Press => !self.down.insert(code) && self.releases,
-        };
-        held || (code == YES && self.yes.repeated())
-    }
-}
-
-/// Drop everything typed before now: keys pressed at a screen that has since
-/// changed are no answer to what it says. Whether a Ctrl-C was among them,
-/// which leaves whatever it was pressed at.
-fn drop_typed(keys: &mut Keys) -> std::io::Result<bool> {
-    use ratatui::crossterm::event::Event;
-    let mut leave = false;
-    while let Some((event, _)) = keys.next(Some(QUIET))? {
-        if let Event::Key(key) = event {
-            leave |= tui::settings::interrupts(&key);
-        }
-    }
-    Ok(leave)
-}
-
 /// The next event, however long it takes. `since` moves to its arrival when it
 /// was waited for, and stays when it was already there.
 fn next_event(
-    keys: &mut Keys,
+    keys: &mut tui::keys::Keys,
     since: &mut std::time::Instant,
 ) -> std::io::Result<Option<(ratatui::crossterm::event::Event, bool)>> {
     if let Some(event) = keys.next(Some(std::time::Duration::ZERO))? {
@@ -1419,7 +1331,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
     let mut saved: Vec<(String, String)> = Vec::new();
     let mut loaded: Option<FrameTheme> = None;
     let mut candidate: Option<FrameTheme> = None;
-    let mut keys = Keys::new(input);
+    let mut keys = tui::keys::Keys::new(input);
     // Keys read ahead while looking for a paste, still to be answered.
     let mut ahead = std::collections::VecDeque::new();
     // The earliest the next key can have come: when nothing was left to read.
@@ -1451,7 +1363,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
         let asking = app.is_asking();
         if stale || (asking && !asked) {
             ahead.clear();
-            if drop_typed(&mut keys)? {
+            if keys.drop_typed()? {
                 return Ok(saved);
             }
         }
@@ -1490,7 +1402,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
         if app.is_typing()
             && keys.input.windows_console()
             && ahead.is_empty()
-            && !tui::settings::interrupts(&key)
+            && !tui::keys::interrupts(&key)
             && key.kind == KeyEventKind::Press
         {
             let mut run = vec![key];

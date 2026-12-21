@@ -1,5 +1,6 @@
 //! Removing a note: the question, what it holds, and its answer (D322, #75).
 
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style as RtStyle};
 use ratatui::text::Span;
@@ -7,6 +8,7 @@ use ratatui::Frame;
 
 use super::{App, Note};
 use crate::tui::browser::RowInk;
+use crate::tui::keys::STILL_HELD;
 use crate::tui::task_row::{self, cells};
 use crate::tui::{line_at, Hint, Key};
 
@@ -46,6 +48,18 @@ impl App {
     /// The question was drawn whole and what was typed before that is gone.
     pub(crate) fn question_seen(&mut self) {
         self.seen = self.confirm.is_some();
+    }
+
+    pub(crate) fn is_asking(&self) -> bool {
+        self.confirm.is_some()
+    }
+
+    /// A key that never came up repeated into the question, which stands: it
+    /// is no answer. A `y` hears what to do about it.
+    pub(crate) fn still_held(&mut self, key: &KeyEvent) {
+        if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            self.echo = Some((STILL_HELD.to_string(), true));
+        }
     }
 
     pub(super) fn refuse_removal(&mut self, asked: &Asked) {
@@ -129,7 +143,7 @@ mod tests {
     use crate::tui::browser::testing::{all, press};
     use crate::tui::notes::tests::{app, at, ch, draw, inbox, note, y_of, J, N, PACKING, X};
     use crate::tui::notes::{Filter, Op, Outcome};
-    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::KeyModifiers;
 
     /// `x` asks first; only y removes, and anything else keeps the note.
     #[test]
