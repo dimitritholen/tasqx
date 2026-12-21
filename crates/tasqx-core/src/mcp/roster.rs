@@ -15,11 +15,13 @@
 //! tool holds additive or updating writes. The hints are derived from the
 //! actions, never typed beside them.
 
-use std::sync::LazyLock;
-
-use serde_json::{json, Map, Value};
-
 use super::{listing::tool_specs, spec::ToolSpec};
+
+mod resolve;
+mod schema;
+
+pub(super) use resolve::CLEARABLE;
+pub(super) use schema::schema_of;
 
 /// How one of the new tool's arguments reaches the earlier tool.
 pub(super) enum Arg {
@@ -91,50 +93,11 @@ pub(super) struct Facade {
     pub(super) core: bool,
 }
 
-/// Shorter descriptions every roster tool uses for these shared properties,
-/// unless its own `props` says otherwise. The contract is the same; the
-/// reasoning lives under the D-number (D155).
-const COMMON: &[(&str, &str)] = &[
-    ("session_id", "Your session id, for token attribution."),
-    (
-        "transcript_path",
-        "Absolute path to your session transcript, likewise.",
-    ),
-    (
-        "include_json",
-        "Also send the JSON block. Default false: read the view (D151).",
-    ),
-    (
-        "view",
-        "\"card\": a box card for a person (D164). Default \"markdown\".",
-    ),
-    (
-        "include_rank",
-        "Add each hit's `rank` (LOWER is better) and `score` (D154).",
-    ),
-    (
-        "include_unscoped",
-        "Widen `project` to docs with no project (D250).",
-    ),
-    ("actor", "Actor ID (D236). Defaults to this connection."),
-    ("force_claim", "Override another holder's claim (D236)."),
-    (
-        "max_body_bytes",
-        "Cap each body, default 16384; the store is never cut (D148).",
-    ),
-    (
-        "annotations_limit",
-        "Newest annotations, default 20, cut to the budget `include_json` also spends.",
-    ),
-    (
-        "annotations_offset",
-        "Skip from the newest; pass `annotations_next_offset`.",
-    ),
-];
-
 const UNLISTED_CLIENT: Arg = Arg::Unlisted(&["client"]);
+
 /// D332: the refusal that needs it names it, so no prompt pays for listing it.
 const UNLISTED_REPLACE: Arg = Arg::Unlisted(&["replace_body"]);
+
 const TOKENS: &[&str] = &[
     "input_tokens",
     "output_tokens",
@@ -144,6 +107,7 @@ const TOKENS: &[&str] = &[
     "model",
     "tool",
 ];
+
 const ADD_SET: &[&str] = &[
     "scheduled",
     "wait",
@@ -174,33 +138,9 @@ const fn action(default: Option<&'static str>) -> Select {
     }
 }
 
-/// What [`Facade::resolve`] hands back: the route, the earlier tool's
-/// arguments, and the fields whose `null` was read as padding where a `null`
-/// can mean "clear" ([`Facade::drop_unsent`]).
-pub(super) type Resolved = (&'static Route, Map<String, Value>, Vec<String>);
-
-/// The `set` fields `clear` can name: every modifiable field that has an
-/// unset state. A title is never cleared (D13), and a status is moved, not
-/// cleared.
-pub(super) const CLEARABLE: &[&str] = &[
-    "priority",
-    "project",
-    "due",
-    "scheduled",
-    "wait",
-    "estimate",
-    "recurrence",
-    "remind",
-    "budget_tokens",
-    "tracked",
-];
-
 /// `update` and `move` name a note by id: a replayed `move` by position
 /// would move the note that slid into that place.
 const STABLE_NOTE: Arg = Arg::StableId("annotation_id", "annotation_id", &[]);
-
-/// The shortest string [`Arg::StableId`] takes: the annotation prefix floor.
-const MIN_STABLE_ID: usize = 8;
 
 /// The roster, in `tools/list` order: reads first.
 pub(super) static FACADES: &[Facade] = &[
@@ -655,372 +595,6 @@ impl Facade {
             .collect::<Vec<_>>()
             .join(", ")
     }
-
-    /// Pick the action for `args` and rewrite them into the earlier tool's.
-    pub(super) fn resolve(&self, mut args: Map<String, Value>) -> Result<Resolved, String> {
-        let wanted: String = match self.select {
-            Select::One => String::new(),
-            Select::Flag(key) => match args.remove(key) {
-                None | Some(Value::Null) | Some(Value::Bool(false)) => String::new(),
-                Some(Value::Bool(true)) => key.to_string(),
-                Some(other) => {
-                    return Err(format!("`{key}` is a boolean, got {other}"));
-                }
-            },
-            Select::Key { key, default } => match args.remove(key) {
-                Some(Value::String(s)) => s,
-                None | Some(Value::Null) => match default {
-                    Some(d) => d.to_string(),
-                    None => {
-                        return Err(format!(
-                            "`{}` needs `{key}`: one of {}",
-                            self.name,
-                            self.action_names()
-                        ))
-                    }
-                },
-                Some(other) => return Err(format!("`{key}` is a string, got {other}")),
-            },
-        };
-        let route = self
-            .routes
-            .iter()
-            .find(|r| r.action == wanted)
-            .ok_or_else(|| {
-                format!(
-                    "`{}` has no {} `{wanted}`; it takes one of {}",
-                    self.name,
-                    self.select_key().unwrap_or("action"),
-                    self.action_names()
-                )
-            })?;
-        let padding = self.drop_unsent(route, &mut args);
-        for arg in route.args {
-            Self::map_arg(arg, &mut args)?;
-        }
-        Ok((route, args, padding))
-    }
-
-    /// Drop each listed property sent as `null`. The schemas are not OpenAI
-    /// strict ones; a host that converts them (every key required, optional
-    /// ones nullable) sends `null` for each key a call does not use, and that
-    /// is what is read here (D325). An unlisted key stays, so a misspelling is
-    /// still refused.
-    ///
-    /// A `null` that clears is kept in one place: the object [`Arg::Clear`]
-    /// writes into, unless it names every property the schema lists. The nulls
-    /// dropped from such an object are returned, because its caller may have
-    /// meant them as clears and the answer has to say they were not.
-    fn drop_unsent(&self, route: &Route, args: &mut Map<String, Value>) -> Vec<String> {
-        let props = &schema_of(self)["properties"];
-        let nulls_clear_in = |key: &str| {
-            route
-                .args
-                .iter()
-                .any(|a| matches!(a, Arg::Clear(_, into) if *into == key))
-        };
-        let mut padding = Vec::new();
-        args.retain(|k, v| !v.is_null() || props.get(k).is_none());
-        for (key, value) in args.iter_mut() {
-            let inner_props = &props[key.as_str()]["properties"];
-            let Some(inner) = value.as_object_mut().filter(|_| inner_props.is_object()) else {
-                continue;
-            };
-            let clearing = nulls_clear_in(key);
-            if clearing && !names_every(inner_props, inner) {
-                continue;
-            }
-            inner.retain(|k, v| {
-                let drop = v.is_null() && inner_props.get(k).is_some();
-                if drop && clearing {
-                    padding.push(k.clone());
-                }
-                !drop
-            });
-        }
-        padding
-    }
-
-    fn map_arg(arg: &Arg, args: &mut Map<String, Value>) -> Result<(), String> {
-        match arg {
-            Arg::Rename(from, to) => {
-                if let Some(v) = args.remove(*from) {
-                    args.insert((*to).to_string(), v);
-                }
-            }
-            Arg::Check(from) => match args.remove(*from) {
-                Some(Value::Number(n)) => {
-                    args.insert("position".to_string(), Value::Number(n));
-                }
-                Some(Value::String(s))
-                    if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) =>
-                {
-                    let n: i64 = s
-                        .parse()
-                        .map_err(|_| format!("`{from}` position {s} is out of range"))?;
-                    args.insert("position".to_string(), json!(n));
-                }
-                Some(v) => {
-                    args.insert("check_id".to_string(), v);
-                }
-                None => {}
-            },
-            Arg::Group(from, keys) => match args.remove(*from) {
-                Some(Value::Object(inner)) => {
-                    for (k, v) in inner {
-                        if !keys.contains(&k.as_str()) {
-                            return Err(format!("`{from}` takes {}, not `{k}`", keys.join(", ")));
-                        }
-                        args.insert(k, v);
-                    }
-                }
-                None | Some(Value::Null) => {}
-                Some(other) => return Err(format!("`{from}` is an object, got {other}")),
-            },
-            Arg::Fixed(to, value) => {
-                args.insert((*to).to_string(), json!(value));
-            }
-            Arg::StableId(from, to, refused) => {
-                if let Some(k) = refused.iter().find(|k| args.contains_key(**k)) {
-                    return Err(format!(
-                        "`{k}` is not taken here: pass `{from}`, the stable id from tasqx_get_task"
-                    ));
-                }
-                match args.remove(*from) {
-                    Some(Value::String(s))
-                        if s.len() >= MIN_STABLE_ID && !s.bytes().all(|c| c.is_ascii_digit()) =>
-                    {
-                        args.insert((*to).to_string(), Value::String(s));
-                    }
-                    Some(other) => {
-                        return Err(format!(
-                            "`{from}` must be the stable id from tasqx_get_task, not a position \
-                             ({other}): a position shifts once a row is removed, so a retry would \
-                             remove a different one"
-                        ))
-                    }
-                    None => {}
-                }
-            }
-            Arg::Clear(from, into) => match args.remove(*from) {
-                Some(Value::Array(names)) => {
-                    let target = args.entry((*into).to_string()).or_insert_with(|| json!({}));
-                    let Some(fields) = target.as_object_mut() else {
-                        return Err(format!("`{into}` is an object"));
-                    };
-                    for name in names {
-                        let Some(name) = name.as_str().filter(|n| CLEARABLE.contains(n)) else {
-                            return Err(format!(
-                                "`{from}` names fields to clear: {}, not {name}",
-                                CLEARABLE.join(", ")
-                            ));
-                        };
-                        if fields.contains_key(name) {
-                            return Err(format!(
-                                "`{name}` is in both `{into}` and `{from}`; send it in one"
-                            ));
-                        }
-                        fields.insert(name.to_string(), Value::Null);
-                    }
-                }
-                None | Some(Value::Null) => {}
-                Some(other) => return Err(format!("`{from}` is an array of names, got {other}")),
-            },
-            Arg::EmptyClears(key) => {
-                if args.get(*key) == Some(&json!("")) {
-                    args.insert((*key).to_string(), Value::Null);
-                }
-            }
-            Arg::Unlisted(_) => {}
-        }
-        Ok(())
-    }
-
-    /// The `inputSchema`: the union of the actions' properties, renamed as
-    /// the args map them, each one used by only some actions saying which.
-    fn build_schema(&self) -> Value {
-        let mut props: Map<String, Value> = Map::new();
-        let mut used: Vec<(String, Vec<&'static str>)> = Vec::new();
-        let mut required_by_all: Option<Vec<String>> = None;
-        if let Select::Key { key, default } = self.select {
-            let desc = match default {
-                Some(d) => format!("What to do; default {d}."),
-                None => "What to do.".to_string(),
-            };
-            props.insert(
-                key.to_string(),
-                json!({
-                    "type": "string",
-                    "enum": self.routes.iter().map(|r| r.action).collect::<Vec<_>>(),
-                    "description": desc,
-                }),
-            );
-        }
-        for route in self.routes {
-            let spec = legacy(route.tool);
-            let schema = &*spec.schema;
-            let mut mine: Vec<String> = Vec::new();
-            let empty = Map::new();
-            let legacy_props = schema["properties"].as_object().unwrap_or(&empty);
-            for (name, prop) in legacy_props {
-                let Some((as_name, as_prop)) = Self::listed_as(route, name, prop) else {
-                    continue;
-                };
-                match props.get_mut(&as_name) {
-                    Some(existing) => merge_prop(existing, &as_prop),
-                    None => {
-                        props.insert(as_name.clone(), as_prop);
-                    }
-                }
-                if !mine.contains(&as_name) {
-                    mine.push(as_name.clone());
-                }
-                match used.iter_mut().find(|(n, _)| *n == as_name) {
-                    Some((_, acts)) => acts.push(route.action),
-                    None => used.push((as_name, vec![route.action])),
-                }
-            }
-            let req: Vec<String> = schema["required"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter_map(|r| Self::listed_as(route, r, &json!({})).map(|(n, _)| n))
-                .collect();
-            required_by_all = Some(match required_by_all {
-                None => req,
-                Some(prev) => prev.into_iter().filter(|r| req.contains(r)).collect(),
-            });
-        }
-        for (name, ty, desc) in self.extra {
-            let mut prop = json!({ "type": ty, "description": desc });
-            if *ty == "array" {
-                prop["items"] = json!({ "type": "string" });
-            }
-            props.insert((*name).to_string(), prop);
-        }
-        for (name, desc) in COMMON.iter().chain(self.props) {
-            if let Some(p) = props.get_mut(*name) {
-                p["description"] = json!(desc);
-            }
-        }
-        // Say which actions use a property only some of them take.
-        if matches!(self.select, Select::Key { .. }) && self.routes.len() > 1 {
-            for (name, acts) in &used {
-                if acts.len() < self.routes.len() {
-                    let mut acts = acts.clone();
-                    acts.dedup();
-                    if let Some(p) = props.get_mut(name) {
-                        let d = p["description"].as_str().unwrap_or("").trim_end();
-                        let joined = acts.join(", ");
-                        p["description"] = json!(if d.is_empty() {
-                            format!("({joined})")
-                        } else {
-                            format!("{d} ({joined})")
-                        });
-                    }
-                }
-            }
-        }
-        let mut required: Vec<String> = Vec::new();
-        if let Select::Key { key, default: None } = self.select {
-            required.push(key.to_string());
-        }
-        required.extend(required_by_all.unwrap_or_default());
-        json!({ "type": "object", "properties": props, "required": required })
-    }
-
-    /// The name and schema the earlier property `name` is listed under on
-    /// this route, or `None` when the route does not list it.
-    fn listed_as(route: &Route, name: &str, prop: &Value) -> Option<(String, Value)> {
-        for arg in route.args {
-            match arg {
-                Arg::Rename(from, to) if *to == name => {
-                    return Some(((*from).to_string(), prop.clone()))
-                }
-                Arg::Check(from) if name == "check_id" => {
-                    return Some((
-                        (*from).to_string(),
-                        json!({ "type": "string", "description": "The check id or 1-based position." }),
-                    ))
-                }
-                Arg::Check(_) if name == "position" => return None,
-                Arg::StableId(from, to, _) if *to == name => {
-                    return Some((
-                        (*from).to_string(),
-                        json!({ "type": "string", "description": "The stable id from `tasqx_get_task`; a position is refused." }),
-                    ))
-                }
-                Arg::StableId(_, _, refused) if refused.contains(&name) => return None,
-                Arg::Group(from, keys) if keys.contains(&name) => {
-                    let mut p = prop.clone();
-                    if let Some(o) = p.as_object_mut() {
-                        o.remove("description");
-                    }
-                    return Some((
-                        (*from).to_string(),
-                        json!({
-                            "type": "object",
-                            "description": "",
-                            "properties": { name: p },
-                        }),
-                    ));
-                }
-                Arg::Fixed(to, _) if *to == name => return None,
-                Arg::Unlisted(keys) if keys.contains(&name) => return None,
-                _ => {}
-            }
-        }
-        Some((name.to_string(), prop.clone()))
-    }
-}
-
-/// Whether `args` holds every key of the schema `properties`.
-fn names_every(properties: &Value, args: &Map<String, Value>) -> bool {
-    properties
-        .as_object()
-        .is_some_and(|p| p.keys().all(|k| args.contains_key(k)))
-}
-
-/// Merge a second action's schema for one property into the first's: the
-/// union of `enum` lists, and of a grouped object's `properties`.
-fn merge_prop(existing: &mut Value, other: &Value) {
-    if let (Some(a), Some(b)) = (
-        existing
-            .get_mut("properties")
-            .and_then(Value::as_object_mut),
-        other.get("properties").and_then(Value::as_object),
-    ) {
-        for (k, v) in b {
-            a.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-    }
-    union_enum(existing, other);
-    if let (Some(a), Some(b)) = (existing.get_mut("items"), other.get("items")) {
-        union_enum(a, b);
-    }
-}
-
-fn union_enum(a: &mut Value, b: &Value) {
-    if let (Some(Value::Array(x)), Some(Value::Array(y))) = (a.get_mut("enum"), b.get("enum")) {
-        for v in y {
-            if !x.contains(v) {
-                x.push(v.clone());
-            }
-        }
-    }
-}
-
-/// Built once, in [`FACADES`] order.
-pub(super) static SCHEMAS: LazyLock<Vec<Value>> =
-    LazyLock::new(|| FACADES.iter().map(Facade::build_schema).collect());
-
-pub(super) fn schema_of(f: &Facade) -> &'static Value {
-    let i = FACADES
-        .iter()
-        .position(|x| x.name == f.name)
-        .expect("a roster facade");
-    &SCHEMAS[i]
 }
 
 /// How an earlier tool's name is reached now: the new tool and the words
