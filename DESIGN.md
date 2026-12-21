@@ -18560,3 +18560,39 @@ for the same reason.
 **Rejected: give them a page.** The documentation site already shows these
 screens as text from fixtures CI checks byte for byte (D149). A GIF beside
 that text would be the one screen no check can see going stale.
+### D321 — `watch` on a terminal is laid out for the window at every frame and writes each frame over the last one, without clearing it and without a ratatui screen (task #32; amends D102)
+
+**Decision.**
+
+- *Size.* The window's size is read before every frame and looked at ten times
+  a second, so a resize is followed without a push from the daemon. `watch`
+  reads no keys, so no resize event reaches it. `COLUMNS` does not apply: it
+  names one width, and a window has several.
+- *Bytes.* A frame is synchronized output on (`?2026h`), wrap off, cursor home,
+  then each line at its own row number followed by clear-to-end-of-line, then
+  clear-below, wrap on, synchronized output off. There is no clear before a
+  frame and no newline in one. A cell is only ever written over, so a terminal
+  that ignores `?2026` sees no blank either. A line stops one cell short of
+  the edge: a glyph in the last cell leaves the cursor on it, and the clear
+  would erase it.
+- *When.* A frame whose bytes are already on screen is not written. Pushes
+  that arrive together are one frame, of the last answer.
+- *Threads.* One thread owns the connection and hands over each answer;
+  the other draws. A read of the pipe blocks, and a window changes size
+  without one.
+- *A lost daemon* is said in the frame, with the time the tasks were read, not
+  on stderr, which wrote into the middle of the screen. A request that dies
+  with the connection reconnects too (#236.5 covered only the wait for a
+  push). A refused filter is answered before the alternate screen opens, where
+  it used to disappear with it.
+- *Pipes* keep the table and the line per event as they were. A terminal that
+  takes no escapes (`TERM=dumb`) is given the same stream.
+
+**Why.** The width was read once at start-up, so narrowing the pane folded the
+rows and the frame outgrew the window, which is the defect D102 closed for the
+height. Each push cleared the screen and then printed, so a blank frame showed
+between the two. The trailing newline of a frame as tall as the pane scrolled
+its summary line away. D102 left frame diffing open; writing over the old frame
+needs none, and it is the same few lines on every terminal.
+`serve::watch::tests::no_cell_is_ever_blank_between_two_frames` plays a frame
+one glyph at a time and holds every cell to the old frame or the new one.

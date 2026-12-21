@@ -398,7 +398,7 @@ pub(crate) fn cells(s: &str) -> usize {
 
 /// The longest head of `s` within `w` cells, and the cells it takes. Walks
 /// no further than the first cluster that does not fit.
-fn head(s: &str, w: usize) -> (&str, usize) {
+pub(crate) fn head(s: &str, w: usize) -> (&str, usize) {
     let mut used = 0;
     for (i, g) in s.grapheme_indices(true) {
         let gw = grapheme_cells(g);

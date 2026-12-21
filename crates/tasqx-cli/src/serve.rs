@@ -25,6 +25,8 @@ use crate::config_cmd::{
 use crate::theme::Ctx;
 use crate::{clock, config, emit, emit_open, render, tui, CmdOutcome};
 
+mod watch;
+
 /// `tasqx daemon`: open one Engine and serve the local socket until Ctrl-C.
 /// Diagnostics go to stderr; the socket carries the newline-delimited JSON API.
 ///
@@ -111,40 +113,37 @@ const WATCH_RECONNECT_INITIAL_DELAY: Duration = Duration::from_millis(200);
 const WATCH_RECONNECT_MAX_DELAY: Duration = Duration::from_secs(10);
 
 /// Block until a new subscribed connection to `socket` is up, retrying with
-/// exponential backoff and a visible status line — the pane is meant to be
-/// left open for a day, so a daemon restart, an upgrade, or
-/// `daemon.idle_timeout` firing must not kill the view permanently (#236.5).
-/// Returns only on success; the only way out otherwise is the user asking
-/// (Ctrl-C / SIGTERM, which end the process the same way they always have —
-/// this loop installs no handler of its own and simply gets interrupted).
-fn watch_reconnect(socket: &str) -> daemon::Conn {
+/// exponential backoff: the pane is meant to be left open for a day, so a
+/// daemon restart, an upgrade, or `daemon.idle_timeout` firing must not kill
+/// the view permanently (#236.5). `waiting` hears each delay before it is
+/// slept. Returns only on success; the only way out otherwise is the user
+/// asking (Ctrl-C / SIGTERM, which end the process the same way they always
+/// have: this loop installs no handler of its own and simply gets
+/// interrupted).
+fn watch_reconnect(socket: &str, mut waiting: impl FnMut(Duration)) -> daemon::Conn {
     let mut delay = WATCH_RECONNECT_INITIAL_DELAY;
     loop {
         if let Some(mut conn) = daemon::try_connect(socket) {
             if conn.subscribe().is_ok() {
-                eprintln!("tasqx watch: reconnected to {socket}");
                 return conn;
             }
         }
-        eprintln!(
-            "tasqx watch: daemon unreachable at {socket}; reconnecting in {:.1}s…",
-            delay.as_secs_f64()
-        );
+        waiting(delay);
         std::thread::sleep(delay);
         delay = (delay * 2).min(WATCH_RECONNECT_MAX_DELAY);
     }
 }
 
 /// `tasqx watch [filter]`: subscribe to a daemon and re-render on every push.
-/// On a TTY it draws into the alternate screen, bounded to what the terminal
-/// can actually show — the top of the `-urgency`-sorted list, never whatever
-/// tail a too-tall frame happened to leave behind once it scrolled (#206); on
-/// a pipe it streams one line per event (DESIGN.md §6a). It never auto-spawns
-/// a daemon — it hints instead on the very first connect. Once subscribed, a
-/// connection that later dies (daemon restart, crash, idle-timeout exit) is
-/// retried with backoff rather than ending the session (#236.5) — the last
-/// frame stays on screen, with a `reconnecting…` status line on stderr, until
-/// a new daemon answers.
+/// On a terminal it draws into the alternate screen, laid out for the window
+/// as it is at each frame (D321) and bounded to what it can show: the top of
+/// the `-urgency`-sorted list, never whatever tail a too-tall frame happened
+/// to leave behind once it scrolled (#206). On a pipe, or a terminal that
+/// takes no escapes, it streams one line per event (DESIGN.md §6a). It never
+/// auto-spawns a daemon; it hints instead on the very first connect. Once
+/// subscribed, a connection that later dies (daemon restart, crash,
+/// idle-timeout exit) is retried with backoff rather than ending the session
+/// (#236.5), and the last frame stays on screen saying so.
 pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[String], ctx: &Ctx) {
     // Before the `--no-daemon` refusal below, because this is the more specific
     // answer: `watch` is the one command that CANNOT run in-process, so a pin
@@ -176,93 +175,145 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
     } else {
         tasqx_core::filter::from_argv(filter)
     };
-    let tty = std::io::stdout().is_terminal();
 
-    // #206: everything below returns an exit code instead of calling `exit`
-    // directly, so the TTY path's `WatchScreen` guard is still on the stack
-    // — and therefore still able to leave the alternate screen — at every one
-    // of those returns. `exit` runs no destructors, and a `watch` left in the
-    // alternate screen is exactly the stuck pane a live view must never leave
-    // behind.
-    let code = watch_session(&mut conn, &socket, &filter_str, ctx, tty);
-    exit(code);
-}
-
-/// The subscribe-and-repaint loop, factored out of `run_watch` so its TTY
-/// path can hold a [`WatchScreen`] guard across every exit — see `run_watch`.
-fn watch_session(
-    conn: &mut daemon::Conn,
-    socket: &str,
-    filter_str: &str,
-    ctx: &Ctx,
-    tty: bool,
-) -> i32 {
-    let _screen = if tty {
-        match WatchScreen::enter() {
-            Ok(s) => Some(s),
-            Err(e) => {
-                eprintln!("tasqx watch: could not enter the alternate screen: {e}");
-                return 1;
-            }
-        }
+    // #206: both halves return instead of calling `exit`, so the terminal
+    // path's `WatchScreen` guard is dropped, and the alternate screen left,
+    // before the error is printed and the process ends. `exit` runs no
+    // destructors, and a message printed inside the alternate screen goes
+    // away with it.
+    let done = if std::io::stdout().is_terminal() && ctx.caps.ansi {
+        watch_screen(conn, &socket, &filter_str, ctx)
     } else {
-        None
+        watch_stream(conn, &socket, &filter_str, ctx)
     };
-
-    // Initial paint.
-    match watch_render(conn, filter_str, ctx, tty, None) {
-        Ok(true) => {}
-        Ok(false) => return 0,
+    match done {
+        Ok(()) => exit(0),
         Err(e) => {
             eprintln!("tasqx watch: {e}");
-            return 1;
+            exit(1);
         }
     }
+}
 
-    // Live loop: block on the next frame; on each change, refresh. A dead
-    // connection reconnects in place rather than ending the process.
+/// `watch` on a terminal: a thread owns the connection and hands over each
+/// answer, and this one draws. Reading a push blocks, and a window changes
+/// size without one (task #32).
+fn watch_screen(
+    mut conn: daemon::Conn,
+    socket: &str,
+    filter: &str,
+    ctx: &Ctx,
+) -> Result<(), String> {
+    // Read before the alternate screen opens, so a filter the daemon refuses
+    // is answered on the screen the command was typed on.
+    let result = match watch_fetch(&mut conn, filter) {
+        Ok(r) => r,
+        Err(Fetch::Lost(e) | Fetch::Refused(e)) => return Err(e),
+    };
+    let _screen =
+        WatchScreen::enter().map_err(|e| format!("could not enter the alternate screen: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let (socket, filter) = (socket.to_string(), filter.to_string());
+        std::thread::spawn(move || watch_feed(conn, &socket, &filter, &tx));
+    }
+    let view = watch::View {
+        result,
+        note: None,
+        read: clock::now(),
+        lost: false,
+    };
+    // A terminal that will not say its size keeps the last one it said.
+    let mut last = (80, 24);
+    let size = move || {
+        last = ratatui::crossterm::terminal::size().unwrap_or(last);
+        last
+    };
+    watch::follow(ctx, view, &rx, size, clock::now, emit_open)
+}
+
+/// The connection's side of [`watch_screen`]: one [`watch::Update`] per push,
+/// until nobody is listening.
+fn watch_feed(
+    mut conn: daemon::Conn,
+    socket: &str,
+    filter: &str,
+    tx: &std::sync::mpsc::Sender<watch::Update>,
+) {
+    use watch::Update;
+    // Whether the queue must be read again, and the push's note.
+    let mut stale: Option<Option<String>> = None;
+    loop {
+        let lost = match stale.take() {
+            Some(note) => match watch_fetch(&mut conn, filter) {
+                Ok(result) => {
+                    if tx.send(Update::Queue { result, note }).is_err() {
+                        return;
+                    }
+                    false
+                }
+                Err(Fetch::Refused(e)) => {
+                    let _ = tx.send(Update::Refused(e));
+                    return;
+                }
+                Err(Fetch::Lost(_)) => true,
+            },
+            None => match conn.next_frame() {
+                Ok(Some(daemon::Frame::Event(evt))) => {
+                    stale = Some(dropped_note(&evt));
+                    false
+                }
+                // A stray response (none expected here) is harmless.
+                Ok(Some(daemon::Frame::Response(_))) => false,
+                Ok(None) | Err(_) => true,
+            },
+        };
+        if lost {
+            if tx.send(Update::Lost).is_err() {
+                return;
+            }
+            conn = watch_reconnect(socket, |_| {});
+            // The working set may have moved while disconnected.
+            stale = Some(None);
+        }
+    }
+}
+
+/// `watch` through a pipe: the table once, then one line per event.
+fn watch_stream(
+    mut conn: daemon::Conn,
+    socket: &str,
+    filter: &str,
+    ctx: &Ctx,
+) -> Result<(), String> {
+    if !watch_table(&mut conn, filter, ctx)? {
+        return Ok(());
+    }
     loop {
         match conn.next_frame() {
             Ok(Some(daemon::Frame::Event(evt))) => {
-                if tty {
-                    // Folded into the SAME frame as a note line, rather than a
-                    // separate `eprintln!` ahead of it (the previous design):
-                    // that relied on the note surviving in the plain screen's
-                    // scrollback once the repaint scrolled past it (#249), and
-                    // the alternate screen this path now draws into has no
-                    // such scrollback for it to land in.
-                    let note = dropped_note(&evt);
-                    match watch_render(conn, filter_str, ctx, true, note.as_deref()) {
-                        Ok(true) => {}
-                        Ok(false) => return 0,
-                        Err(e) => {
-                            eprintln!("tasqx watch: {e}");
-                            return 1;
-                        }
-                    }
-                } else {
-                    let data = evt.get("data").cloned().unwrap_or(Value::Null);
-                    if !emit_open(&format!("{}\n", watch_stream_line(&data))) {
-                        // `watch | head`: the reader left, so the stream is
-                        // over — cleanly, not as a BrokenPipe panic.
-                        return 0;
-                    }
+                let data = evt.get("data").cloned().unwrap_or(Value::Null);
+                if !emit_open(&format!("{}\n", watch_stream_line(&data))) {
+                    // `watch | head`: the reader left, so the stream is
+                    // over — cleanly, not as a BrokenPipe panic.
+                    return Ok(());
                 }
             }
             // A stray response (none expected here) is harmless; ignore it.
             Ok(Some(daemon::Frame::Response(_))) => {}
             Ok(None) | Err(_) => {
                 eprintln!("tasqx watch: connection lost; reconnecting…");
-                *conn = watch_reconnect(socket);
-                // The working set may have moved while disconnected; a fresh
-                // full repaint is the only way to know it is current again.
-                match watch_render(conn, filter_str, ctx, tty, None) {
-                    Ok(true) => {}
-                    Ok(false) => return 0,
-                    Err(e) => {
-                        eprintln!("tasqx watch: {e}");
-                        return 1;
-                    }
+                conn = watch_reconnect(socket, |delay| {
+                    eprintln!(
+                        "tasqx watch: daemon unreachable at {socket}; reconnecting in {:.1}s…",
+                        delay.as_secs_f64()
+                    );
+                });
+                eprintln!("tasqx watch: reconnected to {socket}");
+                // The working set may have moved while disconnected; the whole
+                // table again is the only way to know it is current.
+                if !watch_table(&mut conn, filter, ctx)? {
+                    return Ok(());
                 }
             }
         }
@@ -323,11 +374,11 @@ impl Drop for WatchScreen {
 /// field report — off the top, leaving only the coldest tail visible. Never
 /// truncates to nothing: a pane too short even for its own chrome still shows
 /// one row rather than "No tasks." on a store that plainly has some.
-fn bound_to_viewport(mut result: Value, rows: u16, chrome: usize) -> Value {
+fn bound_to_viewport(mut result: Value, rows: usize, chrome: usize) -> Value {
     let Some(tasks) = result.get_mut("tasks").and_then(Value::as_array_mut) else {
         return result;
     };
-    let available = (rows as usize).saturating_sub(chrome).max(1);
+    let available = rows.saturating_sub(chrome).max(1);
     if tasks.len() > available {
         tasks.truncate(available);
     }
@@ -345,12 +396,6 @@ fn dropped_note(evt: &Value) -> Option<String> {
                  the repaint is current"
             )
         })
-}
-
-/// Style one status note as a frame line (see `watch_session`'s comment on
-/// why this is folded into the frame rather than printed ahead of it).
-fn note_line(ctx: &Ctx, note: &str) -> String {
-    ctx.paint("warn", note)
 }
 
 /// One non-TTY `watch` line per push: `op=` plus whichever attribution fields
@@ -376,68 +421,44 @@ pub(crate) fn watch_stream_line(data: &Value) -> String {
     line
 }
 
-/// Fetch the working set over the socket and (re)paint it, reusing render.rs so
-/// themes + degradation behave exactly as in the one-shot list view.
-///
-/// `note`, when given, is a status line (e.g. #249's dropped-event count)
-/// folded into the top of the TTY frame — see `watch_session`.
-///
-/// Returns `Ok(false)` when the reader closed the pipe/terminal mid-write,
-/// instead of calling `exit` the way this used to: the TTY path now runs
-/// inside a `WatchScreen` alternate-screen guard (#206), and `exit` skips
-/// every `Drop`, so `watch_session` — where that guard is actually in scope —
-/// is the one place allowed to end the process.
-pub(crate) fn watch_render(
-    conn: &mut daemon::Conn,
-    filter: &str,
-    ctx: &Ctx,
-    tty: bool,
-    note: Option<&str>,
-) -> Result<bool, String> {
+/// Why [`watch_fetch`] has no answer.
+enum Fetch {
+    /// The connection died under the request; another may still answer it.
+    Lost(String),
+    /// The daemon answered, with an error: asking again changes nothing.
+    Refused(String),
+}
+
+/// The queue `watch` shows, hottest first, over the socket.
+fn watch_fetch(conn: &mut daemon::Conn, filter: &str) -> Result<Value, Fetch> {
     let params = json!({ "filter": filter, "sort": ["-urgency"] });
     let mut env = conn
         .request("task.list", &params)
-        .map_err(|e| format!("task.list: {e}"))?;
+        .map_err(|e| Fetch::Lost(format!("task.list: {e}")))?;
     if env.get("ok") != Some(&Value::Bool(true)) {
-        return Err(format!(
+        return Err(Fetch::Refused(format!(
             "daemon error: {}",
             env.get("error").map(|e| e.to_string()).unwrap_or_default()
-        ));
+        )));
     }
-    // Taken, not cloned — this repaints the whole working set on every push.
-    let mut result = env
+    // Taken, not cloned: this reads the whole working set on every push.
+    Ok(env
         .as_object_mut()
         .and_then(|o| o.remove("result"))
-        .unwrap_or(Value::Null);
+        .unwrap_or(Value::Null))
+}
 
-    // #206: a side pane is short. Bound the row list to what THIS terminal
-    // can actually show before rendering, so the frame draws the top of the
-    // already-`-urgency`-sorted list — never whatever tail a too-tall frame
-    // used to be left showing once the terminal scrolled past the rest of
-    // it. A `size()` failure (rare, and no worse than the old unbounded
-    // behaviour) just skips the trim for this one frame.
-    if tty {
-        if let Ok((_, rows)) = ratatui::crossterm::terminal::size() {
-            // Summary, blank, header (D117), plus the status note when there
-            // is one.
-            let chrome = if note.is_some() { 4 } else { 3 };
-            result = bound_to_viewport(result, rows, chrome);
-        }
+/// Print the working set as `list` does, for [`watch_stream`]. `Ok(false)`
+/// when the reader closed the pipe.
+fn watch_table(conn: &mut daemon::Conn, filter: &str, ctx: &Ctx) -> Result<bool, String> {
+    match watch_fetch(conn, filter) {
+        Ok(result) => Ok(emit_open(&render::task_table(
+            ctx,
+            &result,
+            crate::clock::now(),
+        ))),
+        Err(Fetch::Lost(e) | Fetch::Refused(e)) => Err(e),
     }
-
-    let mut text = render::task_table(ctx, &result, crate::clock::now());
-    if let Some(n) = note {
-        text = format!("{}\n{text}", note_line(ctx, n));
-    }
-    let painted = if tty {
-        // Clear screen + cursor home, then reprint the fresh (bounded) frame
-        // — inside the alternate screen `WatchScreen::enter` opened, so this
-        // never touches the scrollback the shell prompt lives in.
-        format!("\x1b[2J\x1b[H{text}")
-    } else {
-        text
-    };
-    Ok(emit_open(&painted))
 }
 
 /// #184: probe for a live daemon on the ambient `$TASQX_SOCK` and, when one
@@ -1070,25 +1091,16 @@ mod tests {
         assert_eq!(bounded["tasks"].as_array().unwrap().len(), 1);
     }
 
-    /// The dropped-events note (#249) is folded into the frame itself now
-    /// that the TTY path draws into the alternate screen (#206) — a
-    /// screen with no reliable scrollback for a preceding `eprintln!` to
-    /// survive in, unlike the plain-scrollback screen the old design relied
-    /// on. `dropped_note` and `note_line` are the pure half of that: they
-    /// must carry the exact count from the pushed event through, styled, so a
-    /// viewer sees it in the very frame it describes rather than losing it to
-    /// a redraw with no history.
+    /// #249: a push that says it dropped events carries the exact count into
+    /// the note the frame shows, and one that dropped nothing gets none.
     #[test]
-    fn note_line_carries_the_dropped_count_into_the_frame() {
-        let ctx = plain_ctx();
+    fn a_dropped_count_becomes_the_frames_note() {
         let evt = json!({ "event": "task.changed.gap", "data": { "op": "gap", "dropped": 3 } });
-        let note = dropped_note(&evt).expect("a frame with a dropped count gets a note");
-        let line = note_line(&ctx, &note);
-        assert!(line.contains("3 event(s) dropped"), "{line}");
+        let note = dropped_note(&evt).expect("a dropped count gets a note");
+        assert!(note.contains("3 event(s) dropped"), "{note}");
         assert_eq!(
             dropped_note(&json!({ "event": "task.changed", "data": { "op": "add" } })),
-            None,
-            "an event that dropped nothing gets no note"
+            None
         );
     }
 
