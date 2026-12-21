@@ -679,11 +679,13 @@ pub struct RemainingPoint {
     pub remaining: u32,
 }
 
-/// Whether a lifecycle event leaves the task open or closed.
+/// What a lifecycle event leaves the task as. Done and cancelled both close
+/// it, and only the first is work that got finished (D318).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lifecycle {
     Open,
-    Closed,
+    Done,
+    Cancelled,
 }
 
 /// One task the burndown counts, as the caller already knows it.
@@ -798,8 +800,8 @@ pub fn burndown(
 
 /// [`burndown`], and the scope beside it: on each day, the tasks open that day
 /// plus those finished since the window opened (D318). So scope less open is
-/// the work done in the window, on every day of it, and a cancelled task
-/// leaves the scope the day it is cancelled.
+/// the work done in the window, on every day of it, and a cancelled or deleted
+/// task leaves the scope the day it is closed, also when it was reopened since.
 ///
 /// `done_on` is the day each done task was completed, by id, from the same
 /// `task.list` the members come from. The event log cannot answer it alone: an
@@ -827,11 +829,15 @@ pub fn burndown_with_scope(
                 continue;
             }
             // Closed that day. In scope when it was finished in the window
-            // and still is, or closed in it and reopened later.
+            // and still is, or when the close that held that day, before a
+            // later reopen, finished it in the window.
             let mine = mine.unwrap_or_default();
             let reopened = mine.iter().any(|(at, _)| day_of(at) > d);
             let counts = if reopened {
-                mine.iter().any(|(at, _)| (start..=d).contains(&day_of(at)))
+                mine.iter()
+                    .rev()
+                    .find(|(at, _)| day_of(at) <= d)
+                    .is_some_and(|(at, to)| *to == Lifecycle::Done && day_of(at) >= start)
             } else {
                 done_on
                     .get(m.id.as_str())
@@ -866,7 +872,8 @@ pub(crate) fn lifecycle_moves<'a>(
             continue;
         };
         let state = match op_of(ev) {
-            "done" | "cancel" => Lifecycle::Closed,
+            "done" => Lifecycle::Done,
+            "cancel" => Lifecycle::Cancelled,
             "reopen" => Lifecycle::Open,
             // `task.modify {status: "cancelled"}` is a cancellation wearing a
             // `modify`, and it is the only cancel the JSON API and MCP can
@@ -877,7 +884,8 @@ pub(crate) fn lifecycle_moves<'a>(
                 .and_then(|p| p.get("status"))
                 .and_then(Value::as_str)
             {
-                Some("done") | Some("cancelled") => Lifecycle::Closed,
+                Some("done") => Lifecycle::Done,
+                Some("cancelled") => Lifecycle::Cancelled,
                 Some("pending") | Some("active") | Some("backlog") => Lifecycle::Open,
                 _ => continue,
             },
@@ -905,7 +913,7 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
             .map(|(_, state)| *state)
     });
     match next {
-        Some(Lifecycle::Closed) => true,
+        Some(Lifecycle::Done | Lifecycle::Cancelled) => true,
         Some(Lifecycle::Open) => false,
         None => m.open_now,
     }
@@ -1639,6 +1647,40 @@ mod tests {
     /// The old reducer bucketed to a `Date` and then took a min over a HashMap,
     /// so a task closed and reopened on the same day resolved arbitrarily. The
     /// last event of the calendar day decides that day.
+    /// Scope is open work plus finished work, so a task somebody cancelled is
+    /// in neither, even when it was reopened since: the kind of close is what
+    /// the day is judged by, however the cancellation was written.
+    #[test]
+    fn scope_leaves_cancelled_work_out_even_after_a_reopen() {
+        let at = |d: u8| format!("2026-07-{d:02}T09:00:00Z");
+        let scope = |close: Value| {
+            let evs = vec![
+                close,
+                json!({ "op": "reopen", "entity_id": "a", "entity": "task", "ts": at(17),
+                        "payload": {} }),
+            ];
+            let members = [member("a", (2026, 7, 14), true)];
+            let (open, scope) = burndown_with_scope(
+                &result(evs),
+                &members,
+                &Default::default(),
+                5,
+                Date::constant(2026, 7, 18),
+            );
+            let open: Vec<u32> = open.iter().map(|p| p.remaining).collect();
+            assert_eq!(open, [1, 0, 0, 1, 1], "14 to 18 July, closed on the 15th");
+            scope
+        };
+        let close = |op: &str, payload: Value| {
+            json!({ "op": op, "entity_id": "a", "entity": "task", "ts": at(15),
+                    "payload": payload })
+        };
+        assert_eq!(scope(close("done", json!({}))), [1, 1, 1, 1, 1]);
+        assert_eq!(scope(close("cancel", json!({}))), [1, 0, 0, 1, 1]);
+        let modified = close("modify", json!({ "status": "cancelled" }));
+        assert_eq!(scope(modified), [1, 0, 0, 1, 1]);
+    }
+
     #[test]
     fn burndown_resolves_intra_day_events_by_the_last_event_of_the_day() {
         let by = series_by_date(

@@ -2219,20 +2219,19 @@ fn jumping_to_the_bottom_reaches_it_on_a_panel_with_section_headers() {
 
 /// The PROJECTS panel measures the summary beside a name in cells, not bytes.
 ///
-/// `projects_body` computes the room left for the name as
-/// `w - tail.len() - 2` while deciding two statements earlier whether the tail
-/// fits with `render::width(&tail)` — the same variable, two different rulers,
-/// seven lines apart. The tail is built around `·` (U+00B7: two bytes, one
-/// cell), so every separator over-counts by one and the name is truncated
-/// shorter than the space it had. It never overflows, which is why nothing
-/// caught it: the panel quietly drops the last characters of a name that fitted.
+/// The summary was built around `·` (U+00B7: two bytes, one cell), and the
+/// room left for the name was counted in bytes, so every separator over-counted
+/// by one and the name was cut shorter than the space it had. It never
+/// overflowed, which is why nothing caught it: the panel quietly dropped the
+/// last characters of a name that fitted. The separators are gone (D318); the
+/// `…` a cut name ends in is three bytes and one cell, and holds the rule.
 ///
 /// The assertion pins the RULE rather than asking whether a name fits — an
 /// off-by-one in a truncation is invisible to "does it appear", and this one is
 /// exactly one cell per separator.
 #[test]
 fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
-    let d = model::build(
+    let mut d = model::build(
         Sources {
             tasks: &json!({ "count": 0, "tasks": [] }),
             summary: &json!({ "groups": [{
@@ -2261,12 +2260,8 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
         "two rows would put a second run of Ns on screen and the count below \
          would stop meaning the truncation"
     );
-    let row = d.projects.rows.first().expect("one project");
-    assert!(
-        row.tracked_secs > 0 || row.est_secs > 0 || row.overdue > 0,
-        "the fixture must produce a tail containing `·`, or the byte and cell \
-         counts are equal and this test cannot fail"
-    );
+    // The last column is kept for this whether it is there or not.
+    d.projects.rows[0].overdue = 1;
 
     let mut a = App::new(d, vec![PanelId::Projects], 7, true);
     a.on_key(key(KeyCode::Char('2')));
@@ -2290,7 +2285,7 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
     // The tail as the panel builds it, rebuilt here from the model so the
     // expected room is derived rather than copied.
     let tail = format!(
-        "{} open · {}/{}",
+        "{} open  {}/{}  1 overdue",
         a.dash().projects.rows[0].open,
         tasqx_core::markdown::dur_compact(a.dash().projects.rows[0].tracked_secs),
         tasqx_core::markdown::dur_compact(a.dash().projects.rows[0].est_secs)
@@ -2313,9 +2308,9 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
     // The tell is a line that does not reach the right edge. The name is longer
     // than any room this size offers, so the row must be packed solid: star,
     // name cut to the last cell that fits, a space, then the summary flush
-    // against the border. Over-counting the summary by one cell per `·` leaves
-    // exactly that many cells empty at the end — a gap no reader would read as
-    // a bug, and the name one character shorter than it had room for.
+    // against the border. Over-counting leaves exactly that many cells empty at
+    // the end — a gap no reader would read as a bug, and the name shorter than
+    // it had room for.
     // The summary is the last thing on the row either way; what moves is how
     // much empty space follows it.
     assert!(
@@ -2325,13 +2320,9 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
     );
     let gap = inner.len() - inner.trim_end().len();
     assert_eq!(
-        gap,
-        1,
+        gap, 1,
         "PROJECTS leaves one cell before its rule (D318), not {gap}: the summary \
-         ({tail:?}) is {} cells but was measured as {} bytes, so the name was \
-         cut that much shorter than it had room for:\n[{inner}]",
-        render::width(&tail),
-        tail.len()
+         ({tail:?}) or the name was not measured in cells:\n[{inner}]"
     );
 }
 
@@ -3287,9 +3278,9 @@ fn pulse_keeps_its_figures_and_trend_at_every_width() {
         done_before: Some(5),
         done_days: vec![Some(0), Some(3)],
         open_days: vec![Some(4), Some(3)],
-        cycle_by_day: vec![None, Some(15.5)],
+        cycle_by_pair: vec![None, Some(15.5)],
+        cycle_earlier: true,
     };
-    d.activity.done = vec![1; 13];
     for w in 20..=60u16 {
         let lines = body_lines(
             PanelId::Pulse,
@@ -3782,7 +3773,7 @@ fn pulse_colours_the_trend_by_what_it_means() {
     ] {
         let mut d = harbor();
         // Work finished before the fortnight, or there is no trend to colour.
-        d.activity.done[20] = 9;
+        d.pulse.cycle_earlier = true;
         d.pulse.cycle_days = Some(10.0);
         d.pulse.cycle_days_recent = Some(recent);
         let buf = slate_at(d, 0, 200, 36, &caps());
@@ -3978,15 +3969,16 @@ fn chart_stores() -> Vec<(&'static str, Dashboard)> {
 fn every_chart_fills_the_rectangle_it_is_given_and_no_more() {
     for (store, d) in chart_stores() {
         for id in CHARTS {
-            for w in (18..=60u16).chain([72, 97, 118, 130, 200, 320]) {
+            for w in (1..=60u16).chain([72, 97, 118, 130, 200, 320]) {
                 for h in [1u16, 2, 3, 4, 5, 6, 7, 8, 9, 12, 30] {
                     for (caps, braille) in [(caps(), true), (caps(), false), (ascii_caps(), true)] {
                         let lines = strings(&chart_body(id, &d, (w, h), "slate", &caps, braille));
                         let at = format!("{store} {id:?} {w}x{h}:\n{}", lines.join("\n"));
                         assert!(lines.len() <= h as usize, "{at}");
-                        assert!(lines.iter().any(|l| !l.trim().is_empty()), "{at}");
+                        let blank = lines.iter().all(|l| l.trim().is_empty());
+                        assert!(w < 12 || !blank, "{at}");
                         for l in &lines {
-                            assert!(render::width(l) <= w as usize, "{at}");
+                            assert!(buffer_cells(l) <= w as usize, "{at}");
                             assert!(caps.unicode || l.is_ascii(), "{at}");
                         }
                     }
@@ -4037,7 +4029,12 @@ fn the_bars_and_the_values_stand_in_columns() {
         ));
         let col = |r: &str, needle: &str| r.find(needle).map(|i| render::width(&r[..i]));
         assert_eq!(col(&rows[0], " open"), col(&rows[1], " open"), "{rows:#?}");
-        assert_eq!(col(&rows[0], "█"), col(&rows[1], "█"), "{rows:#?}");
+        let bar = |r: &str| {
+            let at = r.find(|c| ('▁'..='▏').contains(&c));
+            at.map(|i| render::width(&r[..i]))
+        };
+        assert!(bar(&rows[0]).is_some(), "{rows:#?}");
+        assert_eq!(bar(&rows[0]), bar(&rows[1]), "{rows:#?}");
         // A count that changes on a refresh moves nothing but its own bar.
         let mut later = chart_store(&[], 60, 40, 7);
         later.projects.rows[0].open = 27;
@@ -4051,7 +4048,7 @@ fn the_bars_and_the_values_stand_in_columns() {
             true,
         ));
         assert_eq!(col(&rows[0], " open"), col(&after[0], " open"));
-        assert_eq!(col(&rows[1], "█"), col(&after[1], "█"));
+        assert_eq!(bar(&rows[1]), bar(&after[1]));
     }
 }
 
@@ -4073,7 +4070,7 @@ fn the_burndown_shows_scope_above_open_by_what_got_done() {
         true,
     ));
     let foot = lines.last().unwrap();
-    assert!(foot.contains("⠒⠒ open 4  ⠂⠂ scope 6 +2 · done 2"), "{foot}");
+    assert!(foot.contains("⠶⠶ open 4  ⠒⠒ scope 6 +2 · done 2"), "{foot}");
     assert!(
         lines[7].contains("└30 Jul ─") && lines[7].ends_with("─ today"),
         "{lines:#?}"
@@ -4105,11 +4102,25 @@ fn days_nobody_recorded_are_missing_and_never_zero() {
         pulse.contains("first weeks") && !pulse.contains('%'),
         "{pulse}"
     );
-    // One dot for today, and the rest of the calendar blank.
     let act = text(PanelId::Activity, 60);
-    let grid: String = act.lines().skip(1).take(7).collect();
-    assert_eq!(grid.matches('·').count(), 1, "{act}");
-    assert!(act.contains("0 done since 5 Aug"), "{act}");
+    assert!(act.starts_with("nothing done since 5 Aug"), "{act}");
+    // One day done, one before it with nothing: two marks, the rest blank.
+    let d = chart_store(&[0], 1, 1, 7);
+    let act = strings(&chart_body(
+        PanelId::Activity,
+        &d,
+        (60, 9),
+        "slate",
+        &caps(),
+        true,
+    ));
+    let grid = act[1..8].join("");
+    assert_eq!(
+        (grid.matches('·').count(), grid.matches('■').count()),
+        (1, 1),
+        "{act:#?}"
+    );
+    assert!(act[8].contains("1 done since 4 Aug"), "{act:#?}");
 
     // An empty store draws no chart at all.
     let none = chart_store(&[], 0, 0, 7);
@@ -4225,11 +4236,11 @@ fn effort_never_draws_tracked_time_as_an_estimate() {
         true,
     ));
     assert!(
-        rows[1].contains('█') && rows[1].ends_with(" 2h"),
+        rows[1].contains('▁') && rows[1].ends_with(" 2h"),
         "{rows:#?}"
     );
     assert!(
-        !rows[2].contains('█') && rows[2].ends_with("no est"),
+        !rows[2].contains('▁') && rows[2].ends_with("no est"),
         "{rows:#?}"
     );
 }
@@ -4279,7 +4290,7 @@ fn the_selected_projects_bar_keeps_its_colour() {
     let at = interior(placed.placement(PanelId::Projects).unwrap());
     let (x, y, bw) = (at.x, at.y, at.width);
     assert_eq!(buf[(x, y)].symbol(), "▸", "{}", all_text(&buf));
-    let bar = (x..120).find(|x| buf[(*x, y)].symbol() == "█").unwrap();
+    let bar = (x..120).find(|x| buf[(*x, y)].symbol() == "▁").unwrap();
     assert_eq!(buf[(bar, y)].fg, rgb(th.role("chart.open").fg.unwrap()));
     assert_eq!(buf[(bar, y)].bg, rgb(th.role("surface.canvas").bg.unwrap()));
     let band = rgb(th.role("surface.selected").bg.unwrap());
@@ -4308,4 +4319,234 @@ fn only_the_words_of_an_overdue_count_are_styled() {
         .filter(|t| !t.is_empty())
         .collect();
     assert_eq!(underlined, ["2 overdue"]);
+}
+
+/// The cells a line takes in the buffer, a grapheme cluster at a time as
+/// ratatui draws it, which is not what a whole-string measure answers.
+fn buffer_cells(s: &str) -> usize {
+    // One buffer for every line of every size, wider than the widest.
+    thread_local!(static ROW: std::cell::RefCell<Buffer> =
+        Buffer::empty(ratatui::layout::Rect::new(0, 0, 400, 1)).into());
+    let style = ratatui::style::Style::default();
+    ROW.with_borrow_mut(|b| usize::from(b.set_stringn(0, 0, s, 400, style).0))
+}
+
+/// Wide, combining and Arabic names: the columns after them stay put, the
+/// value is whole, and nothing leaves the rectangle.
+#[test]
+fn a_name_in_any_script_moves_no_column_and_cuts_no_value() {
+    let names = [
+        "السَّلاَميﻻ",
+        "áudit-横",
+        "漢字プロジェクト計画",
+        "e\u{301}e\u{301}e\u{301}",
+        "plain",
+    ];
+    let mut d = chart_store(&[], 10, 3, 7);
+    d.effort.by_project = names
+        .iter()
+        .map(|n| (Some(n.to_string()), 7200, 3600))
+        .collect();
+    let rows = |id, d: &Dashboard, w| strings(&chart_body(id, d, (w, 12), "slate", &caps(), true));
+    for w in 1..=80u16 {
+        let effort = rows(PanelId::Effort, &d, w);
+        for l in &effort {
+            assert!(buffer_cells(l) <= w as usize, "{w}: {effort:#?}");
+        }
+        if w >= 12 {
+            for l in &effort[1..] {
+                assert!(
+                    l.ends_with("2h") && buffer_cells(l) == w as usize,
+                    "{w}: {effort:#?}"
+                );
+            }
+        }
+    }
+    for name in names {
+        let mut d = harbor_in(name);
+        d.projects.rows.retain(|r| r.name() == Some(name));
+        assert_eq!(d.projects.rows.len(), 1, "{name}");
+        for w in 1..=80u16 {
+            let r = rows(PanelId::Projects, &d, w);
+            assert!(
+                r.iter().all(|l| buffer_cells(l) <= w as usize),
+                "{w}: {r:#?}"
+            );
+            assert!(w < 24 || r[0].contains(" open"), "{w}: {r:#?}");
+        }
+    }
+}
+
+/// A tile's bars are the days its number counts: they add up to it, on a
+/// completion from the edge of the week too.
+#[test]
+fn a_tiles_bars_add_up_to_its_number() {
+    // Seven days ago at this hour is inside 168 hours and outside the seven
+    // days on the calendar.
+    for ages in [vec![7], vec![0, 6, 7, 13, 14], vec![0, 0, 3]] {
+        for days in [7, 14, 30] {
+            let d = chart_store(&ages, 3, 60, days);
+            let bars: u32 = d.pulse.done_days.iter().rev().take(7).flatten().sum();
+            assert_eq!(d.pulse.done[0], bars as usize, "{ages:?} over {days}");
+            let json = d.status.done_week;
+            let rolling = ages.iter().filter(|a| **a <= 7).count();
+            assert_eq!(json, rolling, "the JSON's own week is untouched");
+        }
+    }
+}
+
+/// The history the cycle time is compared with is every finished task, not
+/// the year the heatmap keeps, and a fortnight with nothing finished has no
+/// median.
+#[test]
+fn the_cycle_tile_compares_with_every_finished_task() {
+    let pulse = |ages: &[i64]| {
+        let d = chart_store(ages, 1, 500, 7);
+        strings(&chart_body(
+            PanelId::Pulse,
+            &d,
+            (110, 7),
+            "slate",
+            &caps(),
+            true,
+        ))
+        .join("\n")
+    };
+    let old = pulse(&[0, 400]);
+    assert!(
+        old.contains("was 1.0d") && !old.contains("first weeks"),
+        "{old}"
+    );
+    let none = pulse(&[20, 30]);
+    assert!(none.contains("- none in 14d"), "{none}");
+    let first = pulse(&[0, 3]);
+    assert!(first.contains("1.0d first weeks"), "{first}");
+}
+
+/// A store's first day: whatever the width, the words beside the point agree
+/// with it, and where there is room they say its number.
+#[test]
+fn the_first_days_note_never_contradicts_the_point() {
+    let d = chart_store(&[], 4, 0, 7);
+    let mut labelled = 0;
+    for w in 20..=130u16 {
+        for braille in [true, false] {
+            let t = strings(&chart_body(
+                PanelId::Burndown,
+                &d,
+                (w, 7),
+                "slate",
+                &caps(),
+                braille,
+            ));
+            let plot = t[..5].join("\n");
+            assert!(!plot.contains("no tasks yet"), "{w}:\n{plot}");
+            labelled += usize::from(plot.contains("4 open"));
+        }
+    }
+    assert!(labelled > 150, "labelled at {labelled} of 222");
+}
+
+/// Something becoming overdue adds a word at the end of its row and moves
+/// nothing, and no separator stands without the fact it separates.
+#[test]
+fn an_overdue_task_moves_no_bar_and_no_count() {
+    let mut d = chart_store(&[], 60, 40, 7);
+    d.projects.rows[0].open = 26;
+    let rows = |d: &Dashboard, w| {
+        strings(&chart_body(
+            PanelId::Projects,
+            d,
+            (w, 9),
+            "slate",
+            &caps(),
+            true,
+        ))
+    };
+    for w in 24..=130u16 {
+        let before = rows(&d, w);
+        let mut late = d.clone();
+        late.projects.rows[0].overdue = 1;
+        let after = rows(&late, w);
+        for (a, b) in before.iter().zip(&after) {
+            let upto = |r: &str| {
+                let at = r.find(" open").unwrap();
+                r[..at].to_string()
+            };
+            assert_eq!(upto(a), upto(b), "{w}");
+            assert!(!a.contains('·') && !b.contains('·'), "{w}: {a}\n{b}");
+        }
+        assert!(w < 40 || after[0].contains("1 overdue"), "{w}: {after:#?}");
+    }
+}
+
+/// A chart with nothing or next to nothing to draw leaves its rows to the
+/// list.
+#[test]
+fn an_empty_or_short_history_asks_for_the_rows_it_uses() {
+    let ask = |d: &Dashboard| {
+        [PanelId::Burndown, PanelId::Activity].map(|id| model::demand(d, id, false))
+    };
+    let list = |d: Dashboard| {
+        let a = App::new(d, all_panels(), 7, true);
+        let s = a.screen(120, 36).unwrap();
+        s.placement(PanelId::Tasks).unwrap().h - 1
+    };
+    assert_eq!(ask(&chart_store(&[], 0, 0, 7)), [2, 2], "no tasks");
+    assert_eq!(ask(&chart_store(&[], 2, 0, 7)), [5, 2], "the first day");
+    assert_eq!(ask(&chart_store(&[0, 1], 2, 1, 7)), [5, 3], "the second");
+    let busy = || chart_store(&(0..90).collect::<Vec<_>>(), 60, 40, 7);
+    assert_eq!(ask(&busy()), [12, 9]);
+    let empty = list(chart_store(&[], 0, 0, 7));
+    assert!(empty >= 24, "an empty store's list has {empty}");
+    let full = list(busy());
+    assert!(full >= 16, "a full store's list has {full}");
+}
+
+/// Growth reads against zero: a backlog that went from 40 to 44 is a full
+/// block, not a climb from nothing.
+#[test]
+fn the_open_tiles_days_stand_on_zero() {
+    let mut d = chart_store(&[], 44, 60, 7);
+    d.pulse.open_days = [40, 41, 42, 43, 44, 44, 44].map(Some).to_vec();
+    let rows = strings(&chart_body(
+        PanelId::Pulse,
+        &d,
+        (60, 7),
+        "slate",
+        &caps(),
+        true,
+    ));
+    let open = rows[2].split('│').nth(1).unwrap().trim().to_string();
+    assert!(
+        open.chars().all(|c| matches!(c, '▇' | '█')),
+        "{open:?} of {rows:#?}"
+    );
+}
+
+/// Two bars under one another are two bars: a line of the ground runs between
+/// every full cell and the row below, on every kind of terminal, and the end
+/// is still an eighth of a cell.
+#[test]
+fn each_row_of_a_bar_chart_reads_as_its_own_bar() {
+    let mut d = chart_store(&[], 9, 3, 7);
+    d.effort.by_project = vec![(None, 7200, 0), (Some("work".into()), 3600, 0)];
+    for id in [PanelId::Projects, PanelId::Effort] {
+        for theme in ["slate", "nord", "mono"] {
+            let rows = chart_body(id, &d, (60, 9), theme, &caps(), true);
+            let bars: Vec<&ratatui::text::Span> = rows
+                .iter()
+                .flat_map(|l| &l.spans)
+                .filter(|s| s.content.contains(['▁', '█']))
+                .collect();
+            assert_eq!(bars.len(), 2, "{id:?} in {theme}: {rows:#?}");
+            for b in bars {
+                assert!(!b.content.contains('█'), "a cell filled to its foot: {b:?}");
+                assert!(b
+                    .style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::REVERSED));
+            }
+        }
+    }
 }

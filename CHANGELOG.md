@@ -16,7 +16,8 @@ where the binaries, checksums and installers are.
 
 - **The dashboard's charts are redrawn** (D318). The burndown is a line over a
   round axis with dates, and shows scope beside open work. PULSE is three
-  figures, each with its days as a small chart. PROJECTS and EFFORT compare
+  figures, each with its days as a small chart. PULSE counts done and cycle time
+  over UTC days; the header and the JSON keep the last 168 hours. PROJECTS and EFFORT compare
   projects with a bar each. EFFORT's bar and value are now the estimate left;
   they were the larger of that and the time tracked. The charts keep readable
   rows on a wide window, which the task list gives up when it is long.

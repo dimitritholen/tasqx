@@ -122,7 +122,8 @@ The dashboard's charts have roles too. `chart.open` (open tasks), `chart.scope`
 of time) follow `project`, `tag`, `timer.active` and `tag` until a theme names
 them. `heat.1` to `heat.4` are the activity steps, a quiet day to a busy one:
 keep each clearly brighter than the last (or darker, on a light background),
-because steps too close together are drawn as `░▒▓█` instead.
+and clear of the `surface.canvas` background, because steps too close together or
+lost in it are drawn as `░▒▓█` instead.
 
 > **Note** Capability is detected, not assumed. Windows Terminal gets the full
 > palette from PowerShell, `cmd.exe` and the Anaconda prompt without any setup.

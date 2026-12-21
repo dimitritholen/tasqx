@@ -11,6 +11,8 @@ pub enum Ink {
     Blank,
     Open,
     Scope,
+    /// Words written on the plot, not a mark of it.
+    Note,
 }
 
 /// What a plot is drawn from: braille dots, half blocks where the terminal
@@ -35,7 +37,7 @@ impl Dots {
     /// so they are told apart where there is no colour.
     pub fn keys(self) -> (&'static str, &'static str) {
         match self {
-            Dots::Braille => ("⠒⠒", "⠂⠂"),
+            Dots::Braille => ("⠶⠶", "⠒⠒"),
             Dots::Half => ("█", "▀"),
             Dots::Ascii => ("#", "-"),
         }
@@ -51,8 +53,9 @@ impl Dots {
 pub fn axis(max: u32, rows: usize) -> (u64, Vec<u64>) {
     let max = u64::from(max.max(1));
     let most = match rows {
-        0..=2 => 1,
-        3..=8 => 2,
+        // Two steps on four rows would stand unevenly.
+        0..=4 => 1,
+        5..=8 => 2,
         _ => 4,
     };
     let mut decade = 1u64;
@@ -117,10 +120,14 @@ fn sample(values: &[Option<u32>], x: usize, width: usize) -> Option<f64> {
 
 /// Plot open work and its scope on `rows` by `cols` characters, top row first.
 ///
-/// In braille each cell holds 2 by 4 dots: open is a solid line, scope a
-/// dotted one. Without braille the open work is a solid area and the scope
-/// the edge above it. Where the two meet, open wins the cell: it is the
-/// number the panel is about, and the scope is never under it.
+/// In braille each cell holds 2 by 4 dots. Both series are unbroken lines:
+/// open two dots thick, scope one, so weight tells them apart where there is
+/// no colour. Scope is never less than open, so its line is drawn on top of
+/// open's and never inside it: where the two are equal, or closer than a dot,
+/// they touch and make a line three dots thick. A cell has one colour, so
+/// cells they share take turns: painted in one series' colour, the other's
+/// line changed colour halfway. Without braille the open work is a solid area and the scope
+/// the edge above it, and a cell they share has a mark of its own.
 pub fn plot(
     open: &[Option<u32>],
     scope: &[Option<u32>],
@@ -134,20 +141,38 @@ pub fn plot(
         return grid;
     }
     if dots == Dots::Braille {
-        for (series, ink, dotted) in [(scope, Ink::Scope, true), (open, Ink::Open, false)] {
-            for (y, row) in braille(series, top, rows, cols, dotted).iter().enumerate() {
-                for (x, &bits) in row.iter().enumerate() {
-                    if let Some(c) = char::from_u32(0x2800 + u32::from(bits)).filter(|_| bits > 0) {
-                        grid[y][x] = (c, ink);
-                    }
+        let (w, h) = (cols * 2, rows * 4);
+        let dot = |v: f64| ((1.0 - height(v, top)) * (h - 1) as f64).round() as usize;
+        // Room above open for scope's dot and below it for its second.
+        let ys: Vec<Option<usize>> = (0..w)
+            .map(|x| Some(dot(sample(open, x, w)?).clamp(1, h - 2)))
+            .collect();
+        let above: Vec<Option<usize>> = (0..w)
+            .map(|x| {
+                let y = dot(sample(scope, x, w)?);
+                Some(ys[x].map_or(y, |o| y.min(o - 1)))
+            })
+            .collect();
+        let thin = braille(&above, rows, cols, 1);
+        let thick = braille(&ys, rows, cols, 2);
+        for (y, row) in grid.iter_mut().enumerate() {
+            for (x, cell) in row.iter_mut().enumerate() {
+                let bits = thin[y][x] | thick[y][x];
+                let ink = match (thin[y][x] > 0, thick[y][x] > 0) {
+                    (true, true) if x % 2 == 0 => Ink::Scope,
+                    (_, true) => Ink::Open,
+                    _ => Ink::Scope,
+                };
+                if let Some(c) = char::from_u32(0x2800 + u32::from(bits)).filter(|_| bits > 0) {
+                    *cell = (c, ink);
                 }
             }
         }
         return grid;
     }
-    let (full, half, over, under) = match dots {
-        Dots::Ascii => ('#', ':', '-', '_'),
-        _ => ('█', '▄', '▀', '▄'),
+    let (full, half, over, under, both) = match dots {
+        Dots::Ascii => ('#', ':', '-', '_', '='),
+        _ => ('█', '▄', '▀', '▄', '▓'),
     };
     // Heights in half cells. One finished task on a tall axis still shows.
     let halves = |series: &[Option<u32>], x: usize| -> Option<usize> {
@@ -161,10 +186,6 @@ pub fn plot(
                 cell[x] = (c, ink);
             }
         };
-        if let Some(h) = halves(scope, x).filter(|h| *h > 0) {
-            let c = if h % 2 == 0 { over } else { under };
-            put((h - 1) / 2, c, Ink::Scope);
-        }
         let h = halves(open, x).unwrap_or(0);
         for r in 0..h / 2 {
             put(r, full, Ink::Open);
@@ -172,36 +193,37 @@ pub fn plot(
         if h % 2 == 1 {
             put(h / 2, half, Ink::Open);
         }
+        if let Some(s) = halves(scope, x).filter(|s| *s > 0) {
+            let row = (s - 1) / 2;
+            let c = match s % 2 {
+                _ if row < h.div_ceil(2) => both,
+                0 => over,
+                _ => under,
+            };
+            put(row, c, Ink::Scope);
+        }
     }
     grid
 }
 
-/// One series as braille dot masks, a byte per cell.
-fn braille(
-    series: &[Option<u32>],
-    top: u64,
-    rows: usize,
-    cols: usize,
-    dotted: bool,
-) -> Vec<Vec<u8>> {
+/// A line through the dot rows `ys`, one per column of dots, as braille masks,
+/// a byte per cell. `thick` dots deep, downwards, and bridged from each column
+/// to the next, so a steep day is a vertical stroke and never a gap.
+fn braille(ys: &[Option<usize>], rows: usize, cols: usize, thick: usize) -> Vec<Vec<u8>> {
     const BIT: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
     let (w, h) = (cols * 2, rows * 4);
     let mut cells = vec![vec![0u8; cols]; rows];
-    let ys: Vec<Option<usize>> = (0..w)
-        .map(|x| {
-            let up = height(sample(series, x, w)?, top);
-            Some(((1.0 - up) * (h - 1) as f64).round() as usize)
-        })
-        .collect();
-    let mut set = |x: usize, y: usize| cells[y / 4][x / 2] |= BIT[y % 4][x % 2];
+    let mut set = |x: usize, y: usize| {
+        for y in (y..y + thick).filter(|y| *y < h) {
+            cells[y / 4][x / 2] |= BIT[y % 4][x % 2];
+        }
+    };
     let mut prev: Option<usize> = None;
     for (x, y) in ys.iter().enumerate() {
         if let Some(y) = *y {
             let from = prev.unwrap_or(y);
             for d in from.min(y)..=from.max(y) {
-                if !dotted || (x % 2 == 0 && (d == y || d % 2 == 0)) {
-                    set(x, d);
-                }
+                set(x, d);
             }
         }
         prev = *y;
@@ -215,33 +237,39 @@ fn braille(
     cells
 }
 
-/// A bar of `value` against `max` in `cells` cells, to an eighth of a cell,
-/// and the cells left over. Anything above zero shows at least an eighth:
-/// the number beside it carries the size, the bar must not say "none".
-pub fn bar(value: f64, max: f64, cells: usize, unicode: bool) -> (String, usize) {
+/// A bar of `value` against `max` in `cells` cells, to an eighth of a cell:
+/// its whole cells, its end, and the cells left over. Anything above zero
+/// shows at least an eighth: the number beside it carries the size, the bar
+/// must not say "none".
+///
+/// The whole cells are lower eighths to be drawn REVERSED: a cell of the bar's
+/// colour with a line of the ground along its foot. That line is what keeps a
+/// bar apart from the one under it. No block character has it, and a colour
+/// per row would not survive `NO_COLOR`. The end is a plain left block.
+pub fn bar(value: f64, max: f64, cells: usize, unicode: bool) -> (String, &'static str, usize) {
     if value <= 0.0 || max <= 0.0 || cells == 0 {
-        return (String::new(), cells);
+        return (String::new(), "", cells);
     }
     let part = (value / max).min(1.0) * cells as f64;
     if !unicode {
         let n = (part.round() as usize).clamp(1, cells);
-        return ("#".repeat(n), cells - n);
+        return ("#".repeat(n), "", cells - n);
     }
     const EIGHTHS: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
     let eighths = ((part * 8.0).round() as usize).max(1);
     let (whole, rest) = (eighths / 8, eighths % 8);
     let used = whole + usize::from(rest > 0);
-    let text = format!("{}{}", "█".repeat(whole), EIGHTHS[rest]);
-    (text, cells - used)
+    ("▁".repeat(whole), EIGHTHS[rest], cells - used)
 }
 
 /// A one-row sparkline over exactly `cells` cells, newest value on the right.
 ///
-/// `floor` is the value the lowest mark stands for. Zero keeps the lowest
+/// The marks stand on zero, always: a backlog that went from 40 to 44 is a
+/// row of nearly full blocks, not a climb from nothing. Zero keeps the lowest
 /// mark to itself, so a day with one task never looks like a day with none.
 /// A missing day is a blank. Days are drawn two or three cells wide when there
 /// is room, and the oldest are left off when there is not.
-pub fn spark(values: &[Option<f64>], floor: f64, cells: usize, unicode: bool) -> String {
+pub fn spark(values: &[Option<f64>], cells: usize, unicode: bool) -> String {
     const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     const ASCII: [char; 8] = ['_', '.', ':', '-', '=', '+', '*', '#'];
     let marks = if unicode { BLOCKS } else { ASCII };
@@ -256,12 +284,7 @@ pub fn spark(values: &[Option<f64>], floor: f64, cells: usize, unicode: bool) ->
         let mark = match v {
             None => ' ',
             Some(v) if *v <= 0.0 => marks[0],
-            // Flat, and not on zero: nothing to compare, so the middle.
-            Some(_) if top <= floor => marks[3],
-            Some(v) => {
-                let up = ((v - floor) / (top - floor)).clamp(0.0, 1.0);
-                marks[1 + (up * 6.0).round() as usize]
-            }
+            Some(v) => marks[1 + (v / top * 6.0).round() as usize],
         };
         out.extend(std::iter::repeat_n(mark, wide));
     }
@@ -297,6 +320,7 @@ mod tests {
         assert_eq!(axis(86, 5), (100, vec![0, 50, 100]));
         assert_eq!(axis(86, 10), (100, vec![0, 25, 50, 75, 100]));
         assert_eq!(axis(128, 5), (200, vec![0, 100, 200]));
+        assert_eq!(axis(86, 4), (100, vec![0, 100]));
         assert_eq!(axis(128, 10), (150, vec![0, 50, 100, 150]));
         assert_eq!(axis(3, 5), (4, vec![0, 2, 4]));
         assert_eq!(axis(0, 5), (1, vec![0, 1]), "an empty axis still has one");
@@ -345,29 +369,82 @@ mod tests {
             for row in &g {
                 assert!(row[..14].iter().all(|c| c.1 == Ink::Blank), "{dots:?}");
             }
-            assert!(g[0][16].1 == Ink::Open, "{dots:?}: {:?}", text(&g));
+            assert_ne!(g[0][16].1, Ink::Blank, "{dots:?}: {:?}", text(&g));
         }
         let one = [None, None, Some(4)];
         let g = plot(&one, &one, 4, 4, 20, Dots::Braille);
-        assert_eq!(g[0][19], ('⠉', Ink::Open), "one day is a mark, not a speck");
+        assert_eq!(g[0][19], ('⠿', Ink::Open), "one day is a mark, not a speck");
     }
 
-    /// The solid line and the dotted one differ without a colour, and open
-    /// wins a cell both pass through.
+    /// The thick line and the thin one differ without a colour, and a cell
+    /// both pass through shows both.
     #[test]
-    fn the_two_series_differ_without_colour_and_open_wins_a_shared_cell() {
+    fn the_two_series_differ_without_colour_and_share_a_cell_openly() {
         let (open, scope) = ([Some(0), Some(0)], [Some(8), Some(8)]);
         let g = plot(&open, &scope, 8, 2, 4, Dots::Braille);
-        assert_eq!(text(&g), ["⠁⠁⠁⠁", "⣀⣀⣀⣀"]);
+        assert_eq!(text(&g), ["⠉⠉⠉⠉", "⣤⣤⣤⣤"]);
         assert_eq!((g[0][0].1, g[1][0].1), (Ink::Scope, Ink::Open));
         let g = plot(&scope, &scope, 8, 2, 4, Dots::Braille);
-        assert!(g[0].iter().all(|c| c.1 == Ink::Open));
+        assert_eq!(text(&g), ["⠿⠿⠿⠿", "    "], "three dots thick: equal");
+        let inks: Vec<Ink> = g[0].iter().map(|c| c.1).collect();
+        assert_eq!(inks, [Ink::Scope, Ink::Open, Ink::Scope, Ink::Open]);
 
         let (open, scope) = ([Some(3), Some(3)], [Some(8), Some(8)]);
         let g = plot(&open, &scope, 8, 4, 3, Dots::Half);
         assert_eq!(text(&g), ["▀▀▀", "   ", "▄▄▄", "███"]);
         let g = plot(&open, &scope, 8, 4, 3, Dots::Ascii);
         assert_eq!(text(&g), ["---", "   ", ":::", "###"]);
+        let g = plot(&scope, &scope, 8, 2, 3, Dots::Half);
+        assert_eq!(text(&g), ["▓▓▓", "███"]);
+        let g = plot(&scope, &scope, 8, 2, 3, Dots::Ascii);
+        assert_eq!(text(&g), ["===", "###"]);
+    }
+
+    /// Both series are lines: every column of dots has a mark, and each mark
+    /// touches the one before it, whatever the slope.
+    #[test]
+    fn both_lines_are_unbroken() {
+        let wave: Vec<Option<u32>> = [0, 90, 10, 60, 60, 0, 100].map(Some).to_vec();
+        let none = vec![None; 7];
+        for (open, scope, ink) in [(&none, &wave, Ink::Scope), (&wave, &none, Ink::Open)] {
+            for cols in [7, 20, 41] {
+                let g = plot(open, scope, 100, 8, cols, Dots::Braille);
+                // The rows of dots `ink` has in each column of dots.
+                let at = |x: usize| -> Vec<usize> {
+                    const BIT: [[u32; 2]; 4] = [[1, 8], [2, 16], [4, 32], [64, 128]];
+                    (0..32)
+                        .filter(|y| {
+                            let (c, i) = g[y / 4][x / 2];
+                            i == ink && (c as u32 - 0x2800) & BIT[y % 4][x % 2] > 0
+                        })
+                        .collect()
+                };
+                for x in 1..cols * 2 {
+                    let (was, is) = (at(x - 1), at(x));
+                    let touch = was.iter().any(|a| is.iter().any(|b| a.abs_diff(*b) <= 1));
+                    assert!(touch, "{ink:?} breaks at {x}: {:#?}", text(&g));
+                }
+            }
+        }
+    }
+
+    /// One task between the two lines is less than a dot on this axis, and
+    /// still shows: in the shape, so with no colour too.
+    #[test]
+    fn scope_leaves_a_trace_where_it_runs_along_open() {
+        for dots in [Dots::Braille, Dots::Half, Dots::Ascii] {
+            let alone = plot(&[Some(65); 9], &[None; 9], 100, 5, 30, dots);
+            for scope in [65, 66] {
+                let both = plot(&[Some(65); 9], &[Some(scope); 9], 100, 5, 30, dots);
+                for x in 0..30 {
+                    assert!(
+                        (0..5).any(|y| alone[y][x].0 != both[y][x].0),
+                        "{dots:?} {scope} at {x}: {:#?}",
+                        text(&both)
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -385,27 +462,28 @@ mod tests {
 
     #[test]
     fn a_bar_is_exact_to_an_eighth_and_never_hides_a_value() {
-        assert_eq!(bar(8.0, 8.0, 4, true), ("████".into(), 0));
-        assert_eq!(bar(1.0, 8.0, 4, true), ("▌".into(), 3));
-        assert_eq!(bar(1.0, 1e9, 4, true), ("▏".into(), 3));
-        assert_eq!(bar(0.0, 8.0, 4, true), (String::new(), 4));
-        assert_eq!(bar(1.0, 1e9, 4, false), ("#".into(), 3));
+        assert_eq!(bar(8.0, 8.0, 4, true), ("▁▁▁▁".into(), "", 0));
+        assert_eq!(bar(5.0, 8.0, 4, true), ("▁▁".into(), "▌", 1));
+        assert_eq!(bar(1.0, 1e9, 4, true), (String::new(), "▏", 3));
+        assert_eq!(bar(0.0, 8.0, 4, true), (String::new(), "", 4));
+        assert_eq!(bar(1.0, 1e9, 4, false), ("#".into(), "", 3));
         for v in 0..=100 {
-            let (t, left) = bar(f64::from(v), 100.0, 7, true);
-            assert_eq!(t.chars().count() + left, 7, "{v}");
+            let (whole, end, left) = bar(f64::from(v), 100.0, 7, true);
+            let used = whole.chars().count() + end.chars().count();
+            assert_eq!(used + left, 7, "{v}");
         }
     }
 
     #[test]
     fn a_spark_keeps_zero_missing_and_some_apart() {
         let v = [None, Some(0.0), Some(1.0), Some(100.0)];
-        assert_eq!(spark(&v, 0.0, 4, true), " ▁▂█");
-        assert_eq!(spark(&v, 0.0, 4, false), " _.#");
-        assert_eq!(spark(&v, 0.0, 9, true), "  ▁▁▂▂██ ", "two cells a day");
-        assert_eq!(spark(&v, 0.0, 2, true), "▂█", "the oldest days go first");
+        assert_eq!(spark(&v, 4, true), " ▁▂█");
+        assert_eq!(spark(&v, 4, false), " _.#");
+        assert_eq!(spark(&v, 9, true), "  ▁▁▂▂██ ", "two cells a day");
+        assert_eq!(spark(&v, 2, true), "▂█", "the oldest days go first");
         let flat = [Some(5.0), Some(5.0)];
-        assert_eq!(spark(&flat, 5.0, 2, true), "▄▄");
-        assert_eq!(spark(&[], 0.0, 3, true), "   ");
+        assert_eq!(spark(&flat, 2, true), "██", "level, and not on zero");
+        assert_eq!(spark(&[], 3, true), "   ");
     }
 
     #[test]

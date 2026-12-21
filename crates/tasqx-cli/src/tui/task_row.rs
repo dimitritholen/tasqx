@@ -392,7 +392,7 @@ fn grapheme_cells(g: &str) -> usize {
 }
 
 /// `s`'s cells, as the buffer draws it.
-fn cells(s: &str) -> usize {
+pub(crate) fn cells(s: &str) -> usize {
     s.graphemes(true).map(grapheme_cells).sum()
 }
 
@@ -412,7 +412,7 @@ fn head(s: &str, w: usize) -> (&str, usize) {
 
 /// `s` in at most `w` cells, an ellipsis standing for what was cut: `…`, or
 /// `...` in ASCII, itself cut below its own width.
-fn cut(s: &str, w: usize, unicode: bool) -> String {
+pub(crate) fn cut(s: &str, w: usize, unicode: bool) -> String {
     let (whole, _) = head(s, w);
     if whole.len() == s.len() {
         return s.to_string();
@@ -423,7 +423,7 @@ fn cut(s: &str, w: usize, unicode: bool) -> String {
 }
 
 /// `s` cut to `w` cells and padded out to exactly `w`.
-fn fill(s: &str, w: usize, unicode: bool) -> String {
+pub(crate) fn fill(s: &str, w: usize, unicode: bool) -> String {
     let mut out = cut(s, w, unicode);
     out.push_str(&" ".repeat(w.saturating_sub(cells(&out))));
     out

@@ -18262,24 +18262,46 @@ limit that exists to bound what the daemon holds.
 **Decision.** The owner picked the styles from a gallery of nine on 2026-12-21,
 for the terminal dashboard only.
 
-- *Burndown.* A braille line for open work and a dotted one for its scope,
+- *Burndown.* A braille line for open work and one for its scope,
   over a y axis from zero with round labels (steps of 1, 2, 2.5 or 5 times a
   power of ten) and a time axis from the window's first day to today. Scope on
   a day is the work open that day plus everything finished since the window
-  began, so the gap between the lines is what got done. The figures under the
+  began, so the gap between the lines is what got done. Cancelled and deleted
+  work is in neither, also on the days before a later reopen: the replay keeps
+  how a task was closed. Both lines are unbroken. Open is two dots thick and
+  scope one, so weight tells them apart without colour, and scope is drawn on
+  top of open's line, never inside it: where they are equal or closer than a
+  dot they make a line three dots thick. A cell has one colour, so cells they
+  share take turns. Scope was dotted at first; at panel size that fell apart
+  into specks, and a shared cell dropped it. The figures under the
   plot are the key too: each stands beside the mark its line is drawn with. The
   ideal line leaves the panel; `tasqx chart burndown` keeps it. Without braille
-  the open work is a solid half-block area, in ASCII one of `#`. No terminal
+  the open work is a solid half-block area, in ASCII one of `#`, and a cell the
+  scope's edge shares with it is `▓` or `=`. No terminal
   says which glyphs its font has, so `theme::draws_braille` names the two known
   to lack them: the Linux console, and a Windows console with no `TERM`,
   `WT_SESSION` or `TERM_PROGRAM`.
 - *Pulse.* Three tiles: done in 7 days, open, and median cycle time over 14.
-  Each has the figure, how it moved, and one row of eighth blocks over the
-  window `w` picks. Under them, the facts that are no series: the oldest task,
+  Each has the figure, how it moved, and one row of eighth blocks, always from
+  zero, so a backlog that grew a little is a nearly level block and the delta
+  beside it tells the change. A tile's bars count what its number counts: the
+  seven UTC days, today among them, for done, and the fourteen in pairs for
+  the cycle time; a tile too narrow for all of them draws none. OPEN covers the
+  window `w` picks. The `done_week` of the JSON and of the header stays the
+  last 168 hours. The cycle time is compared with every finished task, and a
+  fortnight with nothing finished has no median: the older one is named after
+  the dash. Under them, the facts that are no series: the oldest task,
   the backlog's change, done in 14 and 30 days. Too low or narrow for tiles,
   each metric is one line.
 - *Projects and effort.* A name column, a bar to an eighth of a cell, a
-  right-aligned value. The columns are measured over every row, on screen or
+  right-aligned value. A line of the ground runs under every whole cell of a
+  bar, so bars in adjacent rows do not merge into one shape: the cell is a
+  lower eighth (`▁`) drawn reversed, which works in every theme and without
+  colour. Its end cell is a plain left block and reaches an eighth lower,
+  because no character has both edges. PROJECTS keeps the overdue count last,
+  in a column that is there whether anything is overdue or not, with no
+  separators to strand. EFFORT ranks by the estimate it shows. Names are
+  measured and cut as the buffer draws them (D312). The columns are measured over every row, on screen or
   not, so neither scrolling nor a new count shifts them. EFFORT's bar and value
   are the estimate left and nothing else. They were the larger of that and the
   time tracked, so a row did not say which it was; a project with no estimate
@@ -18291,7 +18313,8 @@ for the terminal dashboard only.
   not flatten the rest. `dashboard.panels` gets it by default; a list set by
   hand is left alone.
 - *Missing is not zero.* A day before the store's first task is blank on every
-  chart, and the burndown says why. PULSE compares with last week, or with the
+  chart, and the burndown says since when. On the first day its one point carries
+  its numbers. PULSE compares with last week, or with the
   history before the fortnight, only where there is one.
 - *Colour.* `chart.open`, `chart.scope`, `chart.done` and `chart.time` follow
   `project`, `tag`, `timer.active` and `tag` until a theme file names them, so
@@ -18301,11 +18324,15 @@ for the terminal dashboard only.
   held to the 3:1 of a line (D317). An empty day is a dot in `muted`: a fifth
   square quiet enough to mean nothing would have had to fall under 3:1. Where
   the terminal shows two steps less than 1.2 apart (16 colours, `NO_COLOR`,
-  `mono`, slate at 256) the squares become `░▒▓█`, or `:+*#` in ASCII.
+  `mono`, slate at 256), or one step under 3:1 on the canvas the theme paints (a
+  file may change that and nothing else), the squares become `░▒▓█`, or `:+*#` in ASCII.
 - *Rows.* ACTIVITY stands beside PROJECTS on a wide window, two fifths of the
-  width. The metrics then get seven rows, ACTIVITY nine, and the metrics twelve
-  on a tall frame, in that order and only out of what is left once the list has
-  45% of the rows. After that D313's order holds. The task list keeps its rows'
+  width. The metrics then get six rows, ACTIVITY eight with its key beside the
+  days, and the metrics twelve on a tall frame, in that order and only out of
+  what is left once the list has half of the rows. A chart asks for what it can
+  use: a sentence where there is no history, three rows of plot for up to three
+  days, one row of days for a heatmap under three weeks. With 60 open tasks at
+  120x36 the list has 16 rows; it had 24 under D313. After that D313's order holds. The task list keeps its rows'
   look and its full width, but a long one is shorter than it was.
 
 **Why.** Under D313 the list grew first, so on a store with 60 open tasks every

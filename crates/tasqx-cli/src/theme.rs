@@ -263,6 +263,9 @@ const CUBE: [i32; 6] = [0, 95, 135, 175, 215, 255];
 /// WCAG 2's floor for text, the one every painted pair is held to (D301).
 const TEXT_FLOOR: f64 = 4.5;
 
+/// The contrast a mark that carries no words needs on its ground (D317).
+const LINE_FLOOR: f64 = 3.0;
+
 /// The relative luminance of each of the 256 reference colours, worked out
 /// once: [`Rgb::index_on`] runs on every styled span of every frame.
 fn luminances() -> &'static [f64; 256] {
@@ -895,19 +898,24 @@ impl Theme {
     /// The heatmap's four steps of work, when this theme and `depth` keep them
     /// apart: as the terminal shows them, each at least 1.2 times lighter than
     /// the last, or each that much darker, so the order survives without
-    /// telling hues apart. `None` (no colour, 16 colours, `mono`, slate at 256, or a theme
-    /// file whose steps are too close or out of order) means the caller must tell them apart
-    /// by glyph.
+    /// telling hues apart, and each at least 3:1 on the canvas this theme
+    /// paints, a file's own included. `None` (no colour, 16 colours, `mono`,
+    /// slate at 256, or a theme file whose steps are too close, out of order
+    /// or lost in its canvas) means the caller must tell them apart by glyph.
     pub fn heat(&self, depth: ColorDepth) -> Option<[Style; 4]> {
         let steps = HEAT_ROLES.map(|r| self.role(r));
+        let shown = |c: Rgb| match depth {
+            ColorDepth::Truecolor => Some(c),
+            ColorDepth::Ansi256 => Some(Rgb::reference(c.to_xterm256())),
+            ColorDepth::Ansi16 | ColorDepth::None => None,
+        };
+        let canvas = self.role("surface.canvas").bg.and_then(shown);
         let mut light: Vec<f64> = Vec::new();
         for s in &steps {
-            let fg = s.fg?;
-            let shown = match depth {
-                ColorDepth::Truecolor => fg,
-                ColorDepth::Ansi256 => Rgb::reference(fg.to_xterm256()),
-                ColorDepth::Ansi16 | ColorDepth::None => return None,
-            };
+            let shown = shown(s.fg?)?;
+            if canvas.is_some_and(|on| crate::html::contrast_ratio(shown, on) < LINE_FLOOR) {
+                return None;
+            }
             // Contrast with black is luminance, whichever way the ramp runs.
             light.push(crate::html::contrast_ratio(shown, Rgb::new(0, 0, 0)));
         }
@@ -3149,6 +3157,25 @@ urgency.ramp = ["#000000", "#ffffff"]
     /// one before it: by 1.4 times at truecolor, and by 1.2 where 256 colours
     /// round them. Where a depth or a theme cannot keep them
     /// apart, `heat` says so and the panel draws a glyph per step instead.
+    /// A ramp is only a ramp on the ground it is painted on: a file that
+    /// changes the canvas and nothing else can put a step in the canvas's own
+    /// colour, and the glyphs take over.
+    #[test]
+    fn a_step_the_canvas_swallows_turns_the_ramp_into_glyphs() {
+        let on = |canvas: &str| {
+            let file =
+                format!("extends = \"slate\"\n[roles]\nsurface.canvas = {{ bg = \"{canvas}\" }}\n");
+            merge(
+                &builtin("slate").unwrap(),
+                &parse_user_theme(&file).unwrap(),
+            )
+            .heat(ColorDepth::Truecolor)
+        };
+        assert!(on("#101b22").is_some(), "slate's own canvas");
+        assert!(on("#077665").is_none(), "heat.1's own colour");
+        assert!(on("#5cbfab").is_none(), "a step in the middle");
+    }
+
     #[test]
     fn the_heatmaps_steps_are_told_apart_in_every_builtin() {
         for name in BUILTINS {
