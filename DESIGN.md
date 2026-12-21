@@ -19389,6 +19389,14 @@ all gets first steps in place of six zeros.
 the old panel cut it to eight characters, which for a UUIDv7 is a timestamp and equal
 for every task made in the same minute. An unknown uuid is asked for through
 `task.get`; one that is gone reads "a removed task". Consecutive imports are one row.
+The number is a link that opens the task's pane beside the dashboard, whatever the
+task's state (task #210). The task is read by its uuid, and the pane shows that very
+answer: the number on the row, and the one just read, may be another task's by
+the time either is asked for (D329). A row of the pane's Linked section opens the
+same way. A removed task has no link. One that turns
+out to be gone at the press is said so, and its row is read again. An undo is the
+only thing that takes a task away, so while one is in the list every name in it is
+asked for again.
 
 **Rejected: a sparkline in every tile**, as the mockup drew: two of them would be made
 up. **Rejected: a read per panel**, which this decision first had: after one event the

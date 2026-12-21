@@ -66,6 +66,16 @@ export class OpenTask {
     return selected.data !== null && selected.data.short_id === route.sel ? selected.data : null;
   }
 
+  /** Read one task by its uuid, for `select`. Throws what the daemon said. */
+  find(id: string): Promise<TaskDetail> {
+    return this.get(this.client(), id, []);
+  }
+
+  /** Show the very task that was found, under its number: asked for by that number it may be another one (D329). */
+  select(task: TaskDetail): void {
+    this.land(task, (this.paneRead = ++this.reads));
+  }
+
   /** What the newest read of a task said. */
   newest(id: string): TaskDetail | undefined {
     return this.copies.get(id);

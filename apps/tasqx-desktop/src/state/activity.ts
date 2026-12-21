@@ -83,10 +83,12 @@ const word = (payload: EventRow['payload'], key: string): string | undefined => 
   return typeof value === 'string' ? value : undefined;
 };
 
-/** The short id an event or the names give its task; undefined while it is still being read. */
+/** The short id of an event's task; undefined while it is still being read. That it is gone counts for more than the number its event has. */
 function shortId(event: EventRow, names: Names): TaskName | undefined {
+  const known = names.tasks.get(event.entity_id);
+  if (known === null || typeof known === 'number') return known;
   const own = event.payload?.['short_id'];
-  return typeof own === 'number' ? own : names.tasks.get(event.entity_id);
+  return typeof own === 'number' ? own : known;
 }
 
 function subject(event: EventRow, names: Names): string {
@@ -111,15 +113,41 @@ function fields(event: EventRow): string {
   return names.length === 0 ? '' : `: ${names.join(', ')}`;
 }
 
-export function activityLine(event: EventRow, names: Names): { text: string; icon: IconName } {
-  const [sentence, icon] = SENTENCES[event.entity]?.[event.op] ?? [`${event.op} %`, 'edit'];
-  return { text: sentence.replace('%', () => subject(event, names)) + fields(event), icon };
+export interface ActivityLine {
+  text: string;
+  icon: IconName;
+  /** The sentence around its subject. */
+  before: string;
+  after: string;
+  /** The task it is about, to open it by; null for anything else, and for a task that is gone or has no name. */
+  task: { id: string; shortId: number } | null;
 }
 
-/** The tasks these events are about that nothing names yet, each once. */
-export function unnamedTasks(events: EventRow[], tasks: Names['tasks']): string[] {
-  const unknown = events.filter((event) => event.entity === 'task' && shortId(event, { tasks, projects: new Map() }) === undefined);
-  return [...new Set(unknown.map((event) => event.entity_id))];
+export function activityLine(event: EventRow, names: Names): ActivityLine {
+  const [sentence, icon] = SENTENCES[event.entity]?.[event.op] ?? [`${event.op} %`, 'edit'];
+  const [before = '', rest] = sentence.split('%');
+  const after = (rest ?? '') + fields(event);
+  const id = event.entity === 'task' ? shortId(event, names) : null;
+  return {
+    text: rest === undefined ? before : before + subject(event, names) + after,
+    icon,
+    before,
+    after,
+    task: typeof id === 'number' ? { id: event.entity_id, shortId: id } : null,
+  };
+}
+
+/**
+ * The tasks these events are about that the daemon has to be asked for, each
+ * once: those nothing names yet, and those that may be gone. Only undoing the
+ * completion of a repeating task removes one, the next in line, whose own
+ * event keeps its number; that undo is newer, so it is in the same tail.
+ */
+export function tasksToAsk(events: EventRow[], tasks: Names['tasks'], doubted: ReadonlySet<string> = new Set()): string[] {
+  const undone = events.some(({ op }) => op === 'undo');
+  const names = { tasks, projects: new Map<string, string>() };
+  const ask = events.filter((event) => event.entity === 'task' && (undone || doubted.has(event.entity_id) || shortId(event, names) === undefined));
+  return [...new Set(ask.map((event) => event.entity_id))];
 }
 
 /** One line of the panel: an event, or several imports in a row. `more`: the run may go on before the oldest event read. */

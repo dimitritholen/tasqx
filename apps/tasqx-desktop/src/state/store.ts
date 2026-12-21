@@ -315,6 +315,13 @@ export class DashboardStore {
     await this.task.loadByNumber(shortId);
   }
 
+  /** Select a task that `task.find` just read: the pane has that copy, and asks for nothing by number (D329). */
+  showTask(task: TaskDetail): void {
+    this.setRoute({ sel: task.short_id });
+    this.asked.sel = task.short_id;
+    this.task.select(task);
+  }
+
   /**
    * The Memory Explorer's one read: `memory.search` when there is a query,
    * `memory.list` (docs only) to browse. A response whose `memorySeq` has
@@ -432,18 +439,12 @@ export class DashboardStore {
 
   /** `memory.add`; the caller re-runs its query to bring the new doc into view. */
   addMemoryDoc(fields: { title: string; body: string; source?: string; project?: string; standing?: boolean }): Promise<MemoryDoc> {
-    if (this.client === null) {
-      throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
-    }
-    return this.client.request<MemoryDoc>('memory.add', fields);
+    return this.requireClient().request<MemoryDoc>('memory.add', fields);
   }
 
   /** `memory.remove`; clears the selection if the removed doc was open. */
   async removeMemoryDoc(id: string): Promise<void> {
-    if (this.client === null) {
-      throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
-    }
-    await this.client.request('memory.remove', { id });
+    await this.requireClient().request('memory.remove', { id });
     if (this.state.memorySelection?.kind === 'doc' && this.state.memorySelection.id === id) {
       this.clearMemorySelection();
     }
@@ -451,19 +452,13 @@ export class DashboardStore {
 
   /** `annotation.add` on the open annotation's owning task, then re-reads it. */
   async addMemoryAnnotation(taskRef: number, body: string): Promise<void> {
-    if (this.client === null) {
-      throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
-    }
-    await this.client.request('annotation.add', { ref: taskRef, body });
+    await this.requireClient().request('annotation.add', { ref: taskRef, body });
     await this.refreshMemoryTask(taskRef);
   }
 
   /** `annotation.remove`; the task re-read shows the tombstone (D113) in its place. */
   async removeMemoryAnnotation(taskRef: number, annotationId: string): Promise<void> {
-    if (this.client === null) {
-      throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
-    }
-    await this.client.request('annotation.remove', { ref: taskRef, annotation_id: annotationId });
+    await this.requireClient().request('annotation.remove', { ref: taskRef, annotation_id: annotationId });
     await this.refreshMemoryTask(taskRef);
   }
 
