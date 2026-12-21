@@ -1,0 +1,231 @@
+/* The dashboard, and the panels it shares with Charts (D328). */
+
+/* --- Dashboard ----------------------------------------------------------- */
+.dash-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 376px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.dash-tiles,
+.dash-queue,
+.dash-side {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dash-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: var(--space-5);
+}
+
+@container (max-width: 900px) {
+  .dash-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .dash-side > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 640px) {
+  .dash-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.dash-title,
+.dash-panel .panel-title,
+.viz-panel .panel-title {
+  color: var(--text-accent);
+  font: 600 var(--fs-label) var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dash-panel .panel-header,
+.viz-panel .panel-header {
+  height: auto;
+  padding: var(--space-3) var(--space-4) 0;
+  border-bottom: 0;
+}
+
+.dash-panel .panel-body,
+.viz-panel .panel-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow: visible;
+}
+
+.panel-side {
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.panel-link {
+  width: fit-content;
+  border-radius: var(--radius-chip);
+  color: var(--text-accent);
+  font-size: var(--fs-meta);
+}
+
+.panel-link:hover {
+  text-decoration: underline;
+}
+
+.panel-none {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+.panel-skeleton {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* --- Activity ------------------------------------------------------------ */
+.activity-list {
+  display: grid;
+}
+
+.activity-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.activity-item:first-child {
+  border-top: 0;
+}
+
+.activity-item .icon {
+  color: var(--text-muted);
+}
+
+.activity-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-group summary {
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.activity-group p {
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.activity-when {
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  white-space: nowrap;
+}
+
+/* --- A read that failed --------------------------------------------------- */
+.panel-error {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--text-warn);
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+}
+
+.panel-error h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.panel-error .icon,
+.panel-error-said b,
+.stale-note .icon {
+  color: var(--text-warn);
+}
+
+.panel-error-said {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  font: var(--fs-meta) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.panel-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.stale-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+/* --- An empty store ------------------------------------------------------ */
+.first-run {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 520px;
+  margin: var(--space-8) auto;
+  text-align: center;
+}
+
+.first-run h2 {
+  font: 600 var(--fs-title) var(--font-display);
+}
+
+.first-run > p {
+  color: var(--text-muted);
+}
+
+.first-steps {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-3);
+  padding-left: var(--space-5);
+  text-align: left;
+}
+
+.first-steps li {
+  list-style: decimal;
+}
+
+.first-steps li::marker {
+  color: var(--text-accent);
+  font-family: var(--font-mono);
+}
+
+.first-steps .cli-sample {
+  display: block;
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}

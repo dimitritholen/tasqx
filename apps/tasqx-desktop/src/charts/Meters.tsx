@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { useWidth } from './ChartFrame';
+import { useWidth } from './useFrame';
 
 export type MeterRow = {
   id: string;

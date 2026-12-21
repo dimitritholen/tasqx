@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { doneFilter } from '../state/history';
+import { doneFilter } from '../state/days';
 import { useNow } from '../state/useNow';
 import { setFilter } from './route';
 

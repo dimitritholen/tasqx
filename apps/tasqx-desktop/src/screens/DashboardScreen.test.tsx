@@ -2,8 +2,8 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 
 import type { EventRow } from '../api/types';
 import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY, WORKING_TOTAL } from '../test/harness';
-import { REFRESH_DEBOUNCE_MS } from '../state/events';
-import { doneFilter } from '../state/history';
+import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
+import { doneFilter } from '../state/days';
 import type { Script } from '../test/scripted';
 import { fails, project, taskList, taskRow } from '../test/scripted';
 

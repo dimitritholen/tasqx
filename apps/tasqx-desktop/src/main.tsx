@@ -7,6 +7,9 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/shell.css';
 import './styles/screens.css';
+import './styles/viz.css';
+import './styles/marks.css';
+import './styles/dashboard.css';
 import './styles/charts.css';
 
 const root = document.getElementById('root');

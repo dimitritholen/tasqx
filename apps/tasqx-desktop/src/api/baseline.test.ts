@@ -1,6 +1,6 @@
 import { ConnectionController } from './connection';
 import { loadBaseline, OPEN_FILTER, PAGE_SIZE, refreshCounts } from './baseline';
-import { doneFilter } from '../state/history';
+import { doneFilter } from '../state/days';
 import { DashboardStore, selectCards } from '../state/store';
 import {
   fails,

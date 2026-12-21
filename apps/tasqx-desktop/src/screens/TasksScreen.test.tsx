@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 
-import { doneFilter } from '../state/history';
+import { doneFilter } from '../state/days';
 import { PAGE_SIZE } from '../api/baseline';
 import { ApiError } from '../api/envelope';
 import { baselineScript, live } from '../test/harness';

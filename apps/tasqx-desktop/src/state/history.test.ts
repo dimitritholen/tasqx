@@ -1,6 +1,7 @@
 import type { EventRow, TaskRow } from '../api/types';
 import { taskRow } from '../test/scripted';
-import { accountFor, addDays, burnUp, dailyCounts, doneFilter, medianLead, replay, startOfDay, weekStart } from './history';
+import { addDays, doneFilter, startOfDay, weekStart } from './days';
+import { accountFor, burnUp, dailyCounts, medianLead, replay } from './history';
 
 /** Local noon, `days` days before 21 Dec 2026: far from midnight in any zone. */
 const at = (days: number, hour = 12) => new Date(2026, 11, 21 - days, hour).toISOString();

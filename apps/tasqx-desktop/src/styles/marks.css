@@ -1,0 +1,274 @@
+/* The small drawings of the dashboard and Charts (D328): squares, sparklines, loads, meters. */
+
+/* --- Squares, a day each -------------------------------------------------- */
+.viz-cell,
+.viz-key i {
+  fill: var(--heat-0);
+  background: var(--heat-0);
+}
+
+/* The edge is what is seen on the lighter steps; the size says which step it is. */
+.viz-square {
+  stroke: var(--viz-mint);
+  stroke-width: 1;
+}
+
+.viz-square[data-heat='1'],
+.viz-key b[data-heat='1'] {
+  fill: var(--heat-1);
+  background: var(--heat-1);
+}
+
+.viz-square[data-heat='2'],
+.viz-key b[data-heat='2'] {
+  fill: var(--heat-2);
+  background: var(--heat-2);
+}
+
+.viz-square[data-heat='3'],
+.viz-key b[data-heat='3'] {
+  fill: var(--heat-3);
+  background: var(--heat-3);
+}
+
+.viz-square[data-heat='4'],
+.viz-key b[data-heat='4'] {
+  fill: var(--heat-4);
+  background: var(--heat-4);
+}
+
+.viz-cell-on {
+  stroke: var(--text-primary);
+  stroke-width: 1.5;
+}
+
+.viz-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.viz-key-scale {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.viz-key i {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.viz-key b {
+  box-sizing: border-box;
+  border: 1px solid var(--viz-mint);
+  border-radius: 1px;
+}
+
+.viz-key b[data-heat='0'] {
+  border: 0;
+}
+
+.viz-key b[data-heat='1'] {
+  width: 40%;
+  height: 40%;
+}
+
+.viz-key b[data-heat='2'] {
+  width: 60%;
+  height: 60%;
+}
+
+.viz-key b[data-heat='3'] {
+  width: 80%;
+  height: 80%;
+}
+
+.viz-key b[data-heat='4'] {
+  width: 100%;
+  height: 100%;
+}
+
+/* --- Sparkline: the full width of its tile -------------------------------- */
+.spark {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin-top: auto;
+  pointer-events: none;
+}
+
+.spark-mint {
+  color: var(--viz-mint);
+}
+
+.spark-sky {
+  color: var(--viz-sky);
+}
+
+.spark-area {
+  fill: currentColor;
+  opacity: 0.2;
+}
+
+.spark-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.spark-column {
+  fill: currentColor;
+}
+
+.spark-column-now {
+  fill-opacity: 0.35;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.spark-point {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+/* --- Load per project ---------------------------------------------------- */
+.loads {
+  display: grid;
+}
+
+.load {
+  display: grid;
+  grid-template-columns: 88px minmax(40px, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+a.load:hover {
+  background: var(--bg-hover);
+}
+
+/* A long name wraps: cut short it could be any of two projects. */
+.load-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.load-bar {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.load-bar svg {
+  display: block;
+}
+
+.load-free {
+  fill: var(--viz-sky);
+}
+
+.load-blocked {
+  fill: var(--viz-amber);
+}
+
+/* Three fixed columns, so the figures of all projects stand under each other. */
+.load-figures {
+  display: grid;
+  grid-template-columns: 4ch 4ch 4ch;
+  font: var(--fs-meta) var(--font-mono);
+  text-align: right;
+}
+
+.load-hold {
+  color: var(--text-blocked);
+}
+
+.load-late {
+  color: var(--text-warn);
+}
+
+/* --- Limits -------------------------------------------------------------- */
+.meters {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.meter {
+  min-width: 0;
+}
+
+.meter svg {
+  display: block;
+  max-width: 100%;
+}
+
+.meter-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.meter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter-label .link-btn {
+  padding: 0;
+  border: 0;
+}
+
+.meter-said {
+  flex: none;
+  font: var(--fs-meta) var(--font-mono);
+}
+
+/* The track's end is the limit, so its edge has to be seen. */
+.meter-track {
+  fill: var(--viz-sky);
+  fill-opacity: 0.22;
+  stroke: var(--viz-sky);
+}
+
+.meter-fill {
+  fill: var(--viz-sky);
+}
+
+.meter-over .meter-track {
+  fill: var(--viz-salmon);
+  stroke: var(--viz-salmon);
+}
+
+.meter-over .meter-fill {
+  fill: var(--viz-salmon);
+}
+
+.meter-limit {
+  fill: var(--text-primary);
+}
+
+.meter-note {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.meter-note b {
+  color: var(--text-warn);
+}

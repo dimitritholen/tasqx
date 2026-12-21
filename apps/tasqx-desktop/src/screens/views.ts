@@ -1,5 +1,5 @@
 import { BLOCKED_FILTER, WORKING_FILTER } from '../api/baseline';
-import { doneFilter } from '../state/history';
+import { doneFilter } from '../state/days';
 import type { Cards } from '../state/store';
 
 /**

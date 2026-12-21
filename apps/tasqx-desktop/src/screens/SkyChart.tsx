@@ -2,7 +2,7 @@ import ForceGraph3D from '3d-force-graph';
 import type { ForceGraph3DInstance } from '3d-force-graph';
 import { useEffect, useRef } from 'react';
 
-import type { SkyLink, SkyNode } from '../state/charts';
+import type { SkyLink, SkyNode } from '../state/sky';
 
 /**
  * The 3D "Sky" star map (#741): projects are stars, tasks orbit them, open

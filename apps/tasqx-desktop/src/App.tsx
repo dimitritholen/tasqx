@@ -36,7 +36,7 @@ import {
 } from './screens';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
-import { CARDS, openFilter } from './screens/DashboardScreen';
+import { CARDS, openFilter } from './screens/cards';
 import { ScreenBoundary } from './ui/primitives';
 
 /** Only Settings reads `connection`; the rest ignore the prop. */

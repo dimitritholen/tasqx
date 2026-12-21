@@ -1,8 +1,14 @@
 import base from './base.css?raw';
-import charts from './charts.css?raw';
+import chartsScreen from './charts.css?raw';
+import dashboard from './dashboard.css?raw';
+import marks from './marks.css?raw';
+import viz from './viz.css?raw';
 import components from './components.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
+
+/** The dashboard's and the Charts screen's sheets (D328). */
+const charts = viz + marks + dashboard + chartsScreen;
 
 test('body sits on the canvas and uses the UI font at body size', () => {
   expect(base).toMatch(/body\s*\{[^}]*background:\s*var\(--color-canvas\)/);

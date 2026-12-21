@@ -5,7 +5,8 @@ import type { EventListResult, EventRow, TaskListResult, TaskRow } from '../api/
 import { unnamedTasks } from './activity';
 import type { TaskName } from './activity';
 import { isOverdue } from './due';
-import { addDays, completedSince, lastDays, weekStart } from './history';
+import { addDays, completedSince, lastDays, weekStart } from './days';
+import { isOpen } from './open';
 import type { Cards } from './store';
 
 /**
@@ -82,7 +83,7 @@ export async function loadDash(client: ApiClient, replacesWhole: boolean): Promi
 export function countCards({ tasks, at }: DashSet): Omit<Cards, 'working'> {
   const count = (test: (task: TaskRow) => boolean) => tasks.filter(test).length;
   return {
-    open: count((task) => ['pending', 'active', 'backlog'].includes(task.status)),
+    open: count((task) => isOpen(task)),
     active: count((task) => task.status === 'active'),
     overdue: count((task) => isOverdue(task, at)),
     blocked: count((task) => task.blocked),

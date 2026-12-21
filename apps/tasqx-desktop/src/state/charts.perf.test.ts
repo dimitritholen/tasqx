@@ -1,7 +1,8 @@
 import type { EventRow } from '../api/types';
 import { taskRow } from '../test/scripted';
 import { buildDag, buildTreemap, layoutDag, layoutTreemap } from './charts';
-import { burnUp, lastDays } from './history';
+import { lastDays } from './days';
+import { burnUp } from './history';
 
 /**
  * The charts at the size of a large real store (the prototype's 738 tasks and

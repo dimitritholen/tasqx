@@ -1,0 +1,60 @@
+import { ApiError } from '../api/envelope';
+import type { TaskRow } from '../api/types';
+import { lastDays, WEEK_DAYS } from '../state/days';
+import { elapsed, isOverdue } from '../state/due';
+import { burnUp, dailyCounts } from '../state/history';
+import { PANEL_DAYS } from '../state/panels';
+import type { DashSet } from '../state/panels';
+import type { CardId } from './cards';
+
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+const since = (at: string | null) => (at === null ? Number.NaN : Date.parse(at));
+
+export type TileFacts = {
+  caption?: string;
+  /** The task the caption is about. */
+  lead?: string;
+  trend?: { series: number[]; tone: 'mint' | 'sky'; shape: 'steps' | 'columns' };
+  /** Why there is no trend where one belongs. */
+  gap?: string;
+};
+
+/** Why the days before today cannot be drawn, or null when they can: a part is never drawn as the whole (D328). */
+export function historyGap({ cut, events }: DashSet): string | null {
+  if (cut) return 'too many tasks for a trend';
+  if (events instanceof ApiError) return 'history did not load';
+  return events.cut ? 'too many changes for a trend' : null;
+}
+
+/** Open work at the end of each day, by the same replay as the burn-up on Charts; today is the tile's own count. */
+function openFacts(set: DashSet, days: number[]): TileFacts {
+  const gap = historyGap(set);
+  if (gap !== null || set.events instanceof ApiError) return { gap: gap ?? undefined };
+  const series = burnUp(set.tasks, set.events.rows, days).map((day) => day.active + day.waiting);
+  return { caption: `${signed(series.at(-1)! - series[0]!)} in ${PANEL_DAYS} days`, trend: { series, tone: 'sky', shape: 'steps' } };
+}
+
+/** What each tile says under its figure. Every fact comes from the set the figure was counted in. */
+export function tileFacts(set: DashSet | undefined, now: number): Partial<Record<CardId, TileFacts>> {
+  if (set === undefined) return {};
+  if (set.cut) return { open: { gap: historyGap(set)! }, completed: { gap: historyGap(set)! } };
+  const { tasks, at } = set;
+  const days = lastDays(at, PANEL_DAYS);
+  const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>
+    rows.reduce<TaskRow | undefined>((best, row) => (best === undefined || key(row) < key(best) ? row : best), undefined);
+  const running = first(tasks.filter((row) => row.status === 'active' && row.active_since !== null), (row) => since(row.active_since));
+  const late = first(tasks.filter((row) => isOverdue(row, at)), (row) => since(row.due));
+  const blocked = first(tasks.filter((row) => row.blocked), (row) => -row.urgency);
+  const done = dailyCounts(tasks.map((row) => row.completed), days);
+  const sum = (part: number[]) => part.reduce((total, n) => total + n, 0);
+  return {
+    open: openFacts(set, days),
+    active: running && { caption: `#${running.short_id} · ${elapsed(now - since(running.active_since))}`, lead: running.title },
+    overdue: late && { caption: `#${late.short_id} · ${elapsed(at - since(late.due)).split(' ')[0]}`, lead: late.title },
+    blocked: blocked && { caption: `#${blocked.short_id}`, lead: blocked.title },
+    completed: {
+      caption: `${signed(sum(done.slice(-WEEK_DAYS)) - sum(done.slice(0, -WEEK_DAYS)))} vs 7 days before`,
+      trend: { series: done, tone: 'mint', shape: 'columns' },
+    },
+  };
+}
