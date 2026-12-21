@@ -10,7 +10,7 @@ Pitfalls that catch anyone working in this project. Read only the file for the d
 | Domain | File |
 |---|---|
 | Documentation links and anchors | `docs.md` |
-| Desktop e2e and benchmarks (global-setup rebuilds `dist`, `getByLabelText` and buttons) | `desktop-e2e.md` |
+| Desktop e2e and benchmarks (global-setup rebuilds `dist`, `getByLabelText` and buttons, `getByText` and textareas) | `desktop-e2e.md` |
 | Build and gates (`cargo doc` needs `--all-features`, `tauri build` dirties `Cargo.toml`) | `build-and-gates.md` |
 
 New domain: create `<domain>.md`, add a row to the table, and put the domain at the front of the `description`.

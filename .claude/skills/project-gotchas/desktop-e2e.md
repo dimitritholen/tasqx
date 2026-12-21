@@ -11,3 +11,9 @@
 - Cause: it matches `aria-label` on any element, not only form fields with a `<label>`.
 - Fix: `getByLabelText('Search', { selector: 'input' })`, or `getByRole('textbox', { name: 'Search' })`.
 - Source: @testing-library/react with Vitest, tasqx task #133, 2026-12-20, `src/screens/Memory.test.tsx`.
+
+## Playwright's `getByText` finds what was just typed in a textarea
+- Symptom: a test types in a field, presses the button, waits for `getByText(<the typed text>)`, then reads the store and sometimes finds the old value (2 of 20 runs).
+- Cause: React mirrors a controlled textarea's value into its text content, so the locator matches the field itself at once, before the write has landed.
+- Fix: wait for something only the written item has (its mark, a button named after it), or for the field to be empty, before reading the store.
+- Source: tasqx task #113, 2026-12-21, `apps/tasqx-desktop/e2e/tasks.spec.ts`.
