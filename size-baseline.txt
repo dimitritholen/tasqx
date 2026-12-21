@@ -228,10 +228,9 @@ crates/tasqx-cli/src/tui/dashboard/model/groups.rs	lines	66	group_tasks
 crates/tasqx-cli/src/tui/dashboard/model/layout.rs	lines	96	wide
 crates/tasqx-cli/src/tui/dashboard/model/project_rows.rs	lines	126	build_projects_and_tokens
 crates/tasqx-cli/src/tui/dashboard/model/task.rs	lines	43	impl Task::from_json
-crates/tasqx-cli/src/tui/dashboard/model/tests.rs	file	1139
-crates/tasqx-cli/src/tui/dashboard/model/tests.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
-crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel
-crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	every_placement_is_inside_the_frame_and_overlaps_nothing
+crates/tasqx-cli/src/tui/dashboard/model/tests/geometry.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel
+crates/tasqx-cli/src/tui/dashboard/model/tests/geometry.rs	nesting	5	every_placement_is_inside_the_frame_and_overlaps_nothing
+crates/tasqx-cli/src/tui/dashboard/model/tests/mappers.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
 crates/tasqx-cli/src/tui/dashboard/on_key.rs	lines	148	impl App::on_key
 crates/tasqx-cli/src/tui/dashboard/panels.rs	args	7	body
 crates/tasqx-cli/src/tui/dashboard/panels/activity.rs	lines	149	activity_body
