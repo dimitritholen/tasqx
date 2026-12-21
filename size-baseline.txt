@@ -31,7 +31,7 @@ crates/tasqx-cli/src/chart/throughput.rs	lines	76	throughput
 crates/tasqx-cli/src/chart/throughput.rs	nesting	5	throughput
 crates/tasqx-cli/src/chart/throughput_draw.rs	lines	58	render_throughput
 crates/tasqx-cli/src/chart/throughput_draw/tests.rs	lines	67	throughput_rows_line_their_columns_up_whatever_the_bars_do
-crates/tasqx-cli/src/command.rs	file	520
+crates/tasqx-cli/src/command.rs	file	481
 crates/tasqx-cli/src/command/tests.rs	lines	42	every_path_shaped_arg_declares_how_to_complete_it
 crates/tasqx-cli/src/complete.rs	file	1391
 crates/tasqx-cli/src/complete.rs	lines	46	tests::escaping_drift
