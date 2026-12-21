@@ -64,6 +64,29 @@ export function draftChanges(draft: TaskDraft): Record<string, string | null> {
   return set;
 }
 
+/** What `task.modify` answers: the revision it wrote and each field as it stored it. */
+export interface Saved {
+  _rev: number;
+  set?: Partial<Record<EditField, string | null>>;
+}
+
+/**
+ * The draft on top of what was just saved: what was typed after `sent` went
+ * out is still to be saved, the rest is as the daemon stored it. Null when
+ * nothing was typed since.
+ */
+export function rebase(now: TaskDraft, sent: TaskDraft, saved: Saved): TaskDraft | null {
+  const base = { ...sent.base };
+  const values = { ...now.values };
+  for (const field of EDIT_FIELDS) {
+    const stored = saved.set?.[field];
+    if (stored !== undefined) base[field] = stored ?? '';
+    if (values[field] === sent.values[field]) values[field] = base[field];
+  }
+  const next = { ...now, baseRev: saved._rev, base, values, saving: false, error: null, conflict: false };
+  return Object.keys(draftChanges(next)).length === 0 ? null : next;
+}
+
 /** The server already holds a newer revision than the draft was read at. */
 export function isStale(draft: TaskDraft, server: TaskDetail | null): boolean {
   return server !== null && server.id === draft.id && server._rev > draft.baseRev;

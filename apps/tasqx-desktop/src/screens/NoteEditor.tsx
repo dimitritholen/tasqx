@@ -8,6 +8,7 @@ import { PaneInput } from './PaneField';
 import { inlineKeys, useFieldFocus } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+import { Quote } from './Quote';
 
 /**
  * Editing in place. The text lives in the store with the body it started from,
@@ -88,7 +89,7 @@ export function NoteEditor({
       {changed && (
         <div className="edit-notice" role="alert">
           <p>It was changed elsewhere while you were editing. Nothing of yours was saved. It now says:</p>
-          <p className="pane-ask-quote">{note.body}</p>
+          <Quote text={note.body} />
         </div>
       )}
       <Refusal error={changed && error?.code === 'conflict' ? null : error} />

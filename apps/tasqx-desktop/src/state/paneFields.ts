@@ -1,5 +1,6 @@
 import { toApiError } from '../api/envelope';
 import type { ApiError } from '../api/envelope';
+import type { GraphNodeType } from '../api/types';
 import type { DashboardState } from './store';
 
 /** What was typed in each field of the task pane, and the write each has out (D329). */
@@ -21,6 +22,18 @@ export interface PaneText {
   base?: string;
   /** What it is about, in words, for when that is gone. */
   about?: string;
+  /** What a reference typed here named when it was looked up. It stays that until the text changes. */
+  target?: Match;
+}
+
+/** Something a task can be tied to or an annotation moved to, by its uuid. */
+export interface Match {
+  /** The node, `task:<uuid>`: what was picked, whatever its number becomes. */
+  node: string;
+  /** Only to show. */
+  shortId: number | null;
+  title: string;
+  type: GraphNodeType;
 }
 
 /** A write that is out, or the refusal the last one got. */
@@ -53,6 +66,12 @@ export class PaneFields {
     this.host.set({ paneText: withKey(this.host.read().paneText, paneKey(task, kind), value) });
   }
 
+  /** Remember what the reference in a field named, unless it was typed over since. */
+  setTarget(task: string, kind: string, text: string, target: Match): void {
+    const typed = this.host.read().paneText[paneKey(task, kind)];
+    if (typed !== undefined && typed.text.trim() === text) this.setText(task, kind, { ...typed, target });
+  }
+
   /** Drop a field's text once it was sent. Typed on meanwhile, it is the next one, and stays. */
   sent(task: string, kind: string, text: string): boolean {
     if ((this.host.read().paneText[paneKey(task, kind)]?.text ?? '') !== text) return false;
@@ -65,7 +84,7 @@ export class PaneFields {
    * when the pane was closed and opened in between: the same intent is not
    * sent twice. Its refusal waits under the same key until it has been read.
    */
-  async once(task: string, field: string, send: () => Promise<void>): Promise<boolean> {
+  async submitOnce(task: string, field: string, send: () => Promise<void>): Promise<boolean> {
     const key = paneKey(task, field);
     if (this.host.read().paneWrites[key]?.busy === true) return false;
     this.setWrite(key, { busy: true, error: null });

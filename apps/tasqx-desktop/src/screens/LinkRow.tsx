@@ -1,17 +1,16 @@
+import { toApiError } from '../api/envelope';
 import type { GraphQueryResult, TaskDetail } from '../api/types';
 import type { Neighbour } from '../state/neighbours';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
-import type { IconName } from '../ui/icons';
 import { openGraphNode } from './GraphInspector';
+import { nodeIcon } from './linkKinds';
 import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { ItemButton } from './paneParts';
 import { useWrites } from './paneWrites';
 import { removeRow } from './removeLink';
 import { setSelection } from './route';
-
-const NODE_ICONS: Record<string, IconName> = { task: 'tasks', memory: 'memory', annotation: 'notes', project: 'projects' };
 
 /** One thing the task is tied to: opened, or taken off after a question (#114). */
 export function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; row: Neighbour; extra: string; graph: GraphQueryResult | null; ask: Ask }) {
@@ -20,14 +19,21 @@ export function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; ro
   const method = row.kind === 'link' ? 'link.remove' : 'dependency.remove';
   const what = row.kind === 'link' ? 'link' : 'dependency';
   const name = [row.shortId === null ? null : `#${row.shortId}`, row.title].filter((part) => part !== null).join(' ');
-  function open(): void {
-    if (row.node !== null && graph !== null && row.node.type !== 'task') void openGraphNode(store, graph, row.node);
-    else if (row.shortId !== null) setSelection(row.shortId);
+  /** By its uuid: the number on this row may be another task's by now. */
+  async function open(): Promise<void> {
+    if (row.node !== null && graph !== null && row.node.type !== 'task') return openGraphNode(store, graph, row.node);
+    if (row.id === null) return void (row.shortId !== null && setSelection(row.shortId));
+    try {
+      const shortId = await store.taskShortId(row.id);
+      if (store.getState().route.sel === task.short_id) setSelection(shortId);
+    } catch (err) {
+      ask.say(toApiError(err).code === 'not_found' ? `${name} is gone.` : `${name} could not be opened.`);
+    }
   }
   return (
     <li className="pane-link" data-item>
-      <button type="button" className="pane-link-open" aria-label={extra === '' ? undefined : `${name} ${row.says}${extra}`} onClick={open}>
-        <Icon name={NODE_ICONS[row.node?.type ?? 'task'] ?? 'tasks'} size={14} />
+      <button type="button" className="pane-link-open" aria-label={extra === '' ? undefined : `${name} ${row.says}${extra}`} onClick={() => void open()}>
+        <Icon name={nodeIcon(row.node?.type ?? 'task')} size={14} />
         <span className="pane-link-title">
           {row.shortId !== null && <span className="mono muted">#{row.shortId}</span>} {row.title}
         </span>{' '}
@@ -35,13 +41,15 @@ export function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; ro
       </button>
       {/* Known by its number alone, it could be another task by the time the write lands. */}
       {offers(method) && (row.kind === 'link' || row.id !== null) && (
-        <ItemButton
-          icon="trash"
-          label={`Remove ${what}: ${row.says} ${name}${extra}`}
-          danger
-          disabled={!writable}
-          onClick={() => ask.ask(row.key, `That ${what}`)}
-        />
+        <span className="item-acts">
+          <ItemButton
+            icon="trash"
+            label={`Remove ${what}: ${row.says} ${name}${extra}`}
+            danger
+            disabled={!writable}
+            onClick={(event) => ask.ask(row.key, `That ${what}`, event)}
+          />
+        </span>
       )}
       {ask.key === row.key && (
         <PaneAsk

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import type { TaskDetail } from '../api/types';
-import { button, changed, check, composer, daemon, DETAIL, goOffline, note, open, pane, title } from '../test/pane';
+import { button, calls, changed, check, comeBackWith, composer, daemon, DETAIL, goOffline, held, note, open, pane, title } from '../test/pane';
 import type { Harness } from '../test/harness';
 import { EDIT_CAPABILITIES, fails, graphEdge, graphNode, graphResult, memoryHit, taskDetail, taskList, taskRow } from '../test/scripted';
 
@@ -11,34 +11,6 @@ import { EDIT_CAPABILITIES, fails, graphEdge, graphNode, graphResult, memoryHit,
  */
 
 const inPane = () => within(pane());
-const calls = (it: Harness, method: string) => it.transport.calls.filter((call) => call.method === method).map((call) => call.params);
-const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
-
-/** An answer the test lets go of when it wants to. */
-function held() {
-  const waiting: ((value: unknown) => void)[] = [];
-  return {
-    answer: () => new Promise((resolve) => waiting.push(resolve)),
-    release: async (value: unknown) => {
-      await act(async () => waiting.shift()!(value));
-      await tick();
-    },
-  };
-}
-
-/** The daemon comes back publishing only what `keep` lets through. */
-async function comeBackWith(it: Harness, keep: (method: string) => boolean): Promise<void> {
-  const params = Object.fromEntries(Object.entries(EDIT_CAPABILITIES.params).filter(([method]) => keep(method)));
-  it.transport.script['core.capabilities'] = {
-    ...EDIT_CAPABILITIES,
-    methods: [...EDIT_CAPABILITIES.methods, 'graph.query'].filter(keep),
-    params: { ...params, 'graph.query': ['root', 'depth', 'relation_types'] },
-  };
-  await act(async () => void (await it.controller.start()));
-  await waitFor(() => expect(it.controller.getState().status).toBe('live'));
-  await tick();
-}
-
 describe('a number that becomes another task’s', () => {
   const other = taskDetail({ short_id: 2, id: 'uuid-other', title: 'Renew the certificate', tags: ['launch'], _rev: 7 });
 
@@ -397,7 +369,17 @@ describe('the search for what to link', () => {
 });
 
 describe('names that would be the same', () => {
-  it('are told apart by when it was written, or by its id', async () => {
+  it('are told apart by the id when both were written at one time', async () => {
+    const { script, server } = daemon();
+    const same = (id: string) => ({ ...note(id, `a long opening that two annotations have in common, ${id}`), created: '2026-09-01T09:00:00.000Z' });
+    server.task = { ...DETAIL, annotations: [same('note-0000aaaa'), same('note-0000bbbb')], annotations_total: 2 };
+    await open(script);
+    const names = () => inPane().getAllByRole('button', { name: /^Edit annotation/ }).map((each) => each.getAttribute('aria-label')!);
+    expect(names()[0]).toMatch(/, 0000bbbb$/);
+    expect(names()[1]).toMatch(/, 0000aaaa$/);
+  });
+
+  it('are told apart by when each was written, and two documents by their id', async () => {
     const root = 'task:uuid-2';
     const { script, server } = daemon({
       'graph.query': graphResult(

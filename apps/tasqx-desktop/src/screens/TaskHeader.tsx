@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { TaskDetail } from '../api/types';
@@ -13,6 +12,7 @@ import { MoreActions } from './MoreActions';
 import type { MenuItem } from './MoreActions';
 import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+import { useOverflow } from './Quote';
 import { isClosed } from './TaskCancel';
 import { usePaneClock } from './TaskFacts';
 import { isOverdue, UrgencyMeter } from './TaskTable';
@@ -132,7 +132,7 @@ function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[]
             data-focus="edit"
             data-pane-key="e"
             aria-keyshortcuts="e"
-            onClick={() => store.edits.edit(task)}
+            onClick={() => store.edits.open(task)}
           >
             <Icon name="edit" size={14} />
             Edit
@@ -149,18 +149,9 @@ function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[]
 
 /** The title. Longer than its four lines it scrolls, and is then a stop for the keyboard to do so. */
 function Title({ text }: { text: string }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  useLayoutEffect(() => {
-    const el = heading.current;
-    if (el === null) return;
-    const measure = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [text]);
+  const { ref, scrolls, more, onScroll } = useOverflow<HTMLHeadingElement>(text);
   return (
-    <h2 ref={heading} data-focus="title" tabIndex={scrolls ? 0 : -1}>
+    <h2 ref={ref} data-focus="title" data-more={more || undefined} tabIndex={scrolls ? 0 : -1} onScroll={onScroll}>
       {text}
     </h2>
   );

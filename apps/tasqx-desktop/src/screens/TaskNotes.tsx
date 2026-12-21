@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import type { Annotation, TaskDetail } from '../api/types';
 import { noteGone } from '../state/annotations';
 import { relativeTime } from '../state/relative';
@@ -41,12 +39,10 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
       id === task.id && (kind.startsWith(EDIT) || kind.startsWith(MOVE)) && noteGone(task, kind.slice(kind.indexOf(':') + 1)),
   );
   const some = task.annotations_total > 0 || task.annotations_removed.length > 0 || left.length > 0;
-  // Once shown it stays: moving the last one away is said in this section.
-  const [shown, setShown] = useState(some);
-  if (some && !shown) setShown(true);
-  if (!some && !shown) return null;
+  // Without the last one it still has to say where that went.
+  if (!some && ask.key === null && ask.said === null) return null;
   const notes = newestFirst(task.annotations);
-  const extras = tellApart(notes.map(({ body, created }) => ({ body, detail: relativeTime(created, now).absolute })));
+  const extras = tellApart(notes.map(({ id, body, created }) => ({ id, body, detail: relativeTime(created, now).absolute })));
   return (
     <PaneSection name="notes" label="Annotations" count={task.annotations_total} said={ask.said}>
       {left.map((each) => (
@@ -85,7 +81,7 @@ export function NoteComposer({ task }: { task: TaskDetail }) {
         method="annotation.add"
         label={`Add an annotation to #${task.short_id}`}
         placeholder="Add an annotation…"
-        paneKey="a"
+        shortcut="a"
         send={async (body) => void (await store.task.write(task.id, 'annotation.add', { ref: task.id, body }))}
       />
     </div>

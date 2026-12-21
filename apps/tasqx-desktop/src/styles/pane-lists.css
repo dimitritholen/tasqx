@@ -86,6 +86,7 @@ button.check-box::after {
 }
 
 .pane-check-line {
+  position: relative;
   display: flex;
   align-items: flex-start;
 }
@@ -96,12 +97,13 @@ button.check-box::after {
 }
 
 /* The buttons are taller than a line of text; the row keeps the line's height. */
-.pane-check-line .item-btn {
+.pane-check-line .item-acts {
   margin: -2px 0;
 }
 
 /* --- Linked --------------------------------------------------------------- */
 .pane-link {
+  position: relative;
   display: flex;
   align-items: center;
   margin: 0 calc(-1 * var(--space-2));
@@ -117,7 +119,7 @@ button.check-box::after {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0 var(--space-2);
   min-width: 0;
   /* The icon has a column of its own, so what wraps stays under the title. */
@@ -174,8 +176,12 @@ button.check-box::after {
   margin: var(--space-1) var(--space-2) var(--space-2);
 }
 
-.pane-link .item-btn {
-  margin-right: var(--space-2);
+.pane-link .item-acts {
+  margin-right: var(--space-1);
+}
+
+.pane-link:hover .item-acts {
+  background: var(--bg-hover);
 }
 
 .pane-link-form {
@@ -213,6 +219,7 @@ button.check-box::after {
 }
 
 .pane-item-head {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 24px;

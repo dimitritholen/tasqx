@@ -1,98 +1,53 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useConnection } from '../api';
-import type { ApiClient } from '../api/client';
-import type { MemorySearchResult, TaskDetail, TaskListResult } from '../api/types';
+import { toApiError } from '../api/envelope';
+import type { TaskDetail } from '../api/types';
+import { paneKey } from '../state/paneFields';
+import type { Match } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { isReference } from '../state/taskRef';
-import type { IconName } from '../ui/icons';
-
-/** What could be linked, found by the words typed (#114, D329). */
-
-export interface Match {
-  /** The node by its uuid, `task:<uuid>`: what was picked, whatever its number becomes. */
-  node: string;
-  /** Only to show. */
-  shortId: number | null;
-  title: string;
-  icon: IconName;
-}
-
-export interface Matches {
-  shown: Match[];
-  /** Matches there are beyond the ones shown. */
-  more: number;
-  /** The sources that did not answer. */
-  failed: ('Tasks' | 'Documents')[];
-}
+import { lookUp, search, withProjects } from './findMatches';
+import type { Matches } from './findMatches';
 
 const SEARCH_AFTER_MS = 150;
-const EACH = 5;
 
-/** One source's matches, and how many it has in all. */
-type Part = { rows: Match[]; total: number };
+const only = (match: Match): Matches => ({ shown: [match], more: 0, failed: [], exact: true, error: null });
 
-const none: Part = { rows: [], total: 0 };
-
-async function findTasks(client: ApiClient, words: string, self: string): Promise<Part> {
-  // Each word quoted, so that none of them reads as a filter term.
-  const filter = words
-    .replaceAll('"', ' ')
-    .split(/\s+/)
-    .filter((word) => word !== '')
-    .map((word) => `"${word}"`)
-    .join(' ');
-  if (filter === '') return none;
-  const { tasks, total } = await client.request<TaskListResult>('task.list', { filter, limit: EACH + 1 });
-  const others = tasks.filter(({ id }) => id !== self);
-  return {
-    rows: others.slice(0, EACH).map((row) => ({ node: `task:${row.id}`, shortId: row.short_id, title: row.title, icon: 'tasks' })),
-    // The task itself is not a match; past the first page there is no telling, and one too many is harmless.
-    total: total - (tasks.length - others.length),
-  };
-}
-
-async function findDocuments(client: ApiClient, words: string): Promise<Part> {
-  const { hits, total } = await client.request<MemorySearchResult>('memory.search', { query: words, scope: 'docs', limit: EACH });
-  return { rows: hits.map((hit) => ({ node: `memory:${hit.id}`, shortId: null, title: hit.title, icon: 'memory' })), total };
-}
-
-/** What matches the words typed; null while it is not known, or when an id was typed instead. */
-export function useMatches(task: TaskDetail, text: string, links: boolean): Matches | null {
+/**
+ * What the text in a field of the task can mean; null while it is not known.
+ * An id is looked up once and is that thing from then on, by its uuid, also
+ * when its number goes to another task before the write is tried again.
+ */
+export function useMatches(task: TaskDetail, kind: string, links: boolean): Matches | null {
   const { client, state: connection } = useConnection();
-  const { state } = useStore();
-  const live = connection.status === 'live';
+  const { state, store } = useStore();
+  const { text = '', target } = state.paneText[paneKey(task.id, kind)] ?? {};
   const words = text.trim();
-  const wanted = live && words.length > 1 && !isReference(words);
+  const named = isReference(words);
+  const known = named && target !== undefined && (links || target.type === 'task') ? target : null;
+  const wanted = connection.status === 'live' && known === null && (named || words.length > 1);
   // A new one each time the words or the kind change, also back to earlier ones: an old answer is never shown again.
-  const asked = useMemo(() => (wanted ? { words, links } : null), [links, wanted, words]);
-  const [found, setFound] = useState<{ asked: object; parts: Part[]; failed: Matches['failed'] } | null>(null);
+  const asked = useMemo(() => (wanted ? { words, links, named } : null), [links, named, wanted, words]);
+  const [found, setFound] = useState<{ asked: object; matches: Matches } | null>(null);
   const self = task.id;
   useEffect(() => {
     if (asked === null) return;
     let current = true;
+    const show = (matches: Matches) => current && setFound({ asked, matches });
     const timer = setTimeout(() => {
-      const documents = asked.links && client.supports('memory.search');
-      void Promise.allSettled([findTasks(client, asked.words, self), documents ? findDocuments(client, asked.words) : none]).then((answers) => {
-        if (!current) return;
-        setFound({
-          asked,
-          parts: answers.map((answer) => (answer.status === 'fulfilled' ? answer.value : none)),
-          failed: (['Tasks', 'Documents'] as const).filter((_, at) => answers[at]!.status === 'rejected'),
-        });
-      });
+      if (!asked.named) return void search(client, asked.words, asked.links, self).then(show);
+      lookUp(client, asked.words, asked.links).then(
+        (match) => current && store.fields.setTarget(self, kind, asked.words, match),
+        (err: unknown) => show({ shown: [], more: 0, failed: [], exact: true, error: toApiError(err) }),
+      );
     }, SEARCH_AFTER_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [asked, client, self]);
+  }, [asked, client, kind, self, store]);
+  if (known !== null) return only(known);
   if (asked === null || found?.asked !== asked) return null;
-  const named = links ? state.projects.data.filter(({ name }) => name.toLowerCase().includes(words.toLowerCase())) : [];
-  const parts = [
-    ...found.parts,
-    { rows: named.slice(0, EACH).map(({ id, name }): Match => ({ node: `project:${id}`, shortId: null, title: name, icon: 'projects' })), total: named.length },
-  ];
-  const shown = parts.flatMap(({ rows }) => rows);
-  return { shown, more: Math.max(0, parts.reduce((sum, { total }) => sum + total, 0) - shown.length), failed: found.failed };
+  return links && !named ? withProjects(found.matches, state.projects.data, words) : found.matches;
 }

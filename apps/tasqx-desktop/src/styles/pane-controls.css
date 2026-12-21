@@ -38,16 +38,30 @@
   color: var(--text-warn);
 }
 
-/* Reading comes first: a row's actions wait for the pointer or the focus to reach it. */
+/* A row's actions. */
+.item-acts {
+  display: flex;
+  flex: none;
+}
+
+/* Reading comes first: they wait for the pointer or the focus to reach the row, and take no width from its text. */
 @media (hover: hover) and (pointer: fine) {
-  .pane-list [data-item]:not(:hover, :focus-within) .item-btn:not([aria-expanded='true']) {
+  .pane-list .item-acts {
+    position: absolute;
+    right: 0;
+    border-radius: var(--radius-chip);
+    background: var(--bg-panel);
+  }
+
+  .pane-list [data-item]:not(:hover, :focus-within) .item-acts:not(:has([aria-expanded='true'])) {
     opacity: 0;
   }
 }
 
 /* A finger cannot hover: there they always show, and are bigger. */
 @media (pointer: coarse) {
-  .item-btn {
+  .item-btn,
+  .tag-remove {
     width: 32px;
     height: 32px;
   }
@@ -77,6 +91,12 @@
   border-left: 2px solid var(--text-warn);
   overflow: auto;
   white-space: pre-wrap;
+}
+
+/* There is more below: it fades out instead of looking finished. */
+.pane-ask-quote[data-more],
+.pane-h h2[data-more] {
+  mask-image: linear-gradient(to top, transparent, #000 1.5lh);
 }
 
 /* --- Fields that add a thing ------------------------------------------------ */

@@ -86,7 +86,7 @@ export function TaskInspector() {
             </>
           }
         />
-        <LeftForGoneTask sel={sel} task={null} />
+        <LeftForGoneTask sel={sel} />
       </>
     );
   } else if (error !== null) {

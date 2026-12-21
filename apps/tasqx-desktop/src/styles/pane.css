@@ -128,6 +128,22 @@
   margin-left: calc(-1 * (var(--facts-label) + var(--space-3)));
 }
 
+/* Larger text leaves a value no width beside its label: then it goes under it. 340px is 26em at the normal size. */
+@container pane (max-width: 20em) {
+  .pane-facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .pane-facts dd:not(:last-child) {
+    margin-bottom: 7px;
+  }
+
+  .pane-facts .pane-ask {
+    margin-left: 0;
+  }
+}
+
 /* The question about the whole task comes before everything else in the body. */
 .pane-cancel:has(.pane-ask, .pane-said:not(:empty)) {
   padding: var(--space-2) var(--space-4) 0;

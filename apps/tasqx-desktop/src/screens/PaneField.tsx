@@ -5,7 +5,7 @@ import type { TaskDetail } from '../api/types';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { inlineKeys, useFieldFocus } from './paneFocus';
+import { focusBack, inlineKeys, useFieldFocus } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 
@@ -37,7 +37,7 @@ export function PaneInput({
   enabled,
   block = false,
   rows = block ? 3 : 1,
-  paneKey: shortcut,
+  shortcut,
   onChange,
   onSend,
   children,
@@ -50,7 +50,7 @@ export function PaneInput({
   block?: boolean;
   rows?: number;
   /** The one-key command that focuses this field. */
-  paneKey?: string;
+  shortcut?: string;
   onChange: (text: string) => void;
   onSend?: () => void;
   /** What stands at its end: a button, a key. */
@@ -96,7 +96,7 @@ export function AddField({
   placeholder,
   verb = 'Add',
   send,
-  paneKey: shortcut,
+  shortcut,
   onEscape,
   autoFocus = false,
 }: {
@@ -111,7 +111,7 @@ export function AddField({
   verb?: string;
   send: (text: string) => Promise<void>;
   /** The one-key command that focuses this field, shown at its end. */
-  paneKey?: string;
+  shortcut?: string;
   /** Close the field; without it Esc leaves the field as any text field (D307). */
   onEscape?: () => void;
   autoFocus?: boolean;
@@ -130,10 +130,10 @@ export function AddField({
     const sent = await run(async () => {
       await send(value);
       // Its button goes with the text: the next one is typed in the field, not wherever focus falls.
-      if (form.current?.contains(document.activeElement) === true) field.current?.focus();
+      focusBack(form, field);
       store.fields.sent(task.id, kind, text);
     });
-    if (!sent && form.current?.contains(document.activeElement) === true) field.current?.focus();
+    if (!sent) focusBack(form, field);
   }
 
   return (
@@ -152,7 +152,7 @@ export function AddField({
         placeholder={enabled ? placeholder : paused}
         value={text}
         enabled={enabled}
-        paneKey={shortcut}
+        shortcut={shortcut}
         onChange={setText}
         onSend={() => void submit()}
       >

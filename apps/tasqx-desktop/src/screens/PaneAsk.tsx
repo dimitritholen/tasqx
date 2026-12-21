@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
+import type { Press } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 
@@ -18,8 +19,12 @@ export interface Ask {
   key: string | null;
   /** The section's status line: what the last answer did, or that the item went first. */
   said: string | null;
-  ask: (key: string, label: string) => void;
+  /** Ask about an item; with the press, focus goes back to the button that was pressed. */
+  ask: (key: string, label: string, press?: Press) => void;
+  /** Say something in the status line; it answers no question. */
   say: (said: string | null) => void;
+  /** The write asked about under `key` is done. A question about another item stays, with nothing said over it. */
+  finish: (key: string, said: string) => void;
   keep: () => void;
   write: ReturnType<typeof useWrite>;
 }
@@ -34,31 +39,26 @@ export function useAsk(
   gone: (key: string) => boolean,
   wentFirst = (label: string) => `${label} was already gone; nothing was removed.`,
 ): Ask {
-  const [asked, setAsked] = useState<{ key: string; label: string } | null>(null);
-  const [said, say] = useState<string | null>(null);
+  const [{ asked, said }, set] = useState<{ asked: { key: string; label: string } | null; said: string | null }>({ asked: null, said: null });
   const opener = useRef<HTMLElement | null>(null);
   const write = useWrite(task, `ask-${group}:${asked?.key ?? ''}`);
   // For good: an undo that brings the item back does not bring the question
   // back. Not while our own write is out: then it is us the item leaves for.
   if (asked !== null && !write.busy && gone(asked.key)) {
-    setAsked(null);
     // A write that lost its connection may have been what removed it.
-    say(write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label));
+    set({ asked: null, said: write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label) });
   }
   return {
     key: asked?.key ?? null,
     said,
-    ask: (key, label) => {
-      opener.current = document.activeElement as HTMLElement | null;
-      say(null);
-      setAsked({ key, label });
+    ask: (key, label, press) => {
+      opener.current = press?.currentTarget ?? (document.activeElement as HTMLElement | null);
+      set({ asked: { key, label }, said: null });
     },
-    say: (text) => {
-      setAsked(null);
-      say(text);
-    },
+    say: (text) => set((was) => ({ ...was, said: text })),
+    finish: (key, text) => set((was) => (was.asked === null || was.asked.key === key ? { asked: null, said: text } : was)),
     keep: () => {
-      setAsked(null);
+      set((was) => ({ ...was, asked: null }));
       opener.current?.focus();
     },
     write,
@@ -95,6 +95,7 @@ export function PaneAsk({
   const keep = useRef<HTMLButtonElement>(null);
   const changed = read !== subject;
   const { busy, error, run } = ask.write;
+  const key = ask.key!;
   // The harmless answer has the focus, and gets it back when the question
   // changes. The question comes into view with it; if both do not fit, the answer does.
   useEffect(() => {
@@ -134,7 +135,7 @@ export function PaneAsk({
             variant="danger"
             disabled={!can(method)}
             aria-busy={busy || undefined}
-            onClick={() => void run(async () => ask.say((await send()) ?? done))}
+            onClick={() => void run(async () => ask.finish(key, (await send()) ?? done))}
           >
             {verb}
           </Button>

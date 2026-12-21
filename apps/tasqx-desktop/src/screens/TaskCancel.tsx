@@ -3,6 +3,7 @@ import { guardOn } from '../state/openTask';
 import { useStore } from '../state/store';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
+import { Quote } from './Quote';
 
 /** Cancelling a task from the pane (#109), and what a closed one is. */
 
@@ -59,7 +60,7 @@ export function CancelAsk({ task, ask }: { task: TaskDetail; ask: Ask }) {
         Cancel <strong>#{id}</strong>? It leaves the working list and keeps everything on it; Reopen brings it back.
       </p>
       {/* A title can be a paragraph: it scrolls, so that the answers stay in reach. */}
-      <p className="pane-ask-quote">{task.title}</p>
+      <Quote text={task.title} />
       {task.active_since !== null && <p>It is running: the clock stops and its time is kept.</p>}
       {task.blocks.length > 0 && <p>It stops blocking {shortIds(task.blocks)}.</p>}
       {task.recurrence !== null && <p>It repeats, and no next one is made.</p>}

@@ -223,7 +223,7 @@ export class DashboardStore {
   private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch) };
   /** What was typed in the task pane, and the write each of its fields has out. */
   readonly fields = new PaneFields(this.paneHost);
-  readonly edits: EditDrafts = new EditDrafts(this.paneHost, () => this.task);
+  readonly edits: EditDrafts = new EditDrafts(this.paneHost, this.fields, () => this.task);
   /** The selected task: its reads and its writes. */
   readonly task: OpenTask = new OpenTask(
     { ...this.paneHost, client: () => this.client, patchRow: (row) => this.patchRow(row) },
@@ -295,10 +295,6 @@ export class DashboardStore {
     this.setSlice('summary', { data, loading: false, error: null });
   }
 
-  setSelected(detail: TaskDetail | null): void {
-    this.setSlice('selected', { data: detail, loading: false, error: null });
-  }
-
   /** The Memory Explorer's own `setTasks`: puts rows on screen without a request. */
   setMemoryResults(data: MemoryResults): void {
     this.setSlice('memoryResults', { data, loading: false, error: null });
@@ -321,7 +317,7 @@ export class DashboardStore {
   async selectTask(shortId: number | null): Promise<void> {
     this.setRoute({ sel: shortId });
     this.asked.sel = shortId;
-    await this.task.load(shortId);
+    await this.task.loadByNumber(shortId);
   }
 
   /**
@@ -770,7 +766,7 @@ export function splitNodeId(nodeId: string): [string, string] {
   return at < 0 ? ['', nodeId] : [nodeId.slice(0, at), nodeId.slice(at + 1)];
 }
 
-/** The one `task.get` shape everything uses, so paging stays consistent. */
+/** The Memory reader's `task.get`: one page of a task's annotations. The pane's reads are `OpenTask`'s. */
 function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number): Promise<TaskDetail> {
   return client.request<TaskDetail>('task.get', {
     ref: shortId,

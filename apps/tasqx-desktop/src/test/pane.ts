@@ -57,6 +57,37 @@ export const composer = (id = 2) => within(pane()).getByLabelText(`Add an annota
 export const changed = (it: Harness, op = 'modify') =>
   it.transport.pushEvent({ op, entity: 'task', entity_id: 'uuid-2', short_id: 2, _rev: 8 });
 
+export const calls = (it: Harness, method: string) =>
+  it.transport.calls.filter((call) => call.method === method).map((call) => call.params);
+
+const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
+/** An answer the test lets go of when it wants to. */
+export function held() {
+  const waiting: ((value: unknown) => void)[] = [];
+  return {
+    waiting: () => waiting.length,
+    answer: () => new Promise((resolve) => waiting.push(resolve)),
+    release: async (value: unknown) => {
+      await act(async () => waiting.shift()!(value));
+      await tick();
+    },
+  };
+}
+
+/** The daemon comes back publishing only what `keep` lets through. */
+export async function comeBackWith(it: Harness, keep: (method: string) => boolean): Promise<void> {
+  const params = Object.fromEntries(Object.entries(EDIT_CAPABILITIES.params).filter(([method]) => keep(method)));
+  it.transport.script['core.capabilities'] = {
+    ...EDIT_CAPABILITIES,
+    methods: [...EDIT_CAPABILITIES.methods, 'graph.query'].filter(keep),
+    params: { ...params, 'graph.query': ['root', 'depth', 'relation_types'] },
+  };
+  await act(async () => void (await it.controller.start()));
+  await waitFor(() => expect(it.controller.getState().status).toBe('live'));
+  await tick();
+}
+
 /** Close the socket and keep the daemon away. */
 export async function goOffline(it: Harness): Promise<void> {
   it.transport.script['core.capabilities'] = fails('internal', 'no daemon');

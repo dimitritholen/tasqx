@@ -299,6 +299,8 @@ describe('task actions', () => {
       'check.add': { short_id: 2 },
       'dependency.add': { short_id: 2 },
     });
+    const get = script['task.get'] as (params: Record<string, unknown>) => unknown;
+    script['task.get'] = (params: Record<string, unknown>) => (params['ref'] === 1 ? taskDetail({ short_id: 1 }) : get(params));
     const it = await live(script, '#/tasks?sel=2');
     const panel = inspector();
 
@@ -307,7 +309,8 @@ describe('task actions', () => {
     await it.user.click(within(panel).getByRole('button', { name: 'Add a check' }));
     await it.user.type(within(panel).getByLabelText('New check'), 'it renders 50 rows{Enter}');
     await it.user.click(within(panel).getByRole('button', { name: 'Add a blocker or link' }));
-    await it.user.type(within(panel).getByLabelText('Task'), '#1{Enter}');
+    await it.user.type(within(panel).getByLabelText('Task'), '#1');
+    await it.user.click(await within(panel).findByRole('button', { name: 'Add' }));
 
     await waitFor(() => expect(it.transport.countOf('dependency.add')).toBe(1));
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
@@ -315,7 +318,7 @@ describe('task actions', () => {
       { method: 'check.set', params: { ref: 'uuid-2', check_id: 'c1', state: 'passed', expected_rev: 7 } },
       { method: 'annotation.add', params: { ref: 'uuid-2', body: 'looked at it' } },
       { method: 'check.add', params: { ref: 'uuid-2', body: 'it renders 50 rows' } },
-      { method: 'dependency.add', params: { ref: 'uuid-2', depends_on: 1 } },
+      { method: 'dependency.add', params: { ref: 'uuid-2', depends_on: 'uuid-1' } },
     ]);
     await waitFor(() => expect(within(panel).getByLabelText('Task')).toHaveValue(''));
   });

@@ -37,7 +37,7 @@ export function TaskTags({ task }: { task: TaskDetail }) {
                 aria-label={`Remove tag +${tag}`}
                 title={`Remove +${tag}`}
                 disabled={!writable}
-                onClick={() => ask.ask(tag, `+${tag}`)}
+                onClick={(event) => ask.ask(tag, `+${tag}`, event)}
               >
                 <Icon name="close" size={10} />
               </button>
