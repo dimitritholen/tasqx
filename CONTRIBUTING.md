@@ -141,19 +141,23 @@ TypeScript and CSS. Two checks hold them:
 - The code and its baseline are equal. This fails when a row grows, when
   something new is over a limit, and when a row shrank and its number was not
   lowered. Split on responsibility, then lower the numbers with the command
-  below. It writes nothing while something grew.
-- A pull request adds no row to a baseline and raises no number, compared with
-  its base commit. `scripts/size-baseline-delta.sh` runs the same comparison
-  against `origin/main`. Only the label `size-approved` lets such a pull request
-  pass; it is set after the owner agreed, and an agent never sets it.
+  below, which also moves the row of a function that moved. It writes nothing
+  while something grew.
+- A pull request adds no row to a baseline, other than that of a function that
+  moved, and raises no number, compared with its base commit.
+  `scripts/size-baseline-delta.sh` runs the same comparison against
+  `origin/main`. Only the label `size-approved` lets another pull request pass; it
+  is set after the owner agreed, and an agent never sets it.
 
 ```console
 TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
 (cd apps/tasqx-desktop && npm run lint:size -- --lower)
 ```
 
-No attribute or comment switches a limit off. Moving a listed function to another
-file, or renaming it, is a new row.
+No attribute or comment switches a limit off. A listed function may move to
+another file without the label as long as it does not grow: its row moves with
+it, one for one. A renamed function is a new row, and so is a file over its limit
+under another name.
 
 When a rebase conflicts in a baseline:
 

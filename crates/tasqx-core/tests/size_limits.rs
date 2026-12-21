@@ -4,13 +4,14 @@
 //! The limits are in `support/size_baseline.rs`; `size-baseline.txt` at the
 //! root lists what is over them. This check holds the code and that file
 //! equal. `scripts/size-baseline-delta.sh` holds the file to the one a pull
-//! request started from. To lower the numbers after a split:
+//! request started from. To lower the numbers after a split, or to move the
+//! rows of fns that moved:
 //!
 //! ```console
 //! TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
 //! ```
 //!
-//! That never raises a number or adds a row, and writes nothing while
+//! That never raises a number or the number of rows, and writes nothing while
 //! something grew.
 
 #[path = "support/size_baseline.rs"]
@@ -54,7 +55,8 @@ fn report(problems: &[Problem]) -> String {
     let lines: String = problems.iter().map(|p| format!("  {}\n", p.text)).collect();
     format!(
         "size-baseline.txt and the code disagree (DESIGN.md D333):\n{lines}\
-         Once nothing grew, {LOWER}=1 cargo test -p tasqx-core --test size_limits lowers the numbers"
+         Once nothing grew, {LOWER}=1 cargo test -p tasqx-core --test size_limits lowers the numbers \
+         and moves the rows"
     )
 }
 
@@ -259,12 +261,57 @@ fn same_named_fns_have_a_row_each() {
     let baseline = "a.rs\tlines\t55\tf\n";
     assert_eq!(problems(baseline, "a.rs", &twins(55, 40)), NONE);
     assert_eq!(
-        problems(baseline, "a.rs", &twins(40, 55)),
+        problems(baseline, "a.rs", &twins(40, 56)),
         [
             "a.rs lines f: 55 is no longer there: remove the row",
-            "a.rs lines f #2: 55, the limit is 40: split the fn on responsibility"
+            "a.rs lines f #2: 56, the limit is 40: split the fn on responsibility"
         ]
     );
+}
+
+/// What `compare` says of rows written as in the baseline, and whether the
+/// command may write them.
+fn after_a_move(was: &str, now: &str) -> (Vec<String>, bool) {
+    let found = compare(&parse(was).unwrap(), &parse(now).unwrap());
+    let lower = may_lower(Some("1"), &found);
+    (found.into_iter().map(|p| p.text).collect(), lower)
+}
+
+#[test]
+fn a_fn_moves_with_its_row_and_may_not_grow() {
+    let was = "a.rs\tlines\t50\timpl A::f #2\n";
+    let (texts, lower) = after_a_move(was, "b.rs\tlines\t50\tm::f\n");
+    assert!(lower);
+    assert_eq!(
+        texts,
+        [
+            "a.rs lines impl A::f #2: 50 is no longer there: remove the row",
+            "b.rs lines m::f: 50, moved from a.rs impl A::f #2: move the row"
+        ]
+    );
+    for refused in [
+        "b.rs\tlines\t51\tf\n",
+        "b.rs\tlines\t50\tg\n",
+        "b.rs\targs\t6\tf\n",
+    ] {
+        assert!(!after_a_move(was, refused).1, "{refused}");
+    }
+}
+
+#[test]
+fn a_row_that_left_makes_room_for_one() {
+    let two = "a.rs\tlines\t50\tA::f\na.rs\tlines\t60\tB::f\n";
+    let one_moved = "a.rs\tlines\t50\tA::f\nb.rs\tlines\t60\tB::f\n";
+    assert!(after_a_move(two, one_moved).1);
+    assert!(!after_a_move(two, &one_moved.replace("60", "61")).1);
+    let both = "b.rs\tlines\t45\tA::f\nc.rs\tlines\t60\tB::f\n";
+    assert!(after_a_move(two, both).1);
+    assert!(!after_a_move("a.rs\tlines\t60\tf\n", both).1);
+}
+
+#[test]
+fn a_file_row_does_not_move() {
+    assert!(!after_a_move("a.rs\tfile\t700\n", "b.rs\tfile\t650\n").1);
 }
 
 #[test]

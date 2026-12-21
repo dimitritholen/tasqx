@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Holds the size baselines to the ones at BASE (DESIGN.md D333): a row that is
-# new, or whose number is higher, is debt this branch adds. CI runs it on every
+# new, or whose number is higher, is debt this branch adds. The row of a
+# function that moved is not new. CI runs it on every
 # pull request against the base commit; run it yourself with
 #
 #   scripts/size-baseline-delta.sh [BASE]     (default: origin/main)
@@ -18,15 +19,31 @@ git rev-parse --quiet --verify --end-of-options "$base^{commit}" >/dev/null || {
 }
 
 # The rule, in one place: which rows of the second file the first does not
-# allow. A row is path, kind, size and name; a moved item has another path.
+# allow. A row is path, kind, size and name. A new row takes the place of one
+# that is gone, of the same kind and function name and at least its size: the
+# function moved. Largest first, so a row big enough for one is for the rest.
 added_debt() {
-  awk -F '\t' '
+  sort -t $'\t' -k3,3nr "$2" | awk -F '\t' '
+    # The kind and the last part of the name, without " #2".
+    function item(name) {
+      sub(/^.*(::| > )/, "", name); sub(/ #[0-9]+$/, "", name)
+      return $2 FS name
+    }
     /^#/ || NF < 3 { next }
     { key = $1 FS $2 FS $4 }
-    FNR == NR { allowed[key] = $3 + 0; next }
-    !(key in allowed)     { print "  new    " $0; next }
+    FNR == NR { allowed[key] = $3 + 0; was[key] = item($4); next }
+    !(key in allowed) { size[++n] = $3 + 0; row[n] = $0; is[n] = item($4); next }
     $3 + 0 > allowed[key] { print "  raised " $0 " (was " allowed[key] ")" }
-  ' "$1" "$2"
+    { delete was[key] }
+    END {
+      for (i = 1; i <= n; i++) {
+        from = ""
+        for (key in was) if (was[key] == is[i] && allowed[key] >= size[i]) from = key
+        if (from == "" || is[i] ~ /^file/) print "  new    " row[i]
+        else delete was[from]
+      }
+    }
+  ' "$1" -
 }
 
 old=$(mktemp)

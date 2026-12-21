@@ -1,7 +1,8 @@
 //! The baseline `size_limits.rs` holds the tree to (D333): one row per fn or
 //! file that is over a limit, with the size it has now. A row can go down or
-//! away, never up.
+//! away, never up, and a fn's row can move with the fn.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -95,10 +96,49 @@ pub struct Problem {
 }
 
 pub fn compare(baseline: &Sizes, now: &Sizes) -> Vec<Problem> {
+    let moved = moves(baseline, now);
     let keys: BTreeSet<&Key> = baseline.keys().chain(now.keys()).collect();
     keys.into_iter()
-        .filter_map(|key| problem(key, baseline.get(key).copied(), now.get(key).copied()))
+        .filter_map(|key| match moved.get(key) {
+            Some(from) => Some(moved_problem(key, now[key], from)),
+            None => problem(key, baseline.get(key).copied(), now.get(key).copied()),
+        })
         .collect()
+}
+
+/// The new rows that are a fn from elsewhere, each with the row it left: the
+/// same kind and fn name, a size that is not higher, one for one.
+/// `scripts/size-baseline-delta.sh` and the desktop's check hold the same rule.
+fn moves<'a>(baseline: &'a Sizes, now: &'a Sizes) -> BTreeMap<&'a Key, &'a Key> {
+    let is_new = |key: &Key| key.1 != Kind::File && !baseline.contains_key(key);
+    let mut new: Vec<_> = now.iter().filter(|(key, _)| is_new(key)).collect();
+    let mut gone: Vec<_> = baseline
+        .iter()
+        .filter(|(key, _)| !now.contains_key(*key))
+        .collect();
+    // Largest first: a row that is big enough for this one is for the rest.
+    new.sort_by_key(|(_, size)| Reverse(**size));
+    let mut take = |key: &Key, size: &usize| {
+        let fits = |(from, was): &(&Key, &usize)| fn_of(from) == fn_of(key) && *was >= size;
+        Some(gone.remove(gone.iter().position(fits)?).0)
+    };
+    new.into_iter()
+        .filter_map(|(key, size)| Some((key, take(key, size)?)))
+        .collect()
+}
+
+/// The kind of a row and its fn's own name, without module path, impl header
+/// and ` #2`.
+fn fn_of((_, kind, name): &Key) -> (Kind, &str) {
+    let last = name.rsplit("::").next().unwrap_or(name);
+    (*kind, last.split(" #").next().unwrap_or(last))
+}
+
+fn moved_problem((path, kind, name): &Key, now: usize, from: &Key) -> Problem {
+    let (from, was) = (&from.0, &from.2);
+    let kind = kind.word();
+    let text = format!("{path} {kind} {name}: {now}, moved from {from} {was}: move the row");
+    Problem { text, lower: true }
 }
 
 fn problem(key: &Key, was: Option<usize>, now: Option<usize>) -> Option<Problem> {

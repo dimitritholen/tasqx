@@ -44,8 +44,20 @@ SIZE_APPROVED=true expect 0 'allowed by the size-approved label' 'the label lets
 SIZE_APPROVED=false expect 1 'new    a.rs' 'no label does not'
 reset; sed -i 's/90/100/' "$rust"
 expect 1 '(was 90)' 'a number raised from two digits to three fails'
-reset; sed -i 's/^a.rs/b.rs/' "$rust"
-expect 1 'new    b.rs' 'a moved row fails'
+reset; { row b.rs lines 50 m::f; row 'with space.rs' lines 90 'impl A for B::f #2'; } >"$rust"
+expect 0 'nothing added' 'a moved function passes, also beside another of its name'
+{ row b.rs lines 50 m::f; row c.rs lines 90 'impl C::f'; } >"$rust"
+expect 0 'nothing added' 'two functions of one name may both move'
+{ row b.rs lines 51 f; row 'with space.rs' lines 90 'impl A for B::f #2'; } >"$rust"
+expect 1 'new    b.rs' 'a moved function that grew fails'
+{ row b.rs lines 50 f; row c.rs lines 50 f; row 'with space.rs' lines 90 'impl A for B::f #2'; } >"$rust"
+expect 1 'new    ' 'one row that left makes room for one, not two'
+{ row b.rs lines 50 g; row 'with space.rs' lines 90 'impl A for B::f #2'; } >"$rust"
+expect 1 'new    b.rs' 'a renamed function fails'
+reset; row a.ts lines 50 'List > g' >"$desktop"
+expect 0 'nothing added' 'a desktop function may move into another'
+row a.ts file 500 '' >"$desktop"; commit 'a file row'; row b.ts file 450 '' >"$desktop"
+expect 1 'new    b.ts' 'a file row does not move'
 reset; row b.ts file 401 '' >>"$desktop"
 expect 1 "$desktop" 'the desktop baseline is held too'
 reset; : >"$rust"; commit 'no debt left'

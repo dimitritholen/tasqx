@@ -181,7 +181,7 @@ function main() {
   if (mayLower(process.argv, problems)) return writeFileSync(file, render(text, measured));
   if (problems.length === 0) return;
   const head = 'size-baseline.txt and the code disagree (DESIGN.md D333):';
-  const how = 'Once nothing grew, npm run lint:size -- --lower lowers the numbers';
+  const how = 'Once nothing grew, npm run lint:size -- --lower lowers the numbers and moves the rows';
   process.stderr.write([head, ...problems.map((p) => `  ${p.text}`), how, ''].join('\n'));
   process.exitCode = 1;
 }

@@ -51,7 +51,8 @@ These add to `CONTRIBUTING.md`, which has the size limits and says how
 - Fix a size violation by splitting on responsibility. Do not add `allow` or
   `expect` for a size lint, raise a limit, or add or raise a baseline entry,
   without the owner's approval. The PR label `size-approved` stands for that
-  approval; an agent never sets it. The checks:
+  approval; an agent never sets it. A listed function may move to another file
+  without it, as long as it does not grow. The checks:
   `cargo test -p tasqx-core --test size_limits`, `npm run lint:size` in
   `apps/tasqx-desktop`, and `scripts/size-baseline-delta.sh` against
   `origin/main`.
