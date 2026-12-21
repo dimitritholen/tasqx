@@ -113,7 +113,7 @@ type Parsed = Result<Option<Arc<toml_edit::DocumentMut>>, String>;
 /// in the same process, which is what the settings screen relies on.
 /// An edit made by another process after the first read is not. The one
 /// reader that runs long after start-up, `tasqx work`'s codex hook hint, does
-/// not come through here: it reads the file fresh (`work::hint_once_in`, D289).
+/// not come through here: it reads the file fresh (`work::hook_hint::hint_once_in`, D289).
 pub struct ConfigFile {
     dir: Option<PathBuf>,
     parsed: Mutex<Option<(u64, Parsed)>>,
