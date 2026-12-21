@@ -507,6 +507,12 @@ fn connectors_are_listed_on_path() {
     // Not the right prefix at all.
     std::fs::write(b.join("something-else"), b"").unwrap();
     make_executable(&b.join("something-else"));
+    // A name no connector can have: `find_in`'s caller refuses it (D323).
+    std::fs::write(b.join(exe("Not_a_name")), b"").unwrap();
+    make_executable(&b.join(exe("Not_a_name")));
+    // Without the platform's suffix `find_in` does not find it either.
+    #[cfg(windows)]
+    std::fs::write(b.join("tasqx-remote-stray"), b"").unwrap();
 
     let path = std::env::join_paths([&a, &b]).unwrap();
     let names = tasqx_core::remote::list_on(&path);
