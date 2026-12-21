@@ -14,6 +14,9 @@ use crate::types::ApiRequest;
 /// The API major version this build speaks.
 pub const API_VERSION: &str = "1";
 
+/// The guard a write takes: the task revision its caller read (D160).
+const REV: &str = "expected_rev";
+
 /// The params keys each method accepts, and whether its params object is a
 /// *document* rather than a *request*.
 ///
@@ -148,7 +151,7 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             // `--holder`, which leaves the clock's actor anonymous.
             "holder",
             // #638: the lifecycle verbs take `task.modify`'s guard too.
-            "expected_rev",
+            REV,
             // D291: claim first, in the start's own transaction, and for how long.
             "claim",
             "lease",
@@ -156,23 +159,11 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         false,
     ),
     // D236: `actor` and `force_claim` stop a task under another holder's claim.
-    (
-        "task.stop",
-        &["ref", "expected_rev", "actor", "force_claim"],
-        false,
-    ),
+    ("task.stop", &["ref", REV, "actor", "force_claim"], false),
     // D236: a lease on a task; the holder is D140's `actor`, `user` when absent.
-    (
-        "task.claim",
-        &["ref", "lease", "actor", "expected_rev"],
-        false,
-    ),
+    ("task.claim", &["ref", "lease", "actor", REV], false),
     // D236: `force_claim` releases a claim the caller does not hold.
-    (
-        "task.release",
-        &["ref", "actor", "force_claim", "expected_rev"],
-        false,
-    ),
+    ("task.release", &["ref", "actor", "force_claim", REV], false),
     // D166: an auditable correction to tracked time, undoable by `undo`.
     ("task.adjust_tracked", &["ref", "delta", "reason"], false),
     // task.done additionally takes the #13 self-report params: any present
@@ -200,7 +191,7 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "cache_creation_tokens",
             // D167: one unsplit count, for a harness that reports only that.
             "total_tokens",
-            "expected_rev",
+            REV,
             // D236: who is completing, against a live claim, and the flag
             // that overrides another holder's (`force` stays D150's).
             "actor",
@@ -214,35 +205,23 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     // claim.
     (
         "task.modify",
-        &["ref", "set", "expected_rev", "actor", "force_claim"],
+        &["ref", "set", REV, "actor", "force_claim"],
         false,
     ),
-    (
-        "task.cancel",
-        &["ref", "expected_rev", "actor", "force_claim"],
-        false,
-    ),
-    ("task.reopen", &["ref", "expected_rev"], false),
+    ("task.cancel", &["ref", REV, "actor", "force_claim"], false),
+    ("task.reopen", &["ref", REV], false),
     // D238: leave triage — accept, decline (with an optional `reason` note) or
     // mark a duplicate `of` another task.
     (
         "task.triage",
-        &[
-            "ref",
-            "action",
-            "reason",
-            "of",
-            "expected_rev",
-            "actor",
-            "force_claim",
-        ],
+        &["ref", "action", "reason", "of", REV, "actor", "force_claim"],
         false,
     ),
     // D238: the inbox, in one read.
     ("task.triage_list", &["limit", "offset"], false),
     ("tag.add", &["ref", "tags"], false),
     ("tag.remove", &["ref", "tags"], false),
-    ("annotation.add", &["ref", "body", "expected_rev"], false),
+    ("annotation.add", &["ref", "body", REV], false),
     // D138: acceptance criteria. `ref` + a child id, the shape D113 settled
     // for annotations and for the same reason — naming it `check_id` says
     // which child row a `ref`-scoped call means.
@@ -252,36 +231,24 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     (
         "check.set",
         &[
-            "ref",
-            "check_id",
-            "position",
-            "state",
-            "evidence",
+            "ref", "check_id", "position", "state", "evidence",
             // #639: the card panel's writes take `task.modify`'s guard.
-            "expected_rev",
+            REV,
         ],
         false,
     ),
-    (
-        "check.remove",
-        &["ref", "check_id", "position", "expected_rev"],
-        false,
-    ),
+    ("check.remove", &["ref", "check_id", "position", REV], false),
     // D113: `id` alone would collide with every other method's `id`-shaped
     // reads this table already has (`memory.get`, `memory.remove`) — naming it
     // `annotation_id` says which child row a `ref`-scoped call means.
-    (
-        "annotation.remove",
-        &["ref", "annotation_id", "expected_rev"],
-        false,
-    ),
+    ("annotation.remove", &["ref", "annotation_id", REV], false),
     // D211: `to` is the task ref the note goes to; `ref` is the task it is on.
     ("annotation.move", &["ref", "annotation_id", "to"], false),
     // D165: `expected_rev` is the TASK's rev — annotations carry none of
     // their own, and every write to a note already bumps the task's.
     (
         "annotation.update",
-        &["ref", "annotation_id", "body", "expected_rev"],
+        &["ref", "annotation_id", "body", REV],
         false,
     ),
     (
@@ -304,22 +271,14 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     // The corrective half of `token.add` (#210): a measurement is deleted by
     // its own globally-unique id, so there is no `ref` to name.
     ("token.remove", &["measurement_id"], false),
-    (
-        "dependency.add",
-        &["ref", "depends_on", "expected_rev"],
-        false,
-    ),
-    (
-        "dependency.remove",
-        &["ref", "depends_on", "expected_rev"],
-        false,
-    ),
+    ("dependency.add", &["ref", "depends_on", REV], false),
+    ("dependency.remove", &["ref", "depends_on", REV], false),
     // D160's explicit graph edges. `from`/`to` are NODE references, not task
     // refs — a link spans tasks, memory docs, annotations and projects — which
     // is why they are not spelled `ref`/`depends_on` like the pair above.
     (
         "link.add",
-        &["from", "to", "relation", "metadata", "expected_rev"],
+        &["from", "to", "relation", "metadata", REV],
         false,
     ),
     // By the link's own id, so there is no `ref` to name: the endpoints plus
@@ -406,15 +365,7 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     ),
     (
         "memory.update",
-        &[
-            "id",
-            "title",
-            "body",
-            "source",
-            "project",
-            "standing",
-            "expected_rev",
-        ],
+        &["id", "title", "body", "source", "project", "standing", REV],
         false,
     ),
     // D241: quick-capture notes, outside tasks and memory alike.
@@ -435,15 +386,11 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     ("note.get", &["id", "max_body_bytes"], false),
     (
         "note.update",
-        &["id", "body", "project", "status", "expected_rev"],
+        &["id", "body", "project", "status", REV],
         false,
     ),
-    ("note.remove", &["id", "expected_rev"], false),
-    (
-        "note.promote",
-        &["id", "to", "title", "expected_rev"],
-        false,
-    ),
+    ("note.remove", &["id", REV], false),
+    ("note.promote", &["id", "to", "title", REV], false),
     // The D50 Decision 3 one-shot history repair. `dry_run` defaults to TRUE —
     // report the per-task delta, write nothing — and must be explicitly false
     // to apply; it is the one method in this table built to delete
@@ -503,7 +450,7 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     // and would silently reach past whatever happened elsewhere.
     // #638: `ref` + `expected_rev` make undo conditional on nothing having
     // happened since the caller's own write.
-    ("event.revert", &["ref", "expected_rev"], false),
+    ("event.revert", &["ref", REV], false),
     ("reminder.fire", &["ref", "at"], false),
     ("core.capabilities", &[], false),
     // #222: read-only visibility into the opt-in OTLP receiver's buffer — no
