@@ -1338,7 +1338,7 @@ fn project_finish(len: usize, last: i64, delta: i64, mid: &str) -> String {
 /// `heatmap` echo this number straight back as `"weeks"` in their JSON: a
 /// second copy of the default is how the window that was drawn and the window
 /// that was reported drift apart with nothing to catch it. It does not clamp —
-/// see `MAX_CHART_WEEKS` in `command.rs` for why an out-of-range `--weeks` is
+/// see `MAX_CHART_WEEKS` in `command/parsers.rs` for why an out-of-range `--weeks` is
 /// refused at parse time instead of quietly rewritten here.
 pub fn default_weeks(is_year: bool, weeks: Option<usize>) -> usize {
     if let Some(w) = weeks {
