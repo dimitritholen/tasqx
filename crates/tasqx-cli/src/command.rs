@@ -7,6 +7,7 @@ mod actions;
 mod machine;
 mod memory;
 mod parsers;
+mod projects;
 mod shared_args;
 
 use clap::builder::PossibleValuesParser;
@@ -18,6 +19,7 @@ use crate::{CLEARABLE, VERSION};
 pub(crate) use actions::{ChartKind, CheckAction, GitAction, NoteAction, TokensAction};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
+pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
 
 #[derive(Parser)]
@@ -107,15 +109,7 @@ fn flatten_display_names(cmd: &mut clap::Command, name: &str) {
 
 #[derive(Subcommand)]
 pub(super) enum Command {
-    /// Create a project (maps to project.create).
-    #[command(after_help = crate::docs::cmddoc::after_help("init"))]
-    Init {
-        /// Project name, e.g. work.tasqx
-        name: String,
-        /// Optional description.
-        #[arg(long)]
-        desc: Option<String>,
-    },
+    Init(Init),
     /// Add a task (maps to task.add). Supports inline +tag / project: / !prio sugar.
     #[command(alias = "a", alias = "new", after_help = crate::docs::cmddoc::after_help("add"))]
     Add {
@@ -712,75 +706,10 @@ pub(super) enum Command {
         #[arg(add = crate::complete::candidates::task_ids())]
         depends_on: String,
     },
-    /// Set the default project — where a bare `tasqx add` lands (maps to
-    /// project.use).
-    ///
-    /// The project must already exist (`tasqx init <name>`) and must not be
-    /// archived. `tasqx projects` marks the current default with `*`.
-    #[command(after_help = crate::docs::cmddoc::after_help("use"))]
-    Use {
-        /// An existing, non-archived project name.
-        //
-        // `value_name` is what makes this reachable by
-        // `every_project_valued_arg_offers_project_names`: the guard decides
-        // membership by the name the argument ANNOUNCES for its value, exactly
-        // as `every_path_shaped_arg_declares_how_to_complete_it` does for
-        // PATH/FILE/DIR, rather than by a list of verbs kept in a test. Without
-        // it this positional would announce `<NAME>` and drop out of the guard's
-        // scope while still very much taking a project name.
-        //
-        // `init` deliberately stays `<NAME>`: it CREATES a project, so the
-        // existing ones are precisely the names it will refuse.
-        #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects())]
-        name: String,
-    },
-    /// Retire a project — out of rotation, tasks untouched (maps to
-    /// project.archive).
-    ///
-    /// D22: an archived project drops out of `tasqx projects` (`--all` still
-    /// shows it) and no verb may name it — including this one, so archiving a
-    /// project that is already archived is a `conflict` (exit 5) rather than a
-    /// second success that changed nothing. (`store.import` restores the flag
-    /// from a document and is the one write that still names one.) Archiving
-    /// the project that IS the default clears the default in the same
-    /// transaction, and the printed line says so — where a bare `tasqx add`
-    /// lands is the fact this verb is most able to change silently.
-    #[command(after_help = crate::docs::cmddoc::after_help("archive"))]
-    Archive {
-        /// An existing project name.
-        //
-        // `value_name = "PROJECT"` for the same reason as `Use::name`: it is
-        // what puts this positional inside
-        // `every_project_valued_arg_offers_project_names`, which decides
-        // membership by the name an argument announces for its value rather
-        // than by a list of verbs kept in a test. The candidates deliberately
-        // exclude archived projects — see `candidates::projects`, where the
-        // reason for THIS site is written down, and where the carve-out this
-        // site used to need is recorded as retired.
-        #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects())]
-        name: String,
-    },
-    /// Put an archived project back into rotation (maps to project.unarchive).
-    ///
-    /// D215: the mirror of `archive`. The project's tasks never left; this puts
-    /// the project back among the ones `use`, `add` and `next` take. A project
-    /// that is not archived is a `conflict` (exit 5). It does not re-point the
-    /// default project an archive may have cleared; `tasqx use` does.
-    #[command(after_help = crate::docs::cmddoc::after_help("unarchive"))]
-    Unarchive {
-        /// An archived project name.
-        //
-        // Offers archived projects too: they are exactly what this takes.
-        #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects_including_archived())]
-        name: String,
-    },
-    /// List projects (maps to project.list).
-    #[command(after_help = crate::docs::cmddoc::after_help("projects"))]
-    Projects {
-        /// Include archived projects.
-        #[arg(long)]
-        all: bool,
-    },
+    Use(Use),
+    Archive(Archive),
+    Unarchive(Unarchive),
+    Projects(Projects),
     /// Grouped summary report (maps to report.summary), or a self-contained
     /// HTML review with `--html` (DESIGN.md §8).
     #[command(after_help = crate::docs::cmddoc::after_help("report"))]
