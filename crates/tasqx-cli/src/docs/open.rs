@@ -95,11 +95,10 @@ pub(crate) fn run_docs(
 
 /// `tasqx docs --screen <name>`: one captured screen as a standalone page.
 ///
-/// The README's three pictures are raster because GitHub's markdown cannot
-/// carry a styled span, and this is where they come from — the same
-/// `ansi_html` renderer the site uses, wrapped in the site's own terminal
-/// styling, so a picture and the page agree by construction rather than by a
-/// second toolchain's approximation (`scripts/snap.sh` rasterises the result).
+/// This is where a picture of a screen comes from: the same `ansi_html`
+/// renderer the site uses, wrapped in the site's own terminal styling, so a
+/// picture and the page agree by construction rather than by a second
+/// toolchain's approximation (`scripts/snap.sh` rasterises the result).
 ///
 /// No store, no clock, no network: the screens are `include_str!`ed fixtures.
 /// An unknown name is the caller's mistake, not a missing file, so it is a
@@ -266,7 +265,7 @@ mod tests {
 
     /// The page `scripts/snap.sh` rasterises has to be a *screenshot* of a
     /// terminal, not a page with a screen on it: a header, a scrollbar or a
-    /// light background would all end up in the README's picture. And the
+    /// light background would all end up in the picture. And the
     /// styling has to be the site's own consts, because a second copy of the
     /// palette is a picture that drifts from the page it is meant to mirror.
     #[test]

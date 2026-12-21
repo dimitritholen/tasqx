@@ -282,11 +282,11 @@ binary. The scratch `TASQX_DB` (and, for the capture, `--no-daemon`) is for
 so it has to be spelled on each line — these scripts do not relax the rule,
 they simply have nothing to read.
 
-`snap.sh` writes into `target/snaps/`, so pictures do not reach a commit. The
-PNGs in `docs/img/` are the exception and the reason this path exists at all:
-GitHub's markdown cannot carry a styled span, so a screen shown there has to be
-raster — and they are rasterised from the same renderer the site uses, not from
-a second toolchain. `freeze` was that second toolchain, and it disagreed with
+`snap.sh` writes into `target/snaps/`, so pictures do not reach a commit, and
+no page embeds one: the README's only picture is the logo (D290), and the
+guide shows screens as text. A picture is for judging a layout, or for a place
+that cannot carry a styled span, such as a pull request. It is rasterised from
+the same renderer the site uses, not from a second toolchain. `freeze` was that second toolchain, and it disagreed with
 the bytes twice: it ignored SGR 39, so a cell resetting to the terminal's
 default kept the colour before it (the dashboard's titles rendered tinted in the
 ramp colour of the figure beside them), and it drew SGR 1 at normal weight, so
@@ -320,87 +320,6 @@ full-page one (capped at four viewport heights) per page/width/theme, plus one
 `report.json` listing, per page and width, any element overflowing the
 viewport and any console error the page threw.
 
-The GIFs are the pictures that do not come through this loop, because they
-move: a fixture is one screen, and a GIF is a few commands in sequence. Each is
-scripted by a tape for [VHS](https://github.com/charmbracelet/vhs), which types
-into a real terminal and encodes what it draws (D163):
-
-| GIF | Tape | Re-record after a change to |
-|---|---|---|
-| `docs/img/hero-receipt.gif` | `scripts/hero-receipt.tape` | #50/#51 in `scripts/demo-store.py`, the MCP tool surface, `task.get` and `task.brief` output (not deterministic: see below) |
-| `docs/img/memory-recall.gif` | `scripts/memory-recall.tape` | #50/#51 and their notes and `MEMORY` in `scripts/demo-store.py`, `memory.search`, the MCP tool surface (not deterministic: see below) |
-| `docs/img/deps.gif` | `scripts/deps.tape` | `init`, `add`, `dep`, `list`, `done`, `next`, short-id allocation |
-| `docs/img/memory.gif` | `scripts/memory.tape` | `memory import`, `memory search`, `scripts/demo-decisions/` |
-| `docs/img/brief.gif` | `scripts/brief.tape` | `annotate`, `done`, `brief --card`, #50/#51 in `scripts/demo-store.py` |
-| `docs/img/outcomes.gif` | `scripts/outcomes.tape` | `report --outcomes`, `outcomes()` in `scripts/demo-store.py` |
-
-The column names the commands on screen and the ones the tape's hidden setup
-runs; a change to any command a tape types, or to `scripts/demo-store.py`, is
-a reason to re-record it.
-
-The four feature-row tapes (`deps`, `memory`, `brief`, `outcomes`) start with
-`Source scripts/demo-prelude.tape`, which rebuilds the demo store under the
-same pin as the capture and wraps `tasqx` in `--no-daemon`, so the installed
-binary records the demo and never the real store; its header lists what
-recording them needs. The two agent-session tapes, `hero-receipt.tape` and
-`memory-recall.tape`, do not source it: `scripts/hero-stage.sh` builds their
-room (below). Record from the repo root, with the installed binary built from
-the tree:
-
-```console
-$ cargo install --path crates/tasqx-cli --force
-$ vhs scripts/deps.tape                                   # → docs/img/deps.gif
-```
-
-Use vhs 0.11.0: 0.12.0 prints "Creating docs/img/deps.gif...", exits 0 and
-writes nothing (charmbracelet/vhs#787). Keep a feature-row GIF at 15 seconds or
-less and around 2 MB at most, and look at its last frame before committing —
-a GIF loops, and the last frame is the one a reader sits on.
-
-`docs/img/hero-receipt.gif`, a retained recording that no page embeds since D290, is not deterministic
-(D192), and neither is `memory-recall.gif` below. Its tape types a single prompt into a real Claude Code
-session, and the agent's answer is the model's, so two takes differ. What is
-scripted is the room: `scripts/hero-stage.sh` rebuilds the demo store as a
-scratch copy, an invented repository holding the guide task #51 is about, a
-Claude Code config directory with nothing but a login in it, and an MCP config
-naming tasqx alone with `--no-daemon`. Recording needs vhs 0.11.0, a Claude
-Code login (the stage script copies `~/.claude/.credentials.json`, or
-`$CLAUDE_CREDENTIALS`, into `target/hero/cc`, which is gitignored), `ttyd`,
-`ffmpeg`, Python with Pillow, and `gifsicle`. The copy is the same OAuth
-login, so if Claude Code rotates its refresh token during a take, the original
-in `~/.claude` may need a fresh `/login` afterwards:
-
-```console
-$ cargo install --path crates/tasqx-cli --force
-$ scripts/hero-stage.sh && vhs scripts/hero-receipt.tape && scripts/hero-assemble.sh
-```
-
-The tape leaves the raw take in `target/hero/take.mp4`; `hero-assemble.sh`
-speeds up only the stretch where the agent works, labels it as sped up, holds
-the answer and adds the end card. A retake is fine. The agent's text is never
-edited, and a take whose answer does not show the agent checking before it
-closes is retaken, not cut into shape. Re-record after a change to #50 or #51 in
-`scripts/demo-store.py`, to the MCP tool surface, or to what `task.get` and
-`task.brief` return, and watch the whole take before committing it.
-
-`docs/img/memory-recall.gif`, also retained with its tape and embedded nowhere
-since D290, is a second take in the same room under the same rules (D194).
-Its tape is `hero-receipt.tape` with the prompt changed to "Cut the SDK 3.0
-release.", and `HERO=memory` tells `hero-assemble.sh` which GIF to write, when
-the prompt is typed, and what the end card says (the default, `HERO=receipt`,
-is the hero):
-
-```console
-$ scripts/hero-stage.sh && vhs scripts/memory-recall.tape && HERO=memory scripts/hero-assemble.sh
-```
-
-A take is only worth keeping if the agent searches memory, finds both the
-`release-process` doc and the ruling annotated on #51, and holds the release.
-Re-record after a change to #50 or #51 or their notes in
-`scripts/demo-store.py`, to its `MEMORY` docs, to what `memory.search` returns
-for the agent's query (the take depends on D193's any-word fallback), or to the
-MCP tool surface.
-
 ## 15. The fixtures the documentation ships
 
 One row of `crates/tasqx-cli/docs-fixtures/manifest.tsv` is one screen: a name,
@@ -431,10 +350,10 @@ Two consequences for anyone changing a screen:
 - **A screen change is a fixture change in the same commit.** The `docs-fixtures`
   CI job re-captures and compares byte for byte, so a layout tweak that is not
   regenerated turns the job red. Regenerate; never hand-edit a `.ansi`.
-- **A picture in `docs/img` is downstream of a fixture.** When `list` or `dashboard`
-  changes, re-capture, then re-run `scripts/snap.sh` for that name and copy the
-  PNG over `docs/img/`. To read a whole rendered screen instead of looking at
-  one, generate the guide (`tasqx docs --out site.html`) and open it.
+- **A picture is downstream of a fixture.** `scripts/snap.sh` draws the committed
+  capture, so re-capture and rebuild before you judge one. To read a whole
+  rendered screen instead of looking at one, generate the guide
+  (`tasqx docs --out site.html`) and open it.
 
 Adding a screen: append a row, run the script, commit the `.ansi` with it, and
 add the name to `screens![]` in `crates/tasqx-cli/src/docs/fixtures.rs` — a test fails

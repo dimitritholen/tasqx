@@ -17,8 +17,7 @@
 //!
 //! Both are cases this renderer has a unit test for, because both are cases the
 //! previous path got wrong silently: the screen still looked like a screen. It
-//! is also why the README's three pictures — raster because GitHub's markdown
-//! carries no styled span — are rasterised from THIS renderer:
+//! is also why a screen wanted as a picture is rasterised from THIS renderer:
 //! `docs::screen_page` wraps one block in the site's terminal styling and
 //! `scripts/snap.sh` photographs the page.
 //!

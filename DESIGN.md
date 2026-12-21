@@ -17024,7 +17024,7 @@ The README embeds no screenshot, recording, map or badge; the only picture is th
 `readme_shows_no_picture_but_the_logo` in `crates/tasqx-cli/tests/readme.rs` fails on any other image,
 markdown or HTML, and on a README with no logo at all.
 The captures in `docs/img` and their tapes stay in the tree for now; whether they are deleted, as
-D279 did for D163's recording, or find a page, is task #98.
+D279 did for D163's recording, or find a page, is task #98. (Settled by D330: they are deleted.)
 The logo is new (owner's choice of concept 07 of twelve, 2026-12-20): a squared loop, one stroke
 weight and one corner radius, that closes in an arrow whose tip stays inside the square, so it
 reads as work brought to a conclusion and as a squared q.
@@ -18539,3 +18539,24 @@ through a real shim), `crates/tasqx-cli/tests/setup.rs`
 `a_failed_replacement_says_whether_the_old_registration_is_gone`),
 `crates/tasqx-cli/src/tui/setup.rs` (`still_true`, `context`, `count_line`; the test
 `every_size_keeps_the_focused_row_its_state_and_its_consequence`).
+
+### D330 — `docs/img`, its tapes and their scripts are deleted: no page embeds a picture of a screen (task #98; supersedes D176, D192 and D194, and what D163 and D279 kept; settles the question D290 left open)
+
+**Decision.** Every file in `docs/img` is deleted, with all seven tapes (the
+shared `demo-prelude.tape` among them), `scripts/hero-stage.sh`,
+`scripts/hero-assemble.sh`, `scripts/demo-decisions/` and the recording half of
+`docs/maintainers/terminal-style.md` §14. `scripts/snap.sh` and `tasqx docs
+--screen` stay: they are how a layout is judged as an image, into the
+gitignored `target/snaps/`. `scripts/demo-store.py` stays: every documentation
+fixture is captured from it.
+
+**Why.** Since D290 the README shows only the logo, and nothing else embedded
+these files: not the wiki, the guides, the documentation site, the desktop app,
+a workflow, a release note, the Homebrew tap or the Scoop bucket. A capture
+nobody sees still asks to be re-recorded after a change to the commands in it,
+and shows an older tasqx until someone does. D279 deleted the first recording
+for the same reason.
+
+**Rejected: give them a page.** The documentation site already shows these
+screens as text from fixtures CI checks byte for byte (D149). A GIF beside
+that text would be the one screen no check can see going stale.
