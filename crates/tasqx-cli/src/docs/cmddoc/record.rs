@@ -34,7 +34,7 @@ pub struct CmdDoc {
     pub topic: Topic,
 }
 
-// Ergonomic shorthands for the table in `cmddoc.rs`.
+// Ergonomic shorthands for the tables in `table/`.
 use RunKind::{NoRun, Safe};
 pub(super) const fn ex(cmd: &'static str) -> Example {
     Example {

@@ -102,7 +102,7 @@ fn each_toc_group_is_a_table_whose_descriptions_share_one_column() {
         assert_eq!(topics.len(), Topic::ALL.len(), "every topic:\n{s}");
         assert_eq!(
             commands.len(),
-            cmddoc::COMMAND_REF.len(),
+            cmddoc::COMMAND_REF.iter().count(),
             "every command:\n{s}"
         );
         for group in [&topics, &commands] {
