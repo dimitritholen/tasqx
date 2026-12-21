@@ -7018,7 +7018,7 @@ terminals, `--json` is absent, neither `--limit` nor `--offset` was given, and t
 is at least 48×10. Otherwise, it prints a table. D58's rule for the bare `tasqx`, one
 verb over. Asking for a page is a script's question, so a page gets the table.
 
-- **(a) Layout.** The list (title, and when; the project too once the preview is gone)
+- **(a) Layout** (rows and narrow preview since D322). The list (title, and when; the project too once the preview is gone)
   runs down the left. The body of the doc under the cursor fills the right, from 96
   columns up. The query sits on the header line with how much of the store it kept
   (`/ tui   27 of 90 match`), and without one the header says what the store holds. The
@@ -7389,7 +7389,7 @@ left the test vacuous, which is D121's lesson.
 - **An empty working set is still a refusal**, not an empty screen (D55).
 - **Editing and completing in place** stay deferred (§11a).
 - **The memory browser's bar** still offers its scroll keys on a doc that fits and calls
-  Esc `clear` with no search, because its key tables are its own. `pick`'s now switch per
+  Esc `clear` with no search, because its key tables are its own (until D322). `pick`'s now switch per
   state (`LIST_FILTERED_KEYS`, `DETAIL_FIT_KEYS`). The search line and the scroll position
   are shared, `tui::search_spans` and `tui::key_bar`, so the memory browser's search count
   no longer gives way either, and it is `muted` there now rather than `table.label`
@@ -14829,7 +14829,8 @@ anyway is answered on screen without a call; the bar names `a` for what it will 
 The detail view prints the body verbatim, wrapped, its own line breaks, indentation and runs of
 spaces kept and no markdown read (a note is not a doc); a word wider than the line, a URL as often
 as not, is broken across lines and never cut, and nothing is opened.
-There is no preview pane: a note's row is its first line, and Enter is one key away.
+There is no preview pane: a note's row is its first line, and Enter is one key away (until D322,
+which previews the selected note and opens it in place).
 The dashboard's `N` (`Action::Notes`, unbound before) opens the same browser on the open notes and
 returns to the dashboard, refreshed, when it closes, the way `p` does for `pick`; a browser that
 ends on an error is a line on the dashboard's status bar (`after_notes`), not the end of the
@@ -18963,3 +18964,52 @@ explained.
 **Where:** `crates/tasqx-cli/src/selftest.rs`, and under `selftest/`:
 `clients.rs` (the rules), `rules.rs`, `exchange.rs`, `served.rs`, `report.rs` and
 `screen.rs`; `crates/tasqx-cli/tests/mcp_selftest.rs`.
+### D322 — One selected item gets the preview, a note opens in place, a removal question belongs to one note, and a document is read with its structure (tasks #74, #75, #76)
+
+**Decision.** The notes and memory browsers take `pick`'s layout (D312): a
+header, a label line, one line per item, the range shown when the list does
+not fit, and the key strip. Both draw their rows with one kit in `tui::notes`
+(`RowInk`, `Cols`, `window`). This amends D121(a) and (e), and replaces D241's
+"there is no preview pane".
+
+- *Preview.* Only the item under the cursor takes more than one line: its text
+  on the band, and more of it with its facts on the context ground. The memory
+  list shows no source and no ID, and no project column. From 96 columns up the
+  memory preview is D121's pane, without the title a second time. Its last row
+  says how many lines are left. A preview is the frontmatter's description, or
+  the first paragraph.
+- *Keys.* The strip leaves out a key with nothing to act on: `enter` without a
+  row, `esc clear` without a search, the scroll keys when the text fits.
+- *A note opens in place.* Enter expands the body under its own row, in the
+  list, with the neighbours above it when there is room for them. Only the
+  actions that apply to that note are named. Esc is back on that row with the
+  same search and scroll.
+- *Removal (#75).* `x` puts the question and "This cannot be undone." under the
+  note's own text, in the list and in the reader. The question holds the
+  note's id and the `_rev` that was read, never a row number: a list read
+  again under it closes the question and says so when that note is gone, was
+  edited, or is no longer the selected one. A plain lowercase `y` confirms.
+  Every other key, `Y` and a chorded `y` among them, keeps the note, is not
+  passed on, and leaves `Kept note #N.` in the question's place.
+- *A document (#76).* Heading levels 1, 2, 3 and 4 to 6 differ by bold,
+  underline and italic, so also without colour. A step keeps its number, an
+  item its nesting (at most a third of the width) and its checkbox, and
+  wrapped lines hang under the text. Code, tables and links wrap and are never
+  cut. Only paired markers are taken out, so `2*3*4` and `#42` stay as
+  written. A first heading that repeats the title is left out of the reader
+  and the pane. Source, full ID and creation date follow the body, under a
+  rule, and scroll with it.
+
+**Why.** The old confirmation remembered a row. When a refresh moved another
+note onto that row, `y` removed the wrong one, for good: `undo` does not cover
+notes. The old document view turned every step into the same bullet and cut a
+code line at the edge, which loses the part of a runbook that matters.
+
+**Known limit.** `note.remove` takes no `expected_rev`, so the driver still
+reads the note and then removes it (D241). An edit between those two calls is
+removed unseen. It can never be another note, since the call names the id.
+
+`tui::notes::tests::a_refresh_under_the_question_never_removes_another_note`,
+`tui::notes_screen::tests::any_other_answer_removes_nothing` and
+`tui::memory::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`
+hold this.

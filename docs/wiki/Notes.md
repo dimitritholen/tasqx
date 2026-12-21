@@ -99,19 +99,30 @@ notes, and the flags above decide where it opens: `--search` becomes the
 search you can edit, `--archived` and `--all` choose which notes it holds.
 Piped, or with `--json`, it prints the table.
 
+Every note is one line, except the one under the cursor: it shows more of its
+text, and under that its project. Enter opens it in place, with its line
+breaks and indentation as you typed them, and the notes around it stay on
+screen when there is room. Esc puts you back on the same note with the same
+search.
+
 | Key | What it does |
 |---|---|
 | `j` / `k` | move down / up (the arrows too) |
 | `g` / `G` | first / last note |
 | `/` | search the notes' text, every word you type |
 | Enter | read the note whole; a link is shown in full and never opened |
-| Esc | clear the search; with none, leave (in a note, back to the list) |
+| Esc | clear the search; with none, leave (in a note, back to the same row) |
 | `q` | leave (in a note, back to the list) |
 | `a` | archive the note, or bring an archived one back |
 | `t` | promote it to a task |
 | `m` | promote it to a memory doc |
-| `x` | remove it for good, after you answer `y` |
+| `x` | ask to remove it for good; only `y` does it |
 | `l` | show only the notes holding a link, or all of them again |
+
+`x` asks its question next to the note, which stays readable, and names its
+number. Only a plain lowercase `y` removes that note. Every other key keeps it,
+does nothing else, and leaves `Kept note #3.` where the question was. If the
+note changes while the question is open, nothing is removed.
 
 Each change says what it did on the line above the keys, and a refusal is
 shown there too: a note someone changed after the browser read it is

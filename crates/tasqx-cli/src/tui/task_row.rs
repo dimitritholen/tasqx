@@ -493,7 +493,7 @@ pub(crate) fn fill(s: &str, w: usize, unicode: bool) -> String {
 /// carry a combining mark (U+0020 U+0301 is one cluster, drawn in one cell):
 /// `split_whitespace` cut the mark off, and alone at the start of a line it is
 /// a zero-width cluster the buffer drops.
-fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> {
+pub(crate) fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> {
     wrap(title, w, max, unicode).0
 }
 
