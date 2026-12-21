@@ -117,7 +117,7 @@ fn a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor() {
 /// came from a JOIN in the same transaction — so the only thing an
 /// error-swallowing read can ever swallow is a genuine fault, shipped as a
 /// wrong list at `ok: true`. Same ruling as `ensure_tag_link`
-/// (storage.rs): `.optional()?`, not `.ok()` — only an absent row is
+/// (storage/tags.rs): `.optional()?`, not `.ok()` — only an absent row is
 /// absence.
 #[test]
 fn compute_unblocked_surfaces_a_storage_fault_instead_of_dropping_the_dependent() {

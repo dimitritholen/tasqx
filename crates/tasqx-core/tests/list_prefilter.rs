@@ -273,7 +273,7 @@ fn a_list_of_closed_statuses_never_reads_an_open_row() {
     sql(
         &e,
         // `Weird` is left readable: an unreadable stored status is read as
-        // `pending` (storage.rs), so no status set may leave it out.
+        // `pending` (storage/task_row.rs), so no status set may leave it out.
         "UPDATE tasks SET created = X'00' WHERE status NOT IN ('done', 'cancelled', 'Weird')",
     );
     for filter in [

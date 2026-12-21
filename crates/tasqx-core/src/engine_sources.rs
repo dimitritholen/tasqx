@@ -9,8 +9,14 @@ pub(crate) fn read() -> Vec<(String, String)> {
 
 /// [`read`] over any `src` root, so a fixture tree can check it exactly.
 pub(crate) fn read_from(src: &Path) -> Vec<(String, String)> {
-    let mut files = vec![String::from("engine.rs")];
-    let mut dirs = vec![String::from("engine")];
+    read_module(src, "engine")
+}
+
+/// The same for any module tree: `module.rs` and everything under `module/`.
+/// Panics when either is not there.
+pub(crate) fn read_module(src: &Path, module: &str) -> Vec<(String, String)> {
+    let mut files = vec![format!("{module}.rs")];
+    let mut dirs = vec![module.to_string()];
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(src.join(&dir)).unwrap_or_else(|e| panic!("reading {dir}: {e}")) {
             let entry = entry.unwrap();

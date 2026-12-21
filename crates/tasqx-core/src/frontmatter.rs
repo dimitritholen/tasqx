@@ -17,7 +17,7 @@
 //! `memory.get`/`memory show`/`store.export` all see exactly what was
 //! written, fence and all, and a `store.export`/`store.import` round-trip is
 //! still byte-for-byte. [`flatten`] instead produces the text a SEARCH INDEX
-//! should read (`docs.search_body`, see `crate::storage::migrate_memory`):
+//! should read (`docs.search_body`, see `crate::storage::memory_index`):
 //! the fence's `key: value` lines read as D121(e)'s `key  value` prose, and
 //! every OTHER line inside the block — a YAML list item, a folded block
 //! scalar's continuation — is kept too, as plain text, so a term that lives
@@ -85,7 +85,7 @@ pub fn split(body: &str) -> (Vec<(Option<&str>, &str)>, &str) {
 /// Render a leading frontmatter block as D121(e)'s `key  value` prose — the
 /// convention the memory browser already reads one in — for a SEARCH INDEX
 /// to read, not for `docs.body` to become. See the module docs: this is
-/// `crate::storage::migrate_memory`'s `docs.search_body`, computed fresh
+/// `crate::storage::memory_index`'s `docs.search_body`, computed fresh
 /// whenever `body` is written; `body` itself is never touched.
 ///
 /// A line with a key renders `key  value`; a colonless line (list item,

@@ -291,7 +291,7 @@ fn a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated() {
          nothing else in this test can see that swap. If they have GAINED a \
          member, something on the Tab path authored a file. Only if SQLite's own \
          WAL behaviour has changed is re-measuring and updating this line (and \
-         the paragraph in storage.rs it pins) the right answer."
+         the paragraph in storage/open.rs it pins) the right answer."
     );
 
     assert_eq!(

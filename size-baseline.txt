@@ -944,25 +944,24 @@ crates/tasqx-core/src/remote/conformance.rs	lines	78	run
 crates/tasqx-core/src/response_docs.rs	file	2374
 crates/tasqx-core/src/response_docs.rs	lines	277	result_shape
 crates/tasqx-core/src/scheduler.rs	file	460
-crates/tasqx-core/src/storage.rs	file	4173
-crates/tasqx-core/src/storage.rs	lines	48	fold_stale_tags
-crates/tasqx-core/src/storage.rs	lines	43	migrate
-crates/tasqx-core/src/storage.rs	lines	138	migrate_memory
-crates/tasqx-core/src/storage.rs	lines	125	migrate_vectors
-crates/tasqx-core/src/storage.rs	lines	51	tests::a_migration_that_fails_late_rolls_back_the_stamp_and_the_schema
-crates/tasqx-core/src/storage.rs	lines	60	tests::a_store_from_before_the_later_task_columns_is_migrated
-crates/tasqx-core/src/storage.rs	lines	43	tests::an_open_that_waited_for_another_migration_writes_nothing
-crates/tasqx-core/src/storage.rs	lines	52	tests::annotation_vectors_go_when_body_id_or_removed_changes_and_only_then
-crates/tasqx-core/src/storage.rs	lines	51	tests::doc_vectors_go_when_the_embedded_text_changes_and_only_then
-crates/tasqx-core/src/storage.rs	lines	53	tests::migration_adds_standing_and_leaves_an_existing_doc_not_standing
-crates/tasqx-core/src/storage.rs	lines	90	tests::migration_adds_the_porter_tokenizer_to_a_legacy_fts5_index_and_rebuilds_it
-crates/tasqx-core/src/storage.rs	lines	95	tests::migration_backfills_search_body_and_leaves_the_stored_body_alone
-crates/tasqx-core/src/storage.rs	lines	41	tests::migration_creates_the_token_usage_table_on_a_legacy_store
-crates/tasqx-core/src/storage.rs	lines	63	tests::migration_lowercases_hyphenates_and_merges_tags_without_losing_a_link
-crates/tasqx-core/src/storage.rs	lines	46	tests::migration_moves_a_search_body_column_index_back_to_body
-crates/tasqx-core/src/storage.rs	lines	60	tests::migration_resolves_duplicate_doc_sources_and_adds_the_unique_index
-crates/tasqx-core/src/storage.rs	lines	51	tests::the_generation_moves_on_memory_changes_only
-crates/tasqx-core/src/storage.rs	nesting	6	tests::an_open_that_waited_for_another_migration_writes_nothing
+crates/tasqx-core/src/storage/memory_index.rs	lines	138	migrate_memory
+crates/tasqx-core/src/storage/migrations.rs	lines	43	migrate
+crates/tasqx-core/src/storage/tags.rs	lines	48	fold_stale_tags
+crates/tasqx-core/src/storage/tests/legacy_tables.rs	lines	41	migration_creates_the_token_usage_table_on_a_legacy_store
+crates/tasqx-core/src/storage/tests/memory_index.rs	lines	53	migration_adds_standing_and_leaves_an_existing_doc_not_standing
+crates/tasqx-core/src/storage/tests/memory_index.rs	lines	90	migration_adds_the_porter_tokenizer_to_a_legacy_fts5_index_and_rebuilds_it
+crates/tasqx-core/src/storage/tests/memory_index.rs	lines	95	migration_backfills_search_body_and_leaves_the_stored_body_alone
+crates/tasqx-core/src/storage/tests/memory_index.rs	lines	46	migration_moves_a_search_body_column_index_back_to_body
+crates/tasqx-core/src/storage/tests/memory_index.rs	lines	60	migration_resolves_duplicate_doc_sources_and_adds_the_unique_index
+crates/tasqx-core/src/storage/tests/open.rs	lines	43	an_open_that_waited_for_another_migration_writes_nothing
+crates/tasqx-core/src/storage/tests/open.rs	nesting	6	an_open_that_waited_for_another_migration_writes_nothing
+crates/tasqx-core/src/storage/tests/schema_version.rs	lines	51	a_migration_that_fails_late_rolls_back_the_stamp_and_the_schema
+crates/tasqx-core/src/storage/tests/schema_version.rs	lines	60	a_store_from_before_the_later_task_columns_is_migrated
+crates/tasqx-core/src/storage/tests/tags.rs	lines	63	migration_lowercases_hyphenates_and_merges_tags_without_losing_a_link
+crates/tasqx-core/src/storage/tests/vectors.rs	lines	52	annotation_vectors_go_when_body_id_or_removed_changes_and_only_then
+crates/tasqx-core/src/storage/tests/vectors.rs	lines	51	doc_vectors_go_when_the_embedded_text_changes_and_only_then
+crates/tasqx-core/src/storage/tests/vectors.rs	lines	51	the_generation_moves_on_memory_changes_only
+crates/tasqx-core/src/storage/vector_index.rs	lines	125	migrate_vectors
 crates/tasqx-core/src/tokens.rs	file	359
 crates/tasqx-core/src/tokens/claude_code.rs	file	869
 crates/tasqx-core/src/tokens/claude_code.rs	lines	59	parse_samples
@@ -1014,7 +1013,7 @@ crates/tasqx-core/tests/daemon.rs	lines	50	two_clients_concurrent_no_deadlock_an
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscribe_events
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_from_external_write
-crates/tasqx-core/tests/engine.rs	file	3593
+crates/tasqx-core/tests/engine.rs	file	3591
 crates/tasqx-core/tests/engine.rs	lines	50	a_wrong_typed_param_is_a_bad_request_naming_it
 crates/tasqx-core/tests/engine.rs	lines	71	an_unknown_params_key_is_refused_and_names_itself
 crates/tasqx-core/tests/engine.rs	lines	49	annotation_remove_redacts_the_original_add_event_so_event_list_and_export_stop_leaking_it

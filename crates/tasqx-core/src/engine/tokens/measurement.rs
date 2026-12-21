@@ -51,7 +51,7 @@ pub(in crate::engine) fn record_token_usage(
     task_id: &str,
     usage: &NewTokenUsage,
 ) -> Result<Value, ApiError> {
-    // Every write door enforces the closed vocabularies (storage.rs schema
+    // Every write door enforces the closed vocabularies (storage/schema.rs
     // comment); internal callers pass the `crate::tokens` constants, so this
     // only fires on a genuinely out-of-vocabulary value.
     crate::tokens::require_source(&usage.source)?;

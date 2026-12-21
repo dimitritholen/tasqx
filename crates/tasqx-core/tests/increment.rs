@@ -3395,7 +3395,7 @@ fn task_modify_rejects_an_unknown_or_archived_project() {
 /// itself. This closes a silent-corruption path that no test covered.
 ///
 /// The engine WRITES status as bare SQL literals (`SET status='done'`, six of
-/// them) while `storage.rs` READS with `Status::parse(..).unwrap_or(Pending)`.
+/// them) while `storage/task_row.rs` READS with `Status::parse(..).unwrap_or(Pending)`.
 /// Those are two independent hand-written spellings of the same five names,
 /// joined by a fallback that cannot fail loudly. Rename a variant in `types.rs`
 /// — exactly what `as_str_and_parse_round_trip` exists to protect against — and

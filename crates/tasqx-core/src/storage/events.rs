@@ -1,0 +1,172 @@
+//! The append-only event log: writing a row, who it is attributed to, and the
+//! reads that depend on how it is keyed.
+
+use std::collections::HashSet;
+
+use jiff::Timestamp;
+use rusqlite::{params, Connection, Transaction};
+
+use crate::datetime::now;
+use crate::error::ApiError;
+use crate::types::Entity;
+
+/// Append one event row. THE invariant: this runs inside the same `tx` as the
+/// state change it records, so state and history can never diverge.
+///
+/// `entity` is the typed [`Entity`], not a `&str`, so the only spellings the
+/// column may ever hold are the enum's variants — `task`, `project`,
+/// `doc` (D41), `link` (D160) and `note` (D241) — rather than a literal hand-typed at each call site. That is what
+/// lets `event.list` state its accepted set from [`Entity::ALL`] instead of
+/// keeping a second list in sync with these writers.
+pub fn insert_event(
+    tx: &Transaction,
+    entity: Entity,
+    entity_id: &str,
+    op: &str,
+    payload: &serde_json::Value,
+) -> Result<(), ApiError> {
+    tx.execute(
+        "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            crate::clock::uuid_v7().to_string(),
+            entity.as_str(),
+            entity_id,
+            op,
+            payload.to_string(),
+            now(),
+            ACTOR
+                .with_borrow(|a| a.clone())
+                .as_deref()
+                .unwrap_or("user"),
+        ],
+    )?;
+    Ok(())
+}
+
+thread_local! {
+    /// The envelope's `actor` (#638) for the call running on this thread.
+    // ponytail: a thread-local rather than an `actor` argument on every
+    // `insert_event` caller; it holds because a call dispatches on the thread
+    // that received it (stdio, and the daemon's per-connection reader under
+    // the engine lock). Thread it through `MutationContext` if a write ever
+    // moves to another thread.
+    static ACTOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with every event it writes on this thread attributed to `actor`
+/// (`None` is `user`), restoring the previous actor afterwards.
+pub(crate) fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
+    let prev = ACTOR.with_borrow_mut(|a| std::mem::replace(a, actor));
+    // Restored on unwind too: the daemon catches a panicking dispatch and
+    // keeps the thread.
+    struct Restore(Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            ACTOR.with_borrow_mut(|a| *a = prev);
+        }
+    }
+    let _restore = Restore(prev);
+    f()
+}
+
+/// The lowest `events.id` that can sort at or below any event written at or
+/// after `ts` — the bound `event.list {from}` filters on (D59).
+///
+/// **The `ts` column cannot do this job, and that is why this exists.** `ts` is
+/// `TEXT` with no `COLLATE`, written by [`crate::datetime::now`] as
+/// `Timestamp::to_string()`, and jiff prints a *variable-length* fractional
+/// second — omitted entirely when it is zero. Under SQLite's BINARY collation
+/// `'.'` (0x2E) sorts below `'Z'` (0x5A), so:
+///
+/// ```text
+/// sqlite> SELECT '2026-07-15T11:06:10.5Z' >= '2026-07-15T11:06:10Z';
+/// 0
+/// ```
+///
+/// A `WHERE ts >= ?` bound therefore *drops* every event in the boundary second
+/// that carries a fraction — and the caller this parameter was built for passes
+/// a midnight instant, so that is not a rare edge but every event on the first
+/// day of the window. An index on `ts` would only make the wrong answer fast.
+/// `id` is UUIDv7, time-ordered, and already the PRIMARY KEY, so the range is
+/// index-served with no second index to write on every insert.
+///
+/// **The one-second margin is not slack, it is the contract.** [`insert_event`]
+/// reads the clock *twice* — `crate::clock::uuid_v7()` for `id`, then `now()`
+/// for `ts`, with a `payload.to_string()` between them — so a row whose write
+/// straddles a millisecond tick has `ts` one millisecond ahead of the instant
+/// inside its own `id`. Flooring exactly would then exclude a row whose `ts` is
+/// inside the window: an under-inclusion, the direction that loses data. A
+/// second of margin swamps that gap by six orders of magnitude, and
+/// over-inclusion is free because every consumer buckets by `ts` anyway.
+///
+/// The margin is sized for that tick and nothing larger, which is why both
+/// reads must come off the same clock. They did not, once: `id` was minted by
+/// `Uuid::now_v7()` from the wall clock while `ts` followed `TASQX_NOW`, so a
+/// pin ahead of today put every freshly written `id` a pin's distance BELOW a
+/// floor derived from its own `ts`, and a bounded `event.list` dropped rows the
+/// same command had just written (D149).
+///
+/// So `from` is a **lower bound, not a filter**: it promises no events older
+/// than roughly that instant, not exactly the events at or after it. Callers
+/// that need exactness do not exist, and the store cannot offer it from two
+/// clock reads.
+///
+/// The low bytes are all zero deliberately — any non-zero counter or random
+/// suffix would sort above part of the boundary millisecond and drop it.
+pub fn event_id_floor(ts: Timestamp) -> String {
+    let millis = ts
+        .as_millisecond()
+        .saturating_sub(1_000)
+        .max(0)
+        .unsigned_abs();
+    uuid::Builder::from_unix_timestamp_millis(millis, &[0u8; 10])
+        .into_uuid()
+        .to_string()
+}
+
+/// True when a `reminded` event already exists for this exact (task, instant).
+///
+/// The dedupe check (§9). Keyed on the *instant* as well as the task so that
+/// moving `due` — which moves a relative reminder to a new instant — is a new
+/// reminder rather than a suppressed one. Takes `&Connection` so it runs on
+/// either the engine connection or an open `Transaction` (which derefs to
+/// `Connection`), letting `reminder.fire` re-check inside its own write lock.
+pub fn already_reminded(conn: &Connection, task_id: &str, at: &str) -> Result<bool, ApiError> {
+    let mut stmt =
+        conn.prepare("SELECT payload FROM events WHERE entity_id = ?1 AND op = 'reminded'")?;
+    let rows = stmt.query_map(params![task_id], |r| r.get::<_, Option<String>>(0))?;
+    for r in rows {
+        let Some(payload) = r? else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload) else {
+            continue; // a malformed payload must never wedge the check
+        };
+        if v.get("at").and_then(serde_json::Value::as_str) == Some(at) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Every already-reminded `(task_id, instant)` pair, in one query. The bulk form
+/// of [`already_reminded`], so a scheduler rebuild stays O(1) queries instead of
+/// one per task.
+pub fn reminded_keys(conn: &Connection) -> Result<HashSet<(String, String)>, ApiError> {
+    let mut stmt = conn.prepare("SELECT entity_id, payload FROM events WHERE op = 'reminded'")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    })?;
+    let mut out = HashSet::new();
+    for r in rows {
+        let (task_id, payload) = r?;
+        let Some(payload) = payload else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload) else {
+            continue;
+        };
+        if let Some(at) = v.get("at").and_then(serde_json::Value::as_str) {
+            out.insert((task_id, at.to_string()));
+        }
+    }
+    Ok(out)
+}

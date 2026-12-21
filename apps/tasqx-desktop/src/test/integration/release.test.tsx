@@ -38,7 +38,7 @@ import { BIN, ScratchDaemon } from '../scratchDaemon';
 // A Node-environment file cannot host the suite instead, because it needs a DOM.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
-/** Columns `migrate` adds to a store written before them (storage.rs). */
+/** Columns `migrate` adds to a store written before them (storage/migrations.rs). */
 const LATER_TASK_COLUMNS = [
   'remind',
   'budget_tokens',

@@ -1978,12 +1978,10 @@ fn event_ops_the_engine_writes() -> BTreeSet<String> {
 
 /// [`event_ops_the_engine_writes`] over any engine roster.
 fn event_ops_written_by(mut sources: Vec<(String, String)>) -> BTreeSet<String> {
-    // storage.rs too: the D172 tag migration logs `tag.normalize` from there.
-    // It also holds `insert_event`'s own definition, skipped below.
-    sources.push((
-        "storage.rs".into(),
-        include_str!("../src/storage.rs").into(),
-    ));
+    // The storage module too: the D172 tag migration logs `tag.normalize` from
+    // there. It also holds `insert_event`'s own definition, skipped below.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    sources.extend(engine_sources::read_module(&src, "storage"));
     event_ops_in(sources)
 }
 
