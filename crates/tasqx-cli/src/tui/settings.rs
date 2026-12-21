@@ -20,6 +20,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
+use crate::columns::{self, Column};
 use crate::config::{self, Choices, Home, Kind, Setting};
 use crate::render;
 use crate::theme::{Caps, Theme};
@@ -733,12 +734,10 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     // — and a value holding any wide or combining character mis-aligned every
     // column to its right.
     //
-    // The value column keeps a cap. `dashboard.panels` resolves to a
-    // 50-character list, and fitting the column to it would push `source` off
-    // the right edge of EVERY row rather than just its own: pick's
-    // invisible-field failure, reached through the widest value instead of the
-    // widest title. `pad` never truncates, so that one row still overflows its
-    // own line and ratatui clips it there.
+    // The columns are fitted to the window by `columns::fit`. The value column
+    // was a fixed 22 cells that `pad` never cut, so a panel list ran into its
+    // own source: `effortconfig.toml`. A value is cut only when the window
+    // cannot hold it, and a source is whole or absent.
     match &app.mode {
         Mode::SyncPick { names, cursor } => {
             render_sync_pick(names, *cursor, &sty, &surface, caps, body, frame)
@@ -746,13 +745,24 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Mode::SyncForm(form) => render_sync_form(form, &sty, &surface, caps, body, frame),
         Mode::SyncConfirmDisconnect => render_sync_confirm(&app.sync, &sty, body, frame),
         Mode::Browse | Mode::Pick { .. } => {
-            let key_w = app
-                .rows
-                .iter()
-                .map(|r| render::width(r.setting.key))
-                .max()
-                .unwrap_or(0)
-                + 2;
+            let widest = |cell: fn(&Row) -> &str| {
+                app.rows
+                    .iter()
+                    .map(|r| render::width(cell(r)))
+                    .max()
+                    .unwrap_or(0)
+            };
+            let source_w = widest(|r| &r.source);
+            let cols = columns::fit(
+                &[
+                    Column::fixed(widest(|r| r.setting.key)),
+                    // `(unset)` is what an empty value draws as.
+                    Column::shrinks(widest(|r| &r.value).max("(unset)".len()), 12),
+                    Column::drops(source_w, source_w),
+                ],
+                (area.width as usize).saturating_sub(2),
+            );
+            let gap = " ".repeat(columns::GAP);
             let mut lines: Vec<Line> = Vec::new();
             let mut anchor = 0usize;
             for (i, row) in app.rows.iter().enumerate() {
@@ -788,9 +798,21 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
                         },
                         sty("accent"),
                     ),
-                    Span::styled(render::pad(row.setting.key, key_w), sty("project")),
-                    Span::styled(render::pad(shown, 22), value_style),
-                    Span::styled(row.source.clone(), sty("muted")),
+                    Span::styled(render::pad(row.setting.key, cols[0]), sty("project")),
+                    Span::raw(gap.clone()),
+                    Span::styled(
+                        render::pad(&render::truncate(shown, cols[1], caps.unicode), cols[1]),
+                        value_style,
+                    ),
+                    Span::raw(gap.clone()),
+                    Span::styled(
+                        if cols[2] > 0 {
+                            row.source.clone()
+                        } else {
+                            String::new()
+                        },
+                        sty("muted"),
+                    ),
                 ]));
 
                 // The inline picker sits directly under its own row, so the value being
@@ -2598,5 +2620,46 @@ mod tests {
         let mut f = in_mode("form");
         f.on_key(press(KeyCode::Char('?')));
         assert!(!f.help_open(), "in the form ? is a character");
+    }
+
+    const SIZES: [(u16, u16); 4] = [(56, 16), (60, 20), (80, 24), (120, 36)];
+    const FIVE_PANELS: &str = "tasks,projects,burndown,pulse,effort";
+
+    /// The app with `dashboard.panels` set to a list, as in the captures.
+    fn with_panels(value: &str) -> App {
+        let mut a = app();
+        let i = a
+            .rows
+            .iter()
+            .position(|r| r.setting.key == "dashboard.panels")
+            .unwrap();
+        a.rows[i].value = value.to_string();
+        a.rows[i].source = "config.toml".to_string();
+        a
+    }
+
+    /// #132: `effortconfig.toml`. On every row, selected or not, the value and
+    /// its source are two columns with a gap, or the source is not there.
+    #[test]
+    fn a_long_value_never_touches_its_source() {
+        for value in [FIVE_PANELS, "tasks,projects,burndown,pulse,effort,tokens"] {
+            for (w, h) in SIZES {
+                let mut a = with_panels(value);
+                for _ in 0..a.rows.len() {
+                    let buf = draw_at(&a, w, h);
+                    for line in all_text(&buf).lines() {
+                        let Some(rest) = line.split_once("dashboard.panels  ").map(|p| p.1) else {
+                            continue;
+                        };
+                        let cells: Vec<&str> = rest.split_whitespace().collect();
+                        assert!(
+                            cells.len() == 2 && cells[1] == "config.toml",
+                            "{w}x{h}: {line:?}"
+                        );
+                    }
+                    a.on_key(press(KeyCode::Down));
+                }
+            }
+        }
     }
 }
