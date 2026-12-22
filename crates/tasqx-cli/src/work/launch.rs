@@ -63,10 +63,12 @@ pub(super) fn launch(
         now: crate::clock::now(),
     };
     let context = start_context(&brief, &actor, &opts);
-    let path = std::env::temp_dir().join(format!("tasqx-work-{session}.md"));
+    let path = context_path(&session)?;
     let args = launch_args(agent, &program, &session, &path, &context)?;
-    // Owner-only and never over an existing file: the brief and the rulings
-    // are nobody else's to read in a shared temp dir.
+    // Never over an existing file, so a planted file or link is refused. 0600
+    // on Unix; on Windows it takes the temp folder's rights, which for the
+    // user's own %TEMP% admit by default only the administrators and the
+    // system besides the user (D347).
     write_private(&path, &context.text)?;
     // Codex picks its own session id, and its SessionStart hook appends it
     // here (D256); created the same way, so the hook only ever appends.
@@ -187,7 +189,15 @@ pub(super) fn launch(
     ))
 }
 
-/// `text` in a new file at `path` that only its owner can read.
+/// Where the start context of `session` is written: in the temp folder,
+/// made absolute, so an agent that changes directory still reaches it and
+/// Codex is told a path it can open from anywhere (D347).
+fn context_path(session: &str) -> Result<PathBuf, ApiError> {
+    std::path::absolute(std::env::temp_dir().join(format!("tasqx-work-{session}.md")))
+        .map_err(|e| ApiError::internal(format!("cannot find the temp folder: {e}")))
+}
+
+/// `text` in a new file at `path`, 0600 on Unix, never over an existing one.
 fn write_private(path: &std::path::Path, text: &str) -> Result<(), ApiError> {
     verbs::write_new(path, text)
         .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))

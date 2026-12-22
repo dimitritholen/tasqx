@@ -57,7 +57,8 @@ fn on_event(env: &WorkEnv, agent: &str, event: &str, hook: &Value) -> Result<(),
 
 /// Codex's SessionStart: its own session id, appended to the file `work`
 /// created for it, which `launch` records on the task after codex exits
-/// (D256). Never creates the file: it is `work`'s, made owner-only.
+/// (D256). Never creates the file: it is `work`'s, made as private as
+/// the temp folder (D347).
 fn append_session(env: &WorkEnv, hook: &Value) -> Result<(), String> {
     use std::io::Write;
     let id = hook["session_id"]

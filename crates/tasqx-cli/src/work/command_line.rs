@@ -1,7 +1,7 @@
-//! The agent's command line: the start context as one TOML string that
-//! `cmd.exe` reads nothing of, and, when the whole context would make the line
-//! longer than the platform runs, a short one that points at the context file
-//! (D347).
+//! The agent's command line: the start context as a TOML string, through a
+//! batch file one that `cmd.exe` reads nothing of, and, when the whole context
+//! would make the line longer than the platform runs, a short one that points
+//! at the context file (D347).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -16,7 +16,7 @@ use crate::agent_cli::is_shim;
 /// reads it back as `text`, while the command line carries nothing `cmd.exe`
 /// could read as its own: no newline, quote, `%`, `!`, `&`, `|`, `<`, `>`,
 /// `^`, backslash or text outside ASCII (task #231).
-pub(super) fn toml_string(text: &str) -> String {
+fn toml_string(text: &str) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -32,6 +32,16 @@ pub(super) fn toml_string(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// `text` as the TOML value Codex reads from `-c`: for a batch file
+/// [`toml_string`], for any other program the plain TOML string, which keeps
+/// text outside ASCII as it is and so stays shorter.
+fn toml_value(text: &str, shim: bool) -> String {
+    match shim {
+        true => toml_string(text),
+        false => toml_edit::Value::from(text).to_string().trim().to_string(),
+    }
 }
 
 /// The longest command line `cmd.exe` runs, in characters.
@@ -57,12 +67,17 @@ fn room(program: &Path) -> usize {
     }
 }
 
-/// About how long the command line that starts `program` with `args` is:
-/// each argument quoted, each quote in it doubled, one space between.
+/// How much of [`room`] starting `program` with `args` takes, counted as the
+/// platform counts. On Windows the whole command line in UTF-16 units, each
+/// argument quoted, with a unit for each quote or backslash that may need
+/// escaping, and one space between. On Unix the bytes of the longest argument.
 fn line_len(program: &Path, args: &[OsString]) -> usize {
+    if !is_shim(program) && !cfg!(windows) {
+        return args.iter().map(|a| a.len() + 1).max().unwrap_or(0);
+    }
     args.iter()
         .map(|a| a.to_string_lossy())
-        .map(|a| a.encode_utf16().count() + a.matches('"').count() + 3)
+        .map(|a| a.encode_utf16().count() + a.matches(['"', '\\']).count() + 3)
         .sum::<usize>()
         + program.as_os_str().len()
 }
@@ -89,12 +104,13 @@ pub(super) fn launch_args(
     path: &Path,
     context: &StartContext,
 ) -> Result<Vec<OsString>, ApiError> {
-    let room = room(program);
-    let whole = agent_args(agent, session, path, &context.text);
+    let (room, shim) = (room(program), is_shim(program));
+    let whole = agent_args(agent, session, path, &toml_value(&context.text, shim));
     if line_len(program, &whole) <= room {
         return Ok(whole);
     }
-    let short = agent_args(agent, session, path, &pointer(context, path));
+    let short = toml_value(&pointer(context, path), shim);
+    let short = agent_args(agent, session, path, &short);
     let needs = line_len(program, &short);
     if needs <= room {
         return Ok(short);
