@@ -62,18 +62,19 @@ async function step(store: DashboardStore, key: SliceKey, task: () => Promise<vo
  * A refresh behind the screen: what is shown, a refusal or an empty state
  * included, stays until the answer replaces it. A failure goes on the slice.
  */
-async function quiet(store: DashboardStore, key: SliceKey, task: () => Promise<void>): Promise<void> {
+async function quiet<T>(store: DashboardStore, key: SliceKey, task: () => Promise<T>): Promise<T | null> {
   try {
-    await task();
+    return await task();
   } catch (err) {
     store.fail(key, err);
+    return null;
   }
 }
 
 export async function loadBaseline(client: ApiClient, store: DashboardStore): Promise<void> {
   store.attach(client);
   store.fields.onStore(client, await client.loadCapabilities());
-  await step(store, 'projects', () => readProjects(client, store));
+  await step(store, 'projects', async () => void (await readProjects(client, store)));
   const route = store.getRoute();
   await step(store, 'tasks', () => readPage(client, store, route)).catch((err: unknown) => {
     if (!isRefusedQuery(err)) throw err;
@@ -93,29 +94,32 @@ export function isRefusedQuery(err: unknown): err is ApiError {
  * Re-read the page the address asks for, with the baseline's own request. A
  * query not asked for before shows as loading; the same one again does not.
  */
-export function refreshPage(client: ApiClient, store: DashboardStore): Promise<void> {
+export async function refreshPage(client: ApiClient, store: DashboardStore): Promise<void> {
   const route = store.getRoute();
   if (store.asked.page !== pageKey(route)) store.startLoading('tasks');
-  return quiet(store, 'tasks', () => readPage(client, store, route));
+  await quiet(store, 'tasks', () => readPage(client, store, route));
 }
 
 /** Re-read the status counts, the card totals and the next deadline. */
-export function refreshCounts(client: ApiClient, store: DashboardStore): Promise<void> {
-  return quiet(store, 'summary', () => readCounts(client, store));
+export async function refreshCounts(client: ApiClient, store: DashboardStore): Promise<void> {
+  await quiet(store, 'summary', () => readCounts(client, store));
 }
 
-export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<void> {
+/** What this very read said, also where a later one has the list by now; null when it failed. */
+export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
   return quiet(store, 'projects', () => readProjects(client, store));
 }
 
 /** With the archived ones: Projects says how many there are, and Activity names them (#106). */
-async function readProjects(client: ApiClient, store: DashboardStore): Promise<void> {
+async function readProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
   const seq = store.beginRead('projects');
   try {
     const result = await client.request<ProjectListResult>('project.list', { include_archived: true });
     if (store.isLatestRead('projects', seq)) store.setProjects(result.projects);
+    return result.projects;
   } catch (err) {
     if (store.isLatestRead('projects', seq)) throw err;
+    return null;
   }
 }
 

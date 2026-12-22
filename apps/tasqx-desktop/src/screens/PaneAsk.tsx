@@ -31,7 +31,7 @@ export interface Ask {
   /** Say something in the status line; it answers no question. */
   say: (said: string | null) => void;
   /** The write that answered `question` is done. Any other question stays, with nothing said over it. */
-  finish: (question: Question, said: string) => void;
+  finish: (question: Question, said: string | null) => void;
   keep: () => void;
   write: ReturnType<typeof useWrite>;
 }
@@ -102,9 +102,9 @@ export interface PaneAskProps {
   method: string;
   verb: string;
   keepLabel?: string;
-  /** Said once it is done. */
+  /** Said once it is done, unless `send` answers something better, or null: then there is nothing to say of it any more. */
   done: string;
-  send: () => Promise<string | void>;
+  send: () => Promise<string | null | void>;
   children: ReactNode;
 }
 
@@ -139,6 +139,10 @@ export function PaneAsk({ ask, label, subject = '', waiting, method, verb, keepL
   const why = useId();
   const { busy, error, run } = ask.write;
   const question = ask.question!;
+  async function yes(): Promise<void> {
+    const said = await send();
+    ask.finish(question, said === undefined ? done : said);
+  }
 
   return (
     <div className="pane-ask" role="group" aria-label={label} onKeyDown={inlineKeys(ask.keep)}>
@@ -177,7 +181,7 @@ export function PaneAsk({ ask, label, subject = '', waiting, method, verb, keepL
             disabled={!can(method) || waiting !== undefined}
             aria-describedby={waiting === undefined ? undefined : why}
             aria-busy={busy || undefined}
-            onClick={() => void run(async () => ask.finish(question, (await send()) ?? done))}
+            onClick={() => void run(yes)}
           >
             {verb}
           </Button>

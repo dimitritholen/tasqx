@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
-import { writeProject } from '../state/projects';
+import { defaultOf, writeProject } from '../state/projects';
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
 import { NotTaken, Refusal } from './paneParts';
@@ -40,7 +40,10 @@ function useNewProject({ onClose, onCreated }: NewProjectFormProps) {
     const description = values.description.trim();
     // An empty name goes too: what a name has to be is for the engine to say.
     const fields = { name: values.name.trim(), ...(description === '' ? {} : { description }) };
-    const made = await run(async () => onCreated(createdLine(await writeProject<Created>(client, store, 'project.create', fields))));
+    const made = await run(async () => {
+      const { answer, holds } = await writeProject<Created>(client, store, 'project.create', fields);
+      if (holds((now, all) => !now.archived && defaultOf(all) === (answer.default ? answer.name : answer.current_default))) onCreated(createdLine(answer));
+    });
     // Closed or left meanwhile: there is nothing here to put right.
     if (form.current === null) return;
     // What was typed since is the next project, or the refused one again: the form stays with it.

@@ -6,15 +6,36 @@ import type { DashboardStore } from './store';
 /** The projects in rotation. The store holds the archived ones too (#106), and only Projects shows those. */
 export const liveProjects = (projects: Project[]): Project[] => projects.filter((project) => !project.archived);
 
+export const defaultOf = (projects: Project[]): string | null => projects.find((project) => project.default)?.name ?? null;
+
+export interface Written<T> {
+  answer: T;
+  /**
+   * Whether the project still is what the write made of it: an answer that
+   * comes late may be about what somebody else has changed since. True when
+   * the list could not be read after it, as nothing says otherwise.
+   */
+  holds: (is: (project: Project, all: Project[]) => boolean) => boolean;
+}
+
 /**
  * One write to a project, by its name: the API has no other key for one, and
- * no two have the same. The list is read again behind it, also after a
+ * no two have the same. The list is read again after it, also after a
  * refusal, as that says that the list on screen is behind.
  */
-export async function writeProject<T>(client: ApiClient, store: DashboardStore, method: string, params: Record<string, unknown>): Promise<T> {
+export async function writeProject<T>(
+  client: ApiClient,
+  store: DashboardStore,
+  method: string,
+  params: { name: string; description?: string },
+): Promise<Written<T>> {
+  let answer: T;
   try {
-    return await client.request<T>(method, params);
-  } finally {
+    answer = await client.request<T>(method, params);
+  } catch (err) {
     void refreshProjects(client, store);
+    throw err;
   }
+  const all = await refreshProjects(client, store);
+  return { answer, holds: (is) => all === null || all.some((project) => project.name === params.name && is(project, all)) };
 }
