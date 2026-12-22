@@ -12,6 +12,7 @@ import pane from './pane.css?raw';
 import lists from './pane-lists.css?raw';
 import controls from './pane-controls.css?raw';
 import shell from './shell.css?raw';
+import rail from './rail.css?raw';
 import keystrip from './keystrip.css?raw';
 import { screens } from '../test/screenSheets';
 
@@ -327,6 +328,7 @@ test.each([
   ['base.css', base],
   ['components.css', components],
   ['shell.css', shell],
+  ['rail.css', rail],
   ['keystrip.css', keystrip],
   ['screens/*.css', screens],
   ['charts.css', chartsScreen],

@@ -57,6 +57,9 @@ function withWindow({ pid }: NativeWindow, then: string, vars: Record<string, st
     `$user32 = Add-Type -PassThru -Namespace T -Name Win -MemberDefinition '
        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+       [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+       [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, [Out] int[] r);
+       [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, [Out] int[] r);
        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string type, IntPtr title);
        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
      $window = [IntPtr]::Zero
@@ -72,6 +75,20 @@ function withWindow({ pid }: NativeWindow, then: string, vars: Record<string, st
 }
 
 export const isMinimized = (window: NativeWindow): boolean => withWindow(window, '$user32::IsIconic($window)') === 'True';
+
+/** Gives the window's content `width` by `height`, with the frame Windows draws around it on top. */
+export function resize(window: NativeWindow, width: number, height: number): void {
+  withWindow(
+    window,
+    `# Left, top, right, bottom; the inner one starts at 0, 0.
+     $outer = [int[]]::new(4); $inner = [int[]]::new(4)
+     [void]$user32::GetWindowRect($window, $outer); [void]$user32::GetClientRect($window, $inner)
+     $width = [int]$env:T_WIDTH + $outer[2] - $outer[0] - $inner[2]
+     $height = [int]$env:T_HEIGHT + $outer[3] - $outer[1] - $inner[3]
+     if (-not $user32::SetWindowPos($window, [IntPtr]::Zero, 0, 0, $width, $height, 0x0016)) { throw 'not resized' }`,
+    { T_WIDTH: String(width), T_HEIGHT: String(height) },
+  );
+}
 
 /**
  * What a person does to the window. `close` is what the taskbar's preview and
