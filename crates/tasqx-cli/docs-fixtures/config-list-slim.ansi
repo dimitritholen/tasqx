@@ -11,6 +11,7 @@ board.port            0
 daemon.idle_timeout   0
 default_project       website
 mcp.add_status        pending
+tasks.stalled_after   24h
 detail.time_format    both
 work.agent            (unset)
 work.codex_hook_hint  true

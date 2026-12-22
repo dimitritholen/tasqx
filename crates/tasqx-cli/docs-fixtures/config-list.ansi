@@ -11,6 +11,7 @@ board.port            0                                        [38;2;167;186;19
 daemon.idle_timeout   0                                        [38;2;167;186;197mdefault[0m
 default_project       website                                  [38;2;167;186;197mstore[0m
 mcp.add_status        pending                                  [38;2;167;186;197mdefault[0m
+tasks.stalled_after   24h                                      [38;2;167;186;197mdefault[0m
 detail.time_format    both                                     [38;2;167;186;197mdefault[0m
 work.agent            (unset)                                  [38;2;167;186;197mdefault[0m
 work.codex_hook_hint  true                                     [38;2;167;186;197mdefault[0m
