@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -38,6 +38,16 @@ export function noNativeWindow(): void {
 }
 
 export const question = () => screen.queryByRole('alertdialog', { name: 'Close the window?' });
+
+/** The items of one of its lists as they read, without the whole path that a store's short name has behind it. */
+export const listed = (name: string) =>
+  within(within(question()!).getByRole('list', { name }))
+    .getAllByRole('listitem')
+    .map((item) => {
+      const shown = item.cloneNode(true) as HTMLElement;
+      for (const path of shown.querySelectorAll('[role="tooltip"]')) path.remove();
+      return shown.textContent;
+    });
 
 /** What the browser is told when the tab goes: true when it has to ask. */
 export function leavingAsks(): boolean {

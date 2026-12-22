@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import type { Capabilities } from '../api/envelope';
 import { baselineScript, harness, live, mount } from '../test/harness';
 import type { Harness } from '../test/harness';
-import { nativeWindow, noNativeWindow, question } from '../test/closing';
+import { listed, nativeWindow, noNativeWindow } from '../test/closing';
 import { button, composer, daemon, open, pane } from '../test/pane';
 import { fails, MEMORY_CAPABILITIES, NOTE_CAPABILITIES, noteList, taskDetail, taskList } from '../test/scripted';
 import type { Script } from '../test/scripted';
@@ -21,7 +21,6 @@ type Which = Pick<Capabilities, 'store' | 'store_id'>;
 const A: Which = { store: '/tmp/a/tasks.db', store_id: 'id-a' };
 const B: Which = { store: '/tmp/b/tasks.db', store_id: 'id-b' };
 const NAMELESS: Which = { store: null, store_id: null };
-const listed = (name: string) => within(within(question()!).getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent);
 const aside = (name: string) => screen.getByRole('group', { name: `Unsent text: ${name}` });
 
 async function on(store: Which, it: Harness, capabilities: Capabilities): Promise<void> {
@@ -51,7 +50,7 @@ describe('a note typed for one store', () => {
 
   it('is in the list of text typed elsewhere on every screen, to copy or let go, and the close question names it', async () => {
     const it = await typed();
-    const name = `a note, typed for ${A.store}`;
+    const name = `a note, typed for a/tasks.db`;
     expect(within(aside(name)).getByText('for A')).toBeInTheDocument();
     await act(async () => void (window.location.hash = '#/reports'));
     expect(aside(name)).toBeInTheDocument();
@@ -115,7 +114,7 @@ describe('text for a task that another store holds too, under the same uuid', ()
     await it.user.type(composer(), '{Enter}');
     expect(it.transport.calls.some((call) => call.method === 'annotation.add')).toBe(false);
     expect(within(pane()).queryByLabelText('Title')).toBeNull();
-    expect(aside(`an annotation for #2 “Ship the pricing page”, typed for ${A.store}`)).toBeInTheDocument();
+    expect(aside(`an annotation for #2 “Ship the pricing page”, typed for a/tasks.db`)).toBeInTheDocument();
   });
 });
 

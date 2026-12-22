@@ -84,6 +84,15 @@
   text-decoration: underline dotted;
 }
 
+/* Text typed for another store has its buttons under it: there the path is under the sentence. */
+.edit-notice > p:has(> .store-path) {
+  position: relative;
+}
+
+.unanswered-notice > p:has(> .store-path) {
+  position: static;
+}
+
 /* Under the notice and never wider than it, so a long path is whole on the smallest window (D348). */
 .store-path {
   position: absolute;
@@ -103,4 +112,11 @@
 .store-name:hover + .store-path,
 .store-name:focus + .store-path {
   display: block;
+}
+
+/* The question scrolls, and would cut off what lies over it: here it is part of the list. */
+.close-dialog .store-path {
+  position: static;
+  max-width: none;
+  margin: var(--space-1) 0;
 }

@@ -20336,8 +20336,10 @@ file read, and a model that skips the instruction starts without the brief.
 **Decision.** For the store that is open, the notice, the pane's own and their
 "I have checked" say what was sent and no store. For another store the notice
 names the last folder and the file, such as `tasqx/tasks.db`, and shows the whole
-path under the pointer and on keyboard focus. The question that is asked at the
-close still gives the whole path.
+path under the pointer and on keyboard focus. (**Amended by task #254**: so do the
+notice about text typed for another store and the question that is asked at the
+close, which gave the whole path. Two stores in that question whose folder and
+file are the same get as many more folders as tell them apart.)
 
 **Why.** The path took most of the notice and told the reader nothing: with one
 store open there is no other it could be. Which store it was matters only for one
@@ -20345,8 +20347,8 @@ that has to be opened to check. The file alone would not tell stores apart,
 because most are called `tasks.db`.
 
 **Where:** `apps/tasqx-desktop/src/screens/{Notices,StoreName,paneParts}.tsx`,
-`src/state/draftOwner.ts` (`storeOf`, `shortStore`); tests in
-`src/screens/{storeOwned,paneUnanswered,lostWrites}.test.tsx`.
+`src/state/draftOwner.ts` (`storeOf`, `shortStore`, `storeNames`); tests in
+`src/screens/{storeOwned,paneUnanswered,lostWrites}.test.tsx` and `src/state/storeNames.test.ts`.
 ### D349 — `sync` names each task it gave another number, by title, and the store's sync state keeps the last renumbering (task #220; extends D177 and D201)
 
 **Decision.**

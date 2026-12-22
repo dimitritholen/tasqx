@@ -5,9 +5,9 @@ import { UpdateNotice } from '../shell/UpdateNotice';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { LeftText } from './LeftText';
-import { storeOf } from '../state/draftOwner';
+import { wentTo } from '../state/draftOwner';
 import { ACTIONS } from '../state/openTask';
-import { StoreName } from './StoreName';
+import { WentTo } from './StoreName';
 import { refusedPresses, typedElsewhere, unansweredElsewhere, unansweredNames } from './lost';
 import { Refusal } from './paneParts';
 
@@ -64,31 +64,25 @@ function UnansweredElsewhere() {
   return unansweredElsewhere(state).map(({ key, name, label }) => (
     <div className="edit-notice unanswered-notice" role="alert" key={key}>
       <p>
-        What you sent <Destination label={label} /> got no answer: {name}. It may already be saved there, so open that store to check
+        What you <WentTo went="sent to" label={label} /> got no answer: {name}. It may already be saved there, so open that store to check
         before you try again.
       </p>
     </div>
   ));
 }
 
-function Destination({ label }: { label: string }) {
-  const store = storeOf(label);
-  if (store === null) return label;
-  return (
-    <>
-      to <StoreName store={store} />
-    </>
-  );
-}
-
 /** What was typed for another store: no form of this one takes it, so it is here on every screen to copy or let go (D336). */
 function TypedElsewhere() {
   const { state, store } = useStore();
-  return typedElsewhere(state).map(({ owner, from, at, what, text }) => (
+  return typedElsewhere(state).map(({ owner, from, at, what, label, text }) => (
     <LeftText
       key={`${owner}/${from}/${at}`}
-      name={what}
-      said={`This was ${what}, which is not the store open now.`}
+      name={`${what}, ${wentTo('typed for', label)}`}
+      said={
+        <>
+          This was {what}, <WentTo went="typed for" label={label} />, which is not the store open now.
+        </>
+      }
       text={text}
       onDiscard={() => store.fields.dropElsewhere(owner, from, at)}
     />
