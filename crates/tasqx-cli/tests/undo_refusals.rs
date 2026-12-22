@@ -50,6 +50,12 @@ impl Store {
 
     fn api(&self, method: &str, params: Value) -> Value {
         let request = json!({ "tasqx": "1", "method": method, "params": params });
+        let out = done(method, self.send(&request.to_string()));
+        serde_json::from_str::<Value>(&out).expect("an envelope")["result"].take()
+    }
+
+    /// Hand `tasqx api` these bytes on stdin.
+    fn send(&self, input: &str) -> Output {
         let mut c = Command::new(common::tasqx_exe());
         self.env(&mut c);
         let mut child = c
@@ -60,10 +66,11 @@ impl Store {
             .spawn()
             .expect("spawn tasqx api");
         let mut stdin = child.stdin.take().expect("a piped stdin");
-        write!(stdin, "{request}").expect("write the request");
+        stdin
+            .write_all(input.as_bytes())
+            .expect("write the request");
         drop(stdin);
-        let out = done(method, child.wait_with_output().expect("tasqx api"));
-        serde_json::from_str::<Value>(&out).expect("an envelope")["result"].take()
+        child.wait_with_output().expect("tasqx api")
     }
 
     /// Run one line in the shell a person has, with this build first on PATH.
@@ -131,6 +138,11 @@ fn commands(refusal: &str) -> Vec<String> {
         .collect()
 }
 
+/// The request in `echo '…' | tasqx api`.
+fn piped_request(line: &str) -> Option<&str> {
+    line.strip_prefix("echo '")?.strip_suffix("' | tasqx api")
+}
+
 /// What only the reader can fill in, as this test's reader does.
 const CHOICES: [(&str, &str); 14] = [
     ("<text>", "words"),
@@ -187,6 +199,12 @@ fn refusal_holds(store: &Store, op: &str) -> usize {
             copy = store.copy();
         }
         done(&format!("{op}: {line}"), copy.shell(line));
+        // A PowerShell whose console is UTF-8 (`chcp 65001`) sends a byte order
+        // mark first. Whether this machine's does is chance, so send it here.
+        if let Some(request) = piped_request(line) {
+            let marked = store.copy().send(&format!("\u{FEFF}{request}"));
+            done(&format!("{op}: a byte order mark and {request}"), marked);
+        }
     }
     lines.len()
 }

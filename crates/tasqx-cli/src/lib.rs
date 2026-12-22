@@ -37,6 +37,7 @@ mod render;
 mod selftest;
 mod serve;
 mod setup;
+mod stdin_text;
 mod sugar;
 mod sync;
 #[cfg(test)]

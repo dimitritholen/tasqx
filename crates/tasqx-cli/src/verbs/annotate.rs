@@ -1,6 +1,6 @@
 //! `tasqx annotate` and `unannotate`, and where a note's text comes from.
 
-use std::io::{IsTerminal, Read};
+use std::io::IsTerminal;
 
 use serde_json::{json, Value};
 
@@ -13,9 +13,7 @@ use crate::{render, CmdOutcome};
 /// All of stdin, verbatim (as `import -` reads it); empty or blank is refused
 /// so a closed pipe never stores a blank note.
 fn stdin_body() -> Result<String, tasqx_core::ApiError> {
-    let mut s = String::new();
-    std::io::stdin()
-        .read_to_string(&mut s)
+    let s = crate::stdin_text::read_all()
         .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read stdin: {e}")))?;
     if s.trim().is_empty() {
         return Err(tasqx_core::ApiError::bad_request(

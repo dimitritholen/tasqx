@@ -17,12 +17,9 @@ pub(crate) fn run_hook(agent: &str) {
         return;
     }
     let command = format!("tasqx hook {agent}");
-    let mut input = String::new();
-    use std::io::Read;
-    let parsed = std::io::stdin()
-        .read_to_string(&mut input)
+    let parsed = crate::stdin_text::read_all()
         .map_err(|e| e.to_string())
-        .and_then(|_| serde_json::from_str::<Value>(&input).map_err(|e| e.to_string()));
+        .and_then(|input| serde_json::from_str::<Value>(&input).map_err(|e| e.to_string()));
     let hook = match parsed {
         Ok(v) => v,
         Err(e) => return eprintln!("{command}: unreadable hook input: {e}"),
