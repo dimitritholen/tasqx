@@ -7,9 +7,10 @@ use tasqx_core::ApiError;
 
 use super::cloud_folders::{expand_home, CloudFolder};
 use super::copy_folder::{is_in_use, OWN_FOLDER};
+use super::layout::{self, row, Row};
 use super::prompt::{Key, Person};
 use super::word_passphrase::propose;
-use crate::render::{san, width, wrap_words};
+use crate::render::san;
 use crate::theme::Ctx;
 
 /// Where the copy goes.
@@ -68,7 +69,7 @@ impl Dialogue<'_> {
 
     fn list(&mut self, folders: &[CloudFolder], home: Option<&Path>) {
         self.heading("Where should tasqx keep the shared copy?");
-        let mut rows: Vec<(String, &str, String)> = folders
+        let mut rows: Vec<Row> = folders
             .iter()
             .enumerate()
             .map(|(i, f)| ((i + 1).to_string(), f.name, under_home(&f.path, home)))
@@ -82,7 +83,7 @@ impl Dialogue<'_> {
         rows.extend([
             ("p".into(), "Another folder", "type its path".into()),
             ("r".into(), "Cloudflare R2", "a storage bucket".into()),
-            ("esc".into(), "Cancel", String::new()),
+            row("esc", "Cancel"),
         ]);
         self.rows(&rows);
     }
@@ -118,68 +119,105 @@ impl Dialogue<'_> {
 
     fn confirmed(&mut self, folder: &Path) -> Result<bool, ApiError> {
         self.heading("tasqx will keep the shared copy in this folder:");
-        self.person.say(&format!(
-            "  {}\n\n",
-            self.ctx.paint("card.strong", &shown(folder))
-        ));
+        // Whole on its line, for a terminal to select: never wrapped at a word.
+        let path = self.ctx.paint("card.strong", &shown(folder));
+        self.person.say(&format!("  {path}\n\n"));
         self.rows(&[
-            ("enter".into(), "Use this folder", String::new()),
-            ("b".into(), "Back", String::new()),
-            ("esc".into(), "Cancel", String::new()),
+            row("enter", "Use this folder"),
+            row("b", "Back"),
+            row("esc", "Cancel"),
         ]);
         Ok(self.person.key(&[Key::Enter, Key::Char('b')])? == Key::Enter)
     }
 
-    /// The passphrase, twice as [`AskTwice`](super::answers::AskTwice) wants
-    /// it. One is proposed only where no copy has one already.
-    pub(super) fn passphrase(&mut self, before: Before) -> Result<(String, String), ApiError> {
-        if before == Before::Copy || (before == Before::Unknown && self.holds_a_copy()?) {
-            self.heading("Type the passphrase of the copy that is there");
-            self.prose(
-                "Setup changes nothing in that copy. With another passphrase tasqx cannot \
-                 read it, and `tasqx sync` then stops and changes nothing.",
-            );
-            return self.person.passphrase_twice();
-        }
-        let proposed = propose()?;
-        self.heading("Your sync passphrase");
-        for line in wrap_words(&proposed, self.room()) {
-            let line = self.ctx.paint("card.strong", &line);
-            self.person.say(&format!("  {line}\n"));
-        }
-        self.person.say("\n");
-        self.prose(
-            "Write these six words down now, with a space between each, and keep them \
-             somewhere else than on this computer. The copy is encrypted with them: without \
-             them nobody can read it, and your other computers need them too.",
-        );
-        self.rows(&[
-            ("enter".into(), "Use this passphrase", String::new()),
-            ("o".into(), "Type my own", String::new()),
-            ("esc".into(), "Cancel", String::new()),
-        ]);
-        match self.person.key(&[Key::Enter, Key::Char('o')])? {
-            Key::Enter => Ok((proposed.clone(), proposed)),
-            Key::Char(_) => self.person.passphrase_twice(),
+    /// Whether the remote holds a copy, which has a passphrase already.
+    pub(super) fn holds_a_copy(&mut self, before: Before) -> Result<bool, ApiError> {
+        match before {
+            Before::Nothing => Ok(false),
+            Before::Copy => Ok(true),
+            Before::Unknown => self.is_there_a_copy(),
         }
     }
 
-    fn holds_a_copy(&mut self) -> Result<bool, ApiError> {
+    fn is_there_a_copy(&mut self) -> Result<bool, ApiError> {
         self.heading("Is there already a tasqx copy, from this or another computer?");
         self.rows(&[
             ("y".into(), "Yes", "type its passphrase".into()),
             ("n".into(), "No", "make a new passphrase".into()),
-            ("esc".into(), "Cancel", String::new()),
+            row("esc", "Cancel"),
         ]);
         Ok(self.person.key(&[Key::Char('y'), Key::Char('n')])? == Key::Char('y'))
     }
 
+    /// The passphrase of a copy that is there, twice as
+    /// [`AskTwice`](super::answers::AskTwice) wants it.
+    pub(super) fn passphrase_of_the_copy(&mut self) -> Result<(String, String), ApiError> {
+        self.heading("Type the passphrase of the copy that is there");
+        self.prose(
+            "Setup changes nothing in that copy. With another passphrase tasqx cannot \
+             read it, and `tasqx sync` then stops and changes nothing.",
+        );
+        self.person.passphrase_twice()
+    }
+
+    /// The passphrase of a new copy, twice: the one proposed, or their own. The
+    /// words are on a page of their own, which the terminal does not keep.
+    pub(super) fn new_passphrase(&mut self) -> Result<(String, String), ApiError> {
+        let proposed = propose()?;
+        let page = self.proposal(&proposed);
+        let offered = [Key::Enter, Key::Char('o')];
+        match self.person.key_on_a_page(&page, &offered)? {
+            Some(Key::Enter) => Ok((proposed.clone(), proposed)),
+            Some(Key::Char(_)) => self.own_passphrase(),
+            None => {
+                self.prose(
+                    "This terminal keeps all that it shows, so tasqx proposes no passphrase \
+                     here.",
+                );
+                self.own_passphrase()
+            }
+        }
+    }
+
+    fn own_passphrase(&mut self) -> Result<(String, String), ApiError> {
+        self.heading("Your sync passphrase");
+        self.prose(
+            "Type one of several words, and keep it somewhere else than on this computer. \
+             Without it nobody can read the copy.",
+        );
+        self.person.passphrase_twice()
+    }
+
+    fn proposal(&self, words: &str) -> String {
+        let ctx = self.ctx;
+        layout::heading(ctx, "Your sync passphrase")
+            + &layout::strong(ctx, words)
+            + &layout::prose(
+                ctx,
+                "Write these six words down now, with a space between each, and keep them \
+                 somewhere else than on this computer. The copy is encrypted with them: \
+                 without them nobody can read it, and your other computers need them too. \
+                 tasqx shows them only here, and only now.",
+            )
+            + &layout::rows(
+                ctx,
+                &[
+                    row("enter", "Use this passphrase"),
+                    row("o", "Type my own"),
+                    row("esc", "Cancel"),
+                ],
+            )
+    }
+
+    /// What is left to do once a new copy is set up.
+    pub(super) fn is_set_up(&mut self) {
+        self.heading("A new sync passphrase is set");
+        self.prose("tasqx does not show it again.");
+    }
+
     /// Why an answer was not taken, before the question is asked again.
     pub(super) fn refused(&mut self, why: &str) {
-        for line in wrap_words(why, self.ctx.cols) {
-            self.person
-                .say(&format!("{}\n", self.ctx.paint("danger", &line)));
-        }
+        self.person.say(&layout::painted(self.ctx, "danger", why));
         self.gap();
     }
 
@@ -192,49 +230,16 @@ impl Dialogue<'_> {
         self.person.say("\n");
     }
 
-    /// Every part ends in a blank line, so the next one needs none above it.
     fn heading(&mut self, text: &str) {
-        for line in wrap_words(text, self.ctx.cols) {
-            self.person
-                .say(&format!("{}\n", self.ctx.paint("header", &line)));
-        }
-        self.person.say("\n");
+        self.person.say(&layout::heading(self.ctx, text));
     }
 
     fn prose(&mut self, text: &str) {
-        for line in wrap_words(text, self.room()) {
-            self.person.say(&format!("  {line}\n"));
-        }
-        self.person.say("\n");
+        self.person.say(&layout::prose(self.ctx, text));
     }
 
-    fn room(&self) -> usize {
-        self.ctx.cols.saturating_sub(2)
-    }
-
-    /// A key, what it does, and a detail. The detail goes under its row in all
-    /// of them when one does not fit beside it: a path is never cut.
-    fn rows(&mut self, rows: &[(String, &str, String)]) {
-        const KEY: usize = 9;
-        let name = rows.iter().map(|r| width(r.1)).max().unwrap_or(0);
-        let detail = rows.iter().map(|r| width(&r.2)).max().unwrap_or(0);
-        let beside = KEY + name + 2 + detail <= self.ctx.cols;
-        for (key, what, more) in rows {
-            let pad = " ".repeat(KEY.saturating_sub(2 + width(key)));
-            let mut row = format!("  {}{pad}{what}", self.ctx.paint("accent", key));
-            if !more.is_empty() {
-                let gap = if beside {
-                    " ".repeat(name - width(what) + 2)
-                } else {
-                    format!("\n{}", " ".repeat(KEY))
-                };
-                row.push_str(&gap);
-                row.push_str(&self.ctx.paint("muted", more));
-            }
-            row.push('\n');
-            self.person.say(&row);
-        }
-        self.person.say("\n");
+    fn rows(&mut self, rows: &[Row]) {
+        self.person.say(&layout::rows(self.ctx, rows));
     }
 }
 

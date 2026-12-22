@@ -9,6 +9,8 @@ use ratatui::crossterm::terminal;
 use tasqx_core::remote::Field;
 use tasqx_core::ApiError;
 
+use super::secret_screen::SecretScreen;
+use crate::theme::Caps;
 use crate::tui::discard_typed_input;
 use crate::tui::list::KeyGate;
 
@@ -25,6 +27,10 @@ pub(super) trait Person {
     fn say(&mut self, text: &str);
     /// The first of `offered` that is pressed. Esc and Ctrl-C cancel setup.
     fn key(&mut self, offered: &[Key]) -> Result<Key, ApiError>;
+    /// The first of `offered` that is pressed while `page` is shown where the
+    /// terminal does not keep it. `None`, with nothing shown, when it has no
+    /// such place.
+    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError>;
     /// A line of text, which echoes.
     fn line(&mut self, label: &str) -> Result<String, ApiError>;
     /// The passphrase, typed twice, which does not echo.
@@ -83,6 +89,28 @@ impl Person for AtTerminal {
                 if let Some(answer) = self.answer(&key, offered)? {
                     return Ok(answer);
                 }
+            }
+        }
+    }
+
+    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError> {
+        if Caps::detect_stderr() == Caps::PLAIN {
+            return Ok(None);
+        }
+        discard_typed_input();
+        // Dropped in the other order: the normal screen is back before the
+        // terminal takes Ctrl-C as a signal again.
+        let _raw = Raw::enter()?;
+        let screen = SecretScreen::open(page.to_string()).map_err(failed)?;
+        loop {
+            match event::read().map_err(failed)? {
+                Event::Key(key) => {
+                    if let Some(answer) = self.answer(&key, offered)? {
+                        return Ok(Some(answer));
+                    }
+                }
+                Event::Resize(..) => screen.draw().map_err(failed)?,
+                _ => {}
             }
         }
     }

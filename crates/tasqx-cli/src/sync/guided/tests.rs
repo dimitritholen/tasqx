@@ -4,6 +4,7 @@ use super::super::prompt::cancelled;
 use super::super::tests::scratch;
 use super::super::word_passphrase::WORDS;
 use super::*;
+use crate::render::width;
 use crate::theme::{default_theme, Caps};
 
 /// What the person does at each question.
@@ -17,7 +18,11 @@ pub(in crate::sync) enum Does {
 /// A person who follows a script, and all that was said.
 pub(in crate::sync) struct Script {
     does: VecDeque<Does>,
+    /// What the terminal keeps.
     pub(in crate::sync) said: String,
+    /// The pages it does not.
+    pub(in crate::sync) pages: String,
+    pub(in crate::sync) has_pages: bool,
 }
 
 impl Script {
@@ -25,6 +30,8 @@ impl Script {
         Script {
             does: does.into_iter().collect(),
             said: String::new(),
+            pages: String::new(),
+            has_pages: true,
         }
     }
 }
@@ -44,6 +51,14 @@ impl Person for Script {
             }
             Some(_) => panic!("asked for a key:\n{}", self.said),
         }
+    }
+
+    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError> {
+        if !self.has_pages {
+            return Ok(None);
+        }
+        self.pages.push_str(page);
+        self.key(offered).map(Some)
     }
 
     fn line(&mut self, _: &str) -> Result<String, ApiError> {
@@ -91,14 +106,18 @@ fn place(folders: &[CloudFolder], does: Vec<Does>) -> (Result<Place, ApiError>, 
     (place, person.said)
 }
 
-fn passphrase(before: Before, does: Vec<Does>) -> (Result<(String, String), ApiError>, String) {
-    let mut person = Script::new(does);
+/// The new passphrase that these answers lead to, and who was asked.
+fn new_passphrase(mut person: Script) -> (Result<(String, String), ApiError>, Script) {
     let got = Dialogue {
         person: &mut person,
         ctx: &plain(56),
     }
-    .passphrase(before);
-    (got, person.said)
+    .new_passphrase();
+    (got, person)
+}
+
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[test]
@@ -166,33 +185,47 @@ fn a_path_that_is_empty_or_not_whole_asks_again() {
     assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
 }
 
+/// The terminal keeps what is said, for anyone who scrolls back to it.
 #[test]
-fn a_new_copy_gets_a_proposal_that_enter_takes_and_o_replaces() {
-    let (got, said) = passphrase(Before::Nothing, vec![ENTER]);
+fn a_new_copy_gets_a_proposal_that_only_its_own_page_shows() {
+    let (got, person) = new_passphrase(Script::new([ENTER]));
     let (first, again) = got.unwrap();
     assert_eq!(first, again);
     assert_eq!(first.split(' ').count(), WORDS);
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(words(&said).contains(&first), "{said}");
-    assert!(words(&said).contains("without them nobody can read it"));
+    assert!(words(&person.pages).contains(&first), "{}", person.pages);
+    assert!(words(&person.pages).contains("without them nobody can read it"));
+    assert_eq!(person.said, "", "said where the terminal keeps it");
 
-    let own = vec![press('o'), Does::TypeTwice("my own words")];
-    let (got, _) = passphrase(Before::Nothing, own);
+    let own = [press('o'), Does::TypeTwice("my own words")];
+    let (got, person) = new_passphrase(Script::new(own));
     assert_eq!(got.unwrap().0, "my own words");
+    let proposed = person.pages.lines().nth(2).unwrap().trim();
+    assert!(!person.said.contains(proposed), "{}", person.said);
 }
 
-/// A proposal here would be one that cannot open the copy.
 #[test]
-fn a_copy_that_is_there_gets_no_proposal() {
-    for (before, mut does) in [(Before::Copy, vec![]), (Before::Unknown, vec![press('y')])] {
-        does.push(Does::TypeTwice("the old one"));
-        let (got, said) = passphrase(before, does);
-        assert_eq!(got.unwrap().0, "the old one");
-        assert!(said.contains("passphrase of the copy that is there"));
-        assert!(!said.contains("six words"), "{said}");
-    }
-    let (got, _) = passphrase(Before::Unknown, vec![press('n'), ENTER]);
-    assert_eq!(got.unwrap().0.split(' ').count(), WORDS);
+fn a_terminal_that_keeps_every_page_is_shown_no_proposal() {
+    let mut person = Script::new([Does::TypeTwice("my own words")]);
+    person.has_pages = false;
+    let (got, person) = new_passphrase(person);
+    assert_eq!(got.unwrap().0, "my own words");
+    assert!(person.said.contains("proposes no passphrase"));
+}
+
+#[test]
+fn only_a_bucket_is_asked_about_and_a_copy_gets_no_proposal() {
+    let mut person = Script::new([press('y'), press('n'), Does::TypeTwice("the old one")]);
+    let mut dialogue = Dialogue {
+        person: &mut person,
+        ctx: &plain(56),
+    };
+    assert!(dialogue.holds_a_copy(Before::Copy).unwrap());
+    assert!(!dialogue.holds_a_copy(Before::Nothing).unwrap());
+    assert!(dialogue.holds_a_copy(Before::Unknown).unwrap());
+    assert!(!dialogue.holds_a_copy(Before::Unknown).unwrap());
+    let (first, _) = dialogue.passphrase_of_the_copy().unwrap();
+    assert_eq!(first, "the old one");
+    assert!(person.said.contains("passphrase of the copy that is there"));
 }
 
 #[test]
@@ -207,10 +240,12 @@ fn every_line_but_a_long_path_fits_in_56_columns() {
     dialogue.list(&folders, None);
     dialogue.list(&[], None);
     let _ = dialogue.confirmed(Path::new("/x"));
-    let _ = dialogue.passphrase(Before::Nothing);
-    let _ = dialogue.passphrase(Before::Unknown);
+    let _ = dialogue.new_passphrase();
+    let _ = dialogue.holds_a_copy(Before::Unknown);
+    dialogue.is_set_up();
     dialogue.refused(&"a reason of several words ".repeat(5));
-    for line in person.said.lines().filter(|l| !l.contains(long)) {
+    let all = person.said + &person.pages;
+    for line in all.lines().filter(|l| !l.contains(long)) {
         assert!(width(line) <= 56, "{line:?}");
         assert_eq!(line.trim_end(), line, "trailing spaces: {line:?}");
     }
