@@ -221,6 +221,7 @@ const NEXT_STALLED_ROW: &[Field] = &[
     req("own", Ty::Bool),
     nul("claimed_by", Ty::Str),
     nul("started_by", Ty::Str),
+    req("_rev", Ty::Int),
 ];
 const R_TASK_NEXT: Shape = &[&[
     // The row is `task.list`'s own, null when nothing is workable.

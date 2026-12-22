@@ -19,24 +19,28 @@ pub struct StalledWords {
     /// What to do about one that nobody holds and somebody else started: ask
     /// first. tasqx refuses no stop there, so these words are the only guard.
     pub loose: &'static str,
+    /// Whether a task they say what to do about shows its rev, for a reader
+    /// that acts by a call which takes one.
+    pub rev: bool,
 }
 
 /// The tools, for `tasqx_next`. `actor` is the name its caller passed, which
-/// the calls on the caller's own claim must pass too.
+/// the calls on the caller's own claim must pass too. The rev goes with them,
+/// because the answer may be acted on after somebody else took the task over.
 pub(crate) fn stalled_tools(actor: Option<&str>) -> StalledWords {
-    let named = actor.map(|a| format!("actor {}", Value::from(a)));
-    let (done, stop) = match &named {
-        Some(named) => (format!(" ({named})"), format!(", {named}")),
-        None => (String::new(), String::new()),
-    };
+    let named = actor.map_or_else(String::new, |a| format!(", actor {}", Value::from(a)));
     StalledWords {
         all: "tasqx_list_tasks, filter \"@stalled\"",
         own: format!(
-            "Finish with tasqx_complete_task{done}, stop with tasqx_work (action \"stop\"{stop}), \
-             or go on and say so with tasqx_annotate_task."
+            "Finish with tasqx_complete_task (expected_rev: the rev shown{named}), stop with \
+             tasqx_work (action \"stop\", expected_rev: the rev shown{named}), or go on and say \
+             so with tasqx_annotate_task. If a call is refused, read tasqx_next again."
         ),
         loose: "Before anything else, confirm with whoever started it, or with the user, that \
-                the work has stopped; only then tasqx_complete_task or tasqx_work (action \"stop\").",
+                the work has stopped; only then tasqx_complete_task (expected_rev: the rev shown) or \
+                tasqx_work (action \"stop\", expected_rev: the rev shown). If a call is refused, \
+                read tasqx_next again.",
+        rev: true,
     }
 }
 
@@ -50,7 +54,9 @@ pub fn stalled_line(stalled: &Value, now: Timestamp, words: &StalledWords) -> St
         let mine = tasks
             .iter()
             .filter(|t| t["own"] == own && t["claimed_by"].is_string() == held);
-        mine.map(|t| name(t, now)).collect::<Vec<_>>().join(", ")
+        mine.map(|t| name(t, now, words.rev && !held))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     let mut said: Vec<String> = [
         (of(true, false), words.own.as_str()),
@@ -70,7 +76,7 @@ pub fn stalled_line(stalled: &Value, now: Timestamp, words: &StalledWords) -> St
     said.join(" ")
 }
 
-fn name(task: &Value, now: Timestamp) -> String {
+fn name(task: &Value, now: Timestamp, rev: bool) -> String {
     let silent = silent_secs(task, now).unwrap_or(0);
     let who = |key: &str| task[key].as_str().map(one_line);
     let holder = match (who("claimed_by"), who("started_by")) {
@@ -79,8 +85,12 @@ fn name(task: &Value, now: Timestamp) -> String {
         (None, None) if task["own"] == false => ", no record of who started it".to_string(),
         _ => String::new(),
     };
+    let rev = match rev {
+        true => format!(", rev {}", task["_rev"]),
+        false => String::new(),
+    };
     format!(
-        "#{} {} ({}{holder})",
+        "#{} {} ({}{rev}{holder})",
         task["short_id"],
         cut_chars(&one_line(&str_of(task, "title")), TITLE_CHARS),
         humanize_span(silent)

@@ -78,9 +78,10 @@ pub const NEXT_STALLED_ROW: &[FieldDoc] = &[
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("title", "string", "The task's title, verbatim."),
     f("stalled_since", "string", "When its last progress was (UTC)."),
-    f("own", "boolean", "Whether it is the caller's to settle: the live claim is the caller's, or there is none and the caller started the clock."),
+    f("own", "boolean", "Whether it is the caller's to settle: the live claim is the caller's, or there is none and the log shows that the caller started the clock."),
     n("claimed_by", "string", "Who else holds a live claim on it, so it is theirs to settle; null when nobody does or the caller itself does."),
-    n("started_by", "string", "Who started the clock, when there is no live claim: ask them before you stop it. Null under a live claim, and for a start that named nobody."),
+    n("started_by", "string", "Who started the clock, when there is no live claim: ask them before you stop it. `user` is the terminal. Null under a live claim, and when the log does not hold that start."),
+    f("_rev", "integer", "The revision this was read at. Pass it as `expected_rev` to the call that finishes or stops the task, so a task that changed since is refused."),
 ];
 
 /// `task.list`'s result.

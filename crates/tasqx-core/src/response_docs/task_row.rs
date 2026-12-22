@@ -80,7 +80,7 @@ pub const TASK_STATUS_FLAG: &[FieldDoc] = &[
 /// D359: on a list row of an active task without recent progress.
 pub const TASK_STALLED: &[FieldDoc] = &[
     o("stalled_since", "string", "Present only on an active task whose event log shows no progress for longer than `tasks.stalled_after`: when the last progress was (UTC). A renewed or released claim, an import and what tasqx or a hook records by itself are not progress."),
-    o("started_by", "string", "Beside `stalled_since`, on a task under no live claim: the name its running clock was started under (D140). Absent when that start named nobody."),
+    o("started_by", "string", "Beside `stalled_since`, on a task under no live claim: who started its running clock, `user` for the terminal. Absent when the log does not hold that start."),
 ];
 
 /// D139's derived pair: what was spent, and whether that is past the budget.

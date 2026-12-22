@@ -67,7 +67,8 @@ fn blocked_outranks_stalled_in_the_rail() {
 fn the_footer_names_the_holder_and_only_asks_about_ones_own() {
     let now = at("2026-10-08T09:30:00Z");
     let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_cols(200);
-    let own = active(1, Some("2026-10-05T09:00:00Z"));
+    let mut own = active(1, Some("2026-10-05T09:00:00Z"));
+    own["started_by"] = json!("user");
     let mut theirs = active(2, Some("2026-10-04T09:00:00Z"));
     theirs["claimed_by"] = json!("agent-b");
 
@@ -100,13 +101,50 @@ fn the_footer_names_who_started_a_clock_nobody_claims() {
 }
 
 #[test]
+fn a_clock_with_no_record_of_its_start_is_asked_about() {
+    let now = at("2026-10-08T09:30:00Z");
+    let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_cols(200);
+    let one = listed(vec![active(2, Some("2026-10-04T09:00:00Z"))]);
+    let note = stalled_footer(&ctx, &one, now, "user");
+    assert!(note.contains("no record of who started it"), "{note}");
+    assert!(!note.contains("tasqx stop"), "{note}");
+    assert!(!note.contains("rev"), "{note}");
+}
+
+#[test]
+fn a_holder_a_shell_would_change_is_not_printed_in_a_command() {
+    for plain in ["agent-b", "claude@host:7/x_1.2", "é"] {
+        assert!(commands(plain).own.contains(&format!("--holder {plain}`")));
+    }
+    let changed = [
+        "actor \"double\" quote",
+        "two words",
+        "a\nb",
+        "$HOME",
+        "a`b",
+        "a;b",
+        "a,b",
+        "a'b",
+        "@splat",
+        "-x",
+        "/c",
+    ];
+    for name in changed {
+        let own = commands(name).own;
+        assert!(own.contains("--holder <your name>`"), "{own}");
+        assert!(!own.contains(name), "{own}");
+    }
+    assert!(!commands("user").own.contains("--holder"));
+}
+
+#[test]
 fn a_short_silence_is_the_same_number_of_seconds_in_the_mark_and_the_note() {
     let now = at("2026-10-05T09:00:45Z");
     let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_cols(120);
     let one = listed(vec![active(2, Some("2026-10-05T09:00:00Z"))]);
     let out = task_table(&ctx, &one, now) + &stalled_footer(&ctx, &one, now, "user");
     assert!(out.contains("stalled 45s"), "{out}");
-    assert!(out.contains("(45 seconds)"), "{out}");
+    assert!(out.contains("(45 seconds,"), "{out}");
 }
 
 #[test]

@@ -8,12 +8,22 @@ use tasqx_core::markdown::{stalled_line, StalledWords};
 use crate::render::{prose, san};
 use crate::theme::Ctx;
 
+/// Whether every shell passes `name` on as it is: letters, digits and a few
+/// signs. The first is a letter or digit, because a name that begins with `-`
+/// is a flag, with `@` a PowerShell splat and with `/` a path to Git Bash.
+fn is_plain(name: &str) -> bool {
+    name.starts_with(char::is_alphanumeric)
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._:@/-".contains(c))
+}
+
 /// The commands, for `caller` at a terminal: a named one passes its name on.
 fn commands(caller: &str) -> StalledWords {
     let holder = match caller {
         SHELL_HOLDER => String::new(),
-        named if named.contains(char::is_whitespace) => format!(" --holder \"{named}\""),
-        named => format!(" --holder {named}"),
+        named if is_plain(named) => format!(" --holder {named}"),
+        _ => " --holder <your name>".to_string(),
     };
     StalledWords {
         all: "`tasqx list @stalled`",
@@ -22,6 +32,7 @@ fn commands(caller: &str) -> StalledWords {
              or go on and say so with `tasqx annotate <ref> <text>`."
         ),
         loose: "Ask whoever started it whether the work has stopped before you finish or stop it.",
+        rev: false,
     }
 }
 
