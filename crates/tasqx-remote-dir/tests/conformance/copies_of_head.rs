@@ -173,7 +173,15 @@ fn a_push_that_is_refused_after_its_upload_deletes_nothing() {
             std::fs::remove_file(remote.join("HEAD")).unwrap();
             std::fs::write(remote.join(".HEAD.icloud"), b"x").unwrap();
         }
-        std::fs::remove_file(remote.join("lock")).unwrap();
+        // The push breaks a stale lock itself. One deleted from here can still
+        // be in the way for a moment on Windows.
+        let lock = std::fs::File::options()
+            .write(true)
+            .open(remote.join("lock"))
+            .unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        lock.set_modified(old).unwrap();
+        drop(lock);
         let end = push.join().unwrap();
         assert_eq!(matches!(end, Ok(PushOutcome::Conflict)), moved, "{label}");
         assert!(uploaded.exists(), "{label}: the named blob is gone");
