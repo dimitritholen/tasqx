@@ -110,6 +110,27 @@ fn no_way_out_of_the_proposal_repeats_it() {
     assert!(!person.said.contains(&words), "{}", person.said);
 }
 
+/// Another computer synced while this one was asked: its passphrase is the one
+/// that opens the copy, so the new one is dropped before anything is saved.
+#[test]
+fn a_copy_that_comes_in_during_the_questions_takes_the_place_of_the_proposal() {
+    let root = scratch("asking-race");
+    let looks = std::cell::Cell::new(0);
+    let does = vec![Does::Press(Key::Enter), Does::TypeTwice("the first one's")];
+    let (got, person) = with(does, |a, d| {
+        a.passphrase(d, &|d| {
+            if looks.replace(looks.get() + 1) == 1 {
+                plant_copy(&root);
+            }
+            let path = root.display().to_string();
+            a.before(d, "dir", &remote::Values::from([("path".into(), path)]))
+        })
+    });
+    assert_eq!(got.unwrap(), ("the first one's".to_string(), false));
+    let said = &person.said;
+    assert!(said.contains("another computer has just arrived"), "{said}");
+}
+
 #[test]
 fn without_a_connector_or_a_terminal_the_refusal_names_the_way_out() {
     let setup = |connector: Option<&str>, set: &[&str]| SyncAction::Setup {

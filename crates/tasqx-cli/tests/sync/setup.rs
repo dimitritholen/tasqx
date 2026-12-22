@@ -77,3 +77,37 @@ fn a_copy_whose_head_is_still_arriving_stops_the_sync_and_is_not_written_over() 
     b.ok(&["sync"]);
     assert!(b.export().to_string().contains("from a"));
 }
+
+/// Two computers set up before either had synced have a passphrase each. The
+/// second to sync hears what to do, and that is all it takes.
+#[test]
+fn a_computer_set_up_with_another_passphrase_hears_how_to_join() {
+    let world = World::new("two-keys");
+    let (a, b) = (world.machine("a"), world.machine("b"));
+    let path = format!("path={}", world.remote().display());
+    let set_up = |machine: &crate::world::Machine, passphrase: &str| {
+        let out = machine
+            .cmd(&["sync", "setup", "dir", "--set", &path])
+            .env("TASQX_SYNC_PASSPHRASE", passphrase)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    set_up(&a, "the first computer's words");
+    set_up(&b, "the second computer's words");
+    for (machine, title) in [(&a, "from a"), (&b, "from b")] {
+        machine.ok(&["init", "home"]);
+        machine.ok(&["add", title]);
+    }
+    a.ok(&["sync"]);
+    let head = std::fs::read(world.remote().join("HEAD")).unwrap();
+    let (code, out, err) = b.run(&["sync"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("run `tasqx sync setup` again here"), "{err}");
+    assert!(err.contains("the passphrase of that computer"), "{err}");
+    assert_eq!(std::fs::read(world.remote().join("HEAD")).unwrap(), head);
+
+    set_up(&b, "the first computer's words");
+    b.ok(&["sync"]);
+    assert!(b.export().to_string().contains("from a"));
+}

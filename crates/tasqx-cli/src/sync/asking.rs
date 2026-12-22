@@ -143,6 +143,10 @@ impl Asking<'_> {
     /// The passphrase, and whether it is a new one: from the environment, else
     /// asked for. `look` looks at the remote, and only when there is something
     /// to ask.
+    ///
+    /// It looks again once a new passphrase is agreed on, which is right before
+    /// the answers are saved. Setup takes a while, and another computer's copy
+    /// can have come in: a new passphrase could not open that one.
     fn passphrase(
         &self,
         dialogue: &mut Dialogue,
@@ -154,7 +158,10 @@ impl Asking<'_> {
         let before = look(dialogue)?;
         if !dialogue.holds_a_copy(before)? {
             let new = self.ask(dialogue, |d| d.new_passphrase())?;
-            return Ok((new, true));
+            if look(dialogue)? != Before::Copy {
+                return Ok((new, true));
+            }
+            dialogue.a_copy_came_in();
         }
         let of_the_copy = self.ask(dialogue, |d| d.passphrase_of_the_copy())?;
         Ok((of_the_copy, false))

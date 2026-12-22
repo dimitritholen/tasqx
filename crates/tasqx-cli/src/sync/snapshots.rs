@@ -12,7 +12,7 @@ use crate::backend::Backend;
 use super::connector::remote_error;
 use super::io_error;
 use super::run_loop::Remote;
-use super::seal::{self, SyncKey};
+use super::seal::{self, OpenError, SyncKey};
 
 /// One pulled snapshot, opened: the remote's version, the export document,
 /// and the file holding it, which is what `store.import` is handed.
@@ -40,8 +40,16 @@ pub(super) fn pull_snapshots(
             let blob = std::fs::read(&s.path)
                 .map_err(io_error(format!("cannot read snapshot {}", s.version)))?;
             let doc = key.open(&blob).map_err(|e| {
+                let way_out = match e {
+                    // Two computers that were set up before either had synced.
+                    OpenError::Unauthentic => {
+                        ". If another computer made this copy, run `tasqx sync setup` again here, \
+                         and type the passphrase of that computer"
+                    }
+                    _ => "",
+                };
                 ApiError::bad_request(format!(
-                    "sync: snapshot {} was refused and nothing it holds was merged: {e}",
+                    "sync: snapshot {} was refused and nothing it holds was merged: {e}{way_out}",
                     s.version
                 ))
             })?;
