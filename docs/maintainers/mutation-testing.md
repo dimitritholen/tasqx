@@ -44,8 +44,29 @@ cargo mutants --in-place                   # skip the tree copy; faster, dirties
 Results land in `mutants.out/`, with `missed.txt`, `caught.txt`, `timeout.txt`
 and `unviable.txt` broken out.
 
-**Exit code 3 means mutants survived**, not that the run failed. That is why the
-CI job (below) is not a gate.
+**Exit codes 2 and 3 are reports**, not failures: mutants survived, or some timed
+out. That is why the CI job (below) is not a gate.
+
+### The weekly sweep in CI
+
+`ci.yml` runs the sweep every Monday, and by hand with
+`gh workflow run ci.yml --ref <branch>`, which starts the other CI jobs too. It
+is split into shards (`cargo mutants --shard`), because one job needs hours. The
+job `cargo-mutants summary` adds them up:
+
+- When every shard finished, its last line is the result, in the shape
+  `cargo mutants` prints. The survivors are listed above it.
+- When one did not, it prints `NOT A RESULT` with the shards and the reason, and
+  is red. There is no count to quote then. The run itself stays green, so look
+  at this job.
+
+Each shard uploads its `mutants.out` as `mutants-report-<n>`, kept for seven days.
+To add up downloaded reports yourself:
+
+```sh
+gh run download <run> -p 'mutants-report-*' -D reports
+scripts/mutants-summary.py reports 10      # the number of shards
+```
 
 ### Scope, and why it is narrow
 
@@ -55,8 +76,8 @@ full workspace's source size with
 not affordable as a routine check. The scoped set is four modules — preview its
 mutants with `cargo mutants --list`, and check
 [the sweep below](#known-surviving-mutants) for the last dated count and CI
-wall clock at `--jobs 2`, stated once in the one place that is dated, because
-the copy of the figure that used to sit here outlived the sweep it came from.
+wall clock, stated once in the one place that is dated, because the copy of
+the figure that used to sit here outlived the sweep it came from.
 
 The four modules — `types.rs`, `filter.rs` with `filter/`, `remind.rs`, `urgency.rs` — were
 chosen because they are small, pure, heavily depended on, and they fail quietly.
@@ -92,8 +113,8 @@ equivalent mutants gets noisy, silence it with `exclude_re` in the config **and
 a comment saying why** — never by weakening a test.
 
 **3. Uninteresting.** A doc-only or genuinely unreachable path, or a mutant
-whose "failure" is loud rather than silent. The four `pos += 1` → `pos -= 1`
-timeouts in `filter/parser.rs` are this: they make the parser loop forever,
+whose "failure" is loud rather than silent. The `pos += 1` → `pos -= 1` mutants
+in `filter/parser.rs` are this: they make the parser loop forever,
 and a real version of that bug would hang the CLI visibly rather than returning
 a wrong answer quietly.
 
@@ -112,35 +133,31 @@ and stayed there while the scope grew by dozens of mutants and a survivor
 appeared in two consecutive CI sweeps — which is the failure this page's last
 line warns about, committed on the page itself.
 
-Last sweep: run 30811736799 on `a2f767b` (2026-08-03, on a CI runner at
-`--jobs 2`), count for count identical to the scheduled run 30791446542 on
-`ce3f284` earlier the same morning. The line below is quoted verbatim from that
-run's log, wall clock and all — the same line appears in the comment on the
-`mutants` job in `.github/workflows/ci.yml`, and a test compares the two.
+Last sweep: run 51167041466 on `801cea6` (2026-12-22), started by hand on the
+branch that split the sweep into shards. The line below is quoted verbatim from
+its `cargo-mutants summary` job; the same line is in the comment on the `mutants`
+job in `.github/workflows/ci.yml`, and a test compares the two. The duration is
+that of the slowest shard. The ten shards took 19 to 28 minutes each, setup
+included, and 3 h 51 m of runner time together.
 
 ```text
-203 mutants tested in 53m: 1 missed, 184 caught, 14 unviable, 4 timeouts
+289 mutants tested in 27m on 10 shards: 1 missed, 272 caught, 16 unviable, 0 timeouts
 ```
 
-`types.rs` and `urgency.rs` are clean, and so is every real gap the first sweep
-found.
-
-The one missed mutant was a real gap, not an equivalent one — `spacing_hint`,
-tasqx #48 (its code was removed in D210, so the next sweep re-measures). It has since been closed by two tests (see "Gaps this sweep closed"),
-so the `1 missed` above is now history rather than a standing state; the figures
-are deliberately left as the run printed them, because re-typing a count nobody
-re-measured is exactly what the paragraph above this one warns against. The
-table below keeps its row: the survivor is what the next sweep has to come back
-clean on, and deleting the row would delete the only record of why. The two
+The one missed mutant is a real gap, tracked as tasqx #301. The two
 equivalent mutants are suppressed via `exclude_re` in `.cargo/mutants.toml` —
 legitimate only because they are provably unkillable, not merely hard to test.
 Anything that is merely hard to test belongs in this table, not in the config.
 
-The timeout row is why this is still not a CI gate: `cargo mutants` exits 3 on
-timeouts as well as survivors, and the timeout count varies run to run (three
-local sweeps gave 5, 4 and 2 from identical code, because a mutant that loses
-the race is scored caught instead). See the comment on the `mutants` job in
-`.github/workflows/ci.yml` for the two honest ways to fix that.
+The sweep before this one was of 2026-08-03. Its survivor, in `spacing_hint`, was
+closed by tests and its code later removed (D210).
+
+There are no timeouts because CI gives each process a memory limit: the parser
+mutants that loop forever grow a list while they do, so they abort and count as
+caught. A local run has no such limit. There they time out, or use up the
+machine's memory first; run `ulimit -v 6291456` in the shell before a sweep on
+Linux. What still stands between this sweep and a gate is in the comment on the
+`mutants` job in `.github/workflows/ci.yml`.
 
 Locations are given as file plus **function**, and the line numbers this table
 used to carry have been dropped rather than refreshed. Every one of them had
@@ -152,12 +169,12 @@ in `tasqx-core`'s `lib.rs` — checked against the source by a test.
 
 | Location | Mutation | Verdict |
 | --- | --- | --- |
-| `filter.rs` `spacing_hint` | `\|\|` → `&&` on the suppression guard | **MISSED by this sweep, CLOSED since (tasqx #48); code removed in D210.** The hint is withheld from any token that opens a predicate of its own; under `&&` both halves would have to hold at once, so the suppression never fired again and `project:Home @wroking` was answered with "did you mean `project:"Home @wroking"`?" — advice to quote a typo into the project name. Nothing paired a value predicate with a following token that BOTH opens a predicate and fails to parse. Now `a_token_opening_a_value_predicate_is_never_hinted_as_a_split_value` and `a_mistyped_at_keyword_is_never_hinted_as_a_split_value` do, one per disjunct; each was verified to redden under the `&&` mutation, and under deletion of its own disjunct alone. |
+| `filter/overdue.rs` `overdue_at` | `<` → `<=` on a deadline with a time | **MISSED, a real gap: tasqx #301.** A deadline with a time is missed once that instant passes, so a task due at exactly now is not overdue yet. Under `<=` it is, on every surface that reads this rule. No test asks at the exact instant. |
 | `filter/parser.rs` `parse_and` | `and` keyword guard → `false` | Equivalent. Without the guard an explicit `and` falls through to `parse_term`, matches no predicate prefix, and becomes `Pred::Always` — the identity of the enclosing `And`. `eval`'s `.all()` is unchanged, and `constrains_status`'s `.any()` reads `Pred::Always` as false either way. |
 | `remind.rs` `spec_to_string` | `<` → `<=` | Equivalent. The two operators differ only at `secs == 0`, and that is exactly the input where `sign` is never read: the next lines compute `n = secs.abs()` and return the literal `"+0s"` before `sign` reaches any `format!`. |
-| `filter/parser.rs` `parse_or`, `parse_and`, `parse_term` | `pos += 1` → `-=` / `*=` | Uninteresting, and reported as TIMEOUT rather than MISSED. The parser's cursor stops advancing and it loops forever. Non-termination is loud and immediately diagnosable, unlike every other finding here — a test for it would be a hang with a stopwatch. Worth knowing that loop termination rests entirely on monotonic `pos` advance. |
+| `filter/parser.rs` `parse_or`, `parse_and`, `parse_term` | `pos += 1` → `-=` / `*=` | Uninteresting: caught in CI, where the memory limit aborts it, and a TIMEOUT without that limit. The parser's cursor stops advancing and it loops forever. Non-termination is loud and immediately diagnosable, unlike every other finding here — a test for it would be a hang with a stopwatch. Worth knowing that loop termination rests entirely on monotonic `pos` advance. |
 
-### Gaps this sweep closed
+### Gaps earlier sweeps closed
 
 The first sweep found two real gaps, both now fixed and both mutation-verified:
 
@@ -177,21 +194,13 @@ Neither was found by review, by 299 passing tests, or by adversarial reading.
 Both were found by mutation testing. That is the argument for this file
 existing.
 
-The second sweep — the one whose figures are quoted above — found one more, and
-it is now closed too:
+The sweeps of 2026-08-03 found one more, also closed. Its code and tests are gone
+since D210:
 
-- **`filter.rs` `spacing_hint`, the `||` in the suppression guard.** Two
-  disjuncts, neither separately exercised: a token opening a VALUE predicate,
-  and a token opening an `@` keyword. Under `&&` the guard could never fire, and
-  the tool began advising users to quote a failing predicate into a project
-  name. Closed by
-  `a_token_opening_a_value_predicate_is_never_hinted_as_a_split_value` and
-  `a_mistyped_at_keyword_is_never_hinted_as_a_split_value`. Both build their
-  cases out of `VALUE_PREFIXES` and `KEYWORDS` rather than listing tokens, so a
-  ninth prefix or a third keyword is covered on the day it is added, and both
-  assert the refusal is byte-identical to the one the offending token produces
-  with nothing in front of it — "unadorned" as an equality, not as a `contains`
-  of the hint's current wording.
+- **`filter.rs` `spacing_hint`, the `||` in the suppression guard.** Neither half
+  of the condition was tested alone. Under `&&` the guard could never fire, and
+  the tool would have advised users to quote a mistyped predicate into a project
+  name. Closed by one test per half (tasqx #48).
 
 Keep this table current when the sweep changes — a stale known-survivors list is
 worse than none, because it trains people to skim the report.
