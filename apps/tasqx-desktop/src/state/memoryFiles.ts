@@ -58,10 +58,13 @@ export function refreshCounts({ checked, refreshed, missing, unchanged }: Refres
 }
 
 /** What a refresh of one doc did. */
-export function refreshedOne({ refreshed, missing }: RefreshResult): string {
+export function refreshedOne({ refreshed, missing, rekeyed, rekey_blocked }: RefreshResult): string {
   const gone = missing[0];
   if (gone !== undefined) return `${plainPath(gone.origin_path)} could not be read. The document stays as it was.`;
-  return refreshed.length > 0 ? 'The file had changed. This is its text now.' : 'The file did not change since it was last read, so nothing was changed here.';
+  const text = refreshed.length > 0 ? 'The file had changed. The document was given its text.' : 'The file did not change since it was last read, so the text is the same.';
+  const [moved, kept] = [rekeyed[0], rekey_blocked[0]];
+  if (moved !== undefined) return `${text} Its source is ${moved.to} now.`;
+  return kept === undefined ? text : `${text} Its source stays ${kept.from}, because another document has ${kept.to}.`;
 }
 
 /** A file as its owner knows it: Windows' own prefix for a long path says nothing to them. */

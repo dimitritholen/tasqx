@@ -51,6 +51,11 @@ describe('editing a memory doc', () => {
     expect(sentTo(it, 'memory.update')).toEqual([]);
   });
 
+  it('shows a project that is not in rotation any more', async () => {
+    await edit({ ...RUNBOOK, project: 'archived-site' });
+    expect(pane().getByLabelText('Project')).toHaveValue('archived-site');
+  });
+
   it('says nothing of a file for a doc that has none', async () => {
     await edit();
     expect(pane().queryByRole('note')).toBeNull();
@@ -95,6 +100,39 @@ describe('a memory doc that changes under its form', () => {
     await waitFor(() => expect(server.doc?.body).toBe('Step one. Mine.'));
   });
 
+  it('still shows what is stored when the form was closed and opened again over the change', async () => {
+    const { it, server } = await edit();
+    await it.user.type(pane().getByLabelText('Title'), ' mine');
+    await it.user.click(pane().getByRole('button', { name: 'Edit' }));
+    await changeElsewhere(it, server, { body: 'Step zero.' });
+    await waitFor(() => expect(pane().getByRole('region', { name: 'Body' })).toHaveTextContent('Step zero.'));
+    await it.user.click(pane().getByRole('button', { name: 'Edit' }));
+    expect(pane().getByRole('button', { name: READ })).toBeInTheDocument();
+    expect(pane().getByRole('region', { name: 'Stored now' })).toHaveTextContent('Step zero.');
+  });
+
+  it('keeps an edit typed during a save, also when it is what the doc said before', async () => {
+    const { script, server } = memoryDaemon();
+    const update = script['memory.update'] as (params: Record<string, unknown>) => unknown;
+    let answer = (): void => undefined;
+    script['memory.update'] = async (params: Record<string, unknown>) => {
+      await new Promise<void>((done) => (answer = done));
+      return update(params);
+    };
+    const it = await openDoc(script);
+    await it.user.click(pane().getByRole('button', { name: 'Edit' }));
+    await it.user.type(pane().getByLabelText('Title'), ' mine');
+    await changeElsewhere(it, server, { body: 'Step one.!' });
+    await it.user.click(await pane().findByRole('button', { name: READ }));
+    await it.user.click(save());
+    await it.user.type(pane().getByLabelText('Body'), '{Backspace}');
+    act(() => answer());
+    await pane().findByText('Saved.');
+    expect(pane().getByLabelText('Body')).toHaveValue('Step one.');
+    await it.user.click(save());
+    await waitFor(() => expect(sentTo(it, 'memory.update').at(-1)).toEqual({ id: 'd1', body: 'Step one.', expected_rev: 6 }));
+  });
+
   it('asks nothing after a save of its own', async () => {
     const { it } = await edit();
     await it.user.type(pane().getByLabelText('Title'), ' 2');
@@ -137,7 +175,7 @@ describe('a memory doc and its file', () => {
   const fromFile = { ...RUNBOOK, ...FROM_FILE };
 
   it.each([
-    ['the text of the file', { ...ANSWER, refreshed: [{ id: 'd1', source: null }], unchanged: 0 }, 'The file had changed. This is its text now.'],
+    ['the text of the file', { ...ANSWER, refreshed: [{ id: 'd1', source: null }], unchanged: 0 }, 'The file had changed. The document was given its text.'],
     ['no change', ANSWER, /^The file did not change/],
     ['a file that is not there', { ...ANSWER, missing: [{ id: 'd1', source: null, origin_path: '\\\\?\\C:\\notes\\runbook.md' }] }, 'C:\\notes\\runbook.md could not be read. The document stays as it was.'],
   ])('is read again on its own, and says %s', async (_, answer, said) => {

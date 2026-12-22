@@ -1,6 +1,6 @@
 //! Which files `memory import` picks up.
 
-use super::import_files::{docs_under_path, ImportLimits};
+use super::import_files::{docs_under_path, every_doc, ImportLimits};
 use super::memory_docs_from_path;
 
 /// The `*.md` filter is case-insensitive: README.MD is a markdown file on
@@ -41,5 +41,12 @@ fn a_path_import_stops_at_the_limit_and_names_it() {
         assert!(err.message.contains(says), "{}", err.message);
         assert!(err.message.contains("nothing was imported"));
     }
+    // One that grew after it was measured is stopped by what was read of it.
+    let files = [
+        (dir.join("a.md"), "a".into()),
+        (dir.join("b.md"), "b".into()),
+    ];
+    assert!(every_doc(&files, path, 10).is_ok());
+    assert!(every_doc(&files, path, 9).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -157,7 +157,8 @@ export class PaneFields {
     try {
       const read = await send();
       this.landed(to, key, text, read);
-      this.formLanded(to, key, form);
+      // One that was let go took its form along: the form there now was begun after it.
+      if (keptFor(this.host.read(), to).paneWrites[key]?.dropped !== true) this.formLanded(to, key, form);
       this.setWrite(key, null, to);
       return true;
     } catch (err) {
@@ -196,10 +197,16 @@ export class PaneFields {
     this.setForm(key, typedIn(this.host.read().forms[key] ?? { ...start, values: start.blank, edits: {} }, field, value));
   }
 
-  /** What a form changes was read again, or stored: what is still typed in it is held to that from here on. */
+  /**
+   * What a form changes was read again, or stored: what is still typed in it
+   * is held to that from here on, and a field nobody typed in holds what it
+   * says now. An old value left there would be taken for what was sent.
+   */
   rebaseForm(owner: string, onto: Pick<FormDraft, 'blank' | 'rev'>): void {
     const form = this.host.read().forms[paneKey(owner, FORM)];
-    if (form !== undefined) this.setForm(paneKey(owner, FORM), { ...form, ...onto });
+    if (form === undefined) return;
+    const typed = Object.keys(form.edits).map((field) => [field, form.values[field]!]);
+    this.setForm(paneKey(owner, FORM), { ...form, ...onto, values: { ...onto.blank, ...Object.fromEntries(typed) } });
   }
 
   hasForm(owner: string): boolean {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import * as platform from '../platform';
@@ -101,6 +101,29 @@ describe('importing a folder of markdown', () => {
     await it.user.click(button('Choose folder…'));
     expect(await screen.findByText('The folder dialog could not be opened: no portal. Type the path instead.')).toBeInTheDocument();
     expect(path()).toHaveValue('C:\\notes');
+    await it.user.type(path(), '2');
+    expect(screen.queryByText(/^The folder dialog could not be opened/)).toBeNull();
+  });
+
+  it('keeps the form that was opened anew after its import was let go', async () => {
+    let answer: (result: unknown) => void = () => undefined;
+    const it = await opened({ 'memory.import': () => new Promise((done) => (answer = done)) });
+    await it.user.type(path(), '/notes{Enter}');
+    await it.user.click(button('Cancel'));
+    await it.user.click(button('Import files'));
+    await it.user.type(path(), '/notes');
+    act(() => answer(IMPORTED));
+    expect(await screen.findByText('3 added, 1 changed, 5 skipped')).toBeInTheDocument();
+    expect(path()).toHaveValue('/notes');
+  });
+
+  it('reads the open doc again: an import can tie it to its file without changing it', async () => {
+    const it = await open({ 'memory.import': IMPORTED });
+    await it.user.click(screen.getByText('Runbook'));
+    await waitFor(() => expect(it.transport.countOf('memory.get')).toBe(1));
+    await it.user.click(button('Import files'));
+    await it.user.type(path(), '/notes{Enter}');
+    await waitFor(() => expect(it.transport.countOf('memory.get')).toBe(2));
   });
 });
 

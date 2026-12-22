@@ -26,10 +26,14 @@ export function FolderField({ label, hint, value, onChange }: FolderFieldProps) 
       setChoosing(false);
     }
   }
+  function write(path: string): void {
+    setFailed(undefined);
+    onChange(path);
+  }
   return (
     <div className="folder-field">
       <Field label={label} hint={hint} error={failed}>
-        <input type="text" value={value} autoComplete="off" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
+        <input type="text" value={value} autoComplete="off" spellCheck={false} onChange={(event) => write(event.target.value)} />
       </Field>
       {isTauri() && (
         <Button size="sm" disabled={choosing} onClick={() => void choose()}>

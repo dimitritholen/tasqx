@@ -43,8 +43,8 @@ function Found({ folder, gone }: Checked) {
   if (gone.length === 0) {
     return (
       <p>
-        No missing name was found in <span className="mono">{folder}</span>. That does not prove that all are there. Only a document whose source or
-        project has the name of the repository is checked, and a path is left out when its first folder is gone too.
+        No missing name was found in <span className="mono">{folder}</span>. That does not prove that all are there. Only a document of that repository is
+        checked: the one its source names, or without one its project. A path is left out when its first folder is gone too.
       </p>
     );
   }

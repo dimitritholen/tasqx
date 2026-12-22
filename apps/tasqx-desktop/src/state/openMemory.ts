@@ -187,7 +187,10 @@ export class OpenMemory {
     const { owner } = this.host.read();
     this.files({ done: null });
     const done = await run(this.client());
-    if (this.host.read().owner === owner) this.files({ done });
+    if (this.host.read().owner !== owner) return;
+    this.files({ done });
+    // It can tie the open doc to a file without a new revision, and then no event tells.
+    void this.refresh();
   }
 
   /** Read what is selected and show the answer, unless a later read was first. Only "it is gone" is a failure that overtakes earlier reads: any other says nothing of the item. */

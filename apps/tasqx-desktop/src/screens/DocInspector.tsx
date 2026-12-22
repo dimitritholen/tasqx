@@ -110,6 +110,8 @@ function DocText({ doc }: { doc: MemoryDoc }) {
   const [said, say] = useState('');
   const [openedOn, setOpenedOn] = useState(draft?.rev ?? doc._rev);
   if (!editing.open && openedOn !== doc._rev) setOpenedOn(doc._rev);
+  // A draft that was put away and opened again is still on the revision its writer read.
+  const moved = openedOn !== doc._rev || (draft?.rev ?? doc._rev) !== doc._rev;
   return (
     <>
       <DocActions doc={doc} editing={editing} say={say} />
@@ -117,7 +119,7 @@ function DocText({ doc }: { doc: MemoryDoc }) {
         {said}
       </p>
       {editing.open && <DocForm doc={doc} byHand={editing.byHand} onClose={editing.close} onSaved={say} />}
-      {(!editing.open || openedOn !== doc._rev) && <Body doc={doc} label={editing.open ? 'Stored now' : 'Body'} />}
+      {(!editing.open || moved) && <Body doc={doc} label={editing.open ? 'Stored now' : 'Body'} />}
       {!editing.open && <DocReferences doc={doc} />}
     </>
   );

@@ -8,8 +8,8 @@ import { FieldNotice } from './FieldNotice';
 import { inlineKeys } from './paneFocus';
 import { NotTaken } from './paneParts';
 import { useWrites } from './paneWrites';
-import { ProjectOptions } from './ProjectOptions';
 import { StandingField } from './StandingField';
+import { useProjectNames } from './taskFields';
 import { useDocForm } from './useDocForm';
 
 /** What becomes of an edit of a doc that has a file: said before anyone types (D357). */
@@ -32,6 +32,7 @@ interface DocFieldsProps extends Pick<ReturnType<typeof useDocForm>, 'values' | 
 }
 
 function DocFields({ values, type, body, children }: DocFieldsProps) {
+  const projects = useProjectNames(values.project);
   return (
     <>
       <Field label="Title">
@@ -44,7 +45,9 @@ function DocFields({ values, type, body, children }: DocFieldsProps) {
       <Field label="Project" hint="Unscoped is for every project">
         <select value={values.project} onChange={(event) => type('project', event.target.value)}>
           <option value="">Unscoped</option>
-          <ProjectOptions />
+          {projects.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
         </select>
       </Field>
       <StandingField project={values.project} checked={values.standing !== ''} onChange={(checked) => type('standing', checked ? 'yes' : '')} />
