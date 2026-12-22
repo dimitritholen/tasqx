@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { Note } from '../api/types';
@@ -11,6 +11,7 @@ import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
 import { useForm } from './paneWrites';
 import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';
+import { useRowGrid } from './useRowGrid';
 
 /**
  * Notes (D241): a capture line, the daemon's own filters, and the list, driven
@@ -55,32 +56,12 @@ function CaptureForm() {
 function NoteRows({ notes, onRetry }: { notes: Note[]; onRetry: () => void }) {
   const { state, store } = useStore();
   const { state: connection } = useConnection();
-  const [focused, setFocused] = useState(0);
-  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const { loading, error } = state.notes;
   const selectedId = state.selectedNote?.id ?? null;
-  const index = notes.length === 0 ? -1 : Math.min(focused, notes.length - 1);
+  const grid = useRowGrid(notes.map((note) => note.id), { keys: ['Enter'], run: (at) => store.selectNote(notes[at] ?? null) });
   const skeleton = error === null && loading && notes.length === 0;
 
-  useListEntry(rowRefs, () => notes.findIndex((note) => note.id === selectedId));
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
-    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const note = notes[index];
-      if (note !== undefined) store.selectNote(note);
-      return;
-    }
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = Math.max(0, Math.min(notes.length - 1, index + step));
-    setFocused(next);
-    rowRefs.current[next]?.focus();
-  }
+  useListEntry(grid.refs, () => notes.findIndex((note) => note.id === selectedId));
 
   function placeholder(): ReactNode {
     if (error !== null) return <ErrorState title="Could not read notes" error={error} onRetry={onRetry} />;
@@ -98,7 +79,7 @@ function NoteRows({ notes, onRetry }: { notes: Note[]; onRetry: () => void }) {
         role="grid"
         aria-label="Notes"
         aria-busy={loading || connection.stale || undefined}
-        onKeyDown={onKeyDown}
+        onKeyDown={grid.onKeyDown}
       >
         <div className="memory-row notes-row memory-head" role="row">
           {COLUMNS.map((column) => (
@@ -123,13 +104,9 @@ function NoteRows({ notes, onRetry }: { notes: Note[]; onRetry: () => void }) {
               className="memory-row notes-row"
               role="row"
               key={note.id}
-              ref={(node) => {
-                rowRefs.current[at] = node;
-              }}
+              {...grid.row(at)}
               aria-selected={note.id === selectedId}
-              tabIndex={at === Math.max(index, 0) ? 0 : -1}
               onClick={() => store.selectNote(note)}
-              onFocus={() => setFocused(at)}
             >
               <span className="memory-cell mono" role="gridcell">
                 {note.short_id}

@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
-import type { GraphRequest } from '../state/graph';
+import type { GraphFilters, GraphRequest } from '../state/graph';
 import { useStore } from '../state/store';
 
 /**
  * The graph on screen answers `request` and follows the daemon (D350): what
  * is drawn already is read again on every return to live, and after each event
  * that changes it. Coming to the screen and `r` are asking for what is new, so
- * neither leaves it waiting behind a selection.
+ * neither leaves it waiting behind a selection. A change that `filters` hide is no news.
  */
-export function useGraphFollow(request: GraphRequest | null, supported: boolean): void {
+export function useGraphFollow(request: GraphRequest | null, supported: boolean, filters: GraphFilters): void {
   const { store } = useStore();
   const { controller } = useConnection();
   const opened = useRef(false);
+  useEffect(() => store.graph.filterBy(filters), [filters, store]);
   useEffect(() => {
     if (!supported || request === null) return;
     const asked = !opened.current || controller.getState().resyncReasons.at(-1) === 'manual refresh';

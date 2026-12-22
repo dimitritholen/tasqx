@@ -2,7 +2,7 @@ import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/envelope';
 import type { GraphQueryResult } from '../api/types';
 import { graphEdge, graphNode, graphResult } from '../test/scripted';
-import { createGraphModel, DEFAULT_GRAPH_REQUEST, graphDataOf, layoutGraphModel } from './graph';
+import { createGraphModel, DEFAULT_GRAPH_FILTERS, DEFAULT_GRAPH_REQUEST, graphDataOf, layoutGraphModel } from './graph';
 import type { GraphModel, GraphRequest } from './graph';
 import { syncGraphModel } from './graphSync';
 import { initialState } from './initialState';
@@ -108,6 +108,82 @@ describe('the open graph after an event', () => {
     await asks[3]!.answer(graphResult('task:b', [graphNode('task:b'), graphNode('task:z')], [graphEdge('task:b', 'task:z')]));
     expect(ids()).toEqual(['task:b', 'task:z']);
     expect(state().graphNews).toBeNull();
+  });
+
+  const hopTo = (id: string) => graphResult('task:b', [graphNode('task:b'), graphNode(id)], [graphEdge('task:b', id)]);
+
+  it('an expansion that a later read of the whole overtook brings nothing back', async () => {
+    const { graph, asks, ids, state } = await drawn();
+    graph.select({ kind: 'node', id: 'task:b' });
+    void graph.expand('task:b');
+    void graph.refresh();
+    // The link to `task:c` went meanwhile: the later read, its hop included, is without it.
+    await asks[2]!.answer(around('task:b'));
+    await asks[3]!.answer(graphResult('task:b', [graphNode('task:b')], []));
+    await asks[1]!.answer(hopTo('task:c'));
+    expect(ids()).toEqual(['task:b']);
+    expect(state().graph.loading).toBe(false);
+    expect(asks).toHaveLength(4);
+  });
+
+  it('two expansions out at once both land, whichever answers first', async () => {
+    const { graph, asks, ids } = await drawn();
+    void graph.expand('task:b');
+    void graph.expand(ROOT);
+    await asks[2]!.answer(around('task:d'));
+    await asks[1]!.answer(hopTo('task:c'));
+    expect(ids()).toEqual(['task:b', 'task:d', 'task:c']);
+  });
+
+  it('gives no notice of a change that the filters hide, and one that is waiting goes with them', async () => {
+    const { graph, asks, ids, state } = await drawn();
+    graph.select({ kind: 'node', id: ROOT });
+    graph.filterBy({ ...DEFAULT_GRAPH_FILTERS, nodeTypes: ['task'] });
+    void graph.refresh();
+    await asks[1]!.answer(around('task:b', 'annotation:n'));
+    expect(state().graphNews).toBeNull();
+    expect(ids()).toEqual(['task:b', 'annotation:n']);
+    graph.filterBy(DEFAULT_GRAPH_FILTERS);
+    void graph.refresh();
+    await asks[2]!.answer(around('task:b', 'annotation:n', 'annotation:m'));
+    expect(state().graphNews).not.toBeNull();
+    graph.filterBy({ ...DEFAULT_GRAPH_FILTERS, nodeTypes: ['task'] });
+    expect(state().graphNews).toBeNull();
+  });
+
+  it('a pinned node is in the picture whatever the filters say', async () => {
+    const { graph, asks, state } = await drawn();
+    graph.select({ kind: 'node', id: ROOT });
+    graph.togglePin('task:b');
+    graph.filterBy({ ...DEFAULT_GRAPH_FILTERS, nodeTypes: ['memory'] });
+    void graph.refresh();
+    await asks[1]!.answer(graphResult(ROOT, [graphNode(ROOT), graphNode('task:b', { label: 'Renamed' })], []));
+    expect(state().graphNews).not.toBeNull();
+  });
+
+  it('a root that was not there is drawn once it is, and the error stays until then', async () => {
+    const { graph, asks, ids, state } = opened();
+    graph.open(request, true);
+    await asks[0]!.answer(new ApiError('not_found', 'no task'));
+    void graph.refresh();
+    expect(state().graph.error?.code).toBe('not_found');
+    await asks[1]!.answer(new ApiError('not_found', 'no task'));
+    expect(state().graph.error?.code).toBe('not_found');
+    expect(state().graphNews).toBeNull();
+    void graph.refresh();
+    await asks[2]!.answer(around('task:b'));
+    expect(state().graph.error).toBeNull();
+    expect(ids()).toEqual(['task:b']);
+  });
+
+  it('what the reader asked for is not held back by a read that was out already', async () => {
+    const { graph, asks, ids } = await drawn();
+    graph.select({ kind: 'node', id: 'task:b' });
+    void graph.refresh();
+    void graph.refresh(true);
+    await asks[1]!.answer(around('task:b', 'task:c'));
+    await asks[2]!.answer(around('task:b', 'task:d'));
+    expect(ids()).toEqual(['task:b', 'task:d']);
   });
 });
 

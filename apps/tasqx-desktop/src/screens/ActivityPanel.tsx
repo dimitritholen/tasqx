@@ -9,6 +9,7 @@ import { useStore } from '../state/store';
 import { useLiveRead } from '../state/useLiveRead';
 import { ActivityRow, useOpenTask } from './ActivityRow';
 import { DashPanel } from './DashPanel';
+import { useListFocus } from '../ui/useListFocus';
 
 export function Activity({ now }: { now: number }) {
   const { state, store } = useStore();
@@ -25,6 +26,7 @@ export function Activity({ now }: { now: number }) {
     read.retry();
   });
   const projects = useMemo(() => new Map(state.projects.data.map((project) => [project.id, project.name])), [state.projects.data]);
+  const { list, ...focus } = useListFocus<HTMLUListElement>();
   const { data: shown, fresh, error } = read;
   const side = shown === undefined || fresh || error !== null ? 'newest first' : `newest first, as of ${clock(shown.at)}`;
   return (
@@ -36,7 +38,7 @@ export function Activity({ now }: { now: number }) {
           <p className="activity-said" role="status">
             {said}
           </p>
-          <ul className="activity-list">
+          <ul className="activity-list" ref={list} {...focus}>
             {activityItems(events, ACTIVITY_LIMIT).map((item) => (
               <ActivityRow key={item.events[0]!.id} item={item} names={{ tasks, projects }} now={now} open={open} />
             ))}

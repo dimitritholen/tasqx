@@ -20267,7 +20267,7 @@ screen to read before it is sent. Saving a graph view name is said to be "still 
 sent" while its file is written, though no daemon is involved.
 
 **Where:** `apps/tasqx-desktop/src/shell/{closing.ts,CloseQuestion.tsx}`,
-`src/screens/{CloseGuard.tsx,lost.ts,Notices.tsx}`, `src/state/{draftOwner,editDrafts,forms,graphViews,initialState,lostWrites,memoryTask,paneFields,paneText}.ts`,
+`src/screens/{CloseGuard.tsx,lost.ts,Notices.tsx}`, `src/state/{draftOwner,editDrafts,forms,graphViews,initialState,lostWrites,openMemory,paneFields,paneText}.ts`,
 `src/shell/pane.ts` (`useFocusAfterSwitch`),
 `crates/tasqx-core/src/storage/config.rs` (`store_id`),
 `src-tauri/src/closing.rs`, `src-tauri/capabilities/default.json`; tests in
@@ -20441,15 +20441,29 @@ kind stale, with the pause and the longest wait of the task page, one read in
 flight and one more after it. A screen that is not shown reads nothing; opened
 again, it reads what it missed.
 
+**Answers that come out of turn.** An answer is shown only when no read that left
+after it was answered before it (`ReadOrder`). An event during a read, the first
+one included, sends a later read and is never skipped. So the item open in Memory
+is never put back to an older version, and one that was removed while it was
+being read says that it is gone. An expansion of the Graph that a later read of
+the whole overtook adds nothing: that read has it. Where the question itself
+changes, as with a filter, only the newest read lands (D307).
+
 **What the reader does stays.**
 
 - What was read last stays on screen while it is read again, while the
   connection synchronizes, and when a read fails. Then its age stands by it, or
   the failure with a way to try again.
 - The focus in a list belongs to a row, not to a place. When the row goes, the
-  focus goes to the row now in that place.
+  focus goes to the row now in that place, or the last one. When none is left it
+  goes to the list, or to the screen when a message takes the list's place. This
+  holds for every list that is read again: also Recent activity, Projects,
+  Reports, Notes, the charts and the Memory pane.
 - An open document that was removed elsewhere stays readable and says that it
   is gone; what would act on it goes.
+- An annotation that was moved to another task while it is open leaves the task
+  that is shown, with what is typed for it. The pane says where the annotation
+  is now and has a button to show it there.
 - The Graph without a chosen root stays on the task it opened with, whichever
   task leads the list since.
 
@@ -20464,7 +20478,10 @@ drawing, what was expanded included. Then:
 - Otherwise it is shown at once. A node that stays keeps its place, a new one
   goes beside a neighbour where there is room, and the frame is not fitted again,
   as that would shift and scale every node.
-- A change that is not in the picture gives no notice. When a node was last
+- A Graph that could not be drawn, as its root did not exist, is read again after
+  an event like any other. The error stays until there is a drawing.
+- A change that is not in the picture gives no notice, and the filters on screen
+  decide what is in it, with the pinned nodes. When a node was last
   modified is not counted as one: it changes with writes that show nowhere else.
 - Coming to the screen, `r`, and another root, filter or limit are asking for
   what is new, so no selection holds that back.
@@ -20480,7 +20497,10 @@ take out, never the whole list; the host reads the file, changes it and writes i
 under a lock on `graph-views.json.lock`. So a save or a delete touches its own
 view, and of a view changed in both windows the last save stays. A bad file is
 moved aside only while it still says what the window read, as another window may
-have replaced it. The file is schema 1 as before and an older version reads it.
+have replaced it. It gets a name that no other file has, `-2` after the time when
+two go in one second, so no backup takes the place of an earlier one. The window
+shows the path of the backup, also when it was a save that found the bad file.
+The file is schema 1 as before and an older version reads it.
 
 **Rejected: patching a screen from the event.** An event does not name all its
 write reached (D307). **Rejected: only marking a screen as behind.** Every
@@ -20497,9 +20517,9 @@ Two windows show each other's saved views only after one of them saves or opens
 the Graph again.
 
 **Where:** `apps/tasqx-desktop/src/api/changes.ts`,
-`src/state/{events,openGraph,graphSync,graphPlaces,graphViews,memoryRead,sky}.ts`,
-`src/screens/{useGraphFollow,useGraphViews,useMemoryQuery,useRowGrid,graphRenderer}.ts`,
+`src/state/{events,readOrder,openMemory,openGraph,graphPicture,graphSync,graphPlaces,graphViews,sky}.ts`,
+`src/ui/useListFocus.ts`, `src/screens/{useGraphFollow,useGraphViews,useMemoryQuery,useRowGrid,graphRenderer}.ts`,
 `src/screens/{GraphNews,GraphBody,SkyChart}.tsx`, `src-tauri/src/graph_views.rs`;
 tests in `src/screens/follow.test.tsx`,
-`src/state/{openGraph,graphViews,sky}.test.ts`, `e2e/follow.spec.ts` and
+`src/state/{openMemory,openGraph,graphViews,sky}.test.ts`, `e2e/follow.spec.ts` and
 `src-tauri/src/graph_views/tests.rs`.

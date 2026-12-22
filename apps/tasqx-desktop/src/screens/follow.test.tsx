@@ -2,9 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { MemoryViewsStorage, setViewsStorage } from '../state/graphViews';
+import { event, tail } from '../test/dashboard';
 import { baselineScript, live, SUMMARY } from '../test/harness';
 import type { Harness } from '../test/harness';
-import { fails, GRAPH_CAPABILITIES, graphEdge, graphNode, graphResult, MEMORY_CAPABILITIES, memoryDoc, memoryHit, memoryListRow, project, taskList, taskRow } from '../test/scripted';
+import { fails, GRAPH_CAPABILITIES, graphEdge, graphNode, graphResult, MEMORY_CAPABILITIES, memoryDoc, memoryHit, memoryListRow, NOTE_CAPABILITIES, noteList, noteRow, project, taskDetail, taskList, taskRow } from '../test/scripted';
 import type { Script } from '../test/scripted';
 
 /**
@@ -48,6 +49,37 @@ describe('the project counts and the report', () => {
     expect(asked(it, 'report.summary', { group_by: 'project' })).toBe(2);
   });
 
+  it('gives the focus of a project that is archived to the one in its place, and of the last one to the screen', async () => {
+    const it = await live(baselineScript(PAGE, { ...script(), 'project.list': { count: 2, store_empty: false, projects: [project('alpha'), project('beta')] } }), '#/projects');
+    (await screen.findByRole('button', { name: /^alpha/ })).focus();
+    it.transport.script['project.list'] = { count: 1, store_empty: false, projects: [project('beta')] };
+    await burst(it, { entity: 'project', op: 'archive' });
+    expect(screen.getByRole('button', { name: /^beta/ })).toHaveFocus();
+    it.transport.script['project.list'] = { count: 0, store_empty: false, projects: [] };
+    await burst(it, { entity: 'project', op: 'archive' });
+    expect(document.getElementById('main-content')).toHaveFocus();
+  });
+
+  it('gives the focus of a group that leaves the report to the last one left', async () => {
+    let names = ['alpha', 'beta'];
+    const grouped = { ...script(), 'report.summary': (params: Record<string, unknown>) => (params['group_by'] === 'project' ? { ...SUMMARY, groups: names.map((name) => ({ project: name, count: 1 })) } : SUMMARY) };
+    const it = await live(baselineScript(PAGE, grouped), '#/reports');
+    (await screen.findByRole('button', { name: 'beta' })).focus();
+    names = ['alpha'];
+    await burst(it);
+    expect(screen.getByRole('button', { name: 'alpha' })).toHaveFocus();
+  });
+
+  it('leaves the focus alone that the reader took off the row before it went', async () => {
+    const it = await live(baselineScript(PAGE, { ...script(), 'project.list': { count: 2, store_empty: false, projects: [project('alpha'), project('beta')] } }), '#/projects');
+    const row = await screen.findByRole('button', { name: /^alpha/ });
+    row.focus();
+    row.blur();
+    it.transport.script['project.list'] = { count: 1, store_empty: false, projects: [project('beta')] };
+    await burst(it, { entity: 'project', op: 'archive' });
+    expect(document.body).toHaveFocus();
+  });
+
   it('builds the report again once, and never takes the table away', async () => {
     const it = await live(baselineScript(PAGE, script()), '#/reports');
     const table = await screen.findByRole('table', { name: 'Report' });
@@ -87,6 +119,45 @@ describe('Memory', () => {
     it.transport.script['memory.list'] = docs('Runbook', 'Last');
     await burst(it, { entity: 'doc', op: 'memory.remove' });
     expect(row('Last')).toHaveFocus();
+  });
+
+  it('does not read what is open while another screen is shown, and reads it on return', async () => {
+    const it = await memory({ 'memory.list': docs('Runbook'), 'task.get': taskDetail({ short_id: 5, title: 'Before' }) });
+    await act(() => it.store.selectMemoryAnnotation('a1', 5));
+    act(() => void (window.location.hash = '#/reports'));
+    await screen.findByRole('table', { name: 'Report' });
+    it.transport.script['task.get'] = taskDetail({ short_id: 5, title: 'After' });
+    await burst(it, { entity: 'task', op: 'modify' });
+    expect(asked(it, 'task.get')).toBe(0);
+    act(() => void (window.location.hash = '#/memory'));
+    await screen.findByRole('heading', { name: 'After' });
+  });
+
+  it('says where the open annotation went, and shows it there when asked', async () => {
+    const note = { id: 'a1', body: 'seen', created: '2026-09-01T09:00:00.000Z' };
+    const [from, to] = [taskDetail({ short_id: 5, title: 'From', annotations: [note] }), taskDetail({ short_id: 7, title: 'To', annotations: [note] })];
+    const it = await memory({ 'core.capabilities': GRAPH_CAPABILITIES, 'memory.list': docs('Runbook'), 'task.get': (params: Record<string, unknown>) => (params['ref'] === 7 ? to : from) });
+    await act(() => it.store.selectMemoryAnnotation('a1', 5));
+    it.transport.script['task.get'] = (params: Record<string, unknown>) => (params['ref'] === 7 ? to : { ...from, annotations: [] });
+    it.transport.script['graph.query'] = graphResult('annotation:a1', [graphNode('annotation:a1'), graphNode(`task:${to.id}`, { label: 'To', short_id: 7 })], []);
+    await burst(it, { entity: 'task', op: 'annotation.move' });
+    expect(screen.getByRole('heading', { name: 'From' })).toBeInTheDocument();
+    expect(screen.getByText('This annotation was moved to #7 “To”.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Add a note to #5')).toBeInTheDocument();
+    await it.user.click(screen.getByRole('button', { name: 'Show it on #7' }));
+    await screen.findByRole('heading', { name: 'To' });
+    expect(screen.getByLabelText('Add a note')).toBeInTheDocument();
+    expect(screen.queryByText(/This annotation was moved/)).toBeNull();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('gives the focus of a remove button that goes to the pane it was in', async () => {
+    const it = await memory({ 'memory.list': docs('Runbook'), 'memory.get': memoryDoc({ id: 'Runbook', title: 'Runbook' }) });
+    await it.user.click(await screen.findByText('Runbook'));
+    (await screen.findByRole('button', { name: 'Remove document' })).focus();
+    it.transport.script['memory.get'] = fails('not_found', 'no doc Runbook');
+    await burst(it, { entity: 'doc', op: 'memory.remove' });
+    expect(screen.getByRole('complementary', { name: 'Inspector' })).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('shows no loading state while it reads again, and keeps the search that is typed', async () => {
@@ -216,6 +287,42 @@ describe('Graph', () => {
     const grid = screen.getByRole('grid', { name: 'Graph nodes' });
     act(() => it.controller.resync('gap: 3 dropped'));
     expect(grid).toBeInTheDocument();
+  });
+});
+
+describe('the focus in a list whose row goes', () => {
+  it('in Recent activity goes to the row now in its place', async () => {
+    const last = (newest: number) => tail([newest, newest - 1, newest - 2].map((id) => event(`e${id}`, 'done', { short_id: id })));
+    const it = await live(baselineScript(PAGE, { 'event.list': last(3) }), '#/dashboard');
+    const rows = () => [...screen.getByRole('region', { name: 'Activity' }).querySelectorAll<HTMLElement>('[data-row]')];
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    rows()[2]!.focus();
+    it.transport.script['event.list'] = last(4);
+    await burst(it);
+    expect(rows()[2]!.contains(document.activeElement)).toBe(true);
+  });
+
+  it('in the bars and tables of Charts goes to the one now in its place', async () => {
+    const rows = [1, 2, 3].map((id) => taskRow({ short_id: id, title: `Task ${id}`, project: 'alpha' }));
+    const it = await live(baselineScript(taskList(rows)), '#/charts?chart=treemap');
+    const summary = await screen.findByText('Data table');
+    await it.user.click(summary);
+    const controls = () => screen.getByRole('table').querySelectorAll('button');
+    controls()[1]!.focus();
+    it.transport.script['task.list'] = taskList([rows[0]!, rows[2]!]);
+    await burst(it);
+    expect(controls()).toHaveLength(2);
+    expect(controls()[1]).toHaveFocus();
+  });
+
+  it('in Notes goes to the note now in its place', async () => {
+    const it = await live(baselineScript(PAGE, { 'core.capabilities': NOTE_CAPABILITIES, 'note.list': noteList([1, 2, 3].map((short_id) => noteRow({ short_id }))) }), '#/notes');
+    const row = (id: number) => screen.getByText(`Note ${id}`).closest<HTMLElement>('[role="row"]')!;
+    await screen.findByText('Note 2');
+    row(2).focus();
+    it.transport.script['note.list'] = noteList([1, 3].map((short_id) => noteRow({ short_id })));
+    await burst(it, { entity: 'note', op: 'note.remove' });
+    expect(row(3)).toHaveFocus();
   });
 });
 

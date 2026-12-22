@@ -104,3 +104,11 @@
   color: var(--color-muted);
   font-size: var(--text-secondary);
 }
+
+/* The open annotation is on another task now: said over the one shown. */
+.memory-moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

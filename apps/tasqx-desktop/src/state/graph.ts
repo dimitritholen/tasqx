@@ -140,20 +140,6 @@ export function mergeGraphData(current: GraphData, result: GraphQueryResult): Gr
   };
 }
 
-/**
- * Whether two readings draw the same picture, whatever their order. When a
- * node was last modified is not in it: that moves with writes nobody sees here.
- */
-export function samePicture(a: GraphData, b: GraphData): boolean {
-  const seen = ({ root, truncated, omittedNodes, omittedEdges, nodes, edges }: GraphData): string =>
-    JSON.stringify([
-      [root, truncated, omittedNodes, omittedEdges],
-      nodes.map(({ id, label, summary, project, status }) => JSON.stringify([id, label, summary, project, status])).sort(),
-      edges.map(({ id, relation, kind, confidence, source }) => JSON.stringify([id, relation, kind, confidence, source])).sort(),
-    ]);
-  return seen(a) === seen(b);
-}
-
 /** Replace one inferred edge with the structural link `link.add` made of it. */
 export function promoteInGraphData(data: GraphData, inferredId: string, link: GraphEdgeRow): GraphData {
   return {
@@ -255,7 +241,7 @@ function withinDates(modified: string | null, filters: GraphFilters): boolean {
  * (a project has no status, a note has no project of its own), the way the
  * server's own filters do, and a pinned node is always shown.
  */
-export function keepsNode(attrs: NodeAttrs, filters: GraphFilters): boolean {
+export function keepsNode(attrs: Pick<NodeAttrs, 'fixed' | 'nodeType' | 'project' | 'status' | 'modified'>, filters: GraphFilters): boolean {
   if (attrs.fixed) return true;
   if (!filters.nodeTypes.includes(attrs.nodeType)) return false;
   if (filters.project !== null && (attrs.nodeType === 'task' || attrs.nodeType === 'memory')) {
@@ -265,7 +251,7 @@ export function keepsNode(attrs: NodeAttrs, filters: GraphFilters): boolean {
   return withinDates(attrs.modified, filters);
 }
 
-export function keepsEdge(attrs: EdgeAttrs, filters: GraphFilters): boolean {
+export function keepsEdge(attrs: Pick<EdgeAttrs, 'kind' | 'confidence'>, filters: GraphFilters): boolean {
   if (attrs.kind === 'structural') return filters.structural;
   return filters.inferred && (attrs.confidence ?? 0) >= filters.minConfidence;
 }

@@ -15,6 +15,7 @@ import { drawnAt, useHeld, useLiveRead } from '../state/useLiveRead';
 import type { LiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { EmptyState, Skeleton } from '../ui/primitives';
+import { useListFocus } from '../ui/useListFocus';
 import { ChartControls } from './ChartControls';
 import { Dag, Treemap } from './ChartPictures';
 import { CHART_MODES, modeOf, nameOf, openMode, optionOf, RANGES, scopeFrom, scopeOf, weeksOf } from './chartsRoute';
@@ -63,12 +64,13 @@ export function ChartsScreen() {
   const weeks = weeksOf(query);
   const { read, events } = useChartSet(mode === 'flow' ? weeks : null, now);
   const { data: set } = read;
+  const { list, ...focus } = useListFocus<HTMLDivElement>();
   const option = optionOf(scopeOf(query));
   useShortcuts(useMemo(() => CHART_MODES.map(({ id }, at) => ({ keys: String(at + 1), run: () => openMode(id) })), []));
   return (
     <div className="screen screen-wide charts">
       <ChartTabs mode={mode} />
-      <div role="tabpanel" id="chart-panel" aria-labelledby={`chart-tab-${mode}`} className="chart-panel">
+      <div role="tabpanel" id="chart-panel" aria-labelledby={`chart-tab-${mode}`} className="chart-panel" ref={list} {...focus}>
         <ChartControls tasks={set?.tasks ?? NONE} option={option} weeks={mode === 'flow' ? weeks : null} includeDone={query['done'] === '1'} />
         {set === undefined ? (
           <NoSet read={read} />

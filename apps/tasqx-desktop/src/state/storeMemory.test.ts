@@ -1,3 +1,5 @@
+import { waitFor } from '@testing-library/react';
+
 import { connected } from '../test/connected';
 import { fails, linkRow, MEMORY_CAPABILITIES, memoryDoc, memoryHit, taskDetail } from '../test/scripted';
 import { DEFAULT_MEMORY_FILTERS } from './memory';
@@ -140,12 +142,12 @@ describe('DashboardStore memory', () => {
     await store.selectMemoryAnnotation('a1', 5);
     transport.clearCalls();
 
-    await store.memoryTask.annotate('uuid-5', 'noted');
-    expect(transport.methods).toEqual(['annotation.add', 'task.get']);
+    await store.openMemory.annotate('uuid-5', 'noted');
+    await waitFor(() => expect(transport.methods).toEqual(['annotation.add', 'task.get', 'link.list']));
 
     transport.clearCalls();
-    await store.memoryTask.removeAnnotation('uuid-5', 'a2');
-    expect(transport.methods).toEqual(['annotation.remove', 'task.get']);
+    await store.openMemory.removeAnnotation('uuid-5', 'a2');
+    expect(transport.methods).toEqual(['annotation.remove', 'task.get', 'link.list']);
   });
 
   it('says so rather than throwing when memory calls run with nothing connected', async () => {

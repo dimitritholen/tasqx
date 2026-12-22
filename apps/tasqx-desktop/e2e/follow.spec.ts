@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
-import { expect, inspector, scratchApp, test } from './harness';
+import { expect, hold, inspector, scratchApp, test } from './harness';
 
 /**
  * A change made through the CLI reaches each screen that is open (task 159),
@@ -9,7 +9,7 @@ import { expect, inspector, scratchApp, test } from './harness';
  */
 
 const world = scratchApp((seed) => {
-  for (const name of ['counted', 'burst', 'drawn', 'held', 'dragged', 'charted']) seed.cli('init', name);
+  for (const name of ['counted', 'burst', 'drawn', 'held', 'dragged', 'charted', 'noted', 'left']) seed.cli('init', name);
   seed.cli('add', 'Counted before', 'project:counted');
   seed.cli('add', 'Charted before', 'project:charted');
   seed.cli('memory', 'add', 'Runbook', 'How to deploy');
@@ -79,6 +79,66 @@ test('Memory lists a new document while a search is being typed, and keeps the r
   await expect(row(page, 'Memory search results', 'A third one')).toBeVisible();
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('deploy');
+});
+
+test('Memory lists what an agent writes over MCP, without a refresh', async ({ page }) => {
+  await world.app.open(page, '#/memory');
+  await expect(row(page, 'Memory search results', 'Runbook')).toBeVisible();
+  const call = (id: number, method: string, params: object) => JSON.stringify({ jsonrpc: '2.0', id, method, params });
+  const input = [
+    call(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } }),
+    JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    call(2, 'tools/call', { name: 'tasqx_memory', arguments: { action: 'add', title: 'Ruled over MCP', body: 'Kept for later' } }),
+  ];
+  world.app.daemon.cli(['mcp', 'serve', '--scope', 'write'], { input: `${input.join('\n')}\n` });
+  await expect(row(page, 'Memory search results', 'Ruled over MCP')).toBeVisible();
+});
+
+test('a document removed while it is being opened says that it is gone', async ({ page }) => {
+  const { id } = world.app.json<{ id: string }>('memory', 'add', 'Short lived', 'Not for long');
+  await world.app.open(page, '#/memory');
+  const held = await hold(page, 'memory.get');
+  await row(page, 'Memory search results', 'Short lived').click();
+  await expect.poll(() => held.count).toBeGreaterThan(0);
+  world.app.cli('memory', 'rm', id);
+  await expect(row(page, 'Memory search results', 'Short lived')).toHaveCount(0);
+  held.release();
+  await expect(inspector(page).getByText(/is gone: it was removed elsewhere/)).toBeVisible();
+  await expect(inspector(page).getByRole('button', { name: 'Remove document' })).toHaveCount(0);
+});
+
+test('an annotation that is moved while it is open says where it went', async ({ page }) => {
+  const [from, to] = [add('Noted here', 'noted'), add('Noted there', 'noted')];
+  world.app.cli('annotate', from, 'a wandering remark');
+  await world.app.open(page, '#/memory');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('wandering');
+  await row(page, 'Memory search results', 'Noted here').click();
+  await inspector(page).getByLabel('Add a note').fill('typed for the first');
+  world.app.cli('annotate', from, '--move', '1', '--to', to);
+  await expect(inspector(page).getByText(`This annotation was moved to #${to} “Noted there”.`)).toBeVisible();
+  await expect(inspector(page).getByLabel(`Add a note to #${from}`)).toHaveValue('typed for the first');
+  await inspector(page).getByRole('button', { name: `Show it on #${to}` }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Noted there' })).toBeVisible();
+  await expect(inspector(page).getByText('a wandering remark')).toBeVisible();
+});
+
+test('Graph draws a root once it is there', async ({ page }) => {
+  const next = Number(add('Before the root', 'drawn')) + 1;
+  await world.app.open(page, `#/graph?root=${next}`);
+  await expect(page.getByText('Could not load the graph')).toBeVisible();
+  expect(Number(add('The root itself', 'drawn'))).toBe(next);
+  await expect(page.getByText('Could not load the graph')).toHaveCount(0);
+  await lists(page);
+  await expect(row(page, 'Graph nodes', 'The root itself')).toBeVisible();
+});
+
+test('the focus stays in a list when its row goes', async ({ page }) => {
+  const id = add('Leaves the report', 'left');
+  await world.app.open(page, '#/reports');
+  await page.getByRole('table', { name: 'Report' }).getByRole('button', { name: 'left', exact: true }).focus();
+  world.app.cli('modify', id, 'project:counted');
+  await expect(page.getByRole('table', { name: 'Report' }).getByRole('button', { name: 'left', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('table', { name: 'Report' }).locator('button:focus')).toHaveCount(1);
 });
 
 /** The list view: on when WebGL is missing, one click away when it is not. */

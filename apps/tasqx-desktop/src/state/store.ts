@@ -18,12 +18,12 @@ import type { MemoryFilters, MemoryResultRow } from './memory';
 import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import type { TaskDraft } from './edit';
 import { EditDrafts } from './editDrafts';
-import { readLinks, readMemory, refreshOpenItem } from './memoryRead';
-import { MemoryTask, taskGet, type MemoryTaskHost } from './memoryTask';
+import { readMemory } from './memoryRead';
+import { OpenMemory } from './openMemory';
 import { OpenGraph, type GraphNews } from './openGraph';
 import { OpenTask } from './openTask';
 import { PaneFields, type FieldsState, type PaneHost } from './paneFields';
-import { afterSwitch, idle, idleMemoryDetail, initialState } from './initialState';
+import { afterSwitch, initialState } from './initialState';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { OPEN_STATUSES } from './open';
@@ -95,7 +95,9 @@ export interface MemoryDetail {
   doc: MemoryDoc | null;
   task: TaskDetail | null;
   links: Link[];
-  /** The task is known to be gone: nothing can be added to it. */
+  /** The task the open annotation is on now, when it was moved off `task`. */
+  movedTo?: { shortId: number; title: string } | null;
+  /** The item is known to be gone: nothing can be done with it. */
   gone?: boolean;
 }
 
@@ -151,6 +153,9 @@ export type SliceKey =
   | 'notes'
   | 'graph';
 
+/** What the baseline reads, each held to its newest read. */
+type ReadKey = 'tasks' | 'summary' | 'projects';
+
 export class DashboardStore {
   private state = initialState();
   private client: ApiClient | null = null;
@@ -159,7 +164,7 @@ export class DashboardStore {
   readonly reads = new LiveReads();
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
-  private readonly readSeq = new Map<'tasks' | 'summary', number>();
+  private readonly readSeq = new Map<ReadKey, number>();
   /**
    * The page query and the task last asked of the daemon, answered or not
    * (D307). The route can move while a sync is in flight and no read may
@@ -179,9 +184,8 @@ export class DashboardStore {
   /** What was typed in the task pane, and the write each of its fields has out. */
   readonly fields = new PaneFields(this.paneHost);
   readonly edits: EditDrafts = new EditDrafts(this.paneHost, this.fields, () => this.task);
-  private readonly memoryHost: MemoryTaskHost = { read: () => this.state, client: () => this.client, detail: (patch) => this.setSlice('memoryDetail', patch) };
-  /** The task of the annotation open in Memory: its older notes and its writes. */
-  readonly memoryTask = new MemoryTask(this.memoryHost);
+  /** What is open beside the Memory list. */
+  readonly openMemory = new OpenMemory({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
   /** The neighbourhood on the Graph screen. */
   readonly graph = new OpenGraph({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
   /** The selected task: its reads and its writes. */
@@ -197,6 +201,7 @@ export class DashboardStore {
     this.reads.forget();
     this.task.forget();
     this.graph.forget();
+    this.openMemory.forget();
     Object.assign(this.asked, { page: null, sel: null, notes: null, memory: null });
     [this.memorySeq, this.notesSeq] = [this.memorySeq + 1, this.notesSeq + 1];
     for (const [key, seq] of this.readSeq) this.readSeq.set(key, seq + 1);
@@ -240,18 +245,18 @@ export class DashboardStore {
   }
 
   /**
-   * Starts a read of the task page or the counts. Reads overlap when the
+   * Starts a read of the task page, the counts or the projects. Reads overlap when the
    * query changes, or events arrive, faster than the daemon answers; only the
    * newest one's answer may land (D307), or an older empty page would stand in
    * for a newer query and older counts for newer ones.
    */
-  beginRead(key: 'tasks' | 'summary'): number {
+  beginRead(key: ReadKey): number {
     const seq = (this.readSeq.get(key) ?? 0) + 1;
     this.readSeq.set(key, seq);
     return seq;
   }
 
-  isLatestRead(key: 'tasks' | 'summary', seq: number): boolean {
+  isLatestRead(key: ReadKey, seq: number): boolean {
     return this.readSeq.get(key) === seq;
   }
 
@@ -322,48 +327,14 @@ export class DashboardStore {
     if (this.asked.memory !== null) await this.runMemoryQuery(this.asked.memory, true);
   }
 
-  refreshOpenMemory(): Promise<void> {
-    return refreshOpenItem(this.memoryHost);
-  }
-
   /** Read a memory doc whole, plus its explicit backlinks (best-effort). */
-  async selectMemoryDoc(id: string): Promise<void> {
-    this.set({ memorySelection: { kind: 'doc', id } });
-    const client = this.client;
-    if (client === null) {
-      this.fail('memoryDetail', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
-      return;
-    }
-    this.startLoading('memoryDetail');
-    try {
-      const doc = await client.request<MemoryDoc>('memory.get', { id });
-      const links = (await readLinks(client, `memory:${id}`)) ?? [];
-      this.setSlice('memoryDetail', { data: { doc, task: null, links }, loading: false, error: null });
-    } catch (err) {
-      this.fail('memoryDetail', err);
-    }
+  selectMemoryDoc(id: string): Promise<void> {
+    return this.openMemory.open({ kind: 'doc', id });
   }
 
   /** Read an annotation's owning task, plus the annotation's own backlinks. */
-  async selectMemoryAnnotation(id: string, taskRef: number): Promise<void> {
-    this.set({ memorySelection: { kind: 'annotation', id, taskRef } });
-    const client = this.client;
-    if (client === null) {
-      this.fail('memoryDetail', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
-      return;
-    }
-    this.startLoading('memoryDetail');
-    try {
-      const task = await taskGet(client, taskRef);
-      const links = (await readLinks(client, `annotation:${id}`)) ?? [];
-      this.setSlice('memoryDetail', { data: { doc: null, task, links }, loading: false, error: null });
-    } catch (err) {
-      this.memoryTask.failed(taskRef, err);
-    }
-  }
-
-  clearMemorySelection(): void {
-    this.set({ memorySelection: null, memoryDetail: idle(idleMemoryDetail()) });
+  selectMemoryAnnotation(id: string, taskRef: number): Promise<void> {
+    return this.openMemory.open({ kind: 'annotation', id, taskRef });
   }
 
   /** `memory.add`; the caller re-runs its query to bring the new doc into view. */
@@ -375,7 +346,7 @@ export class DashboardStore {
   async removeMemoryDoc(id: string): Promise<void> {
     await this.requireClient().request('memory.remove', { id });
     if (this.state.memorySelection?.kind === 'doc' && this.state.memorySelection.id === id) {
-      this.clearMemorySelection();
+      this.openMemory.clear();
     }
   }
 

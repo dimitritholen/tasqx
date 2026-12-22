@@ -8,7 +8,7 @@ import { splitLinks } from '../state/notes';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Button, EmptyState, Pill } from '../ui/primitives';
-import { RemoveConfirm } from './MemoryInspector';
+import { RemoveConfirm } from './RemoveConfirm';
 
 /**
  * The open note (D241): its whole body as plain text with the http(s) links

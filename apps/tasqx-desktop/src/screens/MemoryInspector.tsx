@@ -14,6 +14,8 @@ import { usePaneText } from './PaneField';
 import { excerpt } from './paneNames';
 import { Refusal, Unanswered } from './paneParts';
 import { useWrite } from './paneWrites';
+import { RemoveConfirm } from './RemoveConfirm';
+import { useListFocus } from '../ui/useListFocus';
 
 /**
  * The Memory Explorer's inspector: a whole doc (`memory.get`) or an
@@ -23,54 +25,6 @@ import { useWrite } from './paneWrites';
  * plain `pre-wrap` text: Markdown from `memory.import` or another session is
  * untrusted, never rendered as HTML.
  */
-
-/**
- * Two-step remove, in-app: a WKWebView/WebView2 without the Tauri dialog
- * plugin does not reliably show `window.confirm` (silently `false` on
- * macOS), so the confirmation is a second inline state rather than a native
- * dialog. Escape backs out; the Cancel button takes focus the moment the
- * prompt appears, so a stray second Enter cannot land on Confirm.
- */
-export function RemoveConfirm({ label, busy, onConfirm }: { label: string; busy: boolean; onConfirm: () => void }) {
-  const [confirming, setConfirming] = useState(false);
-
-  if (!confirming) {
-    return (
-      <Button variant="danger" size="sm" onClick={() => setConfirming(true)}>
-        {label}
-      </Button>
-    );
-  }
-
-  return (
-    <span
-      className="remove-confirm"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setConfirming(false);
-        }
-      }}
-    >
-      <span className="remove-confirm-prompt">Remove permanently?</span>
-      <Button
-        variant="danger"
-        size="sm"
-        loading={busy}
-        onClick={() => {
-          setConfirming(false);
-          onConfirm();
-        }}
-      >
-        Confirm
-      </Button>
-      {/* Mounts fresh each time the prompt opens, so autoFocus lands every time. */}
-      <Button variant="ghost" size="sm" autoFocus onClick={() => setConfirming(false)}>
-        Cancel
-      </Button>
-    </span>
-  );
-}
 
 function BackLinks({ links }: { links: Link[] }) {
   if (links.length === 0) return null;
@@ -111,11 +65,12 @@ function useRemoval(onChanged: () => void) {
 function DocInspector({ onChanged }: { onChanged: () => void }) {
   const { state, store } = useStore();
   const { removing, refused, remove } = useRemoval(onChanged);
+  const { list, ...focus } = useListFocus<HTMLDivElement>();
   const { doc, links, gone } = state.memoryDetail.data;
   if (doc === null) return null;
 
   return (
-    <div className="inspector-panel">
+    <div className="inspector-panel" ref={list} tabIndex={-1} {...focus}>
       <header className="inspector-header">
         <h2 className="inspector-title">{doc.title}</h2>
         <div className="inspector-badges">
@@ -158,7 +113,7 @@ function DocInspector({ onChanged }: { onChanged: () => void }) {
 }
 
 /** The same text and the same write as the field in the task's own pane (D329). */
-function AddNoteForm({ task, onAdded }: { task: TaskDetail; onAdded: () => void }) {
+function AddNoteForm({ task, label, onAdded }: { task: TaskDetail; label: string; onAdded: () => void }) {
   const { store } = useStore();
   const [body, setBody] = usePaneText(task, 'note');
   const { busy, error, run } = useWrite(task.id, 'note');
@@ -166,12 +121,12 @@ function AddNoteForm({ task, onAdded }: { task: TaskDetail; onAdded: () => void 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
     const text = body.trim();
-    if (text !== '' && (await run(() => store.memoryTask.annotate(task.id, text)))) onAdded();
+    if (text !== '' && (await run(() => store.openMemory.annotate(task.id, text)))) onAdded();
   }
 
   return (
     <form className="memory-note-form" onSubmit={(event) => void onSubmit(event)}>
-      <Field label="Add a note">
+      <Field label={label}>
         <textarea rows={3} value={body} onChange={(event) => setBody(event.target.value)} />
       </Field>
       <Button size="sm" type="submit" loading={busy} disabled={body.trim() === ''}>
@@ -192,15 +147,30 @@ function GoneTask({ task }: { task: TaskDetail }) {
   return <LeftText name={what} said={`This was ${what}, which is gone.`} text={typed.text} onDiscard={() => store.fields.setText(task.id, 'note', null)} />;
 }
 
+/** The selected annotation is not on the task shown any more. That task stays, with what is typed for it, until the reader goes along. */
+function Moved({ annotation, to }: { annotation: string; to: { shortId: number; title: string } }) {
+  const { store } = useStore();
+  return (
+    <div className="memory-moved" role="status">
+      <p>{`This annotation was moved to #${to.shortId} “${excerpt(to.title)}”.`}</p>
+      <Button size="sm" onClick={() => void store.selectMemoryAnnotation(annotation, to.shortId)}>
+        {`Show it on #${to.shortId}`}
+      </Button>
+    </div>
+  );
+}
+
 function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
   const { state, store } = useStore();
   const { removing, refused, remove } = useRemoval(onChanged);
-  const { task, links, gone } = state.memoryDetail.data;
+  const { list, ...focus } = useListFocus<HTMLDivElement>();
+  const { task, links, gone, movedTo } = state.memoryDetail.data;
   const selection = state.memorySelection;
   if (task === null || selection?.kind !== 'annotation') return null;
+  const moved = movedTo ?? null;
 
   return (
-    <div className="inspector-panel">
+    <div className="inspector-panel" ref={list} tabIndex={-1} {...focus}>
       <header className="inspector-header">
         <h2 className="inspector-title">{task.title}</h2>
         <div className="inspector-badges">
@@ -208,6 +178,8 @@ function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
           {task.project !== null && <Pill status="pending">{task.project}</Pill>}
         </div>
       </header>
+
+      {moved !== null && <Moved annotation={selection.id} to={moved} />}
 
       <Button size="sm" onClick={() => openTask(task.short_id)}>
         Open in Tasks
@@ -223,13 +195,13 @@ function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
               </span>
               <p className="note-body">{note.body}</p>
               {gone !== true && (
-                <RemoveConfirm label="Remove" busy={removing === note.id} onConfirm={() => void remove(note.id, () => store.memoryTask.removeAnnotation(task.id, note.id))} />
+                <RemoveConfirm label="Remove" busy={removing === note.id} onConfirm={() => void remove(note.id, () => store.openMemory.removeAnnotation(task.id, note.id))} />
               )}
             </li>
           ))}
         </ul>
         {task.annotations_next_offset !== null && (
-          <Button size="sm" onClick={() => void store.memoryTask.loadOlder()}>
+          <Button size="sm" onClick={() => void store.openMemory.loadOlder()}>
             Show older
           </Button>
         )}
@@ -237,7 +209,7 @@ function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
 
       <Refusal error={refused} />
       <Unanswered task={task.id} />
-      {gone === true ? <GoneTask task={task} /> : <AddNoteForm key={task.id} task={task} onAdded={onChanged} />}
+      {gone === true ? <GoneTask task={task} /> : <AddNoteForm key={task.id} task={task} label={moved === null ? 'Add a note' : `Add a note to #${task.short_id}`} onAdded={onChanged} />}
 
       <BackLinks links={links} />
 
@@ -267,7 +239,7 @@ export function MemoryInspector({ onChanged }: { onChanged: () => void }) {
   if (selection === null) {
     return <EmptyState title="Nothing selected" message="Pick a result to see it here." />;
   }
-  const { task, gone } = state.memoryDetail.data;
+  const { doc, task, gone } = state.memoryDetail.data;
   if (error !== null) {
     return (
       <>
@@ -285,8 +257,9 @@ export function MemoryInspector({ onChanged }: { onChanged: () => void }) {
       </>
     );
   }
-  if (loading && state.memoryDetail.data.doc === null && state.memoryDetail.data.task === null) {
-    return <LoadingInspector />;
+  if (doc === null && task === null) {
+    if (loading) return <LoadingInspector />;
+    if (gone === true) return <p role="status">This is gone: it was removed elsewhere before it could be read.</p>;
   }
   return selection.kind === 'doc' ? <DocInspector onChanged={onChanged} /> : <AnnotationInspector onChanged={onChanged} />;
 }
