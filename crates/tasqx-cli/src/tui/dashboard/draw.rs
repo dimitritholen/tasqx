@@ -163,6 +163,9 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     frame.render_widget(Paragraph::new(Line::from(spans)), row);
 }
 
+/// The least room between the strip's last hint and the badge.
+const BADGE_GAP: u16 = 5;
+
 /// The strip with auto-refresh's state at its right end, while no list is on
 /// screen to carry it.
 ///
@@ -192,7 +195,7 @@ fn with_badge(
     };
     let badge_w = render::width(badge) as u16;
     let leftover = screen.status.w.saturating_sub(spans_width(&spans));
-    if !list_shown && leftover >= badge_w + 2 {
+    if !list_shown && leftover >= badge_w + BADGE_GAP {
         spans.push(Span::styled(
             " ".repeat((leftover - badge_w) as usize),
             muted,

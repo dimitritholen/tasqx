@@ -1,5 +1,9 @@
 //! The key bar: one table drives the footer and the help (D62).
 
+/// The blank cells between two hints, and between the last one and what
+/// follows it on the row.
+const GUTTER: usize = 3;
+
 /// A screen's bottom row: a cell of margin, the hints `keys` can fit, and —
 /// when `position` (first line shown, lines shown, lines in all) says there is
 /// more than one screenful — where the reader is, right-aligned. The position
@@ -24,7 +28,8 @@ pub(crate) fn key_bar(
         _ => String::new(),
     };
     let pos_w = crate::render::width(&pos);
-    let room = (width as usize).saturating_sub(1 + pos_w);
+    let after = if pos.is_empty() { 0 } else { GUTTER + pos_w };
+    let room = (width as usize).saturating_sub(1 + after);
     let mut spans = vec![Span::raw(" ")];
     spans.extend(footer_spans(keys, room as u16, accent, muted, unicode));
     if !pos.is_empty() {
@@ -123,12 +128,14 @@ pub(crate) fn footer_spans(
         .collect();
     ranked.sort_by_key(|(_, h)| h.rank);
 
-    let mut budget = width as usize;
+    // Every hint is charged for the gutter after it, and the last one has
+    // none (task #167), so the row lends it one.
+    let mut budget = width as usize + GUTTER;
     let mut taken: Vec<(usize, &Hint)> = Vec::new();
     for (i, h) in ranked {
-        // The keys, a space, the word, and the three cells of gutter that
-        // separate this hint from the next one.
-        let need = crate::render::width(&spell(h.keys)) + 1 + crate::render::width(h.word) + 3;
+        // The keys, a space, the word, and the gutter that separates this
+        // hint from the next one.
+        let need = crate::render::width(&spell(h.keys)) + 1 + crate::render::width(h.word) + GUTTER;
         if need > budget {
             continue;
         }
@@ -139,8 +146,11 @@ pub(crate) fn footer_spans(
 
     let mut spans = Vec::new();
     for (_, h) in taken {
+        if !spans.is_empty() {
+            spans.push(Span::styled(" ".repeat(GUTTER), muted));
+        }
         spans.push(Span::styled(spell(h.keys), accent));
-        spans.push(Span::styled(format!(" {}   ", h.word), muted));
+        spans.push(Span::styled(format!(" {}", h.word), muted));
     }
     spans
 }

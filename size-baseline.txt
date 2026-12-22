@@ -340,7 +340,7 @@ crates/tasqx-cli/src/tui/task_row/draw.rs	args	6	lines
 crates/tasqx-cli/src/tui/task_row/facts.rs	lines	42	impl Facts::from_json
 crates/tasqx-cli/src/tui/task_row/title.rs	lines	99	wrap
 crates/tasqx-cli/src/tui/task_row/title.rs	nesting	4	wrap
-crates/tasqx-cli/src/tui/testing/key_table.rs	lines	53	assert_table_agrees
+crates/tasqx-cli/src/tui/testing/key_table.rs	lines	46	assert_table_agrees
 crates/tasqx-cli/src/verbs/add.rs	lines	54	run_add
 crates/tasqx-cli/src/verbs/annotate.rs	args	6	run_annotate
 crates/tasqx-cli/src/verbs/chart.rs	lines	67	run_chart

@@ -3,8 +3,16 @@
 use ratatui::style::Color;
 
 use crate::theme::ColorDepth;
+use crate::tui::help;
 use crate::tui::surface::Surface;
+use crate::tui::testing::assert_strip_is_whole;
 use crate::tui::tests::{caps, slate_with};
+
+#[test]
+fn the_strip_under_the_help_is_whole() {
+    assert_strip_is_whole("help", help::KEYS);
+    assert_strip_is_whole("help that scrolls", help::SCROLL_KEYS);
+}
 
 /// A key is read on the strip: a user file that moves only the strip's
 /// ground moves the keys' ground with it, so the strip stays one bar. A

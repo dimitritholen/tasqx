@@ -17629,6 +17629,10 @@ over the table for the mode on screen, so reading a card, typing a search,
 filling a form or answering a question replaces the keys underneath. A
 narrow strip drops whole hints, lowest rank last; `?` is ranked right after
 a screen's first key, because it is the key that gets the dropped ones back.
+Three blank cells part two hints, and the last one is not charged for them
+unless a position follows it (task #167). `assert_strip_is_whole` holds every
+table to it: at each width the hints are whole, inside the window, and none is
+left out that would still have fitted.
 
 `?` opens `tui::help` on every screen, outside the modes where it types (a
 search, the sync form) or where every key answers (a confirm). The help

@@ -4,11 +4,13 @@
 
 mod ascii;
 pub(crate) mod harbor;
+mod key_strip;
 mod key_table;
 mod recording;
 mod script;
 
 pub(crate) use ascii::{assert_ascii, ASCII, SIZES};
+pub(crate) use key_strip::{assert_strip_is_whole, strip};
 pub(crate) use key_table::{assert_table_agrees, Input};
 pub(crate) use recording::Recording;
 pub(crate) use script::Script;
