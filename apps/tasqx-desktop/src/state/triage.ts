@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import type { EventListResult, EventRow } from '../api/types';
+import type { EventListResult, EventRow, TaskDetail } from '../api/types';
 import type { Proposal, TriageListResult } from '../api/triage';
 import type { Match } from './paneFields';
 
@@ -64,6 +64,12 @@ function howOf({ op, payload }: EventRow): string | null {
   if (op === 'accept') return 'was accepted';
   if (op === 'duplicate' || payload?.['duplicate_of'] !== undefined) return 'was marked a duplicate';
   return op === 'cancel' && payload?.['from'] === 'triage' ? 'was declined' : null;
+}
+
+/** That a task is no proposal any more, and how that came: `how` is null when its events do not say. */
+export function handled({ short_id, status }: TaskDetail, how: string | null): string {
+  const id = `#${short_id}`;
+  return how === null ? `${id} is not in triage: it is ${status}.` : `${id} ${how} already, and is ${status} now.`;
 }
 
 export async function readOutcome(client: ApiClient, task: string): Promise<Outcome> {
