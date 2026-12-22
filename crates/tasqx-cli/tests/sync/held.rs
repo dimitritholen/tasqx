@@ -4,7 +4,7 @@
 //! its push by the folder remote's own lock, in a process of its own.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -30,6 +30,41 @@ fn set_up_at(m: &Machine, folder: &Path) -> (i32, String, String) {
     m.run(&["sync", "setup", "dir", "--set", &path])
 }
 
+/// Start `cmd`, a tasqx that [`kill_with_connector`] can end.
+fn spawn(cmd: &mut Command) -> Child {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
+    cmd.spawn().expect("spawn tasqx")
+}
+
+/// Kill a tasqx and the connector it runs, and return when both are gone. On
+/// macOS nothing ties a connector to its tasqx (D337): one that is left would go
+/// on with its push, and then remove the lock that the next test step has put
+/// there. Windows and Linux end it with tasqx.
+fn kill_with_connector(mut child: Child) {
+    // The group is the child's own, and the connector is in it. Nobody has
+    // waited for the child yet, so its number is not another process's.
+    #[cfg(unix)]
+    let group = -libc::pid_t::try_from(child.id()).unwrap();
+    // SAFETY: `kill` takes two numbers and touches no memory of ours.
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(group, libc::SIGKILL);
+    }
+    let _ = child.kill();
+    child.wait().expect("tasqx is gone");
+    #[cfg(unix)]
+    {
+        let started = Instant::now();
+        // SAFETY: as above; signal 0 only asks whether the group has a process.
+        while unsafe { libc::kill(group, 0) } == 0 {
+            let waited = started.elapsed();
+            assert!(waited < Duration::from_secs(30), "a connector is left");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 /// A `tasqx sync` in a process of its own, held in its push: the remote's
 /// lock is taken first, and the sync waits for it once its blob is up.
 pub(crate) struct HeldSync {
@@ -43,8 +78,7 @@ impl HeldSync {
         std::fs::write(&lock, "").unwrap();
         let before = blobs(remote);
         let mut cmd = m.cmd(&["sync"]);
-        let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = child.spawn().expect("spawn tasqx sync");
+        let child = spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()));
         let started = Instant::now();
         while blobs(remote) == before {
             assert!(
@@ -57,9 +91,8 @@ impl HeldSync {
     }
 
     /// End it there, as a closed laptop or `kill` does, and free the remote.
-    pub(crate) fn kill(mut self) {
-        self.child.kill().expect("kill the sync");
-        self.child.wait().expect("the sync is gone");
+    pub(crate) fn kill(self) {
+        kill_with_connector(self.child);
         std::fs::remove_file(&self.lock).unwrap();
     }
 
@@ -95,6 +128,19 @@ fn synced_machine(world: &World) -> Machine<'_> {
     a.ok(&["sync"]);
     a.ok(&["add", "Water the plants"]);
     a
+}
+
+/// Task #297: the connector of a killed sync pushed when the lock was gone.
+#[test]
+fn a_killed_sync_leaves_no_connector_that_goes_on() {
+    let world = World::new("held-killed");
+    let a = synced_machine(&world);
+    let head = world.remote().join("HEAD");
+    let before = std::fs::read(&head).unwrap();
+    HeldSync::start(&a, &world.remote()).kill();
+    // A connector that waits for the lock looks again every 20 ms.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(std::fs::read(&head).unwrap(), before, "it pushed");
 }
 
 #[test]
@@ -216,14 +262,11 @@ fn kill_a_setup_at(m: &Machine, folder: &Path) {
     for _ in 0..50 {
         let mut cmd = m.cmd(&["sync", "setup", "dir", "--set", &path]);
         let cmd = cmd.stdout(Stdio::null()).stderr(Stdio::null());
-        let mut child = cmd.spawn().expect("spawn tasqx sync setup");
+        let mut child = spawn(cmd);
         while !record.exists() && child.try_wait().unwrap().is_none() {
             std::thread::sleep(Duration::from_millis(1));
         }
-        child.kill().unwrap();
-        child.wait().unwrap();
-        // On macOS its connector can outlive it (D337, #232).
-        std::thread::sleep(Duration::from_millis(500));
+        kill_with_connector(child);
         if record.exists() {
             return;
         }
