@@ -123,6 +123,8 @@ where the binaries, checksums and installers are.
   `task.next` and `tasqx_next`. It looked for a project named by the first word
   and refused. The `tasqx list` command that `archive` and `unarchive` print
   quotes such a name too.
+- **`undo` of a stop gives the clock back its exact start** (#294). It was
+  rounded to the second, so tasqx no longer knew who had started that clock.
 
 ## 0.18.0
 

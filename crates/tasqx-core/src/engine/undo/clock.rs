@@ -6,16 +6,10 @@ use super::*;
 /// Reopen the interval a `task.stop` closed: back to `active`, with the seconds
 /// that stop folded into `tracked_seconds` taken off again.
 ///
-/// **What this restores exactly, and what it does not.** `tracked_seconds`
-/// returns to its pre-stop value to the second — that is the number every report
-/// and every `--tracked` metric reads, and it is exact because the payload
-/// carries the very figure that was added. The reconstructed `active_since` is
-/// derived as *event instant minus tracked*, which can sit up to a second later
-/// than the original: `task.stop` computes its elapsed seconds against its own
-/// `now()` and `insert_event` takes a second reading for the row's `ts`, and
-/// `seconds_between` truncates to whole seconds either way. The log does not
-/// record the interval's start, so this is the closest the store can honestly
-/// get, and the sub-second drift lands on a field nothing sums.
+/// `tracked_seconds` returns to its pre-stop value to the second: that is the
+/// number every report and every `--tracked` metric reads, and the payload
+/// carries the very figure that was added. `active_since` is what
+/// [`reopened_start`] says.
 ///
 /// Refuses when the task is not `pending`. Nothing can have happened since (this
 /// is the newest event), so a task in any other state means the store was
@@ -61,16 +55,7 @@ pub(super) fn revert_stop(
         )));
     }
 
-    let started = parse_ts(event_ts)
-        .and_then(|t| Timestamp::from_second(t.as_second() - elapsed).ok())
-        .ok_or_else(|| {
-            ApiError::internal(format!(
-                "cannot rebuild the interval start from event timestamp {event_ts:?} minus \
-                 {elapsed}s"
-            ))
-        })?
-        .to_string();
-
+    let started = reopened_start(payload, event_ts, elapsed)?;
     tx.execute(
         "UPDATE tasks SET status='active', active_since=?1, tracked_seconds=?2 WHERE id=?3",
         params![started, task.tracked_seconds - elapsed, task.id],
@@ -80,6 +65,27 @@ pub(super) fn revert_stop(
         "tracked": tracked,
         "interval_started": started,
     }))
+}
+
+/// When the interval a `stop` closed had started: the payload's own
+/// `interval_started` (D189), so the clock is again the one its `start` opened.
+///
+/// An event from before that field says only how long the interval was. Its
+/// start is then the event's second minus `elapsed`, up to a second off.
+fn reopened_start(payload: &Value, event_ts: &str, elapsed: i64) -> Result<String, ApiError> {
+    let named = payload["interval_started"].as_str();
+    if let Some(started) = named.filter(|s| parse_ts(s).is_some()) {
+        return Ok(started.to_string());
+    }
+    let computed = parse_ts(event_ts)
+        .and_then(|t| Timestamp::from_second(t.as_second() - elapsed).ok())
+        .ok_or_else(|| {
+            ApiError::internal(format!(
+                "cannot rebuild the interval start from event timestamp {event_ts:?} minus \
+                 {elapsed}s"
+            ))
+        })?;
+    Ok(computed.to_string())
 }
 
 /// Refuse to reopen an interval while another task is running (D6): nothing can
