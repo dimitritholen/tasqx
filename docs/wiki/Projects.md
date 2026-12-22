@@ -65,8 +65,9 @@ Brings an archived project back.
 tasqx unarchive kitchen-remodel
 ```
 
-The command says how many open tasks are back in `next`. It does not make the
-project your default again.
+The command says how many open tasks count again in your working list. A task that is
+scheduled for later comes back on its date. The command does not make the project your
+default again.
 
 A project that is not archived exits with 5. A name tasqx does not know exits
 with 4.

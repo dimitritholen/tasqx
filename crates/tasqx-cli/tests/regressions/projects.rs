@@ -190,8 +190,8 @@ fn unarchive_puts_a_project_back_and_next_skips_it_while_archived() {
         "must name the project and what happened: {line}"
     );
     assert!(
-        line.contains("1 open task is back in `next`"),
-        "and what that puts back in front of next: {line}"
+        line.contains("its 1 open task counts again in the working list, as its date allows"),
+        "and what that puts back in the working list: {line}"
     );
     let next = ok(&["next"]);
     assert!(next.contains("shelved thing"), "back in rotation: {next}");
@@ -200,6 +200,34 @@ fn unarchive_puts_a_project_back_and_next_skips_it_while_archived() {
     assert_eq!(again.status.code(), Some(5), "not archived is a conflict");
     let unknown = run(&["unarchive", "nope"]);
     assert_eq!(unknown.status.code(), Some(4), "unknown is not_found");
+}
+
+/// Task #274: with a task that is scheduled for later `next` has nothing, so
+/// the line may not say that the task is in it.
+#[test]
+fn unarchive_does_not_say_a_task_for_later_is_in_next() {
+    let dir = fresh_config_dir("unarchivelater");
+    let ok = |args: &[&str]| -> String {
+        let out = bin("unarchivelater", &dir).args(args).output();
+        let out = out.expect("run tasqx");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    ok(&["init", "work"]);
+    ok(&["init", "old"]);
+    ok(&[
+        "add",
+        "paint",
+        "--project",
+        "old",
+        "--scheduled",
+        "2999-01-01",
+    ]);
+    ok(&["archive", "old"]);
+    let line = ok(&["unarchive", "old"]);
+    assert!(ok(&["next"]).contains("Nothing actionable"));
+    assert!(!line.contains("next"), "{line}");
+    assert!(line.contains("as its date allows"), "{line}");
 }
 
 /// The #53 review's first finding, at the terminal: `tasqx archive old` twice
