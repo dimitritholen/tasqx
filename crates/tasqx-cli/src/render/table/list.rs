@@ -18,7 +18,7 @@ fn cut_at(result: &Value) -> Option<u64> {
 }
 
 /// `word` as one shell word: bare when it is plainly safe, else single-quoted.
-fn shell_word(word: &str) -> String {
+pub(crate) fn shell_word(word: &str) -> String {
     if !word.is_empty()
         && word
             .chars()

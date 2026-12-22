@@ -41,3 +41,21 @@ fn resume_shows_the_newest_live_note_never_a_removed_one() {
         "the previous live note, and no row for a task with none left: {out}"
     );
 }
+
+/// #293: a project name is a value, not filter text, so a space, a quote or a
+/// parenthesis in it neither refuses the call nor picks from another project.
+#[test]
+fn a_project_name_the_filter_language_would_split_scopes_the_pick() {
+    let e = Engine::open_in_memory().unwrap();
+    for name in ["two words", r#"the "big" one"#, "a (b) or c", "plain"] {
+        e.project_create(&json!({ "name": name })).unwrap();
+        e.task_add(&json!({ "title": name, "project": name }))
+            .unwrap();
+    }
+    for name in ["two words", r#"the "big" one"#, "a (b) or c"] {
+        let asked = json!({ "project": name, "resume": true });
+        let out = crate::dispatch(&e, "task.next", &asked).unwrap();
+        assert_eq!(out["task"]["title"], name, "{out}");
+        assert_eq!(out["total"], 1, "{out}");
+    }
+}

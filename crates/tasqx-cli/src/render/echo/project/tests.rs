@@ -205,3 +205,24 @@ fn unarchiving_says_the_open_tasks_count_again() {
         assert!(of(5, cols).contains(more), "{}", of(5, cols));
     }
 }
+
+/// #293: the `list` command a line names must select that project, so a name
+/// the filter language or the shell would split is quoted for both. A plain
+/// name stays bare.
+#[test]
+fn the_list_command_an_archive_names_selects_that_project() {
+    let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+    for (name, command) in [
+        ("work", "tasqx list project:work"),
+        ("two words", r#"tasqx list 'project:"two words"'"#),
+        (r#"a "b""#, r#"tasqx list 'project:"a \"b\""'"#),
+    ] {
+        let result = json!({ "name": name, "open_tasks": 1 });
+        for out in [
+            project_archived(&ctx, &result),
+            project_unarchived(&ctx, &result),
+        ] {
+            assert!(out.contains(command), "{command}: {out}");
+        }
+    }
+}

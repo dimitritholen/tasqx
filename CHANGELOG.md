@@ -119,6 +119,10 @@ where the binaries, checksums and installers are.
   again with the other's passphrase, and both still stopped. `tasqx sync` now gives
   the steps to bring all tasks together in a new folder. The old one stays as it is.
   See [Sync between machines](docs/wiki/Syncing-Between-Machines.md#when-setup-does-not-find-or-take-your-folder).
+- **`next` takes a project whose name has a space or a quote in it** (#293), in
+  `task.next` and `tasqx_next`. It looked for a project named by the first word
+  and refused. The `tasqx list` command that `archive` and `unarchive` print
+  quotes such a name too.
 
 ## 0.18.0
 
