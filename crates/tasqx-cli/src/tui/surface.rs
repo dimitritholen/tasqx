@@ -74,16 +74,23 @@ impl Surface {
     /// on the band ([`crate::theme::Theme::role_on`]), so its priority,
     /// urgency and tags keep them (task #153).
     pub(crate) fn paint_context(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
-        ground(frame, row, self.context_ground());
+        ground(frame, row, context_ground(self.context));
     }
+}
 
-    /// The context band's background alone, for a line whose words carry
-    /// their own colours.
-    pub(crate) fn context_ground(&self) -> ratatui::style::Style {
-        ratatui::style::Style {
-            bg: self.context.bg,
-            ..Default::default()
-        }
+/// What `context` (the `surface.context` style as drawn) lays over a line whose
+/// words carry their own colours: its background alone.
+///
+/// All of it when its two colours fold into one and [`rt_style`] fell back to
+/// the terminal's own: the words' colours were picked for the background that
+/// is not drawn, and could be the terminal's (task #160).
+pub(crate) fn context_ground(context: ratatui::style::Style) -> ratatui::style::Style {
+    if context.bg == Some(Color::Reset) {
+        return context;
+    }
+    ratatui::style::Style {
+        bg: context.bg,
+        ..Default::default()
     }
 }
 
