@@ -20569,21 +20569,43 @@ the system's reason, and the question is asked again.
 (4) For a new copy setup proposes six words, drawn with the system's secure random
 source from EFF's large list: 7776 words, so 77.5 bits. A draw that would favour
 some words is thrown away. Enter takes them, `o` asks for the person's own, twice
-and without echo. The dialogue says to write them down. They are shown on the
-terminal only, so never when stderr goes to a file, and stand in no error, no
-`--json` and no file but `<store>.sync.key`. An Enter that is held down accepts
-nothing.
+and without echo. The dialogue says to write them down. They are shown on a page
+of their own on the alternate screen, which the terminal does not keep, and never
+when stderr goes to a file. Every way out gives the normal screen back as it was,
+a panic and a signal included, and it then says that a passphrase is set, without
+the words. A terminal without such a screen gets no proposal. The words stand in
+no error, no `--json` and no file but `<store>.sync.key`. An Enter that is held
+down accepts nothing.
 (5) Where a copy exists nothing is proposed, because a new passphrase could not
 open it: setup says so and asks for that copy's. For a folder tasqx sees it. For
 a bucket, or another connector, it asks the person. Joining without that question
-is task #239.
-(6) A folder with a part of a copy and no readable HEAD is a copy still arriving.
-Setup looks again for 60 seconds, then refuses with the reason. The look has a
-thread of its own, since reading an online-only file downloads it and can block.
-`tasqx-remote-dir` holds to the same: no HEAD beside `history` or iCloud's
-placeholder `.HEAD.icloud` fails the pull and the push as "not fully synced yet".
-Before, that was an empty remote, and the push wrote a HEAD over the other
-machine's.
+is task #239. Setup looks again right before it saves, and drops a new passphrase
+when a copy has come in. Two machines whose cloud clients have exchanged nothing
+yet both see an empty folder, and no check can help that: the first is told to
+sync, and to set up the others once its copy has arrived there, and the refusal on
+one with another passphrase says to run setup again with the first one's.
+(6) A copy right in the chosen cloud folder, from a setup by path, is pointed out,
+with the choice to use it.
+(7) A folder with a part of a copy is a copy still arriving: no readable HEAD, or
+a HEAD whose snapshot is not there. Setup looks again for 60 seconds, then refuses
+with the reason; Esc and Ctrl-C end the wait. The look has a thread of its own,
+since reading an online-only file downloads it and can block. A client's config
+file is read up to 256 KiB.
+(8) `tasqx-remote-dir` holds to the same. No HEAD beside a `history` that holds a
+version, or beside iCloud's placeholder `.HEAD.icloud`, fails the pull and the
+push as "not fully synced yet". Before, that was an empty remote, and the push
+wrote a HEAD over the other machine's. A conflict copy that can be read stands in
+for a HEAD that is gone: pull hands it back, and the push that merged it writes
+HEAD again. With none, the refusal also says what to do when waiting does not
+help: HEAD from the cloud app's deleted files, or an emptied folder and a sync on
+every computer. A push that is refused leaves no snapshot behind.
+(9) `HEAD-<computer>`, OneDrive's name for a conflict copy, joins those of D200
+(task #264), only when the file holds a version and the rest of its name is
+letters, digits, `-` and `_`. What is merged and later deleted stays narrow; what
+is kept is wide. Pruning keeps every snapshot that any file beside HEAD names, and
+deletes nothing while a file that may be a copy of HEAD cannot be read, or when
+there was no HEAD before the push. The name is Microsoft's documented one, not yet
+seen on a real account.
 
 **Why.** Typing a path was the step where people stopped, and most of them have a
 cloud folder. A passphrase someone makes up under a prompt is the weakest part of
@@ -20596,8 +20618,11 @@ its CC BY 4.0 licence asks for a notice only, which is in `NOTICE`.
 case that `p` covers. **Rejected: a blob without a HEAD as a sign of a copy, in the
 connector.** A first push that was killed leaves one, and every later push would be
 refused. Setup does take it for one, because there a person reads the reason.
-**Accepted cost:** setup knows the names that `tasqx-remote-dir` writes, since the
+**Rejected: a mark in the folder that a setup is under way,** against two at once: a
+folder that has not synced shows no mark either, and a setup that is killed leaves
+one. **Accepted cost:** some terminals can be set to keep the alternate screen too,
+and tasqx cannot see that. **Accepted cost:** setup knows the names that `tasqx-remote-dir` writes, since the
 protocol (D198) has no verb that asks what a remote holds.
 
-**Where:** `crates/tasqx-cli/src/sync/{asking,guided,cloud_folders,copy_folder,word_passphrase,prompt}.rs`,
-`crates/tasqx-remote-dir/src/head.rs`.
+**Where:** `crates/tasqx-cli/src/sync/{asking,guided,looking,cloud_folders,copy_folder,secret_screen,word_passphrase,prompt}.rs`,
+`crates/tasqx-remote-dir/src/{head,copies,history,pull}.rs`.

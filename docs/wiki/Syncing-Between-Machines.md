@@ -28,7 +28,8 @@ work, and so do Syncthing and a network drive.
 3. Write down the passphrase. tasqx proposes six random words. Press Enter to use them,
    or `o` to type your own, of several words. tasqx encrypts everything with it before it
    goes to the folder. **Keep it somewhere safe,** and not only on this computer. Without
-   it nobody can read the copy in the folder.
+   it nobody can read the copy in the folder. The six words are on a page of their own.
+   They are gone when you leave it, also from the history of your terminal.
 
 4. Sync:
 
@@ -36,8 +37,9 @@ work, and so do Syncthing and a network drive.
    tasqx sync
    ```
 
-5. Do the same on the other computer, and choose the same folder. tasqx sees the copy
-   that is there, and asks for its passphrase. Type the **same passphrase**.
+5. Wait until the cloud app has brought that copy to the other computer. Then do the
+   same there, and choose the same folder. tasqx sees the copy that is there, and asks
+   for its passphrase. Type the **same passphrase**.
 
 From then on, run `tasqx sync` when you start and when you stop working.
 
@@ -48,20 +50,28 @@ From then on, run `tasqx sync` when you start and when you stop working.
   know, is not in the list. Press `p` and type the path. If other files are in that
   folder, tasqx makes `tasqx-sync` in it. There is no iCloud Drive on Linux.
 - **tasqx cannot write in it.** Setup says why and asks again.
+- **There is a copy right in your cloud folder,** and not in `tasqx-sync`. An earlier setup
+  by path can have put it there. Setup says so. Press Enter to use it.
 - **The copy is not completely on this computer yet.** Some cloud apps keep a file online
-  until you open it. Setup waits a minute at most, and then says what is missing. See that
-  the cloud app runs and is signed in, let it finish, and try again. `tasqx sync` also
-  stops then, and does not write over the copy.
+  until you open it. Setup waits a minute at most, and then says what is missing. Press
+  Esc to stop the wait. See that the cloud app runs and is signed in, let it finish, and
+  try again. `tasqx sync` also stops then, and does not write over the copy.
+- **The cloud app has finished, and the file `HEAD` is still not there.** Look for it in the
+  deleted files of your cloud app, and put it back. If you cannot, empty the folder and
+  run `tasqx sync` on every computer. Each has its own complete copy of the tasks.
+- **`tasqx sync` says that it cannot decrypt the copy.** Two computers that you set up at
+  the same time each have their own passphrase. Run `tasqx sync setup` again on the second
+  one, and type the passphrase of the first.
 
 tasqx cannot see if you are signed in to the cloud app. If you are not, the folder stays
 on this computer only.
 
 ### When two computers write at the same moment
 
-If two computers write at the same moment, Dropbox or Syncthing can make a second copy
-of the shared file. The next `tasqx sync` reads both copies and merges them. It removes
-the extra copy when it sends a new version. If nothing changed, nothing is sent, and the
-copy stays until a later sync sends something.
+If two computers write at the same moment, OneDrive, Dropbox, iCloud Drive or Syncthing
+can make a second copy of the shared file. The next `tasqx sync` reads both copies and
+merges them. It removes the extra copy when it sends a new version. If nothing changed,
+nothing is sent, and the copy stays until a later sync sends something.
 
 ## Cloudflare R2, step by step
 
