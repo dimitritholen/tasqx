@@ -42,6 +42,12 @@ describe('the inbox', () => {
     expect(await screen.findByRole('grid', { name: 'Proposals' })).toBeInTheDocument();
   });
 
+  it('is what Triage in the picker on Tasks opens', async () => {
+    const it = await openInbox(new Desk(TITLES), {}, '#/tasks');
+    await it.user.selectOptions(await screen.findByRole('combobox', { name: 'Saved view' }), 'triage');
+    expect(await screen.findByRole('grid', { name: 'Proposals' })).toBeInTheDocument();
+  });
+
   it('goes through every proposal with one key each, the next one selected and focused', async () => {
     const it = await openInbox(new Desk(TITLES));
     await screen.findByText('Cache the tokens');
