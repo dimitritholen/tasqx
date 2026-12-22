@@ -1,6 +1,7 @@
 //! How a doc body is laid out (D322).
 
 use super::*;
+use crate::render;
 
 #[test]
 fn frontmatter_is_read_as_fields_not_printed_as_dashes() {
@@ -351,13 +352,4 @@ fn only_paired_markers_are_taken_out() {
     assert_eq!(read("2*3*4 and 2**3 and `a*b`"), "2*3*4 and 2**3 and a*b");
     assert_eq!(read("**`tasqx`** runs"), "tasqx runs");
     assert_eq!(read("an `open tick"), "an `open tick");
-}
-
-/// The preview is the first paragraph, not the steps after it, and a heading
-/// only where there is nothing else.
-#[test]
-fn a_doc_leads_with_its_first_paragraph() {
-    let body = "# Deploy checklist\n\nRun this first.\n\n1. Tag it.\n";
-    assert_eq!(lead_of(body), "Run this first.");
-    assert_eq!(lead_of("# Only a heading\n"), "Only a heading");
 }

@@ -5,7 +5,6 @@ mod inline;
 use tasqx_core::frontmatter;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::render;
 use crate::tui::browser::{expand_tabs, wrap_body};
 use crate::tui::task_row::{self, cells};
 use inline::inline;
@@ -440,43 +439,6 @@ pub(super) fn wrap(
         }
     }
     out.push(line);
-}
-
-/// What a doc says first, for the preview under its title: its frontmatter's
-/// description, else its first paragraph. A heading is passed over: more often
-/// than not it repeats the title.
-pub(super) fn lead_of(body: &str) -> String {
-    const ENOUGH: usize = 400;
-    let (pairs, rest) = frontmatter::split(body);
-    let described = pairs.iter().find(|(k, _)| *k == Some("description"));
-    if let Some((_, d)) = described.filter(|(_, d)| !d.is_empty()) {
-        return render::san(d);
-    }
-    let mut out = String::new();
-    // Enough of the body for the preview, cut on a line: the list redraws on
-    // every key and a doc may be long.
-    let head = rest.char_indices().nth(4 * ENOUGH).map_or(rest, |(i, _)| {
-        let cut = &rest[..i];
-        cut.rfind('\n').map_or(cut, |n| &cut[..n])
-    });
-    for line in doc_lines(head, 1000, true) {
-        if line.is_empty() && !out.is_empty() {
-            break;
-        }
-        // A rule and a fence's language say nothing either.
-        let quiet = line.len() == 1 && line[0].0 == Ink::Quiet;
-        if quiet || line.iter().any(|(i, _)| matches!(i, Ink::Heading(_))) {
-            continue;
-        }
-        let text: String = line.into_iter().map(|(_, t)| t).collect();
-        if !text.trim().is_empty() {
-            join(&mut out, text.trim());
-        }
-    }
-    if out.is_empty() {
-        out = render::doc_summary(rest);
-    }
-    out
 }
 
 #[cfg(test)]

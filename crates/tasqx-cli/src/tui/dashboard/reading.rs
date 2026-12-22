@@ -92,7 +92,13 @@ impl App {
     pub fn reread(&mut self, task: Value) {
         if let Some(open) = &mut self.detail {
             open.short_id = task["short_id"].as_i64().unwrap_or(open.short_id);
-            open.card = Card::new(&open.card.id, Ok(task));
+            let card = Card::new(&open.card.id, Ok(task));
+            if !card.says_what(&open.card) {
+                // Another text, also when it has as many lines: the reader is
+                // where the last frame left them (task #262).
+                open.go(open.seen.get().at);
+            }
+            open.card = card;
         }
     }
 

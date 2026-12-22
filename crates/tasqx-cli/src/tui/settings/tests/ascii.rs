@@ -24,6 +24,7 @@ fn every_mode_is_ascii_on_an_ascii_terminal() {
         "form end",
         "confirm",
         "confirm unread",
+        "renumbered",
     ] {
         let mut a = in_mode(mode);
         if mode == "browse" {

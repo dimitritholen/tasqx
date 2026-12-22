@@ -259,9 +259,9 @@ crates/tasqx-cli/src/tui/key_bar.rs	args	6	key_bar
 crates/tasqx-cli/src/tui/list.rs	file	593
 crates/tasqx-cli/src/tui/list.rs	lines	115	tests::a_repeated_enter_is_told_from_a_second_press
 crates/tasqx-cli/src/tui/list.rs	args	7	no_match
-crates/tasqx-cli/src/tui/memory.rs	file	442
+crates/tasqx-cli/src/tui/memory.rs	file	441
 crates/tasqx-cli/src/tui/memory.rs	args	7	impl Doc::new
-crates/tasqx-cli/src/tui/memory/body.rs	file	483
+crates/tasqx-cli/src/tui/memory/body.rs	file	445
 crates/tasqx-cli/src/tui/memory/body.rs	lines	199	doc_lines
 crates/tasqx-cli/src/tui/memory/body.rs	lines	48	wrap
 crates/tasqx-cli/src/tui/memory/body.rs	nesting	4	doc_lines

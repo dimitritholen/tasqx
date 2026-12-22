@@ -17,6 +17,7 @@
 pub(crate) mod body;
 pub(crate) mod draw;
 mod keys;
+mod lead;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -28,7 +29,7 @@ use crate::tui::browser::{fit_units, window, Cols, Unit};
 use crate::tui::list::{ListState, Mode};
 use crate::tui::task_row::{self, cells};
 use crate::tui::{self, fuzzy};
-use body::{doc_lines, join, lead_of, words_of, wrap, DocLine, Ink};
+use body::{doc_lines, join, words_of, wrap, DocLine, Ink};
 pub use draw::render;
 
 /// Below this the screen is not drawn and `memory list` prints its table.
@@ -63,7 +64,7 @@ pub struct Doc {
     created: String,
     /// What the doc says first: from the listed preview, then from the whole
     /// body once it is read.
-    lead: String,
+    lead: lead::Lead,
     /// Lowercased copies of title, project, source and preview, derived from
     /// the sanitised text so a query cannot match bytes the screen never draws.
     fields: [String; 4],
@@ -117,7 +118,7 @@ impl Doc {
         let title = render::san(title);
         let project = render::san(project.unwrap_or(""));
         let source = render::san(source.unwrap_or(""));
-        let lead = lead_of(&render::san_multiline(preview));
+        let lead = lead::Lead::of(&render::san_multiline(preview));
         let preview = render::san(preview);
         let fields = [
             title.to_lowercase(),
@@ -201,7 +202,7 @@ impl App {
     pub fn set_body(&mut self, id: &str, body: &str) {
         let body = render::san_multiline(body);
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
-            d.lead = lead_of(&body);
+            d.lead = lead::Lead::of(&body);
         }
         self.bodies.insert(id.to_string(), body);
         for w in &self.wrapped {
@@ -298,10 +299,8 @@ impl App {
         // One line on a short list, so the neighbours keep most of it.
         let most = if self.list_rows() < 14 { 1 } else { 2 };
         let mut out: Vec<Vec<Unit>> = Vec::new();
-        if !d.lead.is_empty() {
-            let lead = task_row::title_lines(&draw::lead(self, d), room, most, self.unicode);
-            out.extend(lead.into_iter().map(|l| vec![(l, "muted")]));
-        }
+        let lead = d.lead.lines(room, most, self.unicode);
+        out.extend(lead.into_iter().map(|l| vec![(l, "muted")]));
         let project = if d.project.is_empty() {
             ("no project".to_string(), "muted")
         } else {

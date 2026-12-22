@@ -14,6 +14,7 @@ mod values;
 mod wrap;
 
 pub use brief::task_brief;
+pub(crate) use facts::blocker_names;
 pub use plain::task_detail;
 pub(crate) use rows::{detail_rows, DetailField, DetailRow};
 pub(crate) use status::{rail_role, status_is_unrecognized};

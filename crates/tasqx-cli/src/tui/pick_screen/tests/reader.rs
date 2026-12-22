@@ -150,3 +150,29 @@ fn resizing_back_and_forth_never_moves_the_reader() {
         }
     }
 }
+
+/// Task #262: another text of as many lines is a new text too. Read whole in a
+/// wide window it has no place to go back to in a narrow one.
+#[test]
+fn a_changed_text_of_the_same_length_keeps_no_stale_place() {
+    let mut be = harbor();
+    let mut app = open(&mut be);
+    let keys = search("departure boards").key(NOW, Enter);
+    drive(&mut be, &mut app, keys);
+    let mut six = call(&mut be, "task.get", json!({ "ref": 6 }));
+    let id = six["id"].as_str().unwrap().to_string();
+    let top = {
+        app.observe(56, 16);
+        super::text_of(&app, 56, 16)
+    };
+    for _ in 0..4 {
+        app.on_key(KeyCode::Char('j').into());
+    }
+    assert_ne!(super::text_of(&app, 56, 16), top);
+    app.observe(160, 60);
+    six["estimate"] = json!("PT3H");
+    app.set_detail(&id, Ok(six));
+    app.observe(56, 16);
+    let now = super::text_of(&app, 56, 16);
+    assert!(now.contains("3h estimate"), "not back at the top:\n{now}");
+}
