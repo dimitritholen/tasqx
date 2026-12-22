@@ -6,38 +6,12 @@ import { isOpen } from './open';
  * What the store looked like on earlier days, for the charts (D328). The
  * daemon keeps no daily counts, so a day is rebuilt the way the CLI's burndown
  * is (D60): from each task's status now, walked back through the events that
- * changed it. Pure, and a day is a local day.
+ * changed it. What an event changed the status from and to is the daemon's to
+ * say (D369). Pure, and a day is a local day.
  */
 
 /** The fields that say what a task was on an earlier day. */
 type PastTask = Pick<TaskRow, 'id' | 'status' | 'created' | 'completed' | 'active_since'>;
-
-const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-const field = (value: unknown, key: string): string | null =>
-  typeof value === 'object' && value !== null ? text((value as Record<string, unknown>)[key]) : null;
-
-/** The status each op leaves behind, for the ops that always leave the same one. */
-const LEAVES: Record<string, string> = { start: 'active', stop: 'pending', accept: 'pending', reopen: 'pending', done: 'done', cancel: 'cancelled' };
-
-/** The status an event leaves its task in, or null when it sets none. */
-function statusAfter(event: EventRow): string | null {
-  const payload = event.payload ?? {};
-  if (event.op === 'add') return text(payload['status']) ?? 'pending';
-  // D238: a reopened proposal goes back to triage, and the event says so.
-  if (event.op === 'reopen') return text(payload['to']) ?? 'pending';
-  if (event.op === 'modify') return text(payload['status']);
-  if (event.op === 'undo') return field(payload['restored'], 'status');
-  return LEAVES[event.op] ?? null;
-}
-
-/** The status it found the task in, where the event says or implies one. */
-function statusBefore(event: EventRow): string | null {
-  const payload = event.payload ?? {};
-  if (event.op === 'stop') return 'active';
-  if (event.op === 'modify') return field(payload['before'], 'status');
-  if (event.op === 'undo') return LEAVES[text(payload['reverted_op']) ?? ''] ?? null;
-  return text(payload['from']);
-}
 
 /** `reverts`: an undo, which finishes nothing again. */
 type Change = { at: number; reverts: boolean; after: string; before: string | null };
@@ -46,9 +20,9 @@ type Change = { at: number; reverts: boolean; after: string; before: string | nu
 function changesOf(events: EventRow[]): Map<string, Change[]> {
   const byTask = new Map<string, Change[]>();
   for (const event of events) {
-    const after = event.entity === 'task' ? statusAfter(event) : null;
+    const { status_before: before = null, status_after: after = null } = event;
     if (after === null) continue;
-    const change = { at: Date.parse(event.ts), reverts: event.op === 'undo', after, before: event.op === 'add' ? null : statusBefore(event) };
+    const change = { at: Date.parse(event.ts), reverts: event.op === 'undo', after, before };
     const own = byTask.get(event.entity_id);
     if (own === undefined) byTask.set(event.entity_id, [change]);
     else own.push(change);

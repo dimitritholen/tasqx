@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::chart::events::{entity_id_of, events_of, op_of, ts_of};
+use tasqx_core::engine::replay::status_after;
 
 /// What a lifecycle event leaves the task as. Done and cancelled both close
 /// it, and only the first is work that got finished (D318).
@@ -136,26 +137,12 @@ pub(crate) const LIFECYCLE_OPS: [&str; 5] = ["done", "cancel", "reopen", "modify
 
 /// What one event leaves its task as, when it opens or closes it.
 fn lifecycle_of(ev: &Value) -> Option<Lifecycle> {
-    let payload = ev.get("payload");
-    let status = |v: Option<&Value>| v?.get("status")?.as_str().map(str::to_owned);
-    match op_of(ev) {
-        "done" => Some(Lifecycle::Done),
-        "cancel" => Some(Lifecycle::Cancelled),
-        "reopen" => Some(Lifecycle::Open),
-        // `task.modify {status: "cancelled"}` is a cancellation wearing a
-        // `modify`, and it is the only cancel the JSON API and MCP can
-        // write. Read the payload rather than the op name, or every
-        // agent-cancelled task hangs open on the chart forever.
-        "modify" => lifecycle_of_status(&status(payload)?),
-        // An undo names the status it put back: `restored.status` after a
-        // done or a cancel, `restored.fields.status` after a modify.
-        "undo" => {
-            let restored = payload?.get("restored");
-            let fields = restored.and_then(|r| r.get("fields"));
-            lifecycle_of_status(&status(restored).or_else(|| status(fields))?)
-        }
-        _ => None,
+    let op = op_of(ev);
+    if !LIFECYCLE_OPS.contains(&op) {
+        return None;
     }
+    let payload = ev.get("payload").unwrap_or(&Value::Null);
+    lifecycle_of_status(status_after(op, payload)?)
 }
 
 fn lifecycle_of_status(status: &str) -> Option<Lifecycle> {

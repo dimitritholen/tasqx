@@ -19321,7 +19321,8 @@ bar. `src/state/open.ts` holds that and which statuses are open.
 **The past is drawn from what is known, and today is the status now.** In
 `src/state/history.ts` a task's log is usable when it ends in the status the task has
 now, or when nothing says the task changed in the days drawn. Such a task is walked back
-through its events, as D60 does for the CLI. Any other task counts from its created and
+through its events, as D60 does for the CLI (what each event changed is the
+daemon's to say, D369). Any other task counts from its created and
 completed dates. Charts says in one line how many tasks that is and how many removed ones
 are left out; the dashboard's Open tile says "trend approximate" in its accessible name
 and the reason in its tooltip. The last day is the status now, so a trend ends on the
@@ -21206,3 +21207,39 @@ look it up. An agent in another project has no `DESIGN.md` to look in, and a cli
 does not defer tool schemas pays for the numbers on every prompt. Nearly all of them stood
 in brackets behind a sentence that already gave the rule, so they went without a word in
 their place. The bounds of D155 and D291 stay as they are.
+
+### D369 — What an event left its task as, and the urgency that fills a gauge, are the core's to say, and the desktop app asks (task #41; builds on D60, D119 and D328)
+
+**Decision.** Two things the desktop app kept its own copy of now come from the API.
+
+- `event.list` takes `statuses: true`. Each event of a task then also says what
+  status it found the task in and what it left it in, as `status_before` and
+  `status_after`, where it changed one. `engine::replay` in the core is the one reading of
+  the log for that: the CLI's charts and the HTML report call it, and the app no
+  longer has a table of operations to draw an earlier day.
+- `core.capabilities` has `urgency_full`, the weight of an overdue task in the
+  formula. The app's gauge is full there, its middle band starts at half of it,
+  and the treemap's opacity runs up to it.
+
+**An older daemon** sends neither. The app then shows an urgency as its letter and
+figure, without a gauge or a band, and every block of the treemap at full
+strength. It draws no burn-up and no trend under Open, and says to update tasqx.
+A number or a table kept for that case would be the copy this removes.
+
+**What changed on screen.** The two readings differed in one place. A status set
+through `task.modify`, such as an agent's cancel, and then undone, is in the log
+under `restored.fields`. The CLI read it there and the app did not, so the app
+said of such a task that it had no usable log, and drew it as open on the days
+it was cancelled. Now it is not open on those days, as in the CLI.
+
+**Why opt-in.** An event is also a row of the export and of every other read of
+the log. Those do not change.
+
+**Not decided here: the walk over the days.** The CLI counts UTC days and only
+open or closed; the app counts local days, and active apart from not running, in
+the scope on screen. One walk for both needs a method that answers daily counts
+for a filter and the ends of the days, which is a ruling of its own.
+
+**Where:** `crates/tasqx-core/src/engine/{replay,event_log}.rs` and
+`crates/tasqx-core/src/dispatch.rs`; `crates/tasqx-cli/src/chart/members.rs`; in `apps/tasqx-desktop`
+`src/state/{history,panels,due}.ts` and `src/screens/UrgencyMeter.tsx`.

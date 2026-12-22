@@ -33,7 +33,7 @@ export const FINISHED = [
 
 export const DONE = 'Done, last 7 days';
 /** The events that made FINISHED what it is. */
-export const HISTORY = FINISHED.map((row, at) => ({ ...event(`h${at}`, 'done', { from: 'pending' }), entity_id: row.id, ts: row.completed! }));
+export const HISTORY = FINISHED.map((row, at) => ({ ...event(`h${at}`, 'done', { from: 'pending' }), entity_id: row.id, ts: row.completed!, status_before: 'pending', status_after: 'done' }));
 
 export function event(id: string, op: string, payload: Record<string, unknown> | null): EventRow {
   return { id, entity: 'task', entity_id: `uuid-${id}`, op, payload, ts: '2026-09-19T08:00:00.000Z', actor: null };

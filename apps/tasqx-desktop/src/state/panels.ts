@@ -55,11 +55,15 @@ export interface Events {
   cut: boolean;
 }
 
+/** What an event left its task as is the daemon's to say (D369): without that no earlier day is drawn. */
+const OLD_LOG = 'This daemon does not say what a change left a task as. Update tasqx to see earlier days.';
+
 export async function loadEvents(client: ApiClient, from: number): Promise<Events> {
   const { events } = await client.request<EventListResult>('event.list', {
     entity: 'task',
     from: new Date(from).toISOString(),
     limit: READ_LIMIT,
+    statuses: true,
   });
   return { rows: events, cut: events.length >= READ_LIMIT };
 }
@@ -69,6 +73,8 @@ export async function loadEvents(client: ApiClient, from: number): Promise<Event
  * tasks. That is so until there is a set with events to keep (D328).
  */
 export async function eventsOrError(client: ApiClient, from: number, tasksAlone: boolean): Promise<Events | ApiError> {
+  // No later read gets it from this daemon either, so the tasks do not wait for it.
+  if (!client.supportsParam('event.list', 'statuses')) return new ApiError('unavailable', OLD_LOG);
   try {
     return await loadEvents(client, from);
   } catch (err) {

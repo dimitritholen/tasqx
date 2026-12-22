@@ -571,7 +571,7 @@ crates/tasqx-core/src/dispatch/params.rs	lines	44	check_params
 crates/tasqx-core/src/dispatch/tests.rs	lines	51	keys_read_per_fn_in
 crates/tasqx-core/src/dispatch/tests.rs	nesting	4	keys_read_per_fn_in
 crates/tasqx-core/src/embed/chunk.rs	file	724
-crates/tasqx-core/src/engine/event_log.rs	lines	70	impl Engine::event_list
+crates/tasqx-core/src/engine/event_log.rs	lines	58	impl Engine::event_list
 crates/tasqx-core/src/engine/field_merge.rs	file	471
 crates/tasqx-core/src/engine/field_merge.rs	lines	123	count
 crates/tasqx-core/src/engine/field_merge.rs	nesting	4	count

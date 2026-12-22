@@ -13,7 +13,7 @@ export const CAPABILITIES = {
   methods: [...EDIT_CAPABILITIES.methods, 'task.triage', 'task.triage_list', 'graph.query'],
   params: {
     ...EDIT_CAPABILITIES.params,
-    'event.list': ['limit', 'ref', 'entity', 'from', 'ops'],
+    'event.list': ['limit', 'ref', 'entity', 'from', 'ops', 'statuses'],
     'task.triage': ['ref', 'action', 'reason', 'of', 'expected_rev', 'actor', 'force_claim'],
     'task.triage_list': ['limit', 'offset'],
     'graph.query': ['root', 'depth', 'relation_types'],

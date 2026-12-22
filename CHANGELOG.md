@@ -98,6 +98,12 @@ where the binaries, checksums and installers are.
 - **Desktop: text typed for another store names that store briefly** (#254), by its
   folder and file, in the notice and in the question when you close the window. The
   whole path shows under the pointer and on keyboard focus.
+- **Desktop: a task that an agent cancelled, and whose cancel was undone, is drawn
+  right on the days between** (D369, #41), in the burn-up and under Open on the
+  dashboard. The app now asks tasqx what each change did, with the new `statuses`
+  of `event.list`, and reads the full mark of its urgency gauge from
+  `core.capabilities`. With an older tasqx running it shows no gauge and no
+  burn-up, and says to update.
 - **Desktop: "Show older" and "Load more" keep what they loaded** (#270). When a
   change elsewhere made the app read again and that read failed, the older notes of
   a task or the next page of Notes were dropped, without an error for the task.

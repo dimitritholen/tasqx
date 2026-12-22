@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { TaskRow } from '../api/types';
 import { DAG_NODE, estimateMinutes, urgencyOpacity } from '../state/charts';
 import type { DagLayout, TreeNode } from '../state/charts';
+import { useUrgencyFull } from './UrgencyMeter';
 
 /**
  * The dependency graph and the treemap of the Charts screen (#741). Each is a figure: the
@@ -168,8 +169,9 @@ function TreemapTable({ root, onSelect }: { root: TreeNode; onSelect(shortId: nu
 }
 
 export function TreemapChart({ root, onSelect }: { root: TreeNode; onSelect(shortId: number): void }) {
+  const full = useUrgencyFull();
   const nodes = [...walk(root)].filter(([, depth]) => depth > 0);
-  const title = `Treemap: ${nodes.filter(([n]) => n.task).length} tasks by project and tag, area is estimate, opacity is urgency`;
+  const title = `Treemap: ${nodes.filter(([n]) => n.task).length} tasks by project and tag, area is estimate${full === null ? '' : ', opacity is urgency'}`;
   return (
     <Figure
       id="tree"
@@ -188,7 +190,7 @@ export function TreemapChart({ root, onSelect }: { root: TreeNode; onSelect(shor
                 height={ch}
                 className={task ? 'tree-leaf' : depth === 1 ? 'tree-project' : 'tree-tag'}
                 data-status={task?.status}
-                opacity={task ? urgencyOpacity(task.urgency) : 1}
+                opacity={task ? urgencyOpacity(task.urgency, full) : 1}
                 onClick={task ? () => onSelect(task.short_id) : undefined}
               >
                 <title>{task ? detail(task) : `${n.name} · ${n.value} min est · ${[...walk(n)].filter(([l]) => l.task).length} tasks`}</title>

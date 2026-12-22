@@ -1,19 +1,19 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
 import { isRefusedQuery } from '../api/baseline';
 import type { TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
-import { dueCell, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
+import { dueCell } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
-import { cx, EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
-import type { Status } from '../ui/primitives';
+import { cx, EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { setSelection, setSort, sortKeyOf, toggleSort } from './route';
 import type { SortKey } from './route';
 import { ContextLine, Rail, Tags } from './TaskCells';
+import { UrgencyMeter } from './UrgencyMeter';
 import { useListEntry } from './useListEntry';
 
 /**
@@ -27,9 +27,6 @@ import { useListEntry } from './useListEntry';
  * fitted to its own container, not the window: tags drop first, then the
  * project, then the gauge, and the deadline cell never gives way.
  */
-
-/** Urgency runs 0–19, but 12 is "overdue" and the gauge is read against that (D1). */
-export const URGENCY_MAX = URGENCY_FULL;
 
 /** Enough rows to fill a pane while the first page is in flight. */
 const SKELETON_ROWS = 8;
@@ -45,63 +42,6 @@ const COLUMNS: Column[] = [
   { key: 'urgency', label: 'Urgency', className: 'cell-urg', sort: 'urgency' },
   { key: 'due', label: 'Due', className: 'cell-due', sort: 'due' },
 ];
-
-/** D160's semantic colours. A status this build never heard of reads muted. */
-const STATUS_PILL: Record<string, Status> = {
-  backlog: 'backlog',
-  pending: 'pending',
-  active: 'active',
-  done: 'done',
-  // Cancelled is not a state to be drawn to; muted, like pending.
-  cancelled: 'pending',
-};
-
-export function urgencySteps(urgency: number): number {
-  return Math.max(0, Math.min(4, Math.ceil((urgency / URGENCY_MAX) * 4)));
-}
-
-/**
- * The house-style urgency cell (§5–§6): the priority letter, a four-cell gauge
- * full at 12 and the figure, coloured by band. It is one meter to a screen
- * reader, read as its letter and figure.
- */
-export function UrgencyMeter({ urgency, priority = null }: { urgency: number; priority?: string | null }) {
-  const text = urgency.toFixed(1);
-  const letter = priority ?? '–';
-  return (
-    <span
-      className={cx('urg', `urg-${urgencyBand(urgency)}`)}
-      role="meter"
-      aria-label="Urgency"
-      aria-valuemin={0}
-      aria-valuemax={URGENCY_MAX}
-      aria-valuenow={Math.min(urgency, URGENCY_MAX)}
-      aria-valuetext={priority === null ? text : `${priority} ${text}`}
-      title={`urgency ${text}`}
-    >
-      <span className="urg-p" aria-hidden="true">
-        {letter}
-      </span>
-      <span className="gauge" aria-hidden="true">
-        {urgencyCells(urgency).map((fill, cell) => (
-          <i key={cell} style={{ '--fill': fill } as CSSProperties} />
-        ))}
-      </span>
-      <span className="urg-fig" aria-hidden="true">
-        {text}
-      </span>
-    </span>
-  );
-}
-
-export function StatusPill({ status }: { status: string }) {
-  return <Pill status={STATUS_PILL[status] ?? 'pending'}>{status}</Pill>;
-}
-
-export function PriorityPill({ priority }: { priority: string | null }) {
-  if (priority === null) return <Dash />;
-  return <Pill status={priority === 'H' ? 'warning' : 'pending'}>{priority}</Pill>;
-}
 
 /** An empty column, so a row never has a hole in it. */
 export function Dash() {

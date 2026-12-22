@@ -30,7 +30,7 @@ const CAPABILITIES = {
   methods: [...new Set([...SETS.flatMap(({ methods }) => methods), 'task.triage', 'task.triage_list'])],
   params: {
     ...Object.assign({}, ...SETS.map(({ params }) => params)),
-    'event.list': ['limit', 'ref', 'entity', 'from', 'ops'],
+    'event.list': ['limit', 'ref', 'entity', 'from', 'ops', 'statuses'],
     'task.triage': ['ref', 'action', 'reason', 'of', 'expected_rev'],
     'task.triage_list': ['limit', 'offset'],
   } as Record<string, string[]>,

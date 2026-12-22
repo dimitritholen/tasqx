@@ -115,6 +115,7 @@ describe('the flow chart reads', () => {
   const day = new Date(2026, 11, 1).getTime();
   const client = (events: () => unknown) =>
     ({
+      supportsParam: () => true,
       request: async (method: string) => (method === 'event.list' ? events() : { tasks: [t(1, 'pending')], next_offset: null }),
     }) as unknown as ApiClient;
   const rows = (count: number) => ({ events: Array.from({ length: count }, (_, at) => ({ id: String(at) })) });

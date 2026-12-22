@@ -130,6 +130,12 @@ export class Seeder {
     return this.daemon.cli(args, { env: { TASQX_NOW: now } });
   }
 
+  /** The same for a call that only the JSON API has. */
+  callAt(daysAgo: number, method: string, params: Record<string, unknown>): void {
+    const now = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    this.daemon.cli(['api'], { env: { TASQX_NOW: now }, input: JSON.stringify({ tasqx: '1', id: 'seed', method, params }) });
+  }
+
   /**
    * Many tasks in one `tasqx import`, where one `tasqx add` each would cost
    * half a second apiece: `template` is added the slow way and exported, and

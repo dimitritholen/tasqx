@@ -157,20 +157,7 @@ export interface Summary {
   store_empty: boolean;
 }
 
-export interface EventRow {
-  id: string;
-  entity: string;
-  entity_id: string;
-  op: string;
-  payload: Record<string, unknown> | null;
-  ts: string;
-  actor: string | null;
-}
-
-export interface EventListResult {
-  count: number;
-  events: EventRow[];
-}
+export type { EventListResult, EventRow } from './eventRows';
 
 /** One `memory.search` hit — a doc or an annotation, excerpt only (D160). */
 export interface MemoryHit {

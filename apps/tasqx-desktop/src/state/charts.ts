@@ -263,5 +263,5 @@ export function layoutTreemap(root: TreeNode, width: number, height: number): Tr
   return root;
 }
 
-/** Fill opacity from urgency: big-and-cold blocks read dark. */
-export const urgencyOpacity = (urgency: number): number => 0.35 + Math.min(1, urgency / 12) * 0.65;
+/** Fill opacity from urgency: big-and-cold blocks read dark. Every block is whole where the daemon gives no scale (D369). */
+export const urgencyOpacity = (urgency: number, full: number | null): number => (full === null ? 1 : 0.35 + Math.min(1, urgency / full) * 0.65);

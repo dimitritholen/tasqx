@@ -8,7 +8,7 @@ e2e/keyboard.spec.ts	lines	46	test
 src/App.tsx	lines	92	ConnectedApp
 src/api/connection.ts	file	390
 src/api/transport.test.ts	lines	51	scriptHost
-src/api/types.ts	file	359
+src/api/types.ts	file	346
 src/screens/ChartViews.tsx	lines	78	DagChart
 src/screens/ConnectionPanel.tsx	lines	79	ConnectionPanel
 src/screens/GraphInspector.tsx	lines	69	EdgeInspector
@@ -21,7 +21,6 @@ src/screens/MemoryList.tsx	lines	89	MemoryList
 src/screens/MemoryScreen.tsx	lines	73	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
-src/screens/TaskTable.tsx	file	317
 src/screens/TaskTable.tsx	lines	147	TaskTable
 src/screens/TasksScreen.tsx	file	314
 src/screens/TasksScreen.tsx	lines	125	TasksScreen

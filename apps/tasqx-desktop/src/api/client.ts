@@ -57,6 +57,8 @@ const said = (method: string, params: Record<string, unknown>): string =>
  */
 export class ApiClient {
   capabilities: Capabilities | null = null;
+  /** The last daemon's urgency scale: it stays while there is no connection, as what is drawn by it does (D369). */
+  urgencyFull: number | null = null;
   /** Responses whose id was not in flight — a stale connection or a daemon bug. */
   droppedResponses = 0;
   /** The view is not live, so no change may leave (D307): the connection sets it, before it tells anybody. */
@@ -144,6 +146,7 @@ export class ApiClient {
   async loadCapabilities(): Promise<Capabilities> {
     const result = await this.request<unknown>('core.capabilities');
     this.capabilities = toCapabilities(result);
+    this.urgencyFull = this.capabilities.urgency_full;
     return this.capabilities;
   }
 
