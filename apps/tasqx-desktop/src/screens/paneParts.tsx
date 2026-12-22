@@ -2,6 +2,7 @@ import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
+import { ChangedError } from '../state/guard';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
@@ -11,7 +12,7 @@ import { useUnanswered, useWrites } from './paneWrites';
 
 /** What the sections of the task pane are built of (D329). */
 
-/** `code message`, as ErrorState spells it. */
+/** `code message`, as ErrorState spells it; what changed under the reader is said in words alone (D368). */
 export function Refusal({ error, children }: { error: ApiError | null; children?: ReactNode }) {
   if (error === null && children === undefined) return null;
   return (
@@ -19,7 +20,8 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
       {children}
       {error !== null && (
         <p>
-          <span className="mono">{error.code}</span> {error.message}
+          {!(error instanceof ChangedError) && <span className="mono">{error.code} </span>}
+          {error.message}
         </p>
       )}
     </div>

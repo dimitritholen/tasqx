@@ -1,5 +1,5 @@
 import type { Annotation, TaskDetail } from '../api/types';
-import { guardOn } from '../state/openTask';
+import { guardOn } from '../state/guard';
 import { movedOn, paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';

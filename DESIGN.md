@@ -20505,6 +20505,7 @@ drawing, what was expanded included. Then:
 - A click on the empty canvas clears the selection, and so does Esc after what
   is before it in D307: an open field, then the pane. What waited is then shown
   (task #256). A drag that ends on the empty canvas is no click, however quick.
+  A click on what is selected already opens the pane that Esc closed.
 - Otherwise it is shown at once. A node that stays keeps its place, a new one
   goes beside a neighbour where there is room, and the frame is not fitted again,
   as that would shift and scale every node.
@@ -21171,7 +21172,9 @@ up to date after it was read, but only a read says that all of it was right.
 
 Anything else, such as a note, a date or for Done a title, is no reason: the
 write then goes ahead on the newer revision. A refusal is not tried again. It
-says what the daemon said, and Cancel asks its question anew.
+says in words what changed, such as who claimed the task, and not the daemon's advice
+for a terminal (task #306), where any other error keeps its code and message; Cancel
+asks its question anew.
 
 What the reader saw is the row that was pressed, in the pane, a list or the
 running card. A refusal shows in the pane of that task. Where that is not on
@@ -21188,7 +21191,7 @@ new note would be noise, as agents annotate a task all the time.
 one check. **Accepted cost:** a daemon from before D359 leaves the claim out of
 the dashboard's rows, so there the running card compares only the status.
 
-**Where:** `apps/tasqx-desktop/src/state/openTask.ts` (`guardOnStanding`),
+**Where:** `apps/tasqx-desktop/src/state/guard.ts` (`guardOnStanding`),
 `src/screens/{TaskCancel,Notices}.tsx`, `src/screens/lost.ts`; tests in
 `src/screens/taskDecisions.test.tsx`.
 ### D367 — What the MCP server lists names no decision and no section of this document (task #261; amends D155)

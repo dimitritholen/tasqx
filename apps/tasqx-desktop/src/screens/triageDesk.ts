@@ -3,7 +3,7 @@ import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { currentRoute } from '../shell/router';
-import { guardOnAll } from '../state/openTask';
+import { guardOnAll } from '../state/guard';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
