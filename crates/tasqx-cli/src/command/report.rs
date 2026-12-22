@@ -3,7 +3,7 @@
 
 use clap::{Args, Subcommand, ValueHint};
 
-use crate::command::parsers::{window_parser, MAX_CHART_DAYS, MAX_CHART_WEEKS};
+use crate::command::parsers::{panels_help, window_parser, MAX_CHART_DAYS, MAX_CHART_WEEKS};
 
 /// Grouped summary report (maps to report.summary), or a self-contained
 /// HTML review with `--html`.
@@ -193,11 +193,8 @@ pub(crate) enum ChartKind {
 #[derive(Args)]
 #[command(alias = "dash", after_help = crate::docs::cmddoc::after_help("dashboard"))]
 pub(crate) struct Dashboard {
-    /// Which panels `--json` answers with, comma-separated
-    /// (now,next,due,blocked,recent,projects,burndown,tokens). Narrows
-    /// `dashboard.panels` for this call only, and only on the `--json`
-    /// path — the interactive screen still reads `dashboard.panels` from
-    /// config (#152).
-    #[arg(long, value_name = "LIST")]
+    // The help is built from the document's own list, so it cannot name a
+    // panel `--json` has no data for (#152, #218).
+    #[arg(long, value_name = "LIST", help = panels_help())]
     pub(crate) panels: Option<String>,
 }

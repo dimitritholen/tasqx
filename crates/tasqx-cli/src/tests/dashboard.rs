@@ -192,3 +192,24 @@ fn the_escape_hatch_is_read_from_the_environment() {
         "blank reads as unset"
     );
 }
+
+/// The help of `--panels` names the panels `--json` has data for, and only
+/// those (task #218). It named eight from a screen that is gone, typed by hand.
+#[test]
+fn the_panels_help_names_the_panels_the_document_carries() {
+    let mut cmd = crate::command::cli_command();
+    let dashboard = cmd
+        .find_subcommand_mut("dashboard")
+        .expect("dashboard is a command");
+    let help = dashboard
+        .get_arguments()
+        .find(|a| a.get_id() == "panels")
+        .and_then(|a| a.get_help())
+        .expect("--panels has a help")
+        .to_string();
+    let listed = tui::dashboard::json::PAYLOAD_PANELS.join(", ");
+    assert!(help.contains(&format!(": {listed}.")), "{help}");
+    for old in tui::dashboard::model::RETIRED_PANEL_NAMES {
+        assert!(!help.contains(old), "`{old}` in {help}");
+    }
+}

@@ -295,6 +295,8 @@ where the binaries, checksums and installers are.
   `tasqx api` refuses. It now names a command, with the task's number, the id
   and the claim's holder filled in, or a whole `echo '{…}' | tasqx api` line
   that works in bash and in PowerShell.
+- **`tasqx dashboard -h` names the panels `--panels` takes**: tasks, projects,
+  burndown and tokens. It listed eight, five of them from an older screen.
 
 ## 0.17.0
 

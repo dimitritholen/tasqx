@@ -113,6 +113,15 @@ pub(super) fn similarity_parser(s: &str) -> Result<f64, String> {
     }
 }
 
+/// The help of `dashboard --panels`, naming the panels `--json` has data for.
+pub(super) fn panels_help() -> String {
+    format!(
+        "Which panels `--json` answers with, comma-separated: {}. Narrows `dashboard.panels` for \
+         this call only; the interactive screen still reads that setting",
+        crate::tui::dashboard::json::PAYLOAD_PANELS.join(", ")
+    )
+}
+
 /// Widest chart window we will draw, in weeks (a decade). The ceiling is not
 /// cosmetic: every window ends up inside `jiff`'s `ToSpan::days`, which PANICS
 /// outside ±7,304,484 — an abort whose message names neither tasqx nor the flag.

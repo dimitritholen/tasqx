@@ -11,7 +11,7 @@ Options:
           Print the raw JSON API result instead of the human table
 
       --panels <LIST>
-          Which panels `--json` answers with, comma-separated (now,next,due,blocked,recent,projects,burndown,tokens). Narrows `dashboard.panels` for this call only, and only on the `--json` path — the interactive screen still reads `dashboard.panels` from config (#152)
+          Which panels `--json` answers with, comma-separated: tasks, projects, burndown, tokens. Narrows `dashboard.panels` for this call only; the interactive screen still reads that setting
 
       --theme <THEME>
           Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
