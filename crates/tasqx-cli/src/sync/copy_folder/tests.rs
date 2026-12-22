@@ -266,3 +266,13 @@ fn only_a_folder_with_other_files_is_in_use() {
     std::fs::write(root.join("HEAD"), VERSION).unwrap();
     assert!(!is_in_use(&root));
 }
+
+#[test]
+fn a_copy_right_in_a_folder_is_told_by_its_names() {
+    let root = scratch("copy-itself");
+    std::fs::write(root.join("HEAD"), VERSION).unwrap();
+    assert!(!holds_a_copy_itself(&root), "a bare HEAD is anybody's");
+    snapshot(&root);
+    assert!(holds_a_copy_itself(&root));
+    assert!(!holds_a_copy_itself(&root.join("absent")));
+}

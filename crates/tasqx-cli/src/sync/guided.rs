@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use tasqx_core::ApiError;
 
 use super::cloud_folders::{expand_home, CloudFolder};
-use super::copy_folder::{is_in_use, OWN_FOLDER};
+use super::copy_folder::{holds_a_copy_itself, is_in_use, OWN_FOLDER};
 use super::layout::{self, row, Row};
 use super::prompt::{Key, Person};
 use crate::render::san;
@@ -55,7 +55,7 @@ impl Dialogue<'_> {
                 Key::Char(digit) => digit
                     .to_digit(10)
                     .and_then(|n| folders.get((n as usize).checked_sub(1)?))
-                    .map(|folder| folder.path.join(OWN_FOLDER)),
+                    .map_or(Ok(None), |folder| self.inside(&folder.path))?,
                 Key::Enter => None,
             };
             if let Some(folder) = folder {
@@ -114,6 +114,36 @@ impl Dialogue<'_> {
         } else {
             folder
         }))
+    }
+
+    /// The folder to use in a cloud folder: tasqx's own, or the cloud folder
+    /// itself when the person keeps the copy that an earlier setup by path put
+    /// right in it. `None` to go back to the list.
+    fn inside(&mut self, cloud: &Path) -> Result<Option<PathBuf>, ApiError> {
+        let own = cloud.join(OWN_FOLDER);
+        if !holds_a_copy_itself(cloud) {
+            return Ok(Some(own));
+        }
+        self.heading("There is a tasqx copy right in this folder already:");
+        let path = self.ctx.paint("card.strong", &shown(cloud));
+        self.person.say(&format!("  {path}\n\n"));
+        let other = if holds_a_copy_itself(&own) {
+            "Use the other copy, in tasqx-sync"
+        } else {
+            "Leave it, and start a new one in tasqx-sync"
+        };
+        self.rows(&[
+            row("enter", "Use that copy"),
+            row("n", other),
+            row("b", "Back"),
+            row("esc", "Cancel"),
+        ]);
+        let offered = [Key::Enter, Key::Char('n'), Key::Char('b')];
+        Ok(match self.person.key(&offered)? {
+            Key::Enter => Some(cloud.to_path_buf()),
+            Key::Char('n') => Some(own),
+            Key::Char(_) => None,
+        })
     }
 
     fn confirmed(&mut self, folder: &Path) -> Result<bool, ApiError> {
