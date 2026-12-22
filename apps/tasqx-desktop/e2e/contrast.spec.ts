@@ -64,8 +64,9 @@ for (const theme of ['dark', 'light'] as const) {
 /** What a mark and the ground under it look like, every opacity up to the page counted in. */
 type Paint = { fill: string; stroke: string; outline: string; ground: string };
 
-/** Every element `selector` matches, on the nearest opaque ground above it. */
-function paints(page: Page, selector: string): Promise<Paint[]> {
+/** Every element `selector` matches, on the nearest opaque ground above it, once no colour is halfway its fade (#304). */
+async function paints(page: Page, selector: string): Promise<Paint[]> {
+  await page.waitForFunction(() => !document.getAnimations().some((one) => one instanceof CSSTransition));
   return page.locator(selector).evaluateAll((all) => {
     const parse = (value: string) => (value.match(/\d+(\.\d+)?/g) ?? ['0', '0', '0', '0']).map(Number);
     const filled = (el: Element) => parse(getComputedStyle(el).backgroundColor)[3] !== 0;
