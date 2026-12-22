@@ -9,9 +9,17 @@ import { taskList, taskRow } from './scripted';
 
 export const PAGE = taskList([taskRow({ short_id: 1 }), taskRow({ short_id: 2 })], { total: 2 });
 
-/** The open tasks the tiles and panels are drawn from. */
-export const NOON = new Date().setHours(12, 0, 0, 0);
+/** Now in a test that calls `atNoon`: a fixed local noon, so the hour of the run changes no figure. */
+export const NOON = new Date(2026, 8, 21, 12).getTime();
 export const ago = (days: number) => new Date(NOON - days * 86_400_000).toISOString();
+
+/** Holds the clock at NOON in every test of the block; timers stay real, for the debounces the screens wait on. */
+export function atNoon(): void {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOON }));
+  afterEach(() => void vi.useRealTimers());
+}
+
+/** The open tasks the tiles and panels are drawn from. */
 export const OPEN_ROWS = [
   taskRow({ short_id: 1, project: 'api', due: ago(3), title: 'Renew the certificate', created: ago(30) }),
   taskRow({ short_id: 2, project: 'api', blocked: true, urgency: 3, title: 'Write the guide', created: ago(30) }),
