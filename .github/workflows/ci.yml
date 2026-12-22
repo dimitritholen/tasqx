@@ -224,6 +224,8 @@ jobs:
         with:
           node-version: '^22.13.0'
       - run: target/debug/tasqx docs --out target/guide.html
+      # What the next step says when Chrome does not come up; needs no browser.
+      - run: node --test scripts/chrome.test.mjs
       - run: node scripts/docs-check.mjs target/guide.html
 
   # A REAL GATE as of the clippy cleanup. The tree was carrying ~11 findings,

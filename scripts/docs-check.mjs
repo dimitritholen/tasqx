@@ -218,7 +218,9 @@ async function main() {
         await chrome.close();
     }
     if (failed.length) throw new Error(`the guide is broken for a reader:\n  ${failed.join("\n  ")}`);
-    console.log(`docs-check: ${CHECKS.length} checks passed`);
+    // The start time is what the deadline in chrome.mjs has to cover on a CI runner.
+    const ready = (chrome.readyMs / 1000).toFixed(1);
+    console.log(`docs-check: ${CHECKS.length} checks passed; Chrome was ready after ${ready} s`);
 }
 
 main().catch((err) => {
