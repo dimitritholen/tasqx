@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
@@ -96,6 +96,8 @@ export interface PaneAskProps {
   label: string;
   /** What the reader was shown of the item. If it changes, the question is asked again. */
   subject?: string;
+  /** Why there is no yes to it yet, while what it has to say is still being read. */
+  waiting?: string;
   /** What it calls: the answer is off while the daemon does not offer it. */
   method: string;
   verb: string;
@@ -106,13 +108,15 @@ export interface PaneAskProps {
   children: ReactNode;
 }
 
-export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'Keep', done, send, children }: PaneAskProps) {
-  const { can } = useWrites();
-  const [read, setRead] = useState(subject);
+/** Whether the question still says what the reader was shown. The first it has to say is no change. */
+function useSubject(subject: string, waiting: boolean): { changed: boolean; readAgain: () => void } {
+  const [read, setRead] = useState(waiting ? null : subject);
+  if (read === null && !waiting) setRead(subject);
+  return { changed: !waiting && read !== null && read !== subject, readAgain: () => setRead(subject) };
+}
+
+function useKeepFocus(changed: boolean): RefObject<HTMLButtonElement | null> {
   const keep = useRef<HTMLButtonElement>(null);
-  const changed = read !== subject;
-  const { busy, error, run } = ask.write;
-  const question = ask.question!;
   const asked = useRef(false);
   // The harmless answer has the focus, and gets it back when the question
   // changes under a reader who is still in it; one who went on to something
@@ -125,6 +129,16 @@ export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'K
     group?.scrollIntoView?.({ block: 'nearest' });
     keep.current?.scrollIntoView?.({ block: 'nearest' });
   }, [changed]);
+  return keep;
+}
+
+export function PaneAsk({ ask, label, subject = '', waiting, method, verb, keepLabel = 'Keep', done, send, children }: PaneAskProps) {
+  const { can } = useWrites();
+  const { changed, readAgain } = useSubject(subject, waiting !== undefined);
+  const keep = useKeepFocus(changed);
+  const why = useId();
+  const { busy, error, run } = ask.write;
+  const question = ask.question!;
 
   return (
     <div className="pane-ask" role="group" aria-label={label} onKeyDown={inlineKeys(ask.keep)}>
@@ -137,6 +151,11 @@ export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'K
       {/* A conflict over what the reader saw is the line above, in words. */}
       <Refusal error={changed && error?.code === 'conflict' ? null : error} />
       <NotTaken method={method} />
+      {waiting !== undefined && (
+        <p id={why} className="pane-hint">
+          {waiting}
+        </p>
+      )}
       <div className="edit-buttons">
         <button ref={keep} type="button" className="btn btn-secondary btn-sm" onClick={ask.keep}>
           {keepLabel}
@@ -146,7 +165,7 @@ export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'K
             size="sm"
             onClick={() => {
               ask.write.clear();
-              setRead(subject);
+              readAgain();
             }}
           >
             I have read it
@@ -155,7 +174,8 @@ export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'K
           <Button
             size="sm"
             variant="danger"
-            disabled={!can(method)}
+            disabled={!can(method) || waiting !== undefined}
+            aria-describedby={waiting === undefined ? undefined : why}
             aria-busy={busy || undefined}
             onClick={() => void run(async () => ask.finish(question, (await send()) ?? done))}
           >

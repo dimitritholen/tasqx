@@ -43,7 +43,8 @@ you want, a description. **Set default** makes a project the one that new tasks 
 to when you name none.
 
 **Archive** first says how many open tasks are left in the project, and whether it
-is your default. The tasks are not changed, but the working list and `tasqx next`
+is your default. When you confirm, it counts them again, and asks once more if the
+number changed. The tasks are not changed, but the working list and `tasqx next`
 leave them out. Archiving your default project clears the default.
 
 Archived projects are hidden. Turn on **Show archived** to see them, and press

@@ -9,6 +9,9 @@ export interface ProjectCount {
   done: number;
 }
 
+/** The same before anything is archived: it may not be counted yet, and it may be that it cannot be. */
+export type Counted = ProjectCount | 'reading' | 'unreadable';
+
 /** What `project.create`, `.use`, `.archive` and `.unarchive` answer. */
 export interface Created {
   name: string;
@@ -50,5 +53,5 @@ export const unarchivedLine = ({ name, open_tasks }: Unarchived): string =>
   `${name} unarchived.${open_tasks > 0 ? ` ${openTasks(open_tasks)} ${open_tasks === 1 ? 'is' : 'are'} back in next.` : ''}`;
 
 /** What the question before an archive says: if any of it changes, it is asked again. */
-export const archiveSubject = (project: Project, count: ProjectCount | undefined): string =>
-  JSON.stringify([project.default, count?.open ?? null, count?.overdue ?? null]);
+export const archiveSubject = (project: Project, count: Counted): string =>
+  JSON.stringify([project.default, ...(typeof count === 'string' ? [count] : [count.open, count.overdue])]);

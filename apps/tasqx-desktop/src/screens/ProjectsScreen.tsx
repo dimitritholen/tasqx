@@ -2,12 +2,10 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
-import type { ApiClient } from '../api';
-import type { Project, Summary } from '../api/types';
+import type { Project } from '../api/types';
 import { ReadAge } from '../charts/PanelError';
 import { liveProjects } from '../state/projects';
 import { useStore } from '../state/store';
-import { useLiveRead } from '../state/useLiveRead';
 import { Icon } from '../ui/icons';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { useListFocus } from '../ui/useListFocus';
@@ -17,8 +15,9 @@ import type { Ask } from './PaneAsk';
 import { useDisclosure } from './paneFocus';
 import type { Disclosure } from './paneFocus';
 import { useWrites } from './paneWrites';
+import { useProjectCounts } from './projectCounts';
+import type { ProjectCounts } from './projectCounts';
 import { ProjectRow } from './ProjectRow';
-import type { ProjectCount } from './projectWords';
 
 /**
  * One project per repo or initiative. A project is only ever a filter here, so
@@ -26,27 +25,6 @@ import type { ProjectCount } from './projectWords';
  * its own. Its own writes are here too: a new one, the default, and archiving
  * (#106).
  */
-
-interface Counts {
-  at: number;
-  of: Map<string, ProjectCount>;
-}
-
-/** Done and not-cancelled task counts per project: `report.summary` can group by one key at a time. */
-async function readCounts(client: ApiClient): Promise<Counts> {
-  const [all, done] = await Promise.all([
-    client.request<Summary>('report.summary', { group_by: 'project', metrics: ['count', 'overdue'] }),
-    client.request<Summary>('report.summary', { group_by: 'project', filter: 'status:done' }),
-  ]);
-  const finished = new Map(done.groups.map((group) => [group.project, group.count]));
-  const of = all.groups.flatMap(({ project, count, overdue = 0 }) => {
-    const ended = finished.get(project) ?? 0;
-    return project === undefined ? [] : [[project, { open: count - ended, overdue, done: ended }] as const];
-  });
-  return { at: Date.now(), of: new Map(of) };
-}
-
-const NO_TASKS: ProjectCount = { open: 0, overdue: 0, done: 0 };
 
 /** The question before an archive, and the line that says what the last write did. */
 function useProjectAsk(projects: Project[]): Ask {
@@ -87,6 +65,20 @@ function Loading() {
   );
 }
 
+/** How old the counts are, or that there are none. */
+function CountsAge({ read }: Pick<ProjectCounts, 'read'>) {
+  if (read.data !== undefined || read.error === null) return <ReadAge read={read} />;
+  return (
+    <p className="stale-note" role="status">
+      <Icon name="alert" />
+      <span title={read.error.message}>Could not count the tasks: {read.error.code}</span>
+      <button type="button" className="link-btn" onClick={read.retry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
 /** Why there is no list, where that is not a failure. */
 function NoProjects({ archived }: { archived: number }) {
   const { state } = useConnection();
@@ -99,7 +91,7 @@ export function ProjectsScreen() {
   const { state, store } = useStore();
   const refresh = useRefresh();
   const { data: projects, loading, error } = state.projects;
-  const counts = useLiveRead<Counts>('project-counts', '', 'reports', readCounts);
+  const counts = useProjectCounts();
   const { list, ...focus } = useListFocus<HTMLUListElement>();
   const [shown, setShown] = useState(false);
   const adding = useDisclosure(store.fields.hasForm(NEW_PROJECT));
@@ -111,11 +103,10 @@ export function ProjectsScreen() {
     if (error !== null) return <ErrorState title="Could not load projects" error={error} onRetry={refresh} />;
     if (loading && projects.length === 0) return <Loading />;
     if (listed.length === 0) return <NoProjects archived={archived} />;
-    const of = counts.data?.of;
     return (
       <ul className="project-list" ref={list} {...focus}>
         {listed.map((project) => (
-          <ProjectRow key={project.id} project={project} count={of && (of.get(project.name) ?? NO_TASKS)} ask={ask} />
+          <ProjectRow key={project.id} project={project} counts={counts} ask={ask} />
         ))}
       </ul>
     );
@@ -131,7 +122,7 @@ export function ProjectsScreen() {
       <p className="pane-said project-said" role="status">
         {ask.said}
       </p>
-      <ReadAge read={counts} />
+      <CountsAge read={counts.read} />
       {body()}
     </div>
   );

@@ -20472,6 +20472,9 @@ brings that page too. A read that fails overtakes nothing.
   goes to the list, or to the screen when a message takes the list's place. This
   holds for every list that is read again: also Recent activity, Projects,
   Reports, Notes, the charts and the Memory pane.
+- A question that is asked in place and changes under the reader brings itself
+  into view, and the focus to its harmless answer, only while the focus is in
+  it. A reader who went on to another field stays there.
 - An open document that was removed elsewhere stays readable and says that it
   is gone; what would act on it goes.
 - An annotation that was moved to another task while it is open leaves the task
