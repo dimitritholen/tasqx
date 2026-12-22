@@ -26,6 +26,15 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
   );
 }
 
+/** Said where what someone was asked to decide on is not what they read any more. */
+export function ChangedWhileReading() {
+  return (
+    <p className="pane-ask-changed" role="alert">
+      It changed while you were reading. This is how it is now.
+    </p>
+  );
+}
+
 /**
  * Said where what is stored moved on under an open form. Not whose change it
  * was, nor whether the reader's is saved: the pane cannot know. `same` is null

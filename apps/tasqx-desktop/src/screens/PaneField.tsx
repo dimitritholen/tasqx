@@ -13,14 +13,15 @@ import { useWrite, useWrites } from './paneWrites';
 
 /**
  * Text typed for one field of a task, kept in the store until it is sent or
- * dropped. `about` names what it is about, for when that goes first.
+ * dropped. `about` names what it is about, for when that goes first; `rev` is
+ * the revision its writer had read, where that matters.
  */
-export function usePaneText(task: TaskDetail, kind: string, about?: string): [string, (text: string | null) => void] {
+export function usePaneText(task: TaskDetail, kind: string, about?: string, rev?: number): [string, (text: string | null) => void] {
   const { state, store } = useStore();
   const name = { id: task.id, shortId: task.short_id, title: task.title };
   return [
     state.paneText[paneKey(task.id, kind)]?.text ?? '',
-    (text) => store.fields.setText(task.id, kind, text === null || text === '' ? null : { task: name, kind, text, about }),
+    (text) => store.fields.setText(task.id, kind, text === null || text === '' ? null : { task: name, kind, text, about, rev }),
   ];
 }
 

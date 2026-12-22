@@ -50,6 +50,10 @@ with one key for each. Press `j` to start. When somebody else handled a proposal
 first, for example in a terminal, the pane says what was decided. A proposal that
 is open on another screen has the same three buttons.
 
+When a proposal changes while you type a reason or look for the task it repeats,
+the form says so and keeps what you typed. Press **I have read it** once you have
+read the change; until then nothing is decided.
+
 `tasqx add --triage` files a proposal. With `mcp.add_status = triage` every task
 an agent adds over MCP lands here.
 

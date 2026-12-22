@@ -1,5 +1,3 @@
-import { useRef, useState } from 'react';
-
 import { useConnection } from '../api';
 import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
@@ -11,8 +9,11 @@ import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
 import { decided, decisionParams, DECISIONS, handled, INBOX, nextAfter, readOutcome } from '../state/triage';
 import type { Decision, Inbox } from '../state/triage';
+import type { Reading } from './FieldNotice';
 import { useWrite, useWrites } from './paneWrites';
 import { setSelection } from './route';
+import { useTriageForms } from './useTriageForms';
+import type { TriageForm } from './useTriageForms';
 
 /** Deciding on a proposal from the pane (#110), on whichever screen it is open. */
 
@@ -23,6 +24,8 @@ const isOpen = (task: TaskDetail): boolean => currentRoute().query['sel'] === St
 function isShown(task: TaskDetail): boolean {
   return currentRoute().screen === 'triage' && isOpen(task);
 }
+
+const changedSince = () => new ApiError('conflict', 'It changed while you were reading, so nothing was decided. This is how it is now.');
 
 /** What to say of a refusal: how it was handled, that it changed, or else the daemon's own words. */
 async function refusalOf(store: DashboardStore, client: ApiClient, task: TaskDetail, err: unknown): Promise<ApiError> {
@@ -35,7 +38,7 @@ async function refusalOf(store: DashboardStore, client: ApiClient, task: TaskDet
     return new ApiError('conflict', handled(now, how));
   }
   if (now._rev === task._rev) return error;
-  return new ApiError('conflict', 'It changed while you were reading, so nothing was decided. This is how it is now.');
+  return changedSince();
 }
 
 const DONE: Record<Decision['action'], string> = { accept: 'accepted', decline: 'declined', duplicate: 'marked a duplicate' };
@@ -72,8 +75,6 @@ async function decide(store: DashboardStore, client: ApiClient, task: TaskDetail
   setSelection(next);
 }
 
-export type TriageForm = 'decline' | 'duplicate';
-
 export interface TriageDesk {
   /** It is a proposal, and this daemon takes a decision on it. */
   offered: boolean;
@@ -86,28 +87,12 @@ export interface TriageDesk {
   form: TriageForm | null;
   /** Opened by a press, not found open. */
   byHand: boolean;
+  /** What the reader had read when they opened the form: while that has changed nothing is decided. */
+  reading: Reading;
   toggle: (form: TriageForm) => void;
   close: () => void;
   accept: () => void;
   decide: (decision: Decision) => Promise<void>;
-}
-
-/** The form that is open: found open where something is still typed in it. Closed, the focus goes back to what opened it. */
-function useForms(task: TaskDetail) {
-  const { store } = useStore();
-  const typed = (['decline', 'duplicate'] as const).find((kind) => store.fields.has(task.id, kind)) ?? null;
-  const [{ form, byHand }, set] = useState<{ form: TriageForm | null; byHand: boolean }>({ form: typed, byHand: false });
-  const opener = useRef<HTMLElement | null>(null);
-  const close = () => {
-    set({ form: null, byHand: false });
-    opener.current?.focus();
-  };
-  const toggle = (wanted: TriageForm) => {
-    if (form === wanted) return close();
-    opener.current = document.activeElement as HTMLElement | null;
-    set({ form: wanted, byHand: true });
-  };
-  return { form, byHand, close, toggle };
 }
 
 export function useTriageDesk(task: TaskDetail): TriageDesk {
@@ -118,12 +103,23 @@ export function useTriageDesk(task: TaskDetail): TriageDesk {
   const accept = useWrite(task.id, 'accept');
   const decline = useWrite(task.id, 'decline');
   const duplicate = useWrite(task.id, 'duplicate');
-  const forms = useForms(task);
+  const forms = useTriageForms(task);
+  const { reading } = forms;
+  // While a decision is out, a newer revision can be what it did.
   const busy = DECISIONS.some((kind) => state.paneWrites[paneKey(task.id, kind)]?.busy === true);
   const isProposal = task.status === 'triage';
-  const send = (decision: Decision) => decide(store, client, task, decision);
+  const changed = reading.changed && !busy;
+  const send = async (decision: Decision) => {
+    if (changed) throw changedSince();
+    await decide(store, client, task, decision);
+  };
+  const readAgain = () => {
+    for (const { clear } of [accept, decline, duplicate]) clear();
+    reading.readAgain();
+  };
   return {
     ...forms,
+    reading: { rev: reading.rev, changed, readAgain },
     offered: isProposal && offers('task.triage'),
     busy,
     refusal: isProposal ? accept.error : null,

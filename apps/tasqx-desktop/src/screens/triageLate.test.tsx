@@ -42,7 +42,7 @@ describe('a proposal that changed', () => {
     await it.user.type(await reason(), 'Not this year');
     edit(desk);
     await it.user.keyboard('{Enter}');
-    expect(await within(pane()).findByText(CHANGED)).toBeInTheDocument();
+    expect(await within(pane()).findByText('It changed while you were reading. This is how it is now.')).toBeInTheDocument();
     expect(await reason()).toHaveValue('Not this year');
     expect(decisions(it)).toHaveLength(1);
   });

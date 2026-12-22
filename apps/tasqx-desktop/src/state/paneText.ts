@@ -22,6 +22,8 @@ export interface PaneText {
   saved?: string;
   /** What it is about, in words, for when that is gone. */
   about?: string;
+  /** The revision of the task its writer had read, where that is what the text is about. */
+  rev?: number;
   /** What a reference typed here named when it was looked up. It stays that until the text changes. */
   target?: Match;
   /** Which edit left it so. */

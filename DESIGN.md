@@ -20665,6 +20665,16 @@ and a row takes the keys only once its task is loaded there. A proposal that
 changed since, in anything, is read again and nothing is decided: the decision is
 never sent again by itself on a newer revision, as other guarded writes of the
 pane are (D329). A reason that was typed is kept, and the reader decides again.
+
+An open form keeps the revision it was opened on. When the proposal changes
+under it, in anything, the form says so at its field, and no decision goes out,
+Accept included, until the reader presses "I have read it". That is what a
+question of the pane does (D329). The text and the focus stay where they are,
+and the next decision is on the revision that was read. What is typed keeps its
+revision too, so a reason that is found again after a visit to another proposal
+is held to the same. A refusal stands at the field as well, and the focus goes
+back to that field from the match that was picked.
+
 One decision is out at a time for a proposal, over the three kinds.
 
 **The selection moves for the reader's own decision only.** After it the list is

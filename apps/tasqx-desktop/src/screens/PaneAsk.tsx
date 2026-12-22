@@ -5,7 +5,7 @@ import { ApiError } from '../api/envelope';
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
 import type { Press } from './paneFocus';
-import { NotTaken, Refusal } from './paneParts';
+import { ChangedWhileReading, NotTaken, Refusal } from './paneParts';
 import { useUnanswered, useWrite, useWrites } from './paneWrites';
 
 /**
@@ -174,11 +174,7 @@ export function PaneAsk(props: PaneAskProps) {
   return (
     <div className="pane-ask" role="group" aria-label={label} onKeyDown={inlineKeys(ask.keep)}>
       {children}
-      {changed && (
-        <p className="pane-ask-changed" role="alert">
-          It changed while you were reading. This is how it is now.
-        </p>
-      )}
+      {changed && <ChangedWhileReading />}
       {/* A conflict over what the reader saw is the line above, in words. */}
       <Refusal error={changed && error?.code === 'conflict' ? null : error} />
       <NotTaken method={method} />

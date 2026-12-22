@@ -1,25 +1,60 @@
 import { useEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
-import { Refusal } from './paneParts';
+import { Button } from '../ui/primitives';
+import { ChangedWhileReading, Refusal } from './paneParts';
+
+/** What a reader has read of the task a form is about: any newer revision is a change, whatever is in it. */
+export interface Reading {
+  /** The revision they read. */
+  rev: number;
+  /** There is a newer one, and nothing is sent until they have read that. */
+  changed: boolean;
+  /** They have read it as it is now. */
+  readAgain: () => void;
+}
+
+interface FieldNoticeProps {
+  field: RefObject<HTMLTextAreaElement | null>;
+  error: ApiError | null;
+  reading?: Reading;
+}
 
 /**
- * What a form has to say of its last send, right under its field. It comes into
- * view for someone who is in the form; if not everything fits, what has the
- * focus does.
+ * What a form has to say of its last send or of a change under it, right under
+ * its field. It comes into view for someone who is in the form; if not
+ * everything fits, what has the focus does.
  */
-export function FieldNotice({ error }: { error: ApiError | null }) {
+export function FieldNotice({ field, error, reading }: FieldNoticeProps) {
   const notice = useRef<HTMLDivElement>(null);
+  const changed = reading?.changed === true;
   useEffect(() => {
     const focused = document.activeElement;
-    if (error === null || focused === null || notice.current?.closest('form')?.contains(focused) !== true) return;
+    if (!changed && error === null) return;
+    if (focused === null || notice.current?.closest('form')?.contains(focused) !== true) return;
     notice.current.scrollIntoView?.({ block: 'nearest' });
     focused.scrollIntoView?.({ block: 'nearest' });
-  }, [error]);
-  if (error === null) return null;
+  }, [changed, error]);
+  if (!changed && error === null) return null;
+  const confirm = () => {
+    field.current?.focus();
+    reading?.readAgain();
+  };
   return (
     <div ref={notice}>
-      <Refusal error={error} />
+      {/* A conflict over what the reader saw is the line below, in words. */}
+      <Refusal error={changed && error?.code === 'conflict' ? null : error} />
+      {changed && (
+        <div className="edit-notice">
+          <ChangedWhileReading />
+          <div className="edit-buttons">
+            <Button size="sm" onClick={confirm}>
+              I have read it
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

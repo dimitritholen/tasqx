@@ -7,6 +7,7 @@ import { Icon } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { Matches } from './findMatches';
 import { FieldNotice } from './FieldNotice';
+import type { Reading } from './FieldNotice';
 import { nodeIcon } from './linkKinds';
 import { PaneInput, usePaneText } from './PaneField';
 import { focusBack, inlineKeys, useFieldFocus } from './paneFocus';
@@ -36,6 +37,8 @@ export interface TargetFormProps {
   verb: string;
   doing: string;
   autoFocus: boolean;
+  /** Where it decides on what was read: nothing is sent while that has changed. */
+  reading?: Reading;
   onEscape: () => void;
   send: (to: Match) => Promise<void>;
   /** What stands above the field. */
@@ -60,11 +63,13 @@ interface MatchListProps {
   matches: Match[];
   list: RefObject<HTMLUListElement | null>;
   enabled: boolean;
+  /** Picking does nothing for now; what has the focus keeps it. */
+  held: boolean;
   onPick: (match: Match) => void;
 }
 
 /** What the text can mean, each by its title: pressing one is the yes to it. */
-function MatchList({ matches, list, enabled, onPick }: MatchListProps) {
+function MatchList({ matches, list, enabled, held, onPick }: MatchListProps) {
   const extras = tellApart(matches.map(({ shortId, title, node }) => ({ body: `${shortId ?? ''} ${title}`, id: node })));
   return (
     <ul ref={list} className="pane-list" aria-label="Matches">
@@ -75,6 +80,7 @@ function MatchList({ matches, list, enabled, onPick }: MatchListProps) {
             className="pane-link-open"
             aria-label={extras[at] === '' ? undefined : `${match.title}${extras[at]!}`}
             disabled={!enabled}
+            aria-disabled={held || undefined}
             // The Enter that brought the focus here, still held down, is not the yes to it.
             onKeyDown={(event) => event.repeat && event.key === 'Enter' && event.preventDefault()}
             onClick={() => onPick(match)}
@@ -113,9 +119,10 @@ function useToFirstMatch(form: RefObject<HTMLFormElement | null>, matches: Match
 /** The form's state and its one write. */
 function useTarget(props: TargetFormProps) {
   const { task, kind } = props;
+  const held = props.reading?.changed === true;
   const { can, paused } = useWrites();
   const enabled = can(props.method);
-  const [text, setText] = usePaneText(task, kind, props.about);
+  const [text, setText] = usePaneText(task, kind, props.about, props.reading?.rev);
   const { busy, error, run } = useWrite(task.id, kind);
   const matches = useMatches(task, kind, props.links === true);
   const field = useFieldFocus(props.autoFocus);
@@ -124,7 +131,7 @@ function useTarget(props: TargetFormProps) {
   const exact = matches?.exact === true ? matches.shown[0] : undefined;
 
   async function send(to: Match): Promise<void> {
-    if (!enabled) return;
+    if (!enabled || held) return;
     // Sent, the match that was pressed goes with the text; refused, the field is where another is named.
     const sent = await run(async () => {
       await props.send(to);
@@ -137,11 +144,11 @@ function useTarget(props: TargetFormProps) {
     setText(value);
   };
   const submit = () => (exact === undefined ? go() : void send(exact));
-  return { enabled, placeholder: enabled ? props.placeholder : paused, text, type, busy, error, matches, exact, field, form, list, send, submit };
+  return { enabled, held, placeholder: enabled ? props.placeholder : paused, text, type, busy, error, matches, exact, field, form, list, send, submit };
 }
 
 export function TargetForm(props: TargetFormProps) {
-  const { enabled, placeholder, text, type, busy, error, matches, exact, field, form, list, send, submit } = useTarget(props);
+  const { enabled, held, placeholder, text, type, busy, error, matches, exact, field, form, list, send, submit } = useTarget(props);
   return (
     <form
       ref={form}
@@ -163,19 +170,19 @@ export function TargetForm(props: TargetFormProps) {
         onChange={type}
         onSend={submit}
       >
-        {exact !== undefined && (
+        {exact !== undefined && !held && (
           <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined}>
             {props.verb}
           </Button>
         )}
       </PaneInput>
-      <FieldNotice error={error} />
+      <FieldNotice field={field} error={error} reading={props.reading} />
       <NotTaken method={props.method} />
       {matches !== null && matches.shown.length > 0 && (
-        <MatchList matches={matches.shown} list={list} enabled={enabled} onPick={(match) => void send(match)} />
+        <MatchList matches={matches.shown} list={list} enabled={enabled} held={held} onPick={(match) => void send(match)} />
       )}
       <p className="pane-hint" role="status">
-        {matches === null ? null : matchesSay(matches, props.links === true, props.doing)}
+        {matches === null || held ? null : matchesSay(matches, props.links === true, props.doing)}
       </p>
     </form>
   );
