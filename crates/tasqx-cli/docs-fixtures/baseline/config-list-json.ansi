@@ -97,6 +97,14 @@
       "value": "pending"
     },
     {
+      "default": "24h",
+      "home": "config.toml",
+      "key": "tasks.stalled_after",
+      "source": "default",
+      "summary": "How long an active task may go without a note, a check, an edit or any other progress before `list`, `next` and the dashboard point it out; 0 or off never does.",
+      "value": "24h"
+    },
+    {
       "default": "both",
       "home": "config.toml",
       "key": "detail.time_format",
