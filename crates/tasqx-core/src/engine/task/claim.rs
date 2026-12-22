@@ -65,7 +65,7 @@ impl Engine {
             if clock != holder {
                 return Err(ApiError::conflict(format!(
                     "#{} is running on {clock}'s clock; it is that session's work, so it \
-                     cannot be claimed by {holder} (D236)",
+                     cannot be claimed by {holder}",
                     task.short_id
                 )));
             }

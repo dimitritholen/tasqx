@@ -16,7 +16,7 @@ pub(super) fn refs_root(p: &Value) -> Result<Option<Option<crate::memory_doc::Re
     if !dir.is_absolute() {
         return Err(ApiError::bad_request(
             "`workdir` must be an absolute path: the caller's own checkout, never one this \
-             process resolves (D235)",
+             process resolves",
         ));
     }
     Ok(Some(crate::memory_doc::RefRoot::at(dir)))

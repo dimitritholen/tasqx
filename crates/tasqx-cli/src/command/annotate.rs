@@ -18,8 +18,7 @@ pub(crate) struct Annotate {
     #[arg(long, value_name = "ANNOTATION")]
     pub(crate) edit: Option<String>,
     /// Move this annotation to the task named by `--to` instead of adding
-    /// one; its id, text and timestamp are kept (maps to annotation.move,
-    /// D211).
+    /// one; its id, text and timestamp are kept (maps to annotation.move).
     #[arg(
         long = "move",
         value_name = "ANNOTATION",
@@ -38,7 +37,7 @@ pub(crate) struct Annotate {
 /// Permanently scrub one annotation's text by id (maps to
 /// annotation.remove).
 ///
-/// A hard delete (D113): the body is overwritten in the store, not merely
+/// A hard delete: the body is overwritten in the store, not merely
 /// hidden, so a secret pasted into a note is actually gone. `tasqx undo`
 /// does not cover this — there is nothing left to restore.
 #[derive(Args)]

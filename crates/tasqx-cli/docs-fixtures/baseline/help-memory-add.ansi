@@ -12,7 +12,7 @@ Options:
       --project <PROJECT>  Optional project scope. Omitted, the doc stays global
       --theme <THEME>      Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
       --socket <SOCKET>    Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
-      --standing           Mark the doc standing: a ruling meant for every session of its scope, kept until cleared and sent to MCP clients at session start (D156, D157)
+      --standing           Mark the doc standing: a ruling meant for every session of its scope, kept until cleared and sent to MCP clients at session start
       --no-daemon          Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
   -h, --help               Print help
   -V, --version            Print version

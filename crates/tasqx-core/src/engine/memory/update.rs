@@ -186,7 +186,7 @@ pub(super) fn with_standing_title_warning(out: &mut Value, title: &str) {
     if title.len() > STANDING_TITLE_MAX {
         out["warnings"] = json!([format!(
             "standing title is {} bytes, over the {STANDING_TITLE_MAX}-byte limit: a session whose \
-             handshake overflows sees only titles, so shorten it to carry the rule on its own (D249)",
+             handshake overflows sees only titles, so shorten it to carry the rule on its own",
             title.len()
         )]);
     }

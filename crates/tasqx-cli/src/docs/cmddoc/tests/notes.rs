@@ -78,14 +78,14 @@ fn the_dashboard_note_counts_the_panel_names_d80_retired() {
         .expect("dashboard is documented")
         .notes
         .iter()
-        .find(|n| n.contains("D80 retired"))
+        .find(|n| n.contains("panel names of an older screen"))
         .expect("the dashboard page says which panel names D80 retired");
 
     let word = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
     ][retired.len()];
     assert!(
-        note.contains(&format!("The {word} panel names D80 retired")),
+        note.contains(&format!("The {word} panel names of an older screen")),
         "the note miscounts the retired panels — there are {} ({retired:?}):\n{note}",
         retired.len()
     );

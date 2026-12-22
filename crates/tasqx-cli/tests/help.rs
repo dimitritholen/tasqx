@@ -47,7 +47,7 @@ fn socket_and_theme_caveats_are_documented_on_the_verbs_that_refuse_or_ignore_th
         .expect("run --help");
     let h = String::from_utf8_lossy(&out.stdout);
     assert!(
-        h.contains("--socket") && h.contains("D73"),
+        h.contains("so --socket is refused"),
         "mcp serve --help must say --socket is not honoured here: {h}"
     );
     assert!(
@@ -57,7 +57,7 @@ fn socket_and_theme_caveats_are_documented_on_the_verbs_that_refuse_or_ignore_th
 
     let api = help_of("api");
     assert!(
-        api.contains("--socket") && api.contains("D73"),
+        api.contains("--socket is refused here"),
         "api --help must say --socket is not honoured here: {api}"
     );
     assert!(
@@ -67,7 +67,7 @@ fn socket_and_theme_caveats_are_documented_on_the_verbs_that_refuse_or_ignore_th
 
     let chart = help_of("chart");
     assert!(
-        chart.contains("--socket") && chart.contains("D73"),
+        chart.contains("--socket is refused here"),
         "chart --help must say --socket is not honoured here: {chart}"
     );
 }

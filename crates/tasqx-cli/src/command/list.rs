@@ -36,7 +36,7 @@ pub(crate) struct List {
     /// Left unvalidated here on purpose — the engine already refuses an
     /// unknown key naming every valid one (`bad_request`), and repeating
     /// that list in a second parser is exactly the copy this codebase
-    /// keeps paying for (D30).
+    /// keeps paying for.
     #[arg(long, allow_hyphen_values = true, value_delimiter = ',')]
     pub(crate) sort: Vec<String>,
     /// Cap the number of rows returned. Maps to `task.list`'s `limit`.
@@ -54,7 +54,7 @@ pub(crate) struct List {
     #[arg(long, value_delimiter = ',')]
     pub(crate) fields: Vec<String>,
     /// Choose work as this holder: with `@working` (the default), tasks anyone else
-    /// has claimed are left out (D236). Without it the list is a view and shows them.
+    /// has claimed are left out. Without it the list is a view and shows them.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
 }
@@ -118,8 +118,8 @@ pub(crate) struct Next {
     /// With --card: draw the borders with + - | instead of box-drawing characters.
     #[arg(long, requires = "card")]
     pub(crate) ascii: bool,
-    /// Choose as this holder: a task anyone else has claimed is never picked
-    /// (D236). Default `user`, the shell.
+    /// Choose as this holder: a task anyone else has claimed is never picked.
+    /// Default `user`, the shell.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
 }
@@ -143,7 +143,7 @@ pub(crate) struct Next {
 /// answers idempotently.
 ///
 /// It needs a real terminal on BOTH stdin and stdout, so it refuses in a
-/// pipe rather than writing escape codes into it (exit 2, D26).
+/// pipe rather than writing escape codes into it (exit 2).
 #[derive(Args)]
 #[command(alias = "p", alias = "fzf", after_help = crate::docs::cmddoc::after_help("pick"))]
 pub(crate) struct Pick {
@@ -163,7 +163,7 @@ pub(crate) struct Pick {
     #[arg(add = crate::complete::candidates::filter_words())]
     pub(crate) filter: Vec<String>,
     /// Choose as this holder: a task anyone else has claimed is not offered,
-    /// and `s` starts as this holder (D236). Default `user`, the shell.
+    /// and `s` starts as this holder. Default `user`, the shell.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
 }

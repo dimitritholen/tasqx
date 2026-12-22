@@ -167,14 +167,14 @@ pub(crate) fn open_backend(
                     "$TASQX_SOCK"
                 };
                 let serves = daemon_store.as_deref().map_or(
-                    "a store it cannot name (it predates D74)".to_string(),
+                    "a store it cannot name (it is an older tasqx)".to_string(),
                     |s| s.to_string(),
                 );
                 return Err(ApiError::bad_request(format!(
                     "$TASQX_DB names {db}, but the daemon at {target} ({named}) serves {serves}; \
                      refusing to guess which store you meant. Unset $TASQX_DB to use the \
                      daemon's store, or pass --no-daemon (or drop {named}) to use {db} \
-                     in-process (DESIGN.md D204)"
+                     in-process"
                 )));
             }
             let _ = BYPASSED.set(Bypassed {
@@ -382,7 +382,7 @@ pub(crate) fn store_location(
     if let Some(socket) = remote_socket {
         let owns = match daemon_store {
             Some(store) => format!("the daemon owns the store: {store}"),
-            None => "the daemon owns the store; it predates D74 and cannot name it".to_string(),
+            None => "the daemon owns the store; an older tasqx, it cannot name it".to_string(),
         };
         let (routing, why) = if tasqx_db_set {
             ("daemon_same_store", "$TASQX_DB names this same store.")
@@ -483,7 +483,7 @@ pub(crate) fn ambient_socket_note(
         .unwrap_or_default();
     Some(format!(
         "tasqx: note: $TASQX_SOCK names a daemon at {socket}, but `{verb}` opens an \
-         in-process store and never routes through it (DESIGN.md D73); $TASQX_DB is not \
+         in-process store and never routes through it; $TASQX_DB is not \
          set, so it just opened {local_store}{owns}. Set $TASQX_DB to work on the daemon's \
          own store, or address the daemon directly."
     ))

@@ -44,7 +44,7 @@ pub(crate) enum ConfigAction {
         /// Setting key, e.g. `theme.name`.
         key: String,
     },
-    /// Print one setting's description, units and default (#236.2).
+    /// Print one setting's description, units and default.
     ///
     /// `config get`'s stdout is deliberately the bare value alone — scripts
     /// run `$(tasqx config get daemon.idle_timeout)` — so the units a value

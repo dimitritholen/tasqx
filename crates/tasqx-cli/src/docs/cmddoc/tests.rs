@@ -3,6 +3,7 @@
 use super::*;
 
 mod clap_surface;
+mod help_refs;
 mod notes;
 
 #[test]

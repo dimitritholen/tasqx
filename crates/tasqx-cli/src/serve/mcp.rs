@@ -16,7 +16,7 @@ use super::mcp_stdio::{mcp_stdio_loop, MCP_MAX_LINE_BYTES};
 /// divergent-store note above had nothing to add: the variable is ignored, and
 /// why. One line, on stderr — stdout is the JSON-RPC channel.
 const MCP_SOCK_IGNORED: &str = "tasqx mcp: note: $TASQX_SOCK is ignored; mcp serve works on the \
-     store in-process and does not route through a daemon (DESIGN.md D73, D208)";
+     store in-process and does not route through a daemon";
 
 /// The `tasqx mcp` subcommand family (DESIGN.md §7, D7). `instructions`
 /// returns through `mcp_instructions` instead, so it keeps the standard

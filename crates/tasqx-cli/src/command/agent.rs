@@ -7,7 +7,7 @@ use clap::Args;
 /// task.brief, task.claim, task.start, then task.stop and task.release).
 ///
 /// tasqx runs the official binary on PATH as a child on this terminal and
-/// waits for it (D245). Before it starts, the task is claimed and its timer
+/// waits for it. Before it starts, the task is claimed and its timer
 /// started; the agent gets the task's brief, its acceptance checks and the
 /// project's standing rulings as start context, and TASQX_WORK_TASK,
 /// TASQX_WORK_SESSION and TASQX_WORK_CONTEXT in its environment, with
@@ -37,7 +37,7 @@ pub(crate) struct Work {
 /// The hook command `tasqx work` registers with the agent (no API call).
 ///
 /// The agent runs it on its session events with the event's JSON on
-/// stdin (D248, D256). It acts only inside the `tasqx work` session it was
+/// stdin. It acts only inside the `tasqx work` session it was
 /// registered for, named by TASQX_WORK_TASK and TASQX_WORK_SESSION (for
 /// codex, TASQX_WORK_SESSIONS), and never breaks the agent: anything it
 /// cannot do is a line on stderr, and it exits 0. You do not run it

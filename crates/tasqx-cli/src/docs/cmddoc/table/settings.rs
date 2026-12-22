@@ -21,11 +21,11 @@ pub(super) const SETTINGS: &[CmdDoc] = &[
         ],
         notes: &[
             "`describe` prints a setting's meaning, unit and default — for `daemon.idle_timeout` the number `get`/`list` show is minutes, and the unit is otherwise only visible in the daemon's own startup banner.",
-            "`store` answers which store you are actually writing to, and why: through a daemon (whose store `$TASQX_DB`, when set, names too), in-process, or in-process because `$TASQX_DB` names a different store than the daemon on the default socket serves (D204).",
-            "`list` shows both homes. Most settings live in `config.toml`; `default_project` lives in the store and is set with `tasqx use` (D21).",
-            "Resolution order is `--flag`, then `$TASQX_*`, then `config.toml`, then the built-in default (D9). The SOURCE column names the layer that won.",
+            "`store` answers which store you are actually writing to, and why: through a daemon (whose store `$TASQX_DB`, when set, names too), in-process, or in-process because `$TASQX_DB` names a different store than the daemon on the default socket serves.",
+            "`list` shows both homes. Most settings live in `config.toml`; `default_project` lives in the store and is set with `tasqx use`.",
+            "Resolution order is `--flag`, then `$TASQX_*`, then `config.toml`, then the built-in default. The SOURCE column names the layer that won.",
             "`edit` opens an interactive screen: up/down to move, enter to toggle a switch or open a theme picker, esc to leave. Moving through the theme list repaints the screen in that theme before anything is written.",
-            "`edit` needs a real terminal. Piped or redirected it refuses and exits 2 rather than writing escape codes into your pipe — scripts should use `set`/`unset` (D26).",
+            "`edit` needs a real terminal. Piped or redirected it refuses and exits 2 rather than writing escape codes into your pipe — scripts should use `set`/`unset`.",
             "`tokens.enabled` allows the daemon to attribute AI token usage from local tool transcripts; `otlp.enabled` (+ `otlp.port`) runs a local OTLP/HTTP receiver instead — see `tasqx manual reports` and `tasqx manual daemon`. Both require a running daemon; self-reported counts (`token.add`) work with both off.",
         ],
         see_also: &["use", "theme", "manual"],
@@ -41,13 +41,13 @@ pub(super) const SETTINGS: &[CmdDoc] = &[
         // use is a command line (#647) — and a seventh suffix makes the
         // slash-joined token unbreakable past a 40-column manual page.
         method: "memory.search + get/add/remove/list/update + memory.import + memory.refresh",
-        summary: "Store and search knowledge: docs, patterns, and your task annotations (D41).",
+        summary: "Store and search knowledge: docs, patterns, and your task annotations.",
         usage: "tasqx memory <add <title> <body> [--source s] [--project p] [--standing]|search <words…> [--limit n] [--scope s] [--mode m] [--min-similarity n] [--source-prefix p] [--raw]|list [--limit n] [--offset n] [--project p] [--standing] [--include-unscoped] [--unscoped-only]|show <id>|update <id> [--title t] [--body b] [--source s] [--project p|--no-project] [--standing true|false] [--expected-rev n]|rm <id>|import <path> [--project p]|import --refresh|verify [<id>] [--project p]>",
         examples: &[
             ex("tasqx memory add \"Deploy runbook\" \"deploys go through the blue-green pipeline\""),
             ex("tasqx memory search blue-green"),
             ex_norun(
-                "tasqx memory search D41 --mode lexical",
+                "tasqx memory search Q3 --mode lexical",
                 "exact words only; an id with no word of three letters is always matched this way",
             ),
             ex_norun(
@@ -61,7 +61,7 @@ pub(super) const SETTINGS: &[CmdDoc] = &[
             ),
             ex_norun(
                 "tasqx memory import docs/adr --project ledger",
-                "scopes every doc in the batch; a re-import naming a different project moves it (#657)",
+                "scopes every doc in the batch; a re-import naming a different project moves it",
             ),
             ex_norun(
                 "tasqx memory import --refresh",
@@ -69,7 +69,7 @@ pub(super) const SETTINGS: &[CmdDoc] = &[
             ),
             ex_norun(
                 "tasqx memory verify",
-                "flags docs citing files or functions gone from this checkout (D235)",
+                "flags docs citing files or functions gone from this checkout",
             ),
             ex_norun(
                 "tasqx memory update 019f8422-7b3e-7c41-a2d9-6f1b0e5c8a12 --body \"corrected text\"",
@@ -82,15 +82,15 @@ pub(super) const SETTINGS: &[CmdDoc] = &[
         ],
         notes: &[
             "A hit is two lines: the title, where it came from and the handle that opens it, then the words that matched — or, for a hit found by meaning alone, `≈` and its similarity before its closest passage. The handle is a doc's id, which `tasqx memory show <id>` reads, or `annotation on #N`, which `tasqx show N` opens — `memory show` refuses an annotation's id and names the task instead (exit 4).",
-            "Search covers your imported docs AND task annotations, by meaning and by words (D196): an embedding model built into the binary finds a note that says the same thing in other words, and full-text search (bm25, with stemming: \"reviewing\" matches \"review\") finds the words themselves. --mode lexical is words only, --mode semantic meaning only; --min-similarity (0 to 1, default 0.30) is how close a match by meaning must be. Plain words are matched as phrases (hyphens and dots are safe); pass --raw for FTS5 operator syntax, which is words only. --source-prefix keeps only docs whose source starts with it, literally (D240). The response's total/has_more say what --limit left out.",
+            "Search covers your imported docs AND task annotations, by meaning and by words: an embedding model built into the binary finds a note that says the same thing in other words, and full-text search (bm25, with stemming: \"reviewing\" matches \"review\") finds the words themselves. --mode lexical is words only, --mode semantic meaning only; --min-similarity (0 to 1, default 0.30) is how close a match by meaning must be. Plain words are matched as phrases (hyphens and dots are safe); pass --raw for FTS5 operator syntax, which is words only. --source-prefix keeps only docs whose source starts with it, literally. The response's total/has_more say what --limit left out.",
             "list browses every doc without a query — the enumeration search can't do without one — newest-modified first, paged the same way as `tasqx list`.",
             "update replaces title/body/source/project in place, guarded by the same optimistic-concurrency rev `tasqx modify` uses. rm is permanent; update is the correction path that keeps the id and doesn't pollute search with a stale duplicate.",
             "Import is one transaction: a bad file imports nothing, and re-importing a directory replaces docs from the same source instead of duplicating them. --project scopes the whole batch; omitted, an existing doc keeps whatever scope it already had (like --standing), a new one stays global, and naming a different project on a re-import moves the doc's scope there.",
-            "`import --refresh` takes no path: it re-reads every doc that recorded an origin file (D180) whose file has changed since, keeping each doc's id, scope and standing flag and bumping its rev; a file that only got a newer timestamp counts as unchanged, because the bytes are compared. A doc whose file can no longer be read is named and kept, never deleted — the file may be on another machine or an unmounted volume — and the command still exits 0.",
-            "A file's stored source is the git toplevel's directory name followed by its path inside that repo (clouter/README.md; a worktree uses its main checkout's name), or, outside a git work tree, the current directory's name followed by the path under it — so docs/, ./docs/ and its absolute path are one document per file from any starting directory, and on any machine whose checkout has the same directory name (independent clones under one name share keys and conflict; differently named checkouts get distinct keys), and two repos' README.md are two documents (D179, D203); an older spelling already in memory is named in a note rather than removed.",
-            "Every doc a re-import replaced is named under the summary line, with the title it had. A doc whose recorded file still exists and is not the file being imported — two clones under one directory name — is not replaced: the whole import is refused with conflict (exit 5) naming it (D203).",
+            "`import --refresh` takes no path: it re-reads every doc that recorded an origin file whose file has changed since, keeping each doc's id, scope and standing flag and bumping its rev; a file that only got a newer timestamp counts as unchanged, because the bytes are compared. A doc whose file can no longer be read is named and kept, never deleted — the file may be on another machine or an unmounted volume — and the command still exits 0.",
+            "A file's stored source is the git toplevel's directory name followed by its path inside that repo (clouter/README.md; a worktree uses its main checkout's name), or, outside a git work tree, the current directory's name followed by the path under it — so docs/, ./docs/ and its absolute path are one document per file from any starting directory, and on any machine whose checkout has the same directory name (independent clones under one name share keys and conflict; differently named checkouts get distinct keys), and two repos' README.md are two documents; an older spelling already in memory is named in a note rather than removed.",
+            "Every doc a re-import replaced is named under the summary line, with the title it had. A doc whose recorded file still exists and is not the file being imported — two clones under one directory name — is not replaced: the whole import is refused with conflict (exit 5) naming it.",
             "An MCP agent reaches the same store: tasqx_search_memory works even read-only, so agents can consult knowledge while executing tasks.",
-            "A standing doc (`--standing`) is a ruling meant for every session of its scope — a correction given once, sent to MCP clients at session start — and `list --standing` shows them; more than 15 in one scope earns a hint to merge or retract (D156).",
+            "A standing doc (`--standing`) is a ruling meant for every session of its scope — a correction given once, sent to MCP clients at session start — and `list --standing` shows them; more than 15 in one scope earns a hint to merge or retract.",
         ],
         see_also: &["annotate", "mcp", "api"],
         topic: Topic::Automation,

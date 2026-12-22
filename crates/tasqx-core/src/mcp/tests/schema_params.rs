@@ -371,3 +371,16 @@ fn every_transport_only_argument_is_real_and_argued_for() {
         );
     }
 }
+
+/// A pinned argument's reason is printed in the refusal, so it carries no
+/// decision number (task #221).
+#[test]
+fn a_pinned_arguments_reason_names_no_decision() {
+    for (tool, arg, why) in PINNED_ARGS {
+        let numbered = why
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter_map(|word| word.strip_prefix('D'))
+            .any(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        assert!(!numbered && !why.contains("DESIGN"), "{tool} {arg}: {why}");
+    }
+}

@@ -89,7 +89,7 @@ pub(crate) struct SelfReportArgs {
     pub(crate) cache_creation_tokens: Option<i64>,
 
     /// One unsplit token count, for a harness that reports only a total —
-    /// instead of the four counts above, never beside them (D167).
+    /// instead of the four counts above, never beside them.
     #[arg(long, value_name = "N")]
     pub(crate) total_tokens: Option<i64>,
 }

@@ -92,7 +92,7 @@ pub(crate) struct Tokens {
 pub(crate) enum TokensAction {
     /// Record token spend on a task after the fact (maps to token.add), e.g. a
     /// count that arrived after the task was completed. Stored as a
-    /// self-report at medium confidence (D50, D167). Give --total alone when
+    /// self-report at medium confidence. Give --total alone when
     /// only one number is known, or the split counts — never both.
     #[command(group(
         clap::ArgGroup::new("count")
@@ -104,7 +104,7 @@ pub(crate) enum TokensAction {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
         r#ref: String,
-        /// One unsplit count, kept apart from the four buckets (D167).
+        /// One unsplit count, kept apart from the four buckets.
         #[arg(long, value_name = "N", conflicts_with_all = ["input", "output", "cache_read", "cache_creation"])]
         total: Option<i64>,
         /// Input tokens.

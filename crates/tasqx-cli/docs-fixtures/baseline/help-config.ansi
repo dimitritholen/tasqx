@@ -5,7 +5,7 @@ Usage: tasqx config [OPTIONS] <COMMAND>
 Commands:
   list      Show every setting with its value, source and default
   get       Print one setting's resolved value
-  describe  Print one setting's description, units and default (#236.2)
+  describe  Print one setting's description, units and default
   set       Set a setting in `config.toml`
   unset     Remove a setting so it falls back to its default
   path      Print the path of `config.toml` (it may not exist yet)
@@ -30,11 +30,11 @@ EXAMPLES
   tasqx config edit    # full-screen editor; arrow through themes and watch them apply
 
 NOTE  `describe` prints a setting's meaning, unit and default — for `daemon.idle_timeout` the number `get`/`list` show is minutes, and the unit is otherwise only visible in the daemon's own startup banner.
-      `store` answers which store you are actually writing to, and why: through a daemon (whose store `$TASQX_DB`, when set, names too), in-process, or in-process because `$TASQX_DB` names a different store than the daemon on the default socket serves (D204).
-      `list` shows both homes. Most settings live in `config.toml`; `default_project` lives in the store and is set with `tasqx use` (D21).
-      Resolution order is `--flag`, then `$TASQX_*`, then `config.toml`, then the built-in default (D9). The SOURCE column names the layer that won.
+      `store` answers which store you are actually writing to, and why: through a daemon (whose store `$TASQX_DB`, when set, names too), in-process, or in-process because `$TASQX_DB` names a different store than the daemon on the default socket serves.
+      `list` shows both homes. Most settings live in `config.toml`; `default_project` lives in the store and is set with `tasqx use`.
+      Resolution order is `--flag`, then `$TASQX_*`, then `config.toml`, then the built-in default. The SOURCE column names the layer that won.
       `edit` opens an interactive screen: up/down to move, enter to toggle a switch or open a theme picker, esc to leave. Moving through the theme list repaints the screen in that theme before anything is written.
-      `edit` needs a real terminal. Piped or redirected it refuses and exits 2 rather than writing escape codes into your pipe — scripts should use `set`/`unset` (D26).
+      `edit` needs a real terminal. Piped or redirected it refuses and exits 2 rather than writing escape codes into your pipe — scripts should use `set`/`unset`.
       `tokens.enabled` allows the daemon to attribute AI token usage from local tool transcripts; `otlp.enabled` (+ `otlp.port`) runs a local OTLP/HTTP receiver instead — see `tasqx manual reports` and `tasqx manual daemon`. Both require a running daemon; self-reported counts (`token.add`) work with both off.
 
 See also: use · theme · manual        Full manual: tasqx manual

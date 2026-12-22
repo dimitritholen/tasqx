@@ -11,41 +11,41 @@ pub(super) const PINNED_ARGS: &[(&str, &str, &str)] = &[
         "tasqx_brief_task",
         "rulings",
         "this session already received its standing rulings in `initialize`, and a host that \
-         drops them reads them from the `session` prompt (D306); the section on `task.brief` is for a caller that starts an agent, `tasqx work` (D248).",
+         drops them reads them from the `session` prompt; the section on `task.brief` is for a caller that starts an agent, `tasqx work`.",
     ),
     (
         "tasqx_brief_task",
         "workdir",
-        "it only names the project for `rulings`, which this tool does not take (D248).",
+        "it only names the project for `rulings`, which this tool does not take.",
     ),
     (
         "tasqx_search_memory",
         "workdir",
         "`stale_refs` is checked in the session's own checkout, the directory this server \
-         was launched in; a caller-named one would point the check at any tree (D235).",
+         was launched in; a caller-named one would point the check at any tree.",
     ),
     (
         "tasqx_get_memory",
         "workdir",
         "`stale_refs` is checked in the session's own checkout, the directory this server \
-         was launched in; a caller-named one would point the check at any tree (D235).",
+         was launched in; a caller-named one would point the check at any tree.",
     ),
     (
         "tasqx_add_tokens",
         "source",
         "an agent reporting its own spend is a self-report by definition; `otel` and \
-         `log-parse` name tasqx mechanisms the agent is not (D167).",
+         `log-parse` name tasqx mechanisms the agent is not.",
     ),
     (
         "tasqx_add_tokens",
         "confidence",
         "a grade the reporter sets for itself grades nothing: an agent's count is \
-         `medium`, exactly what `tasqx_complete_task` records (D50, D167).",
+         `medium`, exactly what `tasqx_complete_task` records.",
     ),
     (
         "tasqx_start_timer",
         "holder",
-        "over MCP the claim holder and the clock's actor are one value, `actor` (D236); \
+        "over MCP the claim holder and the clock's actor are one value, `actor`; \
          `holder` exists for the CLI, whose `--holder` must leave the clock anonymous.",
     ),
 ];

@@ -45,7 +45,7 @@ impl Engine {
             return Err(ApiError::bad_request(
                 "a self-report cannot claim confidence \"high\" — confidence describes \
                  verifiability, not preference, and an unverified claim is not made more \
-                 checkable by being preferred (D50); send \"medium\" or \"low\""
+                 checkable by being preferred; send \"medium\" or \"low\""
                     .to_string(),
             ));
         }

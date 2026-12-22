@@ -141,7 +141,7 @@ impl Engine {
                         return Err(ApiError::conflict(format!(
                             "#{a_short_id} is active and its clock is held by another session \
                              ({held_by}); stopping it here would leave that session's work \
-                             untracked. Pass keep:true to run both clocks deliberately (D6), or \
+                             untracked. Pass keep:true to run both clocks deliberately, or \
                              wait for it to stop."
                         )));
                     }

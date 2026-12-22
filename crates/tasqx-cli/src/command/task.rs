@@ -41,7 +41,7 @@ pub(crate) struct Add {
     #[arg(long)]
     pub(crate) repeat: Option<String>,
     /// Reminder: a due-anchored offset (-1h, -30m, -2d) or an absolute date
-    /// ("friday 9am"). Without this, the task never notifies (§9).
+    /// ("friday 9am"). Without this, the task never notifies.
     // `allow_hyphen_values` is required, not cosmetic: the common form
     // starts with `-`, and clap would otherwise read `--remind -1h` as an
     // unknown `-1` flag and reject the command.
@@ -70,11 +70,11 @@ pub(crate) struct Add {
     )]
     pub(crate) tags: Vec<String>,
     /// File it in triage: a proposal kept out of `@working` until
-    /// `tasqx accept` (D238).
+    /// `tasqx accept`.
     #[arg(long)]
     pub(crate) triage: bool,
     /// The task this was found while working on; links the two with
-    /// `derived_from` (D238).
+    /// `derived_from`.
     #[arg(long, value_name = "ID", add = crate::complete::candidates::task_ids())]
     pub(crate) discovered_from: Option<String>,
 }
@@ -82,7 +82,7 @@ pub(crate) struct Add {
 /// Change a task (maps to task.modify). Takes the same inline sugar and
 /// natural-language dates as `add`; clear a field with `--clear <field>`.
 ///
-/// Setting and clearing are deliberately different shapes (DESIGN.md §12-D13):
+/// Setting and clearing are deliberately different shapes:
 /// a value is `due:friday` / `--due friday`, and removal is only ever
 /// `--clear due`. There is no magic empty value — `--due ""` is a bad date,
 /// not an erasure, so a shell that expands a variable to nothing can never
@@ -169,10 +169,10 @@ pub(crate) struct Modify {
     /// every successful modify prints the new one.
     #[arg(long, value_name = "REV")]
     pub(crate) expected_rev: Option<i64>,
-    /// Act as this claim holder, for a task claimed with `claim --holder` (D236).
+    /// Act as this claim holder, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Override another holder's live claim; the event records whose (D236).
+    /// Override another holder's live claim; the event records whose.
     #[arg(long)]
     pub(crate) force_claim: bool,
 }

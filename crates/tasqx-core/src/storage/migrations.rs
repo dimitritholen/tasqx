@@ -42,7 +42,7 @@ fn reconcile_task_git_refs(conn: &Connection) -> Result<(), ApiError> {
             "table task_git_refs is missing column(s) {} and holds {rows} row(s): \
              a pre-release build created it in an older shape, and tasqx will not \
              rewrite rows it cannot map. Export what you need, then drop the table \
-             (DROP TABLE task_git_refs) and reopen the store (D242)",
+             (DROP TABLE task_git_refs) and reopen the store",
             missing.join(", ")
         )));
     }

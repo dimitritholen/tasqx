@@ -366,10 +366,6 @@ fn an_explicit_socket_on_a_verb_that_cannot_honour_it_is_refused_not_ignored() {
             stderr.contains("--socket is not honoured here"),
             "{args:?} must name the flag and the refusal: {stderr}"
         );
-        assert!(
-            stderr.contains("D73"),
-            "{args:?} must cite the ruling so the reader can find the why: {stderr}"
-        );
     }
 
     // The control: an ordinary verb still takes the flag — it routes through a

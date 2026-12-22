@@ -27,8 +27,7 @@ pub(crate) enum MemoryAction {
         #[arg(long, add = crate::complete::candidates::projects())]
         project: Option<String>,
         /// Mark the doc standing: a ruling meant for every session of its
-        /// scope, kept until cleared and sent to MCP clients at session start
-        /// (D156, D157).
+        /// scope, kept until cleared and sent to MCP clients at session start.
         #[arg(long)]
         standing: bool,
     },
@@ -51,10 +50,10 @@ pub(crate) enum MemoryAction {
         /// Only standing docs. Like `--limit`, prints the table.
         #[arg(long)]
         standing: bool,
-        /// With --project, also list docs that have no project (D250). Prints the table.
+        /// With --project, also list docs that have no project. Prints the table.
         #[arg(long, requires = "project")]
         include_unscoped: bool,
-        /// Only docs that have no project (D250). Prints the table.
+        /// Only docs that have no project. Prints the table.
         #[arg(long, conflicts_with_all = ["project", "include_unscoped"])]
         unscoped_only: bool,
     },
@@ -74,7 +73,7 @@ pub(crate) enum MemoryAction {
         /// New project scope. Omit to leave it unchanged.
         #[arg(long, add = crate::complete::candidates::projects())]
         project: Option<String>,
-        /// Clear the project scope, making the doc unscoped (D251).
+        /// Clear the project scope, making the doc unscoped.
         #[arg(long, conflicts_with = "project")]
         no_project: bool,
         /// Set or clear the standing flag. Omit to leave it unchanged.
@@ -135,8 +134,8 @@ pub(crate) enum MemoryAction {
         /// The doc UUID, as printed by `memory add` and `memory search`.
         id: String,
     },
-    /// Check the files and symbols docs cite against this git checkout
-    /// (D235): ok, missing_path, missing_symbol or unverifiable per doc.
+    /// Check the files and symbols docs cite against this git checkout: ok,
+    /// missing_path, missing_symbol or unverifiable per doc.
     ///
     /// A doc cites its `source` (a `<repo>/<path>` key) and every backticked
     /// `path`, `path:line` or `path::symbol` in its body. Paths are checked
@@ -175,7 +174,7 @@ pub(crate) enum MemoryAction {
         refresh: bool,
         /// Scope every imported doc to this project. Omitted, they stay
         /// global, same as `memory add` with no `--project`; re-importing the
-        /// same directory with a different one MOVES the scope (#657).
+        /// same directory with a different one MOVES the scope.
         #[arg(long, add = crate::complete::candidates::projects())]
         project: Option<String>,
     },

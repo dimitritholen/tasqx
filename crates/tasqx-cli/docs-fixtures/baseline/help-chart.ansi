@@ -5,7 +5,7 @@ Usage: tasqx chart [OPTIONS] [COMMAND]
 Commands:
   throughput  Tasks added vs done per ISO week (from the events table)
   heatmap     GitHub-style completion density per day (from done events)
-  burndown    Remaining open tasks over the last N days (reconstructed backwards from each task's current status, not read forwards off the events table — D59/D60)
+  burndown    Remaining open tasks over the last N days (reconstructed backwards from each task's current status, not read forwards off the events table)
 
 Options:
       --json             Print the raw JSON API result instead of the human table
@@ -21,8 +21,8 @@ EXAMPLES
   tasqx chart burndown --days 30
   tasqx chart burndown project:work
 
-NOTE  --socket is refused here rather than honoured (DESIGN.md D73): charts render from a direct local read of the store, never through a daemon.
-      Each subcommand takes the same filter DSL `list`/`report`/`agenda` do (DESIGN.md D173), e.g. `tasqx chart burndown project:work` — only that project's tasks and events count. Omit it for the whole store, the same default as before.
+NOTE  --socket is refused here rather than honoured: charts render from a direct local read of the store, never through a daemon.
+      Each subcommand takes the same filter DSL `list`/`report`/`agenda` do, e.g. `tasqx chart burndown project:work` — only that project's tasks and events count. Omit it for the whole store, the same default as before.
       `--project work` is shorthand for the `project:work` filter term above, kept for scripts already spelling it that way. The filter term is the more general form — it composes with a second predicate, which `--project` alone cannot.
 
 See also: report        Full manual: tasqx manual

@@ -3,7 +3,7 @@ Tasks added vs done per ISO week (from the events table)
 Usage: tasqx chart throughput [OPTIONS] [FILTER]...
 
 Arguments:
-  [FILTER]...  Filter DSL, e.g. "project:work" (default: the whole store). Same grammar `list`/`report`/`agenda` take (#663/D173): only the scoped tasks' events move a bar
+  [FILTER]...  Filter DSL, e.g. "project:work" (default: the whole store). Same grammar `list`/`report`/`agenda` take: only the scoped tasks' events move a bar
 
 Options:
       --json             Print the raw JSON API result instead of the human table

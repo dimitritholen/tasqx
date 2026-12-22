@@ -16,6 +16,6 @@ Options:
 EXAMPLES
   tasqx accept 12
 
-NOTE  A future `wait` or `scheduled` still holds it in backlog. `tasqx undo` puts it back in triage. A task not in triage exits 5 (D238).
+NOTE  A future `wait` or `scheduled` still holds it in backlog. `tasqx undo` puts it back in triage. A task not in triage exits 5.
 
 See also: triage · decline · duplicate        Full manual: tasqx manual

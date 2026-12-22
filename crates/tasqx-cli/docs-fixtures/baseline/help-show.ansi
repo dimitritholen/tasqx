@@ -20,6 +20,6 @@ EXAMPLES
   tasqx show 1 --card
 
 NOTE  Full detail: tags, annotations, dependencies, blocked state, `_rev`.
-      `--card` prints a fixed 72-column box-drawn card meant to be pasted into a document (a chat, a PR); `--ascii` draws its borders with `+ - |`. The default screen is unchanged (D146).
+      `--card` prints a fixed 72-column box-drawn card meant to be pasted into a document (a chat, a PR); `--ascii` draws its borders with `+ - |`. The default screen is unchanged.
 
 See also: modify · why · annotate        Full manual: tasqx manual

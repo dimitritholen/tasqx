@@ -113,6 +113,13 @@ fn done(what: &str, out: Output) -> String {
     stdout
 }
 
+/// Whether a word of `text` is a decision number such as `D236` (task #221).
+fn names_a_decision(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter_map(|word| word.strip_prefix('D'))
+        .any(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The commands a refusal puts in backticks.
 fn commands(refusal: &str) -> Vec<String> {
     refusal
@@ -166,6 +173,7 @@ fn refusal_holds(store: &Store, op: &str) -> usize {
     let refusal = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(5), "{op}: {refusal}");
     assert!(!refusal.contains("tasqx api "), "{op}: {refusal}");
+    assert!(!names_a_decision(&refusal), "{op}: {refusal}");
     let lines: Vec<String> = commands(&refusal)
         .iter()
         .filter_map(|c| chosen(c))

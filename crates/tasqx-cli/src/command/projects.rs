@@ -41,7 +41,7 @@ pub(crate) struct Use {
 /// Retire a project — out of rotation, tasks untouched (maps to
 /// project.archive).
 ///
-/// D22: an archived project drops out of `tasqx projects` (`--all` still
+/// An archived project drops out of `tasqx projects` (`--all` still
 /// shows it) and no verb may name it — including this one, so archiving a
 /// project that is already archived is a `conflict` (exit 5) rather than a
 /// second success that changed nothing. (`store.import` restores the flag
@@ -68,7 +68,7 @@ pub(crate) struct Archive {
 
 /// Put an archived project back into rotation (maps to project.unarchive).
 ///
-/// D215: the mirror of `archive`. The project's tasks never left; this puts
+/// The mirror of `archive`. The project's tasks never left; this puts
 /// the project back among the ones `use`, `add` and `next` take. A project
 /// that is not archived is a `conflict` (exit 5). It does not re-point the
 /// default project an archive may have cleared; `tasqx use` does.

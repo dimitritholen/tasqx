@@ -19,7 +19,7 @@ EXAMPLES
   tasqx why 1
   tasqx why 1 --card
 
-NOTE  Explains the urgency score component by component (DESIGN D1).
-      `--card` prints the fixed 72-column box-drawn card (D146) first, with the arithmetic underneath instead of the plain text header; `--ascii` draws the card's borders with `+ - |`.
+NOTE  Explains the urgency score component by component.
+      `--card` prints the fixed 72-column box-drawn card first, with the arithmetic underneath instead of the plain text header; `--ascii` draws the card's borders with `+ - |`.
 
 See also: next · show · list        Full manual: tasqx manual

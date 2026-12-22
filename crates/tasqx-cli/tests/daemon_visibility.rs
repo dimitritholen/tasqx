@@ -744,7 +744,7 @@ fn mcp_serve_says_an_ambient_socket_is_ignored() {
         .collect();
     assert_eq!(notes.len(), 1, "exactly one note, got: {stderr}");
     assert!(
-        notes[0].contains("ignored") && notes[0].contains("D73") && notes[0].contains("D208"),
+        notes[0].contains("ignored") && notes[0].contains("does not route through a daemon"),
         "{}",
         notes[0]
     );

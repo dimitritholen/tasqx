@@ -80,7 +80,7 @@ impl Engine {
         if raw && mode != SearchMode::Lexical {
             return Err(ApiError::bad_request(format!(
                 "`raw` is an FTS5 expression, which only the words side runs: it takes \
-                 `mode: lexical` (or no `mode`), not `mode: {}` (D196)",
+                 `mode: lexical` (or no `mode`), not `mode: {}`",
                 mode.as_str()
             )));
         }

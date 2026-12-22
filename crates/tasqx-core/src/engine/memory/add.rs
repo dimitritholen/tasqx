@@ -92,7 +92,7 @@ impl Engine {
                 out["hint"] = json!(format!(
                     "{count} standing docs for this scope, over the soft cap of \
                      {STANDING_SOFT_CAP}: merge or retract with tasqx_memory update \
-                     standing:false (D156)"
+                     standing:false"
                 ));
             }
         }

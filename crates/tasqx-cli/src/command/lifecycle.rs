@@ -15,7 +15,7 @@ pub(crate) struct Start {
     #[arg(long)]
     pub(crate) keep: bool,
     /// Start as this claim holder, to start a task claimed with `claim --holder`.
-    /// The clock itself stays anonymous, as a shell's always was (D236).
+    /// The clock itself stays anonymous, as a shell's always was.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
     #[command(flatten)]
@@ -29,17 +29,17 @@ pub(crate) struct Stop {
     /// short_id or UUID.
     #[arg(add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: String,
-    /// Act as this claim holder, for a task claimed with `claim --holder` (D236).
+    /// Act as this claim holder, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Override another holder's live claim; the event records whose (D236).
+    /// Override another holder's live claim; the event records whose.
     #[arg(long)]
     pub(crate) force_claim: bool,
 }
 
 /// Claim a task so other agents skip it (maps to task.claim).
 ///
-/// D236: a lease, default 30m and at most 24h. Claiming again renews it;
+/// A claim is a lease, default 30m and at most 24h. Claiming again renews it;
 /// an expired lease is anyone's. While it is live, another holder's
 /// `start` is refused and the task leaves their `next` and `@working`.
 #[derive(Args)]
@@ -58,7 +58,7 @@ pub(crate) struct Claim {
 
 /// Give a claim up (maps to task.release).
 ///
-/// D236: only the holder releases. `done` and `cancel` release it too.
+/// Only the holder releases. `done` and `cancel` release it too.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("release"))]
 pub(crate) struct Release {
@@ -99,10 +99,10 @@ pub(crate) struct Done {
     /// open (recorded; `report --outcomes` counts it under FORCED).
     #[arg(long)]
     pub(crate) force: bool,
-    /// The claim holder completing it, for a task claimed with `claim --holder` (D236).
+    /// The claim holder completing it, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Override another holder's live claim; the event records whose (D236).
+    /// Override another holder's live claim; the event records whose.
     #[arg(long)]
     pub(crate) force_claim: bool,
     #[command(flatten)]
@@ -123,10 +123,10 @@ pub(crate) struct Cancel {
     /// short_id or UUID.
     #[arg(add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: String,
-    /// The claim holder cancelling it, for a task claimed with `claim --holder` (D236).
+    /// The claim holder cancelling it, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Cancel it although another holder has a live claim on it (D236).
+    /// Cancel it although another holder has a live claim on it.
     #[arg(long)]
     pub(crate) force_claim: bool,
 }

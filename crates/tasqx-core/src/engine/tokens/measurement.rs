@@ -130,7 +130,7 @@ pub(in crate::engine) fn refuse_total_beside_split(
         return Err(ApiError::bad_request(
             "`total_tokens` is the unsplit count for a reporter that cannot split it — send \
              either `total_tokens` alone or the split counts (`input_tokens`, `output_tokens`, \
-             `cache_read_tokens`, `cache_creation_tokens`), not both (D167)",
+             `cache_read_tokens`, `cache_creation_tokens`), not both",
         ));
     }
     Ok(())
