@@ -23,8 +23,8 @@ impl Engine {
             _ => Value::Null,
         };
         // D336: which store this is, also where it has no path or shares one
-        // with a store it was imported from. Null only on a read-only open of
-        // a store no writer has opened since it was introduced.
+        // with a store it was imported from. Null while no open since it was
+        // introduced could write: the file was read-only or a writer held it.
         v["store_id"] =
             get_config(&self.conn, storage::STORE_ID_KEY)?.map_or(Value::Null, Value::String);
         Ok(v)
