@@ -18,7 +18,7 @@ where the binaries, checksums and installers are.
   to an active task for 24 hours, `list` and the dashboard mark it with `▷` and
   `stalled 3d`, and `list`, `next` and `tasqx_next` name it and say how to finish
   it, stop it or go on. `tasqx list @stalled` shows them all. If another agent
-  has claimed the task, the line says who. tasqx never stops or closes a task by
+  has claimed the task or started its clock, the line says who. tasqx never stops or closes a task by
   itself, and leaves its time alone. `tasks.stalled_after` sets another time, or
   `off`.
 - **The desktop app manages projects** (#106): add one, set the default, archive

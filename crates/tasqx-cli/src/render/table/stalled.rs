@@ -2,18 +2,28 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
-use tasqx_core::engine::task::stalled_of;
+use tasqx_core::engine::task::{stalled_of, SHELL_HOLDER};
 use tasqx_core::markdown::{stalled_line, StalledWords};
 
 use crate::render::{prose, san};
 use crate::theme::Ctx;
 
-/// The commands, for a person at a terminal.
-const COMMANDS: StalledWords = StalledWords {
-    all: "`tasqx list @stalled`",
-    act: "Finish with `tasqx done <ref>`, stop with `tasqx stop <ref>`, \
-          or go on and say so with `tasqx annotate <ref> <text>`.",
-};
+/// The commands, for `caller` at a terminal: a named one passes its name on.
+fn commands(caller: &str) -> StalledWords {
+    let holder = match caller {
+        SHELL_HOLDER => String::new(),
+        named if named.contains(char::is_whitespace) => format!(" --holder \"{named}\""),
+        named => format!(" --holder {named}"),
+    };
+    StalledWords {
+        all: "`tasqx list @stalled`",
+        own: format!(
+            "Finish with `tasqx done <ref>{holder}`, stop with `tasqx stop <ref>{holder}`, \
+             or go on and say so with `tasqx annotate <ref> <text>`."
+        ),
+        loose: "Ask whoever started it whether the work has stopped before you finish or stop it.",
+    }
+}
 
 /// The rail glyph of a task without progress: the running mark, hollow.
 pub(crate) fn stalled_glyph(unicode: bool) -> &'static str {
@@ -26,8 +36,8 @@ pub(crate) fn stalled_glyph(unicode: bool) -> &'static str {
 
 /// The note for a `stalled` object, set off from what is above it by a blank
 /// line.
-pub(crate) fn stalled_note(ctx: &Ctx, stalled: &Value, now: Timestamp) -> String {
-    let line = san(&stalled_line(stalled, now, &COMMANDS));
+pub(crate) fn stalled_note(ctx: &Ctx, stalled: &Value, now: Timestamp, caller: &str) -> String {
+    let line = san(&stalled_line(stalled, now, &commands(caller)));
     format!("\n{}", prose(ctx, Some("warn"), &line, ""))
 }
 
@@ -35,7 +45,7 @@ pub(crate) fn stalled_note(ctx: &Ctx, stalled: &Value, now: Timestamp) -> String
 /// empty when none is stalled.
 pub(crate) fn stalled_footer(ctx: &Ctx, listed: &Value, now: Timestamp, caller: &str) -> String {
     let rows = listed["tasks"].as_array().map_or(&[][..], Vec::as_slice);
-    stalled_of(rows, caller).map_or_else(String::new, |s| stalled_note(ctx, &s, now))
+    stalled_of(rows, caller).map_or_else(String::new, |s| stalled_note(ctx, &s, now, caller))
 }
 
 #[cfg(test)]

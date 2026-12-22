@@ -13,7 +13,7 @@ use crate::mcp::spec::{ListPage, Prep, Present, Render, ToolSpec};
 /// (D359): `@stalled` answers the question, and the list is sent every session.
 fn offered_fields() -> impl Iterator<Item = &'static str> {
     let names = TASK_FIELDS.iter().map(String::as_str);
-    names.filter(|name| *name != "stalled_since")
+    names.filter(|name| *name != "stalled_since" && *name != "started_by")
 }
 
 pub(in crate::mcp) const fn list_tasks() -> ToolSpec {

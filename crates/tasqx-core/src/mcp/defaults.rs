@@ -207,6 +207,13 @@ impl McpServer<'_> {
         }
     }
 
+    /// The `actor` a caller passed itself, `None` when `args` carries this
+    /// connection's stamp: what an answer that says "call this" must repeat.
+    pub(super) fn named_actor<'a>(&self, args: &'a Value) -> Option<&'a str> {
+        let actor = args.get("actor")?.as_str()?;
+        (actor != self.connection_id).then_some(actor)
+    }
+
     /// The captured clientInfo as one display string, `"<name> <version>"`
     /// (or just the name when the version is absent/empty). `None` until a
     /// client introduces itself with a non-empty name — injecting an empty

@@ -20770,45 +20770,73 @@ change and no new index.
 
 **What is progress.** Every op on the task, except those that say nothing about work
 on it: `renew` and `release` of a claim, and what tasqx, a hook or an import writes by
-itself (`briefed`, `reminded`, `import`, `tag.normalize`, `token.add`,
-`token.remove`, `tokens.attributed`). The list names the exceptions, so an op that is
+itself (`briefed`, `reminded`, `git.ref`, `import`, `tag.normalize`, `token.add`,
+`token.remove`, `tokens.attributed`). A git event that moves the task or writes a note
+has that other op, which counts. The list names the exceptions, so an op that is
 added later counts as progress until somebody decides otherwise: a mark that is
 missing costs less than one that is wrong. `renew` is out because an agent's lease can
 be prolonged by a loop that does nothing else. `claim` counts: somebody took the task.
 The start of the clock counts too, for a task whose history did not come along with
-an import. The last event is the one with the largest `ts`, not the last `id`: an
-imported event may carry an id that says nothing about its time. The text of `ts`
-sorts wrong only within one second (D59), which no bound here can notice.
+an import. The last event is the one with the latest instant, compared after the
+times are parsed. An import keeps ids and times as it was given them, so neither the
+last `id` nor the largest text of `ts` is the latest. A time that cannot be read is
+skipped.
 
 **Where it is said.** `list` and the dashboard mark the row with a hollow `▷` (`~`
-without Unicode) and the words `stalled 3d`, so the mark does not depend on colour.
-It stands in the place of the running mark and clock. `@stalled` filters. `list`, `next` and `tasqx_next` name at most three, longest silent
-first, count the rest, and say how to finish, stop or go on: verbs in the terminal,
-tool names for an agent. A note is the way to say that work goes on, and it clears
-the mark. `list` speaks of the rows it shows, `next` of its whole scope.
+without Unicode) and the words `stalled 3d`, so the mark does not depend on colour. It
+stands in the place of the running mark and clock. Below a minute it counts seconds.
+`@stalled` filters. `list`, `next` and `tasqx_next` rank and count them all, name at
+most three, and say how to finish, stop or go on: verbs in the terminal, tool names
+for an agent. A note is the way to say that work goes on, and it clears the mark.
+`list` speaks of the rows it shows, `next` of its whole scope.
 
-**A task under somebody else's live claim** is named with its holder and "leave it to
-them", after the reader's own. When only such tasks are stalled, the line asks for
-nothing. A live claim on a stalled task most often means that a lease is renewed
-while a long job runs.
+**Whose it is decides what the line says.** `task.stop` refuses only a live claim of
+somebody else, so the words are the only guard for the rest. Three kinds, in this
+order, each with a sentence of its own:
+
+- **The reader's own**: its live claim, or no live claim and the clock it started.
+  Finish, stop or go on. When the caller named its `actor`, the calls carry it.
+- **Nobody's**: no live claim, and somebody else started the clock. The line names
+  who, as `held_by` does under `resume: true` (D140), and says to confirm that the work
+  has stopped first. A start that named nobody is the shell's (D236), so it is the
+  terminal's own and nobody an agent can name.
+- **Under somebody else's live claim**: named with its holder, "leave it to them". This
+  most often means that a lease is renewed while a long job runs.
+
+An MCP connection that gave no `actor` gets a new name when it connects again, so its
+earlier clocks are then somebody else's. That asks once too often, never too little.
+
+**An archived project's tasks** are not in the reminder of `next`, as they are not in
+the working set (D215), unless the scope names the project. `@stalled` in a list shows
+them, as every other word but `@working` does.
 
 **tasqx only points it out.** It never stops, closes or releases the task, and
 tracked time stays as it is: only the person knows whether the clock ran for a
 reason, and `adjust` exists for when it did not. The daemon does nothing for it.
 
-**On the wire** `task.list` rows have `stalled_since` and `task.next` has `stalled`,
-only when there is something to say (D28), so an answer without such a task is the
-same bytes as before. `stalled_since` can be named in `fields`, but the MCP tool list
-does not offer it, and `@stalled` is not named there either: `tasqx_next` gives an
-agent the filter word when it needs it. The tool list is unchanged.
+**On the wire** `task.list` rows have `stalled_since`, with `started_by` where the
+clock names somebody and no claim does, and `task.next` has `stalled`, only when there
+is something to say (D28). So a successful answer without such a task is the same
+bytes as before; the refusal of an unknown filter word is longer, because it names
+`@stalled`. Both can be named in `fields`, but the MCP tool list does not offer them,
+and `@stalled` is not named there either: `tasqx_next` gives an agent the filter word
+when it needs it. The tool list is unchanged.
 
 **Cost.** One statement for the store, not one per task: `idx_tasks_status` finds the
 active tasks and `idx_events_entity_id` the events of each. It runs only for a
-list that can hold an active task.
+list that can hold an active task, once in a call of `task.next`, and not at all when the
+setting is off. Naming the starter reads one more event for each stalled task that is
+shown without a claim.
 
 The setting is read from the file at each use, so a daemon or an MCP server that is
-already running follows a change.
+already running follows a change. A daemon started by a version before this one knows
+none of it and must be restarted.
 
+**Ages follow the times in the log.** After a sync these are the clocks of other
+machines, and a wrong one can hide the mark or bring it early. tasqx does not correct
+for that.
+
+**Rejected: stricter rules for `task.stop`.** This is a reminder and takes no right away.
 **Rejected: a `last_progress` column.** Every write path would have to keep it, and
 the log already knows. **Rejected: `modified` as the sign of progress.** A renewal
 and an import move it. **Rejected: to count silence since the clock started.** A long

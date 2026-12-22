@@ -56,7 +56,7 @@ pub const R_TASK_NEXT: &[FieldDoc] = &[
     f("total", "integer", "How many unblocked tasks matched the scope, of which `task` is the most urgent."),
     o("active", "array", "Present with `resume: true`: every open-and-active task in scope, `{short_id, title, status, note, active_since, held_by}`. `held_by` is the actor on the task's latest start (D140), or null."),
     o("recent", "array", "Present with `resume: true`: up to five open, non-active tasks in scope whose newest annotation is the most recent, newest first, `{short_id, title, status, note}`. `note` is `{body, created}` with the body cut at 200 characters."),
-    o("stalled", "object", "Present only when an active task in scope has had no progress for longer than `tasks.stalled_after`. tasqx never stops or closes such a task: finish it, stop it, or go on and annotate it."),
+    o("stalled", "object", "Present only when an active task in scope has had no progress for longer than `tasks.stalled_after`. tasqx never stops or closes such a task: what to do depends on whose it is."),
 ];
 
 /// `task.next`'s `stalled`.
@@ -69,7 +69,7 @@ pub const NEXT_STALLED: &[FieldDoc] = &[
     f(
         "tasks",
         "array",
-        "The first three, longest without progress first, those under another holder's claim last.",
+        "The first three: the caller's own, then those nobody holds, then those under another holder's claim, each longest without progress first.",
     ),
 ];
 
@@ -78,7 +78,9 @@ pub const NEXT_STALLED_ROW: &[FieldDoc] = &[
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("title", "string", "The task's title, verbatim."),
     f("stalled_since", "string", "When its last progress was (UTC)."),
+    f("own", "boolean", "Whether it is the caller's to settle: the live claim is the caller's, or there is none and the caller started the clock."),
     n("claimed_by", "string", "Who else holds a live claim on it, so it is theirs to settle; null when nobody does or the caller itself does."),
+    n("started_by", "string", "Who started the clock, when there is no live claim: ask them before you stop it. Null under a live claim, and for a start that named nobody."),
 ];
 
 /// `task.list`'s result.

@@ -5,6 +5,9 @@
 
 mod common;
 
+#[path = "stalled/reminder.rs"]
+mod reminder;
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use common::{add, add_with, count, engine, mcp_call, ok, text_of};
@@ -40,6 +43,24 @@ fn start(e: &Engine, id: i64) {
 fn start_claimed(e: &Engine, id: i64, actor: &str) {
     let claim = json!({ "ref": id, "actor": actor, "claim": true, "lease": "24h" });
     ok(e, "task.start", claim);
+}
+
+/// Start `id` as `actor` with no claim.
+fn start_as(e: &Engine, id: i64, actor: &str) {
+    ok(
+        e,
+        "task.start",
+        json!({ "ref": id, "actor": actor, "keep": true }),
+    );
+}
+
+/// An event on task `short_id` with exactly this `ts`, as an import keeps it.
+fn event_at(e: &Engine, short_id: i64, op: &str, ts: &str) {
+    let sql = "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor) \
+               SELECT hex(randomblob(16)), 'task', id, ?2, '{}', ?3, 'user' \
+               FROM tasks WHERE short_id = ?1";
+    let one = e.conn().execute(sql, (short_id, op, ts)).unwrap();
+    assert_eq!(one, 1);
 }
 
 /// Prolong a claim, which is all an idle holder does.
@@ -254,40 +275,6 @@ fn a_projected_row_carries_the_key_only_when_it_is_named() {
 }
 
 #[test]
-fn next_names_three_at_most_and_puts_another_holders_tasks_last() {
-    let clock = Clock::at(MONDAY);
-    let e = engine();
-    let held = add(&e, "held by another");
-    start_claimed(&e, held, "agent-b");
-    let mut own = Vec::new();
-    for (n, title) in ["first", "second", "third"].into_iter().enumerate() {
-        clock.set(&format!("2026-10-05T1{n}:00:00Z"));
-        own.push(add(&e, title));
-        start(&e, own[n]);
-    }
-
-    clock.set("2026-10-06T08:00:00Z");
-    renew(&e, held, "agent-b");
-    clock.set("2026-10-06T13:00:00Z");
-    let stalled = next(&e, json!({}))["stalled"].clone();
-    assert_eq!(stalled["total"], 4);
-    let named: Vec<&Value> = stalled["tasks"].as_array().unwrap().iter().collect();
-    assert_eq!(named.len(), 3);
-    assert_eq!(
-        *named[0],
-        json!({ "short_id": own[0], "title": "first",
-                "stalled_since": "2026-10-05T10:00:00Z", "claimed_by": null })
-    );
-    assert_eq!(named[2]["short_id"], own[2]);
-
-    let scoped = next(&e, json!({ "filter": "title:held" }))["stalled"].clone();
-    assert_eq!(scoped["total"], 1);
-    assert_eq!(scoped["tasks"][0]["claimed_by"], "agent-b");
-    let own = next(&e, json!({ "filter": "title:held", "actor": "agent-b" }));
-    assert_eq!(own["stalled"]["tasks"][0]["claimed_by"], Value::Null);
-}
-
-#[test]
 fn reading_never_changes_the_task_or_its_time() {
     let clock = Clock::at(MONDAY);
     let e = engine();
@@ -303,56 +290,102 @@ fn reading_never_changes_the_task_or_its_time() {
 }
 
 #[test]
-fn the_tool_answer_names_the_task_and_the_calls_that_settle_it() {
+fn the_latest_note_is_the_latest_instant_and_not_the_largest_text() {
     let clock = Clock::at(MONDAY);
-    let e = engine();
-    let id = add(&e, "quiet");
+    let second = || Some(SignedDuration::from_secs(1));
+    let e = engine().with_stalled_after(second);
+    let id = add(&e, "twice in a second");
     start(&e, id);
-    let server = McpServer::new(&e, Scope::Write);
-    let before = text_of(&mcp_call(&server, 1, "tasqx_next", json!({})));
-    assert!(!before.contains("No progress"), "{before}");
+    event_at(&e, id, "annotation.add", "2026-10-05T09:00:05.900Z");
+    event_at(&e, id, "annotation.add", "2026-10-05T09:00:05Z");
+    clock.set("2026-10-05T09:00:06.500Z");
+    assert!(ids(&e, "@stalled").is_empty());
 
+    let e = engine();
+    let id = add(&e, "from two time zones");
+    start(&e, id);
+    event_at(&e, id, "annotation.add", "2026-10-07T13:00:00+14:00");
+    event_at(&e, id, "annotation.add", "2026-10-07T12:00:00-10:00");
     clock.set(THURSDAY);
-    let text = text_of(&mcp_call(&server, 2, "tasqx_next", json!({})));
-    let line = text
-        .lines()
-        .find(|l| l.starts_with("No progress"))
-        .unwrap_or_else(|| panic!("no line about it: {text}"));
-    for word in [
-        &format!("#{id} quiet (3 days)"),
-        "tasqx_complete_task",
-        "tasqx_work",
-        "tasqx_annotate_task",
-    ] {
-        assert!(line.contains(word), "{word}: {line}");
-    }
+    assert!(ids(&e, "@stalled").is_empty());
+    clock.set("2026-10-09T09:00:00Z");
+    assert_eq!(list(&e, "")[0]["stalled_since"], "2026-10-07T22:00:00Z");
 }
 
 #[test]
-fn the_tool_answer_says_who_holds_a_task_and_asks_nothing_of_the_reader() {
+fn a_time_nobody_can_read_never_hides_one_that_is_valid() {
     let clock = Clock::at(MONDAY);
     let e = engine();
-    let id = add(&e, "theirs");
-    start_claimed(&e, id, "agent-b");
-    clock.set("2026-10-06T08:00:00Z");
-    renew(&e, id, "agent-b");
-    clock.set("2026-10-06T13:00:00Z");
-    let server = McpServer::new(&e, Scope::Write);
-    let text = text_of(&mcp_call(&server, 1, "tasqx_next", json!({})));
-    assert!(text.contains("claimed by agent-b"), "{text}");
-    assert!(!text.contains("tasqx_complete_task"), "{text}");
+    let id = add(&e, "damaged history");
+    start(&e, id);
+    event_at(&e, id, "annotation.add", "2026-10-08T08:00:00Z");
+    for damaged in ["corrupt", "9999", "now", "2099-01-01", ""] {
+        event_at(&e, id, "annotation.add", damaged);
+    }
+    clock.set(THURSDAY);
+    assert!(ids(&e, "@stalled").is_empty());
 }
 
 #[test]
-fn the_tool_answer_counts_what_it_does_not_name() {
+fn git_bookkeeping_is_not_progress_and_the_note_of_a_git_event_is() {
     let clock = Clock::at(MONDAY);
     let e = engine();
-    for n in 0..5 {
-        start(&e, add_with(&e, &format!("task {n}"), json!({})));
-    }
+    let id = add(&e, "has a branch");
+    start(&e, id);
     clock.set(THURSDAY);
-    let server = McpServer::new(&e, Scope::Write);
-    let text = text_of(&mcp_call(&server, 1, "tasqx_next", json!({})));
-    assert!(text.contains("and 2 more"), "{text}");
-    assert!(text.contains("@stalled"), "{text}");
+    let git = |event: &str| {
+        let pr = "https://github.com/o/r/pull/7";
+        let p = json!({ "event": event, "branch": "task/x", "task": id, "pr": pr });
+        ok(&e, "git.event", p)
+    };
+    let opened = git("opened");
+    assert_eq!(opened["note"], Value::Null);
+    assert_eq!(
+        count(&e, "SELECT COUNT(*) FROM events WHERE op = 'git.ref'"),
+        1
+    );
+    assert_eq!(ids(&e, "@stalled"), [id]);
+    assert_ne!(git("closed")["note"], Value::Null);
+    assert!(ids(&e, "@stalled").is_empty());
+}
+
+/// Off means the log is not read either, and one call asks the setting once.
+#[test]
+fn the_setting_is_asked_once_and_off_reads_no_history() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let clock = Clock::at(MONDAY);
+    let e = engine().with_stalled_after(|| {
+        ASKED.fetch_add(1, Ordering::SeqCst);
+        Some(SignedDuration::from_hours(24))
+    });
+    start(&e, add(&e, "quiet"));
+    clock.set(THURSDAY);
+    for call in [json!({}), json!({ "filter": "@stalled", "resume": true })] {
+        ASKED.store(0, Ordering::SeqCst);
+        assert_eq!(next(&e, call)["stalled"]["total"], 1);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    }
+
+    let e = e.with_stalled_after(|| None);
+    e.conn()
+        .execute_batch("ALTER TABLE events RENAME TO events_away")
+        .unwrap();
+    assert_eq!(next(&e, json!({}))["total"], 1);
+    assert!(ids(&e, "@stalled").is_empty());
+}
+
+#[test]
+fn a_list_row_says_who_else_started_the_clock() {
+    let clock = Clock::at(MONDAY);
+    let e = engine();
+    let (named, nameless) = (add(&e, "named"), add(&e, "nameless"));
+    start_as(&e, named, "agent-c");
+    start(&e, nameless);
+    assert!(list(&e, "").iter().all(|t| t.get("started_by").is_none()));
+    clock.set(THURSDAY);
+    let rows = list(&e, "@stalled");
+    let of = |id: i64| rows.iter().find(|t| t["short_id"] == id).unwrap();
+    assert_eq!(of(named)["started_by"], "agent-c");
+    assert!(of(nameless).get("started_by").is_none());
 }

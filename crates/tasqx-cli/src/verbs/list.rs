@@ -93,8 +93,11 @@ pub(crate) fn run_list(
     let now = crate::clock::now();
     let mut text = render::task_table_filtered(ctx, &result, now, Some(&filter_str));
     text.push_str(&render::cut_footer(ctx, &result, Some(&filter_str), sort));
-    let caller = holder.as_deref().unwrap_or(SHELL_HOLDER);
-    text.push_str(&render::stalled_footer(ctx, &result, now, caller));
+    // A row cut to `--fields` does not say whose the task is.
+    if fields.is_empty() {
+        let caller = holder.as_deref().unwrap_or(SHELL_HOLDER);
+        text.push_str(&render::stalled_footer(ctx, &result, now, caller));
+    }
     Ok((result, text))
 }
 

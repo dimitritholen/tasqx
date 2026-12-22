@@ -196,6 +196,31 @@ impl McpServer<'_> {
         tool_ok_with_view(card, &echo::fit_echo("task.done", result, room))
     }
 
+    /// The pick of `task.next`. D213: small by construction (one summary, at
+    /// most five 200-character notes and the active tasks), so no budget
+    /// bisection; the view leads and the JSON follows on request.
+    fn rendered_next(&self, prepared: &PreparedCall, result: &Value) -> Value {
+        let opts = crate::markdown::DetailOpts {
+            time: self.time_format,
+            now: crate::clock::now(),
+        };
+        let view = crate::markdown::task_next(result, &opts, self.named_actor(&prepared.args));
+        let json = match prepared.include_json {
+            true => budget::json_size(result),
+            false => 0,
+        };
+        // Small by construction but for a huge title (D332).
+        if view.len() + json > RESPONSE_BUDGET_BYTES {
+            let lever = budget::api_call("task.next", &prepared.args);
+            return too_large(view.len() + json, "this pick, with its titles,", &lever);
+        }
+        if prepared.include_json {
+            tool_ok_with_view(view, result)
+        } else {
+            tool_ok_text(&view)
+        }
+    }
+
     /// The three rendered surfaces: the brief, the pick and the task detail,
     /// each spelled as the caller asked and fitted to the budget.
     fn rendered(&self, render: &Render, prepared: &PreparedCall, result: Value) -> Value {
@@ -225,30 +250,7 @@ impl McpServer<'_> {
                 };
                 self.fit_brief_to_budget(result, &prepared.args, &render, prepared.include_json)
             }
-            // D213: small by construction (one summary, at most five
-            // 200-character notes and the active tasks), so no budget
-            // bisection; the view leads and the JSON follows on request.
-            Render::Next => {
-                let opts = crate::markdown::DetailOpts {
-                    time: self.time_format,
-                    now: crate::clock::now(),
-                };
-                let view = crate::markdown::task_next(&result, &opts);
-                let json = match prepared.include_json {
-                    true => budget::json_size(&result),
-                    false => 0,
-                };
-                // Small by construction but for a huge title (D332).
-                if view.len() + json > RESPONSE_BUDGET_BYTES {
-                    let lever = budget::api_call("task.next", &prepared.args);
-                    return too_large(view.len() + json, "this pick, with its titles,", &lever);
-                }
-                if prepared.include_json {
-                    tool_ok_with_view(view, &result)
-                } else {
-                    tool_ok_text(&view)
-                }
-            }
+            Render::Next => self.rendered_next(prepared, &result),
             Render::Detail => {
                 // Stamped HERE, never inside the renderer: that is what
                 // keeps `task_detail` and `task_card` pure and their golden

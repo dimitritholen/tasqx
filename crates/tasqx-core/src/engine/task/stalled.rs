@@ -3,14 +3,21 @@
 //! Nothing here writes: tasqx points such a task out and leaves it, its claim
 //! and its tracked time as they are.
 
+use std::sync::Arc;
+
 use jiff::SignedDuration;
 
-use super::list::MAX_TASK_LIST_LIMIT;
+use super::holder::clock_named;
+use super::list::ReadScope;
+use super::list_window::{ListRow, ListScope};
 use super::*;
 
 /// How long an active task may be silent before it is pointed out, when
 /// nothing sets it (`tasks.stalled_after` in the CLI's settings).
 pub const DEFAULT_STALLED_AFTER: SignedDuration = SignedDuration::from_hours(24);
+
+/// The keys a list row has only when its task is stalled.
+const STALLED_KEYS: [&str; 2] = ["stalled_since", "started_by"];
 
 /// How many stalled tasks are named; `total` counts them all.
 const NAMED: usize = 3;
@@ -18,11 +25,12 @@ const NAMED: usize = 3;
 /// The ops that say nothing about progress: a lease that was prolonged or given
 /// up, and what tasqx or a hook records by itself. Every other op on a task is
 /// somebody working on it.
-const NOT_PROGRESS: [&str; 9] = [
+const NOT_PROGRESS: [&str; 10] = [
     "renew",
     "release",
     "briefed",
     "reminded",
+    "git.ref",
     "import",
     "tag.normalize",
     "token.add",
@@ -30,59 +38,86 @@ const NOT_PROGRESS: [&str; 9] = [
     "tokens.attributed",
 ];
 
-/// Every active task with when its clock started and its last progress. One
-/// statement: `idx_tasks_status` finds the few active tasks and
-/// `idx_events_entity_id` the log of each. The largest `ts` and not the last
-/// `id`: an imported event may carry an id that says nothing about its time. As
-/// text, `ts` sorts wrong only within one second (D59), far below any bound here.
-fn last_progress_sql() -> String {
+/// The stalled tasks of a store by id, each with when its last progress was.
+/// Shared, so the reads of one call use one answer.
+pub(crate) type StalledTasks = Arc<HashMap<String, String>>;
+
+/// Every active task with when its clock started, once per event that shows
+/// progress. One statement: `idx_tasks_status` finds the few active tasks and
+/// `idx_events_entity_id` the log of each.
+///
+/// The times are compared as instants after the read and not by SQL: an import
+/// keeps the text it was given, with any offset or none that can be read, and
+/// neither `ts` as text nor the order of `id` is the order of time.
+fn progress_sql() -> String {
     format!(
-        "SELECT t.id, t.active_since, \
-             (SELECT MAX(e.ts) FROM events e \
-              WHERE e.entity_id = t.id AND e.op NOT IN ('{}')) \
-         FROM tasks t WHERE t.status = '{}'",
+        "SELECT t.id, t.active_since, e.ts FROM tasks t \
+         LEFT JOIN events e ON e.entity_id = t.id AND e.op NOT IN ('{}') \
+         WHERE t.status = '{}'",
         NOT_PROGRESS.join("', '"),
         Status::Active.as_str()
     )
 }
 
-/// The later of two stored instants, as its own text. A task whose history did
-/// not travel with it counts from when its clock started.
-fn later(a: Option<String>, b: Option<String>) -> Option<(Timestamp, String)> {
-    [a, b]
-        .into_iter()
-        .flatten()
-        .filter_map(|text| Some((parse_ts(&text)?, text)))
-        .max_by_key(|(at, _)| *at)
+/// The instant in column `i`, `None` when there is none that can be read.
+fn instant_at(row: &rusqlite::Row<'_>, i: usize) -> Option<Timestamp> {
+    parse_ts(row.get_ref(i).ok()?.as_str().ok()?)
+}
+
+/// Whose a stalled task is to settle, in the order they are named.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    /// The caller's: its live claim, or no live claim and its clock.
+    Own,
+    /// Nobody holds it, and somebody else started the clock.
+    Loose,
+    /// Under somebody else's live claim.
+    Theirs,
+}
+
+/// [`Standing`] of a `task.list` row. The clock is read as D236 reads it: a
+/// start that named nobody is the shell's, and so is [`SHELL_HOLDER`]'s own.
+fn standing(row: &Value, caller: &str) -> Standing {
+    match row["claimed_by"].as_str() {
+        Some(who) if who == caller => Standing::Own,
+        Some(_) => Standing::Theirs,
+        None if row["started_by"].as_str().unwrap_or(SHELL_HOLDER) == caller => Standing::Own,
+        None => Standing::Loose,
+    }
 }
 
 /// The stalled ones of `rows` (`task.list` rows with `stalled_since`), `None`
-/// when no row is: how many, and the few to name, longest silent first.
+/// when no row is: how many, and the few to name. The caller's own come first,
+/// then those nobody holds, then those under somebody else's live claim; within
+/// each the longest silent.
 ///
-/// A task under somebody else's live claim comes last and names its holder in
-/// `claimed_by`; the caller's own claim is not somebody else's, so it is null.
+/// `own` says whether the caller may settle the task. `claimed_by` is somebody
+/// ELSE's live claim. `started_by` is who started the clock, null when a claim
+/// says whose the task is or the start named nobody.
 #[must_use]
 pub fn stalled_of(rows: &[Value], caller: &str) -> Option<Value> {
     let mut stalled: Vec<_> = rows
         .iter()
         .filter_map(|row| {
-            let since = row["stalled_since"].as_str()?;
-            let other = row["claimed_by"].as_str().filter(|who| *who != caller);
-            Some((other.is_some(), parse_ts(since), row, other))
+            let since = parse_ts(row["stalled_since"].as_str()?)?;
+            Some((standing(row, caller), since, row["short_id"].as_i64(), row))
         })
         .collect();
-    stalled.sort_by_key(|(theirs, since, row, _)| (*theirs, *since, row["short_id"].as_i64()));
-    let named: Vec<Value> = stalled
-        .iter()
-        .take(NAMED)
-        .map(|(_, _, row, other)| {
-            json!({
-                "short_id": row["short_id"], "title": row["title"],
-                "stalled_since": row["stalled_since"], "claimed_by": other,
-            })
-        })
-        .collect();
+    stalled.sort_by_key(|(standing, since, short_id, _)| (*standing, *since, *short_id));
+    let named: Vec<Value> = stalled.iter().take(NAMED).map(named_row).collect();
     (!named.is_empty()).then(|| json!({ "total": stalled.len(), "tasks": named }))
+}
+
+fn named_row((standing, _, _, row): &(Standing, Timestamp, Option<i64>, &Value)) -> Value {
+    let claimed_by = match standing {
+        Standing::Theirs => &row["claimed_by"],
+        _ => &Value::Null,
+    };
+    json!({
+        "short_id": row["short_id"], "title": row["title"],
+        "stalled_since": row["stalled_since"], "own": *standing == Standing::Own,
+        "claimed_by": claimed_by, "started_by": row["started_by"],
+    })
 }
 
 impl Engine {
@@ -96,35 +131,50 @@ impl Engine {
     }
 
     /// The active tasks silent for longer than the setting, each with when its
-    /// last progress was.
-    fn stalled_tasks(&self, now: Timestamp) -> Result<HashMap<String, String>, ApiError> {
-        let mut stmt = self.conn.prepare_cached(&last_progress_sql())?;
-        let active = stmt
-            .query_map([], |r| Ok((r.get(0)?, later(r.get(1)?, r.get(2)?))))?
-            .collect::<Result<Vec<(String, _)>, _>>()?;
-        if active.is_empty() {
-            return Ok(HashMap::new());
-        }
+    /// last progress was. The setting comes first: off reads no history.
+    pub(super) fn stalled_tasks(&self, now: Timestamp) -> Result<StalledTasks, ApiError> {
         let Some(after) = (self.stalled_after)() else {
-            return Ok(HashMap::new());
+            return Ok(StalledTasks::default());
         };
-        Ok(active
-            .into_iter()
-            .filter_map(|(id, last)| last.map(|(at, text)| (id, at, text)))
-            .filter(|(_, at, _)| now.duration_since(*at) > after)
-            .map(|(id, _, text)| (id, text))
-            .collect())
+        let silent = self.last_progress()?.into_iter();
+        let silent = silent.filter(|(_, last)| now.duration_since(*last) > after);
+        Ok(Arc::new(
+            silent.map(|(id, last)| (id, last.to_string())).collect(),
+        ))
+    }
+
+    /// When every active task last made progress. One whose history did not
+    /// travel with it counts from when its clock started.
+    fn last_progress(&self) -> Result<HashMap<String, Timestamp>, ApiError> {
+        let mut stmt = self.conn.prepare_cached(&progress_sql())?;
+        let mut rows = stmt.query([])?;
+        let mut last: HashMap<String, Timestamp> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let seen = instant_at(row, 2).max(instant_at(row, 1));
+            let (Some(seen), id) = (seen, row.get_ref(0)?) else {
+                continue;
+            };
+            let id = id.as_str().map_err(rusqlite::Error::from)?;
+            match last.get_mut(id) {
+                Some(at) => *at = seen.max(*at),
+                None => {
+                    last.insert(id.to_string(), seen);
+                }
+            }
+        }
+        Ok(last)
     }
 
     /// What a parsed filter needs from the store before it is evaluated: its
-    /// project names checked, and the stalled tasks if it asks for them.
+    /// project names checked, and the stalled tasks if it asks for them and was
+    /// not handed them.
     pub(in crate::engine) fn settle_filter(
         &self,
         filter: &mut Filter,
         now: Timestamp,
     ) -> Result<(), ApiError> {
         validate_filter_projects(self.conn(), filter)?;
-        if filter.mentions_stalled() {
+        if filter.mentions_stalled() && !filter.knows_stalled() {
             filter.set_stalled(self.stalled_tasks(now)?);
         }
         Ok(())
@@ -138,34 +188,72 @@ impl Engine {
         fields: Option<&Vec<String>>,
         now: Timestamp,
     ) -> Result<(), ApiError> {
-        let wanted = fields.is_none_or(|keys| keys.iter().any(|k| k == "stalled_since"));
+        let named = |k: &String| STALLED_KEYS.contains(&k.as_str());
+        let wanted = fields.is_none_or(|keys| keys.iter().any(named));
         if wanted && !filter.knows_stalled() && filter.can_match_status(Status::Active) {
             filter.set_stalled(self.stalled_tasks(now)?);
         }
         Ok(())
     }
 
+    /// The `started_by` of a stalled row under no live claim, as `resume: true`
+    /// names a clock's owner (`held_by`, D140): `None` for any other row.
+    pub(super) fn stalled_starter(
+        &self,
+        filter: &Filter,
+        (snapshot, _, claim): &ListRow,
+    ) -> Result<Option<String>, ApiError> {
+        let id = &snapshot.task.id;
+        if claim.is_some() || filter.stalled_since(id).is_none() {
+            return Ok(None);
+        }
+        clock_named(&self.conn, id)
+    }
+
     /// `task.next`'s `stalled`: the stalled tasks in the caller's scope, `None`
-    /// when there are none.
+    /// when there are none. All of them are ranked and counted, and an archived
+    /// project's are left out as the working set leaves them out (D215).
     pub(super) fn stalled_for_next(
         &self,
         scope: &str,
         caller: &str,
+        stalled: &StalledTasks,
     ) -> Result<Option<Value>, ApiError> {
-        if self.stalled_tasks(crate::clock::now())?.is_empty() {
+        if stalled.is_empty() {
             return Ok(None);
         }
-        let filter = if scope.is_empty() {
-            "@stalled".to_string()
-        } else {
-            format!("@stalled and ({scope})")
+        let text = match scope {
+            "" => "@stalled".to_string(),
+            scope => format!("@stalled and ({scope})"),
         };
-        let listed = self.task_list(&json!({
-            "filter": filter, "limit": MAX_TASK_LIST_LIMIT,
-            "fields": ["short_id", "title", "stalled_since", "claimed_by"],
-        }))?;
-        let rows = listed["tasks"].as_array().map_or(&[][..], Vec::as_slice);
-        Ok(stalled_of(rows, caller))
+        let now = crate::clock::now();
+        let mut filter = Filter::parse(&text, now).map_err(ApiError::bad_request)?;
+        filter.set_stalled(Arc::clone(stalled));
+        let _snapshot = ReadScope::open(&self.conn)?;
+        let shelved = self.shelved_projects(&filter)?;
+        filter.shelve(shelved.clone());
+        let scope = ListScope {
+            filter: &filter,
+            choosing_for: None,
+            now,
+        };
+        let window = self.lean_window(&scope, &[], 0, usize::MAX)?;
+        let mut rows = self.lean_page(&window, now, false)?;
+        rows.retain(|(s, ..)| s.task.project.as_ref().is_none_or(|p| !shelved.contains(p)));
+        let rows = rows.iter().map(|row| self.reminder_row(&filter, row));
+        Ok(stalled_of(&rows.collect::<Result<Vec<_>, _>>()?, caller))
+    }
+
+    /// The keys of a list row [`stalled_of`] reads.
+    fn reminder_row(&self, filter: &Filter, row: &ListRow) -> Result<Value, ApiError> {
+        let (snapshot, _, claim) = row;
+        let task = &snapshot.task;
+        Ok(json!({
+            "short_id": task.short_id, "title": task.title,
+            "stalled_since": filter.stalled_since(&task.id),
+            "claimed_by": claim.as_ref().map(|(by, _)| by),
+            "started_by": self.stalled_starter(filter, row)?,
+        }))
     }
 }
 
@@ -186,7 +274,7 @@ mod tests {
     #[test]
     fn the_read_finds_tasks_and_events_by_their_indexes() {
         let e = Engine::open_in_memory().unwrap();
-        let sql = format!("EXPLAIN QUERY PLAN {}", last_progress_sql());
+        let sql = format!("EXPLAIN QUERY PLAN {}", progress_sql());
         let mut stmt = e.conn.prepare(&sql).unwrap();
         let plan: Vec<String> = stmt
             .query_map([], |r| r.get(3))

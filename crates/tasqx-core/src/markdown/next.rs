@@ -3,14 +3,14 @@
 use serde_json::Value;
 
 use super::cells::str_of;
-use super::stalled::{stalled_line, STALLED_TOOLS};
+use super::stalled::{stalled_line, stalled_tools};
 use super::time::{fmt_instant, DetailOpts};
 
 /// Render one `task.next` result as markdown (D213): the pick and its
 /// summary, then — when the call asked to resume — what is active and what
 /// was annotated last. A section with nothing in it is omitted, like the
 /// brief's, except the pick itself: "nothing to do" is the answer there.
-pub(crate) fn task_next(result: &Value, opts: &DetailOpts) -> String {
+pub(crate) fn task_next(result: &Value, opts: &DetailOpts, actor: Option<&str>) -> String {
     let mut out = String::new();
     match result.get("task").filter(|t| !t.is_null()) {
         Some(t) => {
@@ -47,7 +47,7 @@ pub(crate) fn task_next(result: &Value, opts: &DetailOpts) -> String {
         }
     }
     if let Some(stalled) = result.get("stalled") {
-        let line = stalled_line(stalled, opts.now, &STALLED_TOOLS);
+        let line = stalled_line(stalled, opts.now, &stalled_tools(actor));
         out.push_str(&format!("\n{line}\n"));
     }
     for (key, heading) in [("active", "Active now"), ("recent", "Recently annotated")] {

@@ -62,7 +62,8 @@ pub(super) fn plain_task(e: &Engine) -> Value {
 /// A running task whose log and clock were last touched years ago (D359).
 pub(super) fn stalled_task(e: &Engine) {
     plain_task(e);
-    e.task_start(&json!({ "ref": 1 })).expect("start");
+    e.task_start(&json!({ "ref": 1, "actor": "agent-a" }))
+        .expect("start");
     let long_ago = "2020-01-01T00:00:00Z";
     for sql in [
         "UPDATE events SET ts = ?1",

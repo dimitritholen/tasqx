@@ -66,7 +66,9 @@ clears the mark:
 tasqx annotate 42 "still waiting for the certificate"
 ```
 
-When someone else has claimed the task, the line says who. Leave that task to them.
+When someone else has claimed the task, the line says who. Leave that task to them. When
+nobody has a claim but someone else started the clock, the line names them. Ask them first
+whether the work has stopped.
 
 tasqx only tells you. It does not stop or close the task, and it does not change the
 time on it. To correct the time, use [`tasqx adjust`](Working-on-Tasks.md#tasqx-adjust).
@@ -77,6 +79,9 @@ Another time than 24 hours, or `off`:
 tasqx config set tasks.stalled_after 3d
 tasqx config set tasks.stalled_after off
 ```
+
+If the [daemon](The-Daemon.md) was started by an older version of tasqx, restart it
+before you look for the mark.
 
 ## tasqx agenda
 

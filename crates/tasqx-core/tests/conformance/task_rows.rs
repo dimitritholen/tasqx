@@ -37,7 +37,8 @@ pub(super) const TASK_STATUS_FLAG: &[Field] = &[opt("status_unrecognized", Ty::B
 
 /// D359: on a list row of an active task without recent progress, and nowhere
 /// else, so every other row keeps its bytes.
-pub(super) const TASK_STALLED: &[Field] = &[opt("stalled_since", Ty::Str)];
+pub(super) const TASK_STALLED: &[Field] =
+    &[opt("stalled_since", Ty::Str), opt("started_by", Ty::Str)];
 
 /// The live-read spelling of tracked time: an ISO duration, plus the open
 /// interval's anchor — always present, `null` when there is no open interval.

@@ -52,7 +52,7 @@ These parts help when agents work side by side:
 - **Claims.** An agent claims a task with `tasqx_start_task` and `claim: true`. Other
   agents then do not get it. See [`tasqx claim`](Working-on-Tasks.md#tasqx-claim).
 - **Forgotten tasks.** An active task that nobody works on any more is
-  [pointed out](Finding-Tasks.md#tasks-without-progress), with who holds it.
+  [pointed out](Finding-Tasks.md#tasks-without-progress), with who holds it or who started it.
 - **Proposals.** Run `tasqx config set mcp.add_status triage`. Each task an agent adds
   then waits for your answer. See [`tasqx triage`](Working-on-Tasks.md#tasqx-triage).
 - **The same task twice.** When an agent adds a task, the answer has `similar`: open

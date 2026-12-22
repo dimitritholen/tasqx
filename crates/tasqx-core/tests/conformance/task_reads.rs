@@ -218,7 +218,9 @@ const NEXT_STALLED_ROW: &[Field] = &[
     req("short_id", Ty::Int),
     req("title", Ty::Str),
     req("stalled_since", Ty::Str),
+    req("own", Ty::Bool),
     nul("claimed_by", Ty::Str),
+    nul("started_by", Ty::Str),
 ];
 const R_TASK_NEXT: Shape = &[&[
     // The row is `task.list`'s own, null when nothing is workable.

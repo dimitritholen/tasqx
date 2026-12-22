@@ -108,7 +108,7 @@ fn the_setting_moves_the_bound_and_turns_it_off() {
     let s = Store::new("setting");
     s.at(SOON, &["config", "set", "tasks.stalled_after", "90m"]);
     assert!(s.at(SOON, &["list"]).contains("stalled 2h"));
-    for off in ["0", "off"] {
+    for off in ["0", "off", "PT0S"] {
         s.at(SOON, &["config", "set", "tasks.stalled_after", off]);
         assert!(!says_so(&s.at(LATER, &["list"])), "{off}");
     }

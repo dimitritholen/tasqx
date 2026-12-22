@@ -3,7 +3,9 @@
 use super::holder::{claim_holder, clock_named};
 use super::list::MAX_TASK_LIST_LIMIT;
 use super::note_text::{cut_chars, one_line, opening_summary};
+use super::stalled::StalledTasks;
 use super::*;
+use std::collections::HashSet;
 
 /// A task's oldest live note (`Engine::opening_paragraph`).
 pub(super) const OPENING_PARAGRAPH_SQL: &str = "SELECT a.body FROM annotations a \
@@ -66,12 +68,15 @@ impl Engine {
             format!("@working and ({scope})")
         };
         let caller = claim_holder(p)?;
-        let listed = self.task_list(&json!({
+        // D359: looked up once, for the pick, the resume rows and the reminder.
+        let stalled = self.stalled_tasks(crate::clock::now())?;
+        let pick = json!({
             "filter": working, "sort": ["-urgency"], "limit": 1,
             // D236: `next` chooses work for its caller, so another holder's
             // claim is always left out; no actor is the shell, `user`.
             "actor": caller,
-        }))?;
+        });
+        let listed = self.task_list_knowing(&pick, Some(&stalled))?;
         let task = listed["tasks"].get(0).cloned().unwrap_or(Value::Null);
         let summary = match task["short_id"].as_i64() {
             Some(sid) => self.opening_paragraph(sid)?,
@@ -84,11 +89,11 @@ impl Engine {
             "total": listed["total"],
         });
         if opt_bool(p, "resume")?.unwrap_or(false) {
-            let (active, recent) = self.resume_rows(&scope)?;
+            let (active, recent) = self.resume_rows(&scope, &stalled)?;
             out["active"] = json!(active);
             out["recent"] = json!(recent);
         }
-        if let Some(stalled) = self.stalled_for_next(&scope, &caller)? {
+        if let Some(stalled) = self.stalled_for_next(&scope, &caller, &stalled)? {
             out["stalled"] = stalled;
         }
         Ok(out)
@@ -104,26 +109,33 @@ impl Engine {
         Ok(body.as_deref().map(opening_summary))
     }
 
-    /// `task.next`'s resume half: active tasks, then the open ones with the
-    /// freshest newest note, both limited to the caller's scope.
-    fn resume_rows(&self, scope: &str) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
+    /// The short ids of the tasks in `scope`, or `None` for the whole store.
+    fn ids_in_scope(
+        &self,
+        scope: &str,
+        stalled: &StalledTasks,
+    ) -> Result<Option<HashSet<i64>>, ApiError> {
         // ponytail: scope is resolved through task.list, so it sees at most
         // MAX_TASK_LIST_LIMIT tasks; a SQL-side filter if a store outgrows it.
-        let in_scope: Option<std::collections::HashSet<i64>> = if scope.is_empty() {
-            None
-        } else {
-            let listed = self.task_list(&json!({
-                "filter": scope, "fields": ["short_id"], "limit": MAX_TASK_LIST_LIMIT,
-            }))?;
-            Some(
-                listed["tasks"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|t| t["short_id"].as_i64())
-                    .collect(),
-            )
-        };
+        if scope.is_empty() {
+            return Ok(None);
+        }
+        let all = json!({
+            "filter": scope, "fields": ["short_id"], "limit": MAX_TASK_LIST_LIMIT,
+        });
+        let listed = self.task_list_knowing(&all, Some(stalled))?;
+        let rows = listed["tasks"].as_array().into_iter().flatten();
+        Ok(Some(rows.filter_map(|t| t["short_id"].as_i64()).collect()))
+    }
+
+    /// `task.next`'s resume half: active tasks, then the open ones with the
+    /// freshest newest note, both limited to the caller's scope.
+    fn resume_rows(
+        &self,
+        scope: &str,
+        stalled: &StalledTasks,
+    ) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
+        let in_scope = self.ids_in_scope(scope, stalled)?;
         let mut stmt = self.conn.prepare(&resume_rows_sql())?;
         let rows = stmt.query_map([], |r| {
             Ok((

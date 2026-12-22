@@ -1,8 +1,12 @@
 //! `task.list`: a filtered, sorted page of tasks.
 
+use std::sync::Arc;
+
+use super::list_ask::{list_ask, ListAsk};
 use super::list_full::FullWindow;
 use super::list_lean::LEAN_SORT_KEYS;
-use super::list_window::ListScope;
+use super::list_window::{ListRow, ListScope, ListWindow};
+use super::stalled::StalledTasks;
 use super::*;
 
 /// How many tasks [`Engine::task_list`] returns when the caller names no
@@ -53,10 +57,10 @@ pub(super) fn unmatchable_stored_statuses(filter: &Filter) -> Vec<Status> {
 /// A read transaction for one `task.list` (D272): a savepoint, so it nests
 /// inside a caller's transaction and starts a deferred one otherwise, and is
 /// released when dropped, error paths included.
-struct ReadScope<'c>(&'c rusqlite::Connection);
+pub(super) struct ReadScope<'c>(&'c rusqlite::Connection);
 
 impl<'c> ReadScope<'c> {
-    fn open(conn: &'c rusqlite::Connection) -> Result<Self, ApiError> {
+    pub(super) fn open(conn: &'c rusqlite::Connection) -> Result<Self, ApiError> {
         conn.execute_batch("SAVEPOINT task_list")?;
         Ok(Self(conn))
     }
@@ -79,6 +83,16 @@ impl Engine {
     /// the due-proximity and age terms both move with the clock, so the
     /// persisted value is only as fresh as the last write.
     pub fn task_list(&self, p: &Value) -> Result<Value, ApiError> {
+        self.task_list_knowing(p, None)
+    }
+
+    /// [`Engine::task_list`] for a caller that has looked up the stalled tasks
+    /// (D359): `task.next` reads several lists and the event log once.
+    pub(super) fn task_list_knowing(
+        &self,
+        p: &Value,
+        stalled: Option<&StalledTasks>,
+    ) -> Result<Value, ApiError> {
         // D35's one recorded exception, and it is a decision, not an oversight:
         // D27 ruled the empty filter matches everything — no filter means no
         // filtering — so `""` here is a genuine empty value rather than an
@@ -89,132 +103,35 @@ impl Engine {
         // THE operation's clock: the filter's relative dates, every row's
         // wait/schedule release, and the recomputed urgencies below all
         // resolve against this one instant.
-        let now_ts = crate::clock::now();
-        let mut filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
+        let now = crate::clock::now();
+        let mut filter = Filter::parse(&filter_str, now).map_err(ApiError::bad_request)?;
+        if let Some(known) = stalled {
+            filter.set_stalled(Arc::clone(known));
+        }
         // D272: every read below shares one snapshot, because the lean path
         // reads the returned rows in a second pass. The project check and the
         // archive lookup are reads too (#92): taken before the scope, a
         // project archived between them and the scan put its tasks beside
         // rows written after the archive.
         let _snapshot = ReadScope::open(&self.conn)?;
-        self.settle_filter(&mut filter, now_ts)?;
-        // D236: a list chooses work — and leaves out what someone ELSE holds
-        // a live claim on — only when it names its `actor` AND asks for
-        // `@working`. Every other list (`@claimed`, `status:active`, any
-        // filter without `@working`, any list with no actor) is a view.
-        let caller = opt_str_nonempty(p, "actor")?;
-        let choosing = filter.mentions_working();
-
-        // Fetch the rows the filter can match (#13: a status pre-filter on the
-        // read, from `Filter::can_match_status`), then evaluate the filter in
-        // Rust: the §12-D8 grammar (or/parens) and instant `due` comparison
-        // are evaluated on the loaded task + its tags + its blocked flag (see
-        // filter/matching.rs).
-        // Filter inputs only: the projection below emits the task columns, its
-        // tags and `blocked`, and `TASK_FIELDS` has no key sourced from the
-        // dependency or annotation tables. Loading those here meant every
-        // `tasqx list` scanned both end to end and discarded the result.
-        // Read before the load: projecting `depends_on` (or `tokens`, #215)
-        // is the one thing that makes this reader need a side table, so the
-        // gate is decided here rather than by loading everything and hoping.
-        // `sort` is parsed up front for the same reason: `-tokens` needs the
-        // same side table as the `tokens` field, and the gate has to see both
-        // asks before the snapshot load, not just the one `fields` names.
-        let fields = parse_fields(p)?;
-        let sort_keys = parse_sort(p)?;
-        let want_deps = crate::engine::fields_want_depends_on(fields.as_ref());
-        // Field projection AND sort both need the same measurements, but only
-        // the field projection means the row promises to CARRY them — sorting
-        // by spend is silent about the numbers themselves, same as sorting by
-        // `priority` never puts a priority rank in the row.
-        let want_tokens_field = crate::engine::fields_want_tokens(fields.as_ref());
-        let want_tokens = want_tokens_field || sort_keys.iter().any(|k| k.key == "tokens");
-        // Window: offset first, then limit. Both are optional and the pair is
-        // meaningless without the stable tiebreak `compare_by` ends on — a
-        // page walked over an order that varies between calls shows a row
-        // twice or skips it, and nothing about the response would say so.
-        let offset = opt_u64(p, "offset")?.unwrap_or(0) as usize;
-        // D110: a caller naming no `limit` gets [`DEFAULT_TASK_LIST_LIMIT`],
-        // not the whole store — the same protection `mcp.rs`'s transport gave
-        // only its own callers, now uniform across the CLI, `tasqx api` and
-        // MCP (whose own default-insertion still runs first and so never
-        // observes this fallback, but shares the same number by construction).
-        // An explicit `limit` is clamped to [`MAX_TASK_LIST_LIMIT`] rather than
-        // honoured as named, so a caller cannot opt back into an unbounded
-        // response just by spelling a large number instead of omitting the
-        // field.
-        let limit = resolve_task_list_limit(p)?;
-        self.shelve_archived(&mut filter)?;
-        self.settle_rows(&mut filter, fields.as_ref(), now_ts)?;
+        self.settle_filter(&mut filter, now)?;
+        let ask = list_ask(p)?;
+        if filter.mentions_working() {
+            filter.shelve(self.shelved_projects(&filter)?);
+        }
+        self.settle_rows(&mut filter, ask.fields.as_ref(), now)?;
         let scope = ListScope {
             filter: &filter,
-            choosing_for: caller.as_deref().filter(|_| choosing),
-            now: now_ts,
+            choosing_for: ask.caller.as_deref().filter(|_| filter.mentions_working()),
+            now,
         };
-        let lean = !want_deps
-            && !want_tokens
-            && sort_keys
-                .iter()
-                .all(|k| LEAN_SORT_KEYS.contains(&k.key.as_str()));
-        // D275: a projection that does not name `tags` never reads the page's
-        // tags, on either path.
-        let want_tags = fields
-            .as_ref()
-            .is_none_or(|f| f.iter().any(|k| k == "tags"));
-        let (tasks, total, short_ids) = if lean {
-            let window = self.lean_window(&scope, &sort_keys, offset, limit as usize)?;
-            let page = self.lean_page(&window, now_ts, want_tags)?;
-            (page, window.total, HashMap::new())
-        } else {
-            let window = FullWindow {
-                want_deps,
-                want_tokens,
-                want_tags,
-                offset,
-                limit: limit as usize,
-            };
-            self.full_window(&scope, &sort_keys, &window)?
-        };
-        // Nullable, never absent: a key that comes and goes makes every client
-        // branch on presence, and this one would flip on the last page of
-        // every walk (D63's rule for `annotations_next_offset`).
-        //
-        // `limit: 0` is the one width `offset + tasks.len()` cannot describe:
-        // it returns to the exact offset the caller just sent, so a pager
-        // walking `while next_offset != null: offset = next_offset` would spin
-        // forever with `total` still outstanding. Zero rows requested can
-        // never advance the walk, so it answers `null` — "nothing more will
-        // ever come from this call shape" — the same as reaching the end.
-        let next_offset = list_next_offset(limit, offset, tasks.len(), total);
-
-        // Field projection (whole row when `fields` absent). Validated above,
-        // so an unknown key fails before any of this rather than quietly
-        // yielding a narrower row.
-        let mut out = Vec::with_capacity(tasks.len());
-        for (snapshot, totals, claim) in &tasks {
-            let deps: Option<Vec<i64>> = want_deps.then(|| edge_short_ids(snapshot, &short_ids));
-            let token_field: Option<Value> = want_tokens_field.then(|| tokens::bucket_json(totals));
-            out.push(list_row_json(
-                &RowFacts {
-                    t: &snapshot.task,
-                    tags: &snapshot.tags,
-                    blocked: snapshot.blocked,
-                    claim: claim
-                        .as_ref()
-                        .map(|(by, until)| (by.as_str(), until.as_str())),
-                    depends_on: deps.as_deref(),
-                    tokens: token_field.as_ref(),
-                    stalled_since: filter.stalled_since(&snapshot.task.id),
-                    now: now_ts,
-                },
-                fields.as_ref(),
-            ));
-        }
-
+        let (rows, total, short_ids) = self.list_window(&scope, &ask)?;
+        let shown = rows.len();
+        let tasks = self.list_rows(&scope, &ask, &rows, &short_ids)?;
         let mut answer = json!({
-            "count": out.len(),
+            "count": shown,
             "total": total,
-            "next_offset": next_offset,
+            "next_offset": list_next_offset(ask.limit, ask.offset, shown, total),
             // Whether the STORE (not this filter) has ever held a task — the
             // fact `list`/`next`/`agenda` need to tell "nothing yet" from
             // "nothing matched" apart (#233), which an empty `tasks` array
@@ -224,30 +141,82 @@ impl Engine {
         // Moved in, not interpolated (D275): `json!` takes an expression by
         // reference and serialises it, so `"tasks": out` deep-copied every
         // row the page holds — the whole store, for an agenda or a burndown.
-        answer["tasks"] = Value::Array(out);
+        answer["tasks"] = Value::Array(tasks);
         Ok(answer)
     }
 
-    /// D215: the working set is what to do next, and a shelved project is
-    /// not. Its tasks stay in every other read; `@working` leaves them out
-    /// unless the filter names the project.
-    fn shelve_archived(&self, filter: &mut Filter) -> Result<(), ApiError> {
-        if filter.mentions_working() {
-            let named = filter.project_names();
-            let mut stmt = self
-                .conn
-                .prepare("SELECT name FROM projects WHERE archived = 1")?;
-            let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            let mut v = Vec::new();
-            for n in names {
-                let n = n?;
-                if !named.contains(&n.as_str()) {
-                    v.push(n);
-                }
-            }
-            filter.shelve(v);
+    /// The rows the window `ask` names, by the lean read where the sort keys and
+    /// the projection allow it (D272).
+    fn list_window(&self, scope: &ListScope<'_>, ask: &ListAsk) -> Result<ListWindow, ApiError> {
+        let (want_deps, want_tokens) = (ask.want_deps(), ask.want_tokens());
+        let want_tags = ask.want_tags();
+        let limit = ask.limit as usize;
+        let lean_keys = |k: &SortKey| LEAN_SORT_KEYS.contains(&k.key.as_str());
+        if !want_deps && !want_tokens && ask.sort_keys.iter().all(lean_keys) {
+            let window = self.lean_window(scope, &ask.sort_keys, ask.offset, limit)?;
+            let page = self.lean_page(&window, scope.now, want_tags)?;
+            return Ok((page, window.total, HashMap::new()));
         }
-        Ok(())
+        let window = FullWindow {
+            want_deps,
+            want_tokens,
+            want_tags,
+            offset: ask.offset,
+            limit,
+        };
+        self.full_window(scope, &ask.sort_keys, &window)
+    }
+
+    /// `rows` as the answer holds them: whole, or cut to the projected fields.
+    fn list_rows(
+        &self,
+        scope: &ListScope<'_>,
+        ask: &ListAsk,
+        rows: &[ListRow],
+        short_ids: &HashMap<String, i64>,
+    ) -> Result<Vec<Value>, ApiError> {
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (snapshot, totals, claim) = row;
+            let deps = ask.want_deps().then(|| edge_short_ids(snapshot, short_ids));
+            let tokens = ask.names("tokens").then(|| tokens::bucket_json(totals));
+            let starter = match ask.fields.is_none() || ask.names("started_by") {
+                true => self.stalled_starter(scope.filter, row)?,
+                false => None,
+            };
+            out.push(list_row_json(
+                &RowFacts {
+                    t: &snapshot.task,
+                    tags: &snapshot.tags,
+                    blocked: snapshot.blocked,
+                    claim: claim
+                        .as_ref()
+                        .map(|(by, until)| (by.as_str(), until.as_str())),
+                    depends_on: deps.as_deref(),
+                    tokens: tokens.as_ref(),
+                    stalled_since: scope.filter.stalled_since(&snapshot.task.id),
+                    started_by: starter.as_deref(),
+                    now: scope.now,
+                },
+                ask.fields.as_ref(),
+            ));
+        }
+        Ok(out)
+    }
+
+    /// D215: the working set is what to do next, and a shelved project is
+    /// not: the archived projects `filter` does not name. Their tasks stay in
+    /// every other read; `@working` and the reminder of `task.next` (D359)
+    /// leave them out.
+    pub(super) fn shelved_projects(&self, filter: &Filter) -> Result<Vec<String>, ApiError> {
+        let named = filter.project_names();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name FROM projects WHERE archived = 1")?;
+        let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut shelved = names.collect::<Result<Vec<_>, _>>()?;
+        shelved.retain(|name| !named.contains(&name.as_str()));
+        Ok(shelved)
     }
 }
 
@@ -263,7 +232,17 @@ fn edge_short_ids(snapshot: &TaskSnapshot, short_ids: &HashMap<String, i64>) -> 
 }
 
 /// `task.list`'s `next_offset`: where the next page starts, or null when
-/// nothing is left or `limit: 0` could never advance the walk.
+/// nothing is left.
+///
+/// Nullable, never absent: a key that comes and goes makes every client branch
+/// on presence, and this one would flip on the last page of every walk (D63's
+/// rule for `annotations_next_offset`).
+///
+/// `limit: 0` is the one width `offset + shown` cannot describe: it returns to
+/// the exact offset the caller just sent, so a pager walking `while next_offset
+/// != null: offset = next_offset` would spin forever with `total` still
+/// outstanding. Zero rows requested can never advance the walk, so it answers
+/// `null`, the same as reaching the end.
 fn list_next_offset(limit: u64, offset: usize, shown: usize, total: usize) -> Value {
     if limit == 0 {
         Value::Null

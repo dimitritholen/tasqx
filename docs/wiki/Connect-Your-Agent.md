@@ -95,7 +95,7 @@ most:
 - **`tasqx_next`** gives the task to do now. With `resume: true` it also lists the tasks
   that are running, and the last ones somebody wrote a note on. When active tasks are
   [without progress](Finding-Tasks.md#tasks-without-progress), it names them and says
-  which tools finish or stop them.
+  whose they are and which tools finish or stop the agent's own.
 - **`tasqx_get_task`** with `brief: true` gives everything to read before the work: the
   task, what it waits for, how those tasks ended, and what
   [memory](Memory.md) says about it.
