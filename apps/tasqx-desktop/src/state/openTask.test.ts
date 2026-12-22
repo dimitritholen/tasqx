@@ -49,6 +49,37 @@ it('an older read that answers after the task was found to be gone does not brin
   expect(store.getState().selected).toMatchObject({ data: null, error: { code: 'not_found' } });
 });
 
+it('an older read still counts when the newer one failed', async () => {
+  const { store, answers } = await opened();
+  store.setTasks(taskList([taskRow({ short_id: 2 })]), 0);
+  void store.task.refresh();
+  void store.task.refresh();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1]!(fails('internal', 'disk full'));
+  await flush();
+  answers[0]!(taskDetail({ short_id: 2, title: 'Changed', _rev: 6 }));
+  await flush();
+  expect(store.getState().selected).toMatchObject({ loading: false, data: { title: 'Changed' } });
+  expect(store.getState().tasks.data[0]?.title).toBe('Changed');
+});
+
+it('a read from the store before changes no row, copy or form of the one open now', async () => {
+  for (const late of [taskDetail({ short_id: 2, title: 'Of A', _rev: 9 }), fails('not_found', 'no task uuid-2')]) {
+    const { store, answers } = await opened();
+    void store.task.refresh();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    store.task.forget();
+    // The other store is a copy of the first, so it has the same task.
+    store.setTasks(taskList([taskRow({ short_id: 2, title: 'Of B' })]), 0);
+    store.edits.open(taskDetail({ short_id: 2, _rev: 5 }));
+    answers[0]!(late);
+    await flush();
+    expect(store.getState().tasks.data[0]?.title).toBe('Of B');
+    expect(store.task.newest('uuid-2')).toBeUndefined();
+    expect(store.getState().drafts['uuid-2']?.gone).toBe(false);
+  }
+});
+
 it('an older refusal does not take the draft from a task a newer read found', async () => {
   const { store, answers } = await opened();
   store.edits.open(store.getState().selected.data!);

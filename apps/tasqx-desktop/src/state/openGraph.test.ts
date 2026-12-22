@@ -32,7 +32,7 @@ function opened() {
   } as unknown as ApiClient;
   const graph = new OpenGraph({ read: () => state, client: () => client, set: (patch) => void (state = { ...state, ...patch }) });
   const ids = () => state.graph.data?.nodes.map((node) => node.id).slice(1);
-  return { graph, asks, ids, state: () => state };
+  return { graph, asks, ids, state: () => state, close: () => void (state = initialState()) };
 }
 
 async function drawn() {
@@ -298,6 +298,15 @@ describe('promoting an edge', () => {
     await asks[2]!.answer(link);
     expect(state().graphSelection).toEqual({ kind: 'node', id: 'task:b' });
     expect(state().graph.data?.edges.map((edge) => edge.id)).toEqual(['link:l1']);
+  });
+
+  it('touches nothing once another store is open', async () => {
+    const { graph, asks, state, close } = await promoting();
+    graph.forget();
+    close();
+    const before = state();
+    await asks[2]!.answer(link);
+    expect(state()).toBe(before);
   });
 
   it('touches no graph that was opened since', async () => {

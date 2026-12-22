@@ -180,6 +180,8 @@ export class DashboardStore {
   };
   /** The same guard for `note.list`. */
   private notesSeq = 0;
+  /** How many notes were asked for, "Load more" included, so that a reload which overtakes it brings those too. */
+  private notesReach = NOTES_PAGE;
   private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch), forget: () => this.forget() };
   /** What was typed in the task pane, and the write each of its fields has out. */
   readonly fields = new PaneFields(this.paneHost);
@@ -353,7 +355,7 @@ export class DashboardStore {
   /** `note.list` for the Notes screen; a superseded answer drops itself, as runMemoryQuery's does. */
   async runNotesQuery(filters: NoteFilters, limit = NOTES_PAGE): Promise<void> {
     const seq = ++this.notesSeq;
-    this.asked.notes = filters;
+    [this.asked.notes, this.notesReach] = [filters, limit];
     const client = this.client;
     if (client === null) {
       this.fail('notes', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
@@ -376,12 +378,13 @@ export class DashboardStore {
     await this.refreshOpenNote(client);
   }
 
-  /** The next `note.list` page, appended; a reload or a new filter meanwhile drops it. */
+  /** The next `note.list` page, appended; a new filter meanwhile drops it, and so does a reload, which has it. */
   async loadMoreNotes(): Promise<void> {
     const { filters, nextOffset } = this.state.notes.data;
     const client = this.client;
     if (filters === null || nextOffset === null || client === null) return;
     const seq = this.notesSeq;
+    this.notesReach = this.state.notes.data.notes.length + NOTES_PAGE;
     this.startLoading('notes');
     try {
       const result = await client.request<NoteListResult>('note.list', noteListParams(filters, nextOffset));
@@ -423,8 +426,13 @@ export class DashboardStore {
         return;
       }
     }
-    const now = this.state.selectedNote;
-    if (now !== null && now.id === fresh.id && fresh._rev > now._rev) this.set({ selectedNote: fresh });
+    this.showNote(fresh);
+  }
+
+  /** A newer copy of the open note; of a note that is not open any more, nothing. */
+  private showNote(note: Note): void {
+    const open = this.state.selectedNote;
+    if (open !== null && open.id === note.id && note._rev > open._rev) this.set({ selectedNote: note });
   }
 
   /**
@@ -435,9 +443,7 @@ export class DashboardStore {
    */
   async reloadNotes(): Promise<void> {
     const filters = this.asked.notes;
-    const { filters: answered, notes } = this.state.notes.data;
-    if (filters === null) return;
-    await this.runNotesQuery(filters, filters === answered ? Math.max(NOTES_PAGE, notes.length) : NOTES_PAGE);
+    if (filters !== null) await this.runNotesQuery(filters, this.notesReach);
   }
 
   selectNote(note: Note | null): void {
@@ -457,7 +463,7 @@ export class DashboardStore {
       status,
       expected_rev: note._rev,
     });
-    this.set({ selectedNote: updated });
+    this.showNote(updated);
     await this.reloadNotes();
   }
 
@@ -467,7 +473,7 @@ export class DashboardStore {
       to,
       expected_rev: note._rev,
     });
-    this.set({ selectedNote: result.note });
+    this.showNote(result.note);
     await this.reloadNotes();
     return result;
   }
@@ -476,12 +482,6 @@ export class DashboardStore {
     await this.requireClient().request('note.remove', { id: note.id });
     if (this.state.selectedNote?.id === note.id) this.set({ selectedNote: null });
     await this.reloadNotes();
-  }
-
-  /** A task's short id from its uuid — what the Tasks screen's route selects by. */
-  async taskShortId(uuid: string): Promise<number | null> {
-    if (this.client === null) return null;
-    return (await this.client.request<TaskDetail>('task.get', { ref: uuid, annotations_limit: 1 })).short_id;
   }
 
   private requireClient(): ApiClient {

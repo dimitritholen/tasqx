@@ -48,6 +48,18 @@ describe('DashboardStore notes', () => {
     expect(store.getState().noteNotice).toBe('Note #7 is gone: it was removed elsewhere.');
   });
 
+  it('says nothing of a note that is gone once another one is open', async () => {
+    let answer!: (result: unknown) => void;
+    const { store } = await connected({ 'core.capabilities': NOTE_CAPABILITIES, 'note.list': noteList([]), 'note.get': () => new Promise((resolve) => (answer = resolve)) });
+    store.selectNote(noteRow({ short_id: 7 }));
+    const read = store.runNotesQuery(DEFAULT_NOTE_FILTERS);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    store.selectNote(noteRow({ short_id: 8 }));
+    answer(fails('not_found', 'note not found: 7'));
+    await read;
+    expect(store.getState()).toMatchObject({ selectedNote: { short_id: 8 }, noteNotice: null });
+  });
+
   it('appends the next page on loadMoreNotes, from the offset the last page named', async () => {
     const { transport, store } = await connected({
       'core.capabilities': NOTE_CAPABILITIES,
@@ -122,6 +134,60 @@ describe('DashboardStore notes', () => {
     void store.reloadNotes();
     await vi.waitFor(() => expect(answers).toHaveLength(4));
     expect(transport.calls.at(-1)?.params).toMatchObject({ status: 'archived' });
+  });
+
+  it('a reload that overtakes "Load more" brings that page too', async () => {
+    const all = Array.from({ length: 250 }, (_, at) => noteRow({ short_id: 1000 - at }));
+    let hold = false;
+    const answers: (() => void)[] = [];
+    const { store } = await connected({
+      'core.capabilities': NOTE_CAPABILITIES,
+      'note.list': (params: Record<string, unknown>) => {
+        const [from, limit] = [Number(params['offset'] ?? 0), Number(params['limit'])];
+        const page = noteList(all.slice(from, from + limit), { total: 250, next_offset: from + limit < 250 ? from + limit : null });
+        return hold ? new Promise((resolve) => answers.push(() => resolve(page))) : page;
+      },
+    });
+    await store.runNotesQuery(DEFAULT_NOTE_FILTERS);
+    hold = true;
+    const more = store.loadMoreNotes();
+    const reload = store.reloadNotes();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!();
+    await reload;
+    answers[0]!();
+    await more;
+    expect(store.getState().notes).toMatchObject({ loading: false, data: { nextOffset: 200 } });
+    expect(store.getState().notes.data.notes).toHaveLength(200);
+    hold = false;
+    // Another question starts from its first page.
+    await store.runNotesQuery({ ...DEFAULT_NOTE_FILTERS, status: 'archived' });
+    await store.reloadNotes();
+    expect(store.getState().notes.data.notes).toHaveLength(100);
+  });
+
+  it('a write to a note that answers late leaves the note that is open now', async () => {
+    const answers: ((note: unknown) => void)[] = [];
+    const held = () => new Promise((resolve) => answers.push(resolve));
+    const { store } = await connected({
+      'core.capabilities': NOTE_CAPABILITIES,
+      'note.list': noteList([noteRow({ short_id: 1 }), noteRow({ short_id: 2 })]),
+      'note.update': held,
+      'note.promote': () => held().then((note) => ({ note })),
+    });
+    const [first, second] = [noteRow({ short_id: 1 }), noteRow({ short_id: 2 })];
+    const writes = [() => store.setNoteStatus(first, 'archived'), () => store.promoteNote(first, 'task')];
+    for (const [at, write] of writes.entries()) {
+      for (const open of [second, null]) {
+        store.selectNote(first);
+        const done = write();
+        await vi.waitFor(() => expect(answers).toHaveLength(1));
+        store.selectNote(open);
+        answers.pop()!(noteRow({ short_id: 1, status: 'archived', _rev: 9 + at }));
+        await done;
+        expect(store.getState().selectedNote?.id).toBe(open?.id);
+      }
+    }
   });
 
   it('reloads nothing before a first read has set the filters', async () => {

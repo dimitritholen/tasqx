@@ -129,6 +129,9 @@ where the binaries, checksums and installers are.
   `r` or came back, so what an agent wrote never appeared. Focus, search text and
   the open document stay as they are. While you move the graph or have something
   selected in it, a notice says that it has changed, with a button to show it.
+- **A slow answer in the desktop app no longer replaces the note you opened
+  since** (D350). Archive or promote put back the note it was about, and "Load
+  more" was lost when the list was read again meanwhile.
 - **Two windows of the desktop app no longer lose each other's saved Graph
   views** (D350). A save wrote the whole list as that window knew it. A damaged
   file of saved views never takes the place of an earlier backup any more, and a
