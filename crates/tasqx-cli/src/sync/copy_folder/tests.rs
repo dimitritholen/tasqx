@@ -1,5 +1,9 @@
 use super::super::tests::scratch;
 use super::*;
+use folders::{Holds, FOLDERS};
+
+#[path = "../../../../tasqx-remote-dir/tests/conformance/folders.rs"]
+mod folders;
 
 const VERSION: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n";
 
@@ -85,29 +89,21 @@ fn a_copy_is_told_from_the_files_of_something_else() {
     assert_eq!(held_whole("copy-there", &copy, QUICK), (Held::Copy, false));
     let git = [("HEAD", "ref: refs/heads/main\n"), ("config", "")];
     assert_eq!(held("copy-git", &git, QUICK).0, Held::Other);
-    assert_eq!(held("copy-photo", &[("a.jpg", "x")], QUICK).0, Held::Other);
+    for (name, text) in [("a.jpg", "x"), ("HEAD-notes", "milk")] {
+        let tag = format!("copy-other-{name}");
+        assert_eq!(held(&tag, &[(name, text)], QUICK).0, Held::Other, "{name}");
+    }
 }
 
 /// None of these is a new folder: taken for one, setup would propose a new
 /// passphrase for a copy that is there.
 #[test]
 fn a_copy_that_is_not_all_here_is_neither_absent_nor_empty() {
-    for (i, sign) in [
-        "snapshots",
-        ".HEAD.icloud",
-        "HEAD (pc's conflicted copy 2026-12-22)",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let (held, said) = held(&format!("copy-part-{i}"), &[(sign, "x")], QUICK);
+    for sign in ["snapshots", ".HEAD.icloud"] {
+        let (held, said) = held(&format!("copy-part-{sign}"), &[(sign, "x")], QUICK);
         assert!(matches!(held, Held::Arriving(_)), "{sign}: {held:?}");
         assert!(said, "{sign}: the wait was not said");
     }
-    let (history, _) = held("copy-history", &[("history", VERSION)], QUICK);
-    assert!(matches!(history, Held::Arriving(_)), "{history:?}");
-    let (empty, _) = held("copy-zero", &[("HEAD", "")], QUICK);
-    assert!(matches!(empty, Held::Arriving(_)), "{empty:?}");
 }
 
 /// The first sync would refuse it, long after setup said that all is well.
@@ -123,22 +119,24 @@ fn a_head_whose_snapshot_is_missing_is_waited_for_and_named() {
     );
 }
 
-/// As `tasqx-remote-dir` reads them.
+/// The table that `tasqx-remote-dir` is held to as well.
 #[test]
-fn a_second_head_stands_in_and_a_foreign_file_is_no_sign() {
-    for (i, name) in ["HEAD-DESKTOP-B", "HEAD 2", "HEAD (conflicted copy 1)"]
-        .iter()
-        .enumerate()
-    {
-        let tag = format!("copy-second-{i}");
-        assert_eq!(held_whole(&tag, &[(name, VERSION)], QUICK).0, Held::Copy);
-    }
-    let coming = [("HEAD 2", VERSION), (".HEAD.icloud", "x")];
-    let (held_, _) = held_whole("copy-coming", &coming, QUICK);
-    assert!(matches!(held_, Held::Arriving(_)), "{held_:?}");
-    for (name, text) in [("history", "ls -la\n"), ("HEAD-notes", "milk")] {
-        let tag = format!("copy-foreign-{name}");
-        assert_eq!(held(&tag, &[(name, text)], QUICK).0, Held::Other, "{name}");
+fn a_folder_is_read_as_the_shared_table_says() {
+    for folder in FOLDERS {
+        let root = scratch(&format!("copy-table-{}", folder.label));
+        put(&root, folder.files);
+        if !folder.snapshots.is_empty() {
+            std::fs::create_dir_all(root.join("snapshots")).unwrap();
+            put(&root.join("snapshots"), folder.snapshots);
+        }
+        let held = settled(&root, QUICK).0;
+        let agrees = match folder.holds {
+            Holds::Nothing => held == Held::Nothing,
+            Holds::Copy(_) => held == Held::Copy,
+            Holds::Part => matches!(held, Held::Arriving(_)),
+            Holds::Foreign => matches!(held, Held::Other | Held::Taken(_)),
+        };
+        assert!(agrees, "{}: {held:?}", folder.label);
     }
 }
 

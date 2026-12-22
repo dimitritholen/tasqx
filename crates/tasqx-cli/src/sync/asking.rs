@@ -15,7 +15,7 @@ use super::cloud_folders::Machine;
 use super::connector::{connector_at, describe};
 use super::copy_folder::{Held, Made, Stopped};
 use super::guided::{Before, Dialogue, Place};
-use super::looking::{held, not_here, prepare};
+use super::looking::{held, not_here, prepare, taken};
 use super::prompt::{self, AtTerminal};
 
 /// The connector that keeps the copy in a folder.
@@ -203,6 +203,7 @@ impl Asking<'_> {
             Some(folder) => match held(dialogue, &folder) {
                 Ok(Held::Copy) => Ok(Before::Copy),
                 Ok(Held::Arriving(why)) => Err(ApiError::bad_request(not_here(&folder, &why))),
+                Ok(Held::Taken(file)) => Err(ApiError::bad_request(taken(&file))),
                 Err(Stopped::Cancelled(e)) => Err(e),
                 // What else is wrong with the folder is the connector's to say.
                 _ => Ok(Before::Nothing),
