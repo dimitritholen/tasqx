@@ -104,7 +104,8 @@ pub(super) const STORE: &[Row] = &[
          (conflict) rather than silently discarding the annotations, tags and edges added since. \
          A task whose <code>short_id</code> a DIFFERENT task here already holds keeps its id and \
          takes the next free number, listed in <code>renumbered</code> as \
-         <code>{id, from, to}</code> (D177). A memory doc whose <code>source</code> a DIFFERENT \
+         <code>{id, from, to}</code> (D177), and a note likewise in \
+         <code>notes_renumbered</code>, with its first words as <code>text</code> (D355). A memory doc whose <code>source</code> a DIFFERENT \
          doc here already holds merges onto that doc — the later <code>modified</code> wins the \
          text — listed in <code>docs_merged</code> as \
          <code>{source, kept_id, dropped_id, took}</code> (D183). Links are restored last, both \

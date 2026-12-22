@@ -97,6 +97,9 @@ tasqx export | TASQX_DB=copy.db tasqx import -
   note: renumbered: #1 is taken here, so task 01a29a35-d8b6-79e2-a930-3e027ffc89d1 is now #3
   ```
 
+  A quick note whose number is taken gets another one too, and is named by its first
+  words.
+
 Importing the same file twice makes no copies. If one thing in the file is wrong,
 nothing is imported.
 

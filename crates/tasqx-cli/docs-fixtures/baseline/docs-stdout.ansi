@@ -3188,8 +3188,8 @@ look at instead:</p>
 <p>A number that changes more than once in one sync is named once, with the last number.</p>
 <p>It prints ten of these lines at most, and then says how many more there are. To read
 them again later, run <code>tasqx sync --status</code>. It keeps the last time that this happened.
-<code>tasqx sync --status --json</code> lists all of them, with the title or the first words of
-now.</p>
+<code>tasqx sync --status --json</code> lists all of them, with the title or first words they
+have now.</p>
 <p>If a sync changes a number and then fails, its error says so, and the status names the
 numbers. If tasqx cannot write that down, for example because another program holds the
 file <code>tasks.db.sync.json</code>, the error gives the reason and names every number that the
