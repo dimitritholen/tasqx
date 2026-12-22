@@ -1,10 +1,15 @@
-// The start page's first commands, typed one after the other the first time the
-// page is opened. Every line is in the page from the start: playing only hides
-// what is still to come, by opacity, so nothing moves. Without the script, or for
-// a reader who asked for less motion, the session is simply all there.
+// The start page's first commands, typed one after the other when Home is the
+// first page shown. The stylesheet hides them before the first paint whenever a
+// script runs and motion is welcome, so nothing painted ever disappears; this
+// settles the session as played or `done`. Hiding is by opacity alone, so
+// nothing moves. While it plays the list is inert, out of reach and out of the
+// accessibility tree, and a copy a screen reader reads holds every step at once.
 const session = one('#overview .session');
 if (session) {
-  const steps = all(':scope > ol > li', session);
+  const list = one(':scope > ol', session);
+  const steps = all(':scope > li', list);
+  const told = make('div', { class: 'vh' }, list.cloneNode(true));
+  for (const row of all('.cmdrow', told)) row.classList.remove('cmdrow'); // no Copy buttons
   const button = make('button', { type: 'button', class: 'replay' }, 'Replay');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let timers = [];
@@ -13,28 +18,37 @@ if (session) {
     timers.forEach(clearTimeout);
     timers = [];
     session.classList.remove('play');
+    session.classList.add('done');
+    list.inert = false;
+    told.hidden = true;
     for (const step of steps) step.classList.remove('on', 'said');
     button.textContent = 'Replay';
   };
   const play = () => {
     finish();
-    session.classList.add('play');
+    if (still.matches) return;
+    session.classList.replace('done', 'play');
+    list.inert = true;
+    told.hidden = false;
     button.textContent = 'Skip';
     let at = 300;
     for (const step of steps) {
       const line = one('.ln', step);
       const chars = line.textContent.length + 2;
-      const typing = still.matches ? 0 : chars * 38;
       line.style.setProperty('--n', chars);
-      line.style.setProperty('--t', typing + 'ms');
+      line.style.setProperty('--t', chars * 38 + 'ms');
       later(at, () => step.classList.add('on'));
-      at += typing + 250;
+      at += chars * 38 + 250;
       later(at, () => step.classList.add('said'));
-      at += still.matches ? 700 : 1500;
+      at += 1500;
     }
     later(at, finish);
   };
   button.onclick = () => (session.classList.contains('play') ? finish() : play());
+  still.addEventListener('change', finish);
+  addEventListener('hashchange', finish);
   one('h2', session).after(button);
-  if (!still.matches && session.checkVisibility()) play();
+  session.after(told);
+  if (!location.hash || location.hash === '#overview') play();
+  else finish();
 }

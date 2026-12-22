@@ -49,7 +49,7 @@
   .session { margin-inline: -0.5rem; }
   .session ol { padding: 0.8rem 0.75rem 1rem; }
   .session .term .cmd { padding: 0; }
-  .session .copy { min-height: 2.1rem; }
+  .session .copy, .session .cmdrow { min-height: 2.1rem; }
   [role=tablist] { justify-content: space-between; gap: 0 0.5rem; }
   [role=tab] { min-height: 2.75rem; }
   .arch figcaption { display: block; }
