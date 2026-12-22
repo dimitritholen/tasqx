@@ -22,6 +22,9 @@ where the binaries, checksums and installers are.
   has a page, and the search covers all text and says where each result is.
   Screens fit a phone. Links to the old pages still work. It is still one file
   that works offline.
+- **`every monday` is a repeat rule** (D346), as the help of `tasqx modify` already
+  said. It takes one or more days, short or in full, such as `every mon,wed,fri`,
+  and is the same rule as `weekly on mon,wed,fri`, which is how it is shown.
 - **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
   calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
   one. If you set `dashboard.panels` yourself, add `activity` to see it.

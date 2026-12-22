@@ -20107,3 +20107,21 @@ agent using the CLI gets the hint from `--json`; a pipe is not an agent.
 **Where:** `crates/tasqx-cli/src/render/echo/project.rs` (`record`, `clause`),
 `crates/tasqx-cli/src/verbs/lifecycle.rs`, `crates/tasqx-cli/src/render/echo/notes.rs`,
 `crates/tasqx-cli/src/docs/style/terminal.css`, `docs/style/print.css`.
+
+### D346 — `every <weekday>` is another spelling of `weekly on <weekday>`, and every repeat example shown is run against the parser (task #216; extends D2)
+
+**Decision.** `every` followed by one or more weekdays, short or in full and separated by commas
+(`every monday`, `every mon,wed,fri`), parses to the rule `weekly on <days>` parses to. It is stored
+and shown as `weekly on mon`, so no reader of a stored rule meets a new form. A count
+does not combine with a weekday: `every 2 mondays` stays refused, because D2 has no rule for it.
+The refusal lists rules that can be copied, not templates such as `every N days`.
+
+**Why.** The help of `modify` gave `repeat:"every monday"` as an example while the parser refused it.
+D2 lists the forms v1 supports and does not reject this one. The rule it asks for already existed, so
+accepting it is new input and no new behaviour, as the bare `daily` was.
+
+**Guard:** `crates/tasqx-cli/tests/repeat_examples.rs` reads the generated site, every `--help`, the
+refusal and the Markdown docs, and hands each repeat rule it finds to the engine. A form the docs
+call refused must be refused.
+
+**Where:** `crates/tasqx-core/src/recur.rs` (`parse_rule`, `weekdays`).

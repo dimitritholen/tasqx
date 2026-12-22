@@ -9,8 +9,8 @@
 //!  * date keys `due:` / `scheduled:` / `wait:` — values are **natural-language
 //!    date expressions** resolved later by [`tasqx_core::datetime`]; quote to
 //!    include spaces, e.g. `due:"in 3 days"` or `due:friday`.
-//!  * recurrence keys `repeat:` / `every:` — a D2 rule string, e.g.
-//!    `repeat:"every 3 days"` or `every:"weekly on mon,wed,fri"`.
+//!  * recurrence keys `repeat:` — a D2 rule string, e.g. `repeat:"every 3 days"`
+//!    — and `every:`, which takes what follows `every`, e.g. `every:mon,wed,fri`.
 //!  * reminder key `remind:` — either a `due`-anchored offset (`remind:-1h`,
 //!    `remind:-30m`) or an absolute date expression (`remind:"friday 9am"`).
 //!    §9's quiet-by-default rule means this key is the *only* thing that puts a

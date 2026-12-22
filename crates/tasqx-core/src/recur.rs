@@ -3,6 +3,7 @@
 //! The v1 subset (D2) — *not* full RRULE:
 //!  * `every N days|weeks|months` (and the singular `every day`/`every week`/…);
 //!  * `weekly on <days>` — e.g. `weekly on mon,wed,fri`;
+//!  * `every <days>` — the same rule in other words, e.g. `every monday` (D346);
 //!  * `monthly on day <D>` — e.g. `monthly on day 15`;
 //!  * `monthly on the <Nth> <weekday>` — e.g. `monthly on the 2nd tuesday`,
 //!    `monthly on the last friday`.
@@ -57,74 +58,23 @@ pub(crate) fn parse_rule(input: &str) -> Result<Recur, ApiError> {
         return Err(ApiError::bad_request("empty recurrence rule"));
     }
     let tokens: Vec<&str> = s.split_whitespace().collect();
-
-    let err = || {
-        ApiError::bad_request(format!(
-            "unrecognized recurrence rule: {input:?} (supported: \
-             \"every N days|weeks|months\", \"weekly on mon,wed,fri\", \
-             \"monthly on day D\", \"monthly on the Nth weekday\")"
-        ))
-    };
+    let err = || unrecognized(input);
 
     match tokens.as_slice() {
         // `daily`/`weekly`/`monthly` — bare adjectival spellings of `every
         // day`/`every week`/`every month`. Added because the MCP schema's own
-        // FIRST example was `"daily"`, which this parser refused: an agent
-        // reading its own tool description before writing a call burned one
-        // on the leading example, and the refusal named a different
-        // vocabulary (`"every N days|weeks|months"`) than the schema had just
-        // shown it, so the two had to be reconciled by hand. Every unit these
-        // resolve to was already representable (`EveryDays(1)` etc. — `every
-        // day` has worked since D2), so this is new INPUT the parser accepts,
-        // not new recurrence behaviour.
+        // FIRST example was `"daily"`, which this parser refused. Every unit
+        // these resolve to was already representable, so this is new INPUT the
+        // parser accepts, not new recurrence behaviour.
         ["daily"] => Ok(Recur::EveryDays(1)),
         ["weekly"] => Ok(Recur::EveryWeeks(1)),
         ["monthly"] => Ok(Recur::EveryMonths(1)),
-        // every N <unit>  /  every <unit>
-        ["every", rest @ ..] => {
-            let (n, unit) = match rest {
-                // A single token, which may be a glued short form like
-                // `every 3d` — that one is taken apart a few lines down.
-                [unit] => (1i64, *unit),
-                [n, unit] => (n.parse::<i64>().map_err(|_| err())?, *unit),
-                _ => return Err(err()),
-            };
-            // `every 3d` glues the unit onto the count in a single token, and
-            // that token carries its **own** count — so resolve the glued form
-            // *before* the range check, and run one shared check afterwards.
-            // While the check sat above this point the glued branch skipped it
-            // entirely: `every 0d` stored a zero interval and `every 100000000d`
-            // stored a rule that panicked jiff at completion time (D17).
-            let (n, build) = match every_unit(unit) {
-                Some(build) => (n, build),
-                None => {
-                    let (gn, gu) = split_glued(unit).ok_or_else(err)?;
-                    (gn, every_unit(gu).ok_or_else(err)?)
-                }
-            };
-            let rule = build(n);
-            check_interval(&rule)?;
-            Ok(rule)
-        }
-        // weekly on mon,wed,fri
-        ["weekly", "on", days @ ..] => {
-            let joined = days.join("");
-            let mut wds = Vec::new();
-            for part in joined.split(',') {
-                let part = part.trim();
-                if part.is_empty() {
-                    continue;
-                }
-                wds.push(weekday(part).ok_or_else(err)?);
-            }
-            if wds.is_empty() {
-                return Err(err());
-            }
-            wds.sort_by_key(|w| w.to_monday_one_offset());
-            wds.dedup();
-            Ok(Recur::WeeklyOn(wds))
-        }
-        // monthly on day D
+        // `every mon,wed` is another spelling of `weekly on mon,wed` (D346).
+        ["every", rest @ ..] => match weekdays(rest) {
+            Some(days) => Ok(Recur::WeeklyOn(days)),
+            None => parse_interval(rest, err),
+        },
+        ["weekly", "on", days @ ..] => weekdays(days).map(Recur::WeeklyOn).ok_or_else(err),
         ["monthly", "on", "day", d] => {
             let d: i8 = d.parse().map_err(|_| err())?;
             if !(1..=31).contains(&d) {
@@ -132,7 +82,6 @@ pub(crate) fn parse_rule(input: &str) -> Result<Recur, ApiError> {
             }
             Ok(Recur::MonthlyOnDay(d))
         }
-        // monthly on the Nth weekday
         ["monthly", "on", "the", nth, wd] => {
             let n = parse_nth(nth).ok_or_else(err)?;
             let w = weekday(wd).ok_or_else(err)?;
@@ -140,6 +89,58 @@ pub(crate) fn parse_rule(input: &str) -> Result<Recur, ApiError> {
         }
         _ => Err(err()),
     }
+}
+
+/// The refusal of a rule outside the grammar. Each quoted form is a rule the
+/// parser takes, so a reader can copy one (D346).
+fn unrecognized(input: &str) -> ApiError {
+    ApiError::bad_request(format!(
+        "unrecognized recurrence rule: {input:?} (supported: \"daily\", \"weekly\", \
+         \"monthly\", \"every 3 days\" (or weeks, months), \"every monday\", \
+         \"weekly on mon,wed,fri\", \"monthly on day 15\", \
+         \"monthly on the 2nd tuesday\", \"monthly on the last friday\")"
+    ))
+}
+
+/// The days of `mon,wed,fri`, Monday first and each once. `None` when a part is
+/// not a weekday, or when there is none.
+fn weekdays(tokens: &[&str]) -> Option<Vec<Weekday>> {
+    let mut days = tokens
+        .join("")
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .map(weekday)
+        .collect::<Option<Vec<_>>>()?;
+    days.sort_by_key(|w| w.to_monday_one_offset());
+    days.dedup();
+    (!days.is_empty()).then_some(days)
+}
+
+/// What follows `every` when it counts: `N <unit>`, `<unit>`, or a glued `3d`.
+fn parse_interval(rest: &[&str], err: impl Fn() -> ApiError) -> Result<Recur, ApiError> {
+    let (n, unit) = match rest {
+        // A single token, which may be a glued short form like `every 3d` —
+        // that one is taken apart a few lines down.
+        [unit] => (1i64, *unit),
+        [n, unit] => (n.parse::<i64>().map_err(|_| err())?, *unit),
+        _ => return Err(err()),
+    };
+    // `every 3d` glues the unit onto the count in a single token, and that
+    // token carries its **own** count — so resolve the glued form *before* the
+    // range check, and run one shared check afterwards. While the check sat
+    // above this point the glued branch skipped it entirely: `every 0d` stored
+    // a zero interval and `every 100000000d` stored a rule that panicked jiff at
+    // completion time (D17).
+    let (n, build) = match every_unit(unit) {
+        Some(build) => (n, build),
+        None => {
+            let (gn, gu) = split_glued(unit).ok_or_else(&err)?;
+            (gn, every_unit(gu).ok_or_else(&err)?)
+        }
+    };
+    let rule = build(n);
+    check_interval(&rule)?;
+    Ok(rule)
 }
 
 /// Which `every N <unit>` variant a unit token names, or `None` if the token is
@@ -358,265 +359,4 @@ fn nth_label(n: i8) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
-
-    fn ts(s: &str) -> Timestamp {
-        s.parse().unwrap()
-    }
-
-    #[test]
-    fn parses_every_forms() {
-        assert_eq!(parse_rule("every 3 days").unwrap(), Recur::EveryDays(3));
-        assert_eq!(parse_rule("every 2 weeks").unwrap(), Recur::EveryWeeks(2));
-        assert_eq!(parse_rule("every 1 months").unwrap(), Recur::EveryMonths(1));
-        assert_eq!(parse_rule("every day").unwrap(), Recur::EveryDays(1));
-        assert_eq!(parse_rule("every week").unwrap(), Recur::EveryWeeks(1));
-        assert_eq!(parse_rule("EVERY 3 DAYS").unwrap(), Recur::EveryDays(3));
-        assert_eq!(parse_rule("every 3d").unwrap(), Recur::EveryDays(3));
-    }
-
-    /// The MCP schema's own first example (`tasqx_add_task.recurrence`'s
-    /// description leads with `"daily"`) must be a value this parser actually
-    /// accepts (audit #225.1): before this, `parse_rule("daily")` refused with
-    /// a message naming a *different* vocabulary than the one the schema had
-    /// just advertised.
-    #[test]
-    fn bare_adjectival_spellings_are_every_one_of_the_unit() {
-        assert_eq!(parse_rule("daily").unwrap(), Recur::EveryDays(1));
-        assert_eq!(parse_rule("weekly").unwrap(), Recur::EveryWeeks(1));
-        assert_eq!(parse_rule("monthly").unwrap(), Recur::EveryMonths(1));
-        assert_eq!(parse_rule("DAILY").unwrap(), Recur::EveryDays(1));
-    }
-
-    #[test]
-    fn parses_weekly_and_monthly() {
-        assert_eq!(
-            parse_rule("weekly on mon,wed,fri").unwrap(),
-            Recur::WeeklyOn(vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday])
-        );
-        assert_eq!(
-            parse_rule("monthly on day 15").unwrap(),
-            Recur::MonthlyOnDay(15)
-        );
-        assert_eq!(
-            parse_rule("monthly on the 2nd tuesday").unwrap(),
-            Recur::MonthlyNthWeekday(2, Weekday::Tuesday)
-        );
-        assert_eq!(
-            parse_rule("monthly on the last friday").unwrap(),
-            Recur::MonthlyNthWeekday(-1, Weekday::Friday)
-        );
-    }
-
-    #[test]
-    fn rejects_bad_rules() {
-        assert!(parse_rule("").is_err());
-        assert!(parse_rule("every 0 days").is_err());
-        assert!(parse_rule("every 3 fortnights").is_err());
-        assert!(parse_rule("weekly on blursday").is_err());
-        assert!(parse_rule("monthly on day 40").is_err());
-        assert!(parse_rule("hourly").is_err());
-    }
-
-    #[test]
-    fn every_n_days_advances_one_step_on_time() {
-        // anchor Jul 1, now Jul 1 (on-time completion) -> Jul 4.
-        let r = Recur::EveryDays(3);
-        let next = next_after(&r, ts("2026-07-01T09:00:00Z"), ts("2026-07-01T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-07-04T09:00:00Z");
-    }
-
-    #[test]
-    fn missed_occurrences_collapse_to_one() {
-        // anchor Jul 1, now Jul 20 (machine was off). Sequence 1,4,7,10,13,16,19,22
-        // -> first slot strictly after Jul 20 is Jul 22. Exactly one instance.
-        let r = Recur::EveryDays(3);
-        let next = next_after(&r, ts("2026-07-01T09:00:00Z"), ts("2026-07-20T12:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-07-22T09:00:00Z");
-    }
-
-    #[test]
-    fn weekly_on_days_picks_right_next_day() {
-        // anchor is Mon 2026-07-13 (weekly on mon,wed,fri), on-time -> Wed 15th.
-        let r = parse_rule("weekly on mon,wed,fri").unwrap();
-        let next = next_after(&r, ts("2026-07-13T08:00:00Z"), ts("2026-07-13T08:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-07-15T08:00:00Z");
-        // From Fri 17th -> Mon 20th.
-        let next = next_after(&r, ts("2026-07-17T08:00:00Z"), ts("2026-07-17T08:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-07-20T08:00:00Z");
-    }
-
-    #[test]
-    fn monthly_on_day_advances() {
-        let r = Recur::MonthlyOnDay(15);
-        let next = next_after(&r, ts("2026-07-15T09:00:00Z"), ts("2026-07-15T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-08-15T09:00:00Z");
-        // Day clamps to month length: Jan 31 monthly-on-day-31 -> Feb 28.
-        let r = Recur::MonthlyOnDay(31);
-        let next = next_after(&r, ts("2026-01-31T09:00:00Z"), ts("2026-01-31T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-02-28T09:00:00Z");
-    }
-
-    #[test]
-    fn monthly_nth_weekday_advances() {
-        // 2nd Tuesday. Anchor 2026-07-14 (2nd Tue of Jul) -> 2026-08-11.
-        let r = Recur::MonthlyNthWeekday(2, Weekday::Tuesday);
-        let next = next_after(&r, ts("2026-07-14T09:00:00Z"), ts("2026-07-14T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-08-11T09:00:00Z");
-    }
-
-    #[test]
-    fn monthly_5th_weekday_skips_months_without_one() {
-        // "monthly on the 5th friday". Anchor is the 5th Friday of Jan 2027
-        // (2027-01-29). Feb and Mar 2027 have only four Fridays and are stepped
-        // over; Apr 2027 has five (2, 9, 16, 23, 30), so this lands on
-        // 2027-04-30. It must NOT error: "no 5th Friday this month" is a month
-        // to skip, not a broken rule.
-        let r = Recur::MonthlyNthWeekday(5, Weekday::Friday);
-        let next = next_after(&r, ts("2027-01-29T09:00:00Z"), ts("2027-01-29T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2027-04-30T09:00:00Z");
-        // And it is genuinely a Friday.
-        let wd = next.to_zoned(TimeZone::UTC).date().weekday();
-        assert_eq!(wd, Weekday::Friday);
-    }
-
-    #[test]
-    fn every_months_drifts_after_short_month_clamp() {
-        // Pinned decision: interval `every month` drifts to the 28th once clamped
-        // and does not recover (contrast monthly_on_day_advances' day-31 case).
-        let r = Recur::EveryMonths(1);
-        // Jan 31 -> Feb 28 (clamped).
-        let feb = next_after(&r, ts("2027-01-31T09:00:00Z"), ts("2027-01-31T09:00:00Z")).unwrap();
-        assert_eq!(feb.to_string(), "2027-02-28T09:00:00Z");
-        // Feb 28 -> Mar 28 (stays on the 28th; does NOT jump back to the 31st).
-        let mar = next_after(&r, feb, feb).unwrap();
-        assert_eq!(mar.to_string(), "2027-03-28T09:00:00Z");
-    }
-
-    #[test]
-    fn out_of_range_interval_errors_instead_of_panicking() {
-        // The load-bearing half of the fix. jiff's *plain* `days`/`weeks`/
-        // `months` span builders panic above ±7,304,484 / ±1,043,497 / ±239,976
-        // (0.2.32), and the panic fires at completion time — long after the rule
-        // was durably stored — so every later `tasqx done` aborted the process.
-        // `store.import` and older builds can still hand us such a rule, so this
-        // must hold independently of any parse-time bound.
-        for r in [
-            Recur::EveryDays(100_000_000),
-            Recur::EveryWeeks(2_000_000),
-            Recur::EveryMonths(500_000),
-        ] {
-            let e = next_after(&r, ts("2026-07-01T09:00:00Z"), ts("2026-07-01T09:00:00Z"))
-                .expect_err("an unapplicable interval must be an error, not a panic");
-            assert_eq!(e.code, ErrorCode::BadRequest, "{r:?} -> {}", e.message);
-        }
-    }
-
-    #[test]
-    fn rejects_out_of_range_intervals_at_parse_time() {
-        // Parse-don't-validate: the count is bounded where the rule is built, so
-        // an absurd interval can never reach the store in the first place.
-        assert!(parse_rule("every 100000000 days").is_err());
-        assert!(parse_rule("every 2000000 weeks").is_err());
-        assert!(parse_rule("every 500000 months").is_err());
-        // ...and the bound is jiff's, not a tighter invented one: 7,000,000 days
-        // is a silly rule but jiff can hold it, so parsing still accepts it.
-        assert_eq!(
-            parse_rule("every 7000000 days").unwrap(),
-            Recur::EveryDays(7_000_000)
-        );
-    }
-
-    #[test]
-    fn glued_short_form_shares_the_interval_bounds() {
-        // `every 3d` is parsed by a second branch that binds its *own* count
-        // from `split_glued`. It used to sit below the `n < 1` guard, so it was
-        // the one way to store both a zero interval and a panic-inducing one.
-        assert!(parse_rule("every 0d").is_err());
-        assert!(parse_rule("every 100000000d").is_err());
-        assert!(parse_rule("every 2000000w").is_err());
-        assert!(parse_rule("every 500000mo").is_err());
-        // The sane glued forms keep working.
-        assert_eq!(parse_rule("every 3d").unwrap(), Recur::EveryDays(3));
-        assert_eq!(parse_rule("every 2wk").unwrap(), Recur::EveryWeeks(2));
-        assert_eq!(parse_rule("every 6mo").unwrap(), Recur::EveryMonths(6));
-    }
-
-    #[test]
-    fn round_trips_through_string() {
-        for s in [
-            "every 3 days",
-            "every week",
-            "weekly on mon,wed,fri",
-            "monthly on day 15",
-            "monthly on the 2nd tuesday",
-            "monthly on the last friday",
-        ] {
-            let r = parse_rule(s).unwrap();
-            let round = parse_rule(&rule_to_string(&r)).unwrap();
-            assert_eq!(r, round, "round-trip failed for {s}");
-        }
-    }
-
-    /// Unsorted and repeated days come out Monday-first and unique; the sort
-    /// and dedup in `parse_rule` are the only thing that makes it so.
-    #[test]
-    fn weekly_on_sorts_and_dedups_days() {
-        assert_eq!(
-            parse_rule("weekly on fri,mon,mon").unwrap(),
-            Recur::WeeklyOn(vec![Weekday::Monday, Weekday::Friday])
-        );
-        // The long weekday spellings collapse onto one day too.
-        assert_eq!(
-            parse_rule("weekly on thurs,tues,thur,thu").unwrap(),
-            Recur::WeeklyOn(vec![Weekday::Tuesday, Weekday::Thursday])
-        );
-    }
-
-    #[test]
-    fn bare_numeral_ordinals() {
-        for n in 1..=5i8 {
-            assert_eq!(
-                parse_rule(&format!("monthly on the {n} tuesday")).unwrap(),
-                Recur::MonthlyNthWeekday(n, Weekday::Tuesday)
-            );
-        }
-    }
-
-    #[test]
-    fn monthly_last_weekday_advances() {
-        let r = Recur::MonthlyNthWeekday(-1, Weekday::Friday);
-        // Last Fri of Jul 2026 (31st) -> last Fri of Aug 2026 (28th; the 31st is a Monday).
-        let next = next_after(&r, ts("2026-07-31T09:00:00Z"), ts("2026-07-31T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2026-08-28T09:00:00Z");
-        // Into leap February: 29 Feb 2028 is a Tuesday, so the last Friday is the 25th.
-        let next = next_after(&r, ts("2028-01-28T09:00:00Z"), ts("2028-01-28T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2028-02-25T09:00:00Z");
-    }
-
-    #[test]
-    fn leap_day_clamps_and_recovers() {
-        // Day 29 lands on the 29th in a leap February, the 28th otherwise.
-        let r = Recur::MonthlyOnDay(29);
-        let leap = next_after(&r, ts("2028-01-29T09:00:00Z"), ts("2028-01-29T09:00:00Z")).unwrap();
-        assert_eq!(leap.to_string(), "2028-02-29T09:00:00Z");
-        let plain = next_after(&r, ts("2027-01-29T09:00:00Z"), ts("2027-01-29T09:00:00Z")).unwrap();
-        assert_eq!(plain.to_string(), "2027-02-28T09:00:00Z");
-        // A year on from a leap day is the 28th of the next February.
-        let r = Recur::EveryMonths(12);
-        let next = next_after(&r, ts("2028-02-29T09:00:00Z"), ts("2028-02-29T09:00:00Z")).unwrap();
-        assert_eq!(next.to_string(), "2029-02-28T09:00:00Z");
-    }
-
-    #[test]
-    fn monthly_on_day_31_recovers_after_short_month() {
-        // Unlike `every month`, day-31 clamps to Feb 28 and then returns to the 31st.
-        let r = Recur::MonthlyOnDay(31);
-        let feb = next_after(&r, ts("2027-01-31T09:00:00Z"), ts("2027-01-31T09:00:00Z")).unwrap();
-        assert_eq!(feb.to_string(), "2027-02-28T09:00:00Z");
-        let mar = next_after(&r, feb, feb).unwrap();
-        assert_eq!(mar.to_string(), "2027-03-31T09:00:00Z");
-    }
-}
+mod tests;

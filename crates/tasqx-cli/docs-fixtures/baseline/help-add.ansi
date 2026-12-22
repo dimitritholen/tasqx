@@ -15,7 +15,7 @@ Options:
       --no-daemon              Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
       --scheduled <SCHEDULED>  Scheduled date — natural language ok
       --wait <WAIT>            Wait-until date — natural language ok (task stays in backlog)
-      --repeat <REPEAT>        Recurrence rule, e.g. "every 3 days" or "weekly on mon,wed,fri"
+      --repeat <REPEAT>        Recurrence rule, e.g. "every 3 days" or "every mon,wed,fri"
       --remind <REMIND>        Reminder: a due-anchored offset (-1h, -30m, -2d) or an absolute date ("friday 9am"). Without this, the task never notifies (§9)
   -e, --estimate <ESTIMATE>    Effort estimate — human duration (4h, 90m, 1h30m, 2d) or ISO PT4H
       --budget-tokens <N>      Token budget — a size gauge over FRESH tokens (input + output + cache creation; cache reads are not counted). It stops nothing: tasqx is a store an agent calls between turns and cannot preempt one. An overrun is a signal that the task was probably too big to hand over whole

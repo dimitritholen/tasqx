@@ -120,8 +120,8 @@ new date.
 |---|---|
 | `daily`, `weekly`, `monthly` | Every day, week or month |
 | `every 3 days`, `every 2 weeks`, `every 1 month` | After that many days, weeks or months |
-| `weekly on mon` | Every Monday |
-| `weekly on mon,wed,fri` | On these days |
+| `every monday` or `weekly on mon` | Every Monday |
+| `every mon,wed,fri` or `weekly on mon,wed,fri` | On these days |
 | `monthly on day 15` | On the 15th |
 | `monthly on the 2nd tuesday`, `monthly on the last friday` | On that weekday of the month |
 
@@ -131,8 +131,10 @@ tasqx add "Standup" --due monday --repeat "weekly on mon,wed,fri"
 tasqx add "Pay the rent" --due 2026-09-01 --repeat "monthly on day 1"
 ```
 
-Anything else is refused, such as `every monday`, `yearly` or `monthly on 15`. The
-error lists the rules.
+tasqx keeps one form of each rule: write `every monday`, and it shows `weekly on mon`.
+
+Anything else is refused, such as `yearly` or `monthly on 15`. The error lists the
+rules.
 
 `tasqx done` shows the next task it made:
 

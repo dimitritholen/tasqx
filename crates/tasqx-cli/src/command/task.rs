@@ -37,7 +37,7 @@ pub(crate) struct Add {
     /// Wait-until date — natural language ok (task stays in backlog).
     #[arg(long, allow_hyphen_values = true)]
     pub(crate) wait: Option<String>,
-    /// Recurrence rule, e.g. "every 3 days" or "weekly on mon,wed,fri".
+    /// Recurrence rule, e.g. "every 3 days" or "every mon,wed,fri".
     #[arg(long)]
     pub(crate) repeat: Option<String>,
     /// Reminder: a due-anchored offset (-1h, -30m, -2d) or an absolute date
@@ -123,7 +123,7 @@ pub(crate) struct Modify {
     /// Wait-until date — natural language ok.
     #[arg(long, allow_hyphen_values = true)]
     pub(crate) wait: Option<String>,
-    /// Recurrence rule, e.g. "every 3 days" or "weekly on mon,wed,fri".
+    /// Recurrence rule, e.g. "every 3 days" or "every mon,wed,fri".
     /// Clear it with `--clear recurrence`.
     #[arg(long)]
     pub(crate) repeat: Option<String>,
