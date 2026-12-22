@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
 import { Button } from '../ui/primitives';
-import { ChangedWhileReading, Refusal } from './paneParts';
+import { ChangedWhileReading, HAVE_READ_IT, Refusal } from './paneParts';
 
 /** What a reader has read of the task a form is about: any newer revision is a change, whatever is in it. */
 export interface Reading {
@@ -50,7 +50,7 @@ export function FieldNotice({ field, error, reading }: FieldNoticeProps) {
           <ChangedWhileReading />
           <div className="edit-buttons">
             <Button size="sm" onClick={confirm}>
-              I have read it
+              {HAVE_READ_IT}
             </Button>
           </div>
         </div>

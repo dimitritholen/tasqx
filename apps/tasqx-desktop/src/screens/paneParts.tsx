@@ -26,6 +26,9 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
   );
 }
 
+/** The yes to a change like that: only after it is there something to decide again. */
+export const HAVE_READ_IT = 'I have read it';
+
 /** Said where what someone was asked to decide on is not what they read any more. */
 export function ChangedWhileReading() {
   return (
