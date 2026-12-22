@@ -63,10 +63,12 @@ use sha2::{Digest, Sha256};
 
 mod copies;
 mod head;
+mod history;
 mod pull;
 
-use copies::{named_by_others, supersede};
-use head::read_version;
+use copies::supersede;
+use head::{read_version, Version};
+use history::tidy;
 use pull::pull;
 
 const PROTOCOL: u64 = 1;
@@ -76,9 +78,6 @@ const STATE_DIR_ENV: &str = "TASQX_REMOTE_STATE_DIR";
 
 /// In the state dir: what the last pull handed back, for push to supersede.
 const PULLED: &str = "pulled.json";
-
-/// How many snapshots survive a push: HEAD and the four before it.
-const KEEP: usize = 5;
 
 /// A lock older than this belongs to a push that died holding it.
 const LOCK_STALE: Duration = Duration::from_secs(150);
@@ -308,26 +307,41 @@ fn merged() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The remote's version, when that is the one the caller has merged.
+fn merged_version(root: &Path, expected: Option<&str>) -> Result<Version, Stop> {
+    let version = read_version(root)?;
+    if version.is(expected) {
+        Ok(version)
+    } else {
+        Err(Stop::Conflict)
+    }
+}
+
 fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, Stop> {
     let bytes =
         std::fs::read(in_path).map_err(|e| format!("cannot read {}: {e}", in_path.display()))?;
     let hash = sha256_hex(&bytes);
     let blob = blob_path(root, &hash);
+    // A push that is refused already uploads nothing.
+    merged_version(root, expected)?;
     std::fs::create_dir_all(blob.parent().expect("a blob has a parent"))
         .map_err(|e| format!("cannot create the snapshots folder: {e}"))?;
     // The blob goes up BEFORE the lock, so a slow upload holds nobody up.
     let wrote = store_blob(&blob, &bytes, &hash)?;
 
-    let _lock = Lock::acquire(root)?;
-    let version = read_version(root)?;
-    if !version.is(expected) {
-        // Our own upload is garbage now, unless it is the very blob HEAD
-        // names; a same-content push racing us rewrites it under the lock.
-        if wrote && !version.is(Some(&hash)) {
+    let lock = Lock::acquire(root);
+    let checked = match &lock {
+        Ok(_) => merged_version(root, expected),
+        Err(why) => Err(Stop::Failed(why.clone())),
+    };
+    let before = checked.inspect_err(|_| {
+        // Our own upload is garbage now, unless something names that very
+        // blob; a same-content push racing us rewrites it under the lock.
+        let named = read_version(root).is_ok_and(|v| v.is(Some(&hash)));
+        if wrote && !named {
             let _ = std::fs::remove_file(&blob);
         }
-        return Err(Stop::Conflict);
-    }
+    })?;
     // Another push's prune may have removed a blob we found already present.
     store_blob(&blob, &bytes, &hash)?;
     write_atomic(&root.join("HEAD"), format!("{hash}\n").as_bytes(), false)?;
@@ -345,7 +359,7 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
             Err(e) => eprintln!("tasqx-remote-dir: pushed, but cannot remove {PULLED}: {e}"),
         }
     }
-    if let Err(e) = prune(root, &hash) {
+    if let Err(e) = tidy(root, &hash, &before) {
         // The push landed; a failed cleanup only costs disk.
         eprintln!("tasqx-remote-dir: pushed, but pruning old snapshots failed: {e}");
     }
@@ -361,38 +375,6 @@ fn store_blob(blob: &Path, bytes: &[u8], hash: &str) -> Result<bool, String> {
     }
     write_atomic(blob, bytes, false)?;
     Ok(true)
-}
-
-/// Record `head` in `history` and delete every blob not among its last
-/// [`KEEP`] entries, nor named by any other file ([`named_by_others`]). A copy of
-/// HEAD that cannot be read stops the deleting. Runs under the lock.
-fn prune(root: &Path, head: &str) -> Result<(), String> {
-    let file = root.join("history");
-    let mut history: Vec<String> = std::fs::read_to_string(&file)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| is_hash(l))
-        .map(str::to_string)
-        .collect();
-    history.retain(|h| h != head);
-    history.push(head.to_string());
-    let mut keep = history.split_off(history.len().saturating_sub(KEEP));
-    write_atomic(&file, format!("{}\n", keep.join("\n")).as_bytes(), false)?;
-    // A copy nobody has merged yet still needs its blob.
-    keep.extend(named_by_others(root)?);
-
-    let dir = root.join("snapshots");
-    let entries =
-        std::fs::read_dir(&dir).map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        // Temp files are another push's upload in flight; leave them be.
-        if is_hash(name) && !keep.iter().any(|h| h == name) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    Ok(())
 }
 
 /// Write `bytes` to `path` so a reader sees the old file or the whole new one.

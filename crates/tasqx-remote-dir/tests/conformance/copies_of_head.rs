@@ -108,3 +108,34 @@ fn a_head_that_stays_away_gets_a_way_out() {
     assert!(msg.contains("deleted files"), "{msg}");
     assert!(msg.contains("on every computer"), "{msg}");
 }
+
+/// A file somebody else calls `history` is no proof of an earlier push.
+#[test]
+fn a_history_without_a_version_is_no_sign_of_a_copy() {
+    let (work, remote, c) = configured("foreign-history");
+    std::fs::write(remote.join("history"), "ls -la\ncd ..\n").unwrap();
+    assert_eq!(pulled(&c, &work), Vec::<String>::new());
+    version(push_bytes(&c, &work, b"first", None));
+}
+
+#[test]
+fn a_push_that_is_refused_leaves_no_blob() {
+    let (work, remote, c) = configured("refused");
+    version(push_bytes(&c, &work, b"first", None));
+    std::fs::remove_file(remote.join("HEAD")).unwrap();
+    let outgoing = work.join("outgoing");
+    std::fs::write(&outgoing, b"second").unwrap();
+    c.push(&outgoing, None).unwrap_err();
+    assert!(!blob(&remote, &sha(b"second")).exists());
+}
+
+/// A cloud client can deliver a snapshot before the HEAD that names it. The
+/// first push here does not know that one, so it does not delete it.
+#[test]
+fn a_first_push_deletes_no_snapshot_it_does_not_know() {
+    let (work, remote, c) = configured("blob-first");
+    let theirs = plant(&remote, "HEAD", b"theirs");
+    std::fs::remove_file(remote.join("HEAD")).unwrap();
+    version(push_bytes(&c, &work, b"ours", None));
+    assert!(blob(&remote, &theirs).exists());
+}
