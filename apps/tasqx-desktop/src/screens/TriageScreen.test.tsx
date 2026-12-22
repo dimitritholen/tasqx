@@ -102,6 +102,18 @@ describe('the inbox', () => {
     await said('Marked #11 a duplicate of #4.');
   });
 
+  it('does not offer the proposal as what it is a duplicate of', async () => {
+    const it = await openInbox(new Desk(TITLES));
+    await select(it, 'Dark theme again');
+    await it.user.keyboard('u');
+    await it.user.type(await field('The task it repeats'), '#11');
+    expect(await within(pane()).findByText('#11 is this task itself.')).toBeInTheDocument();
+    expect(within(pane()).queryByRole('list', { name: 'Matches' })).toBeNull();
+    await it.user.keyboard('{Enter}');
+    await settle();
+    expect(decisions(it)).toHaveLength(0);
+  });
+
   it('marks a duplicate of a task found by its title', async () => {
     const desk = new Desk(TITLES);
     const script = desk.script();
