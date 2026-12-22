@@ -147,8 +147,8 @@ function NothingWaiting() {
       message={
         <>
           What an agent files as a proposal lands here, and stays out of your working list until you accept it. File one with{' '}
-          <span className="mono">tasqx add --triage</span>, or set <span className="mono">mcp.add_status = triage</span> to have every task an
-          agent adds land here first.
+          <span className="mono">tasqx add --triage</span>, or set <span className="mono">mcp.add_status = triage</span> to have a task land
+          here first when the agent that adds it gives no status.
         </>
       }
     />

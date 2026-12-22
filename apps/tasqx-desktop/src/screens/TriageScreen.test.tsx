@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import type { ApiClient } from '../api/client';
 import type { Capabilities } from '../api/envelope';
+import { currentLayout } from '../shell/layout';
 import { settle, SUMMARY } from '../test/harness';
 import { held } from '../test/pane';
 import { fails, taskList, taskRow } from '../test/scripted';
@@ -13,6 +14,39 @@ const TITLES = ['Cache the tokens', 'Dark theme again', 'Rename the flag'];
 
 const field = (name: string) => within(pane()).findByRole('textbox', { name });
 const said = (text: string) => screen.findByText((_, el) => el?.getAttribute('role') === 'status' && el.textContent === text);
+
+describe('the pane of a proposal', () => {
+  const shown = () => screen.queryByRole('complementary', { name: 'Inspector' });
+  const go = async (hash: string, title: string) => {
+    act(() => void (window.location.hash = hash));
+    await screen.findByRole('heading', { level: 1, name: title });
+  };
+
+  async function closedOnCharts() {
+    const it = await openInbox(new Desk(TITLES), {}, '#/triage?sel=10');
+    await heading('Cache the tokens');
+    await go('#/charts', 'Charts');
+    await act(() => it.store.selectTask(10));
+    await it.user.click(screen.getByRole('button', { name: 'Close pane' }));
+    expect(shown()).toBeNull();
+  }
+
+  it('is open again with Back from a chart with the same selection, where it was closed', async () => {
+    await closedOnCharts();
+    act(() => window.history.back());
+    await screen.findByRole('heading', { level: 1, name: 'Triage' });
+    expect(window.location.hash).toBe('#/triage?sel=10');
+    await heading('Cache the tokens');
+  });
+
+  it('is not opened by what was selected in a chart when Triage has no selection', async () => {
+    await closedOnCharts();
+    await go('#/triage', 'Triage');
+    await settle();
+    expect(shown()).toBeNull();
+    expect(currentLayout().inspectorOpen).toBe(false);
+  });
+});
 
 describe('the inbox', () => {
   it('lists the proposals oldest first, with the tool that filed each and the task it was found on', async () => {
@@ -27,7 +61,7 @@ describe('the inbox', () => {
   it('says what lands here when it is empty', async () => {
     await openInbox(new Desk([]));
     expect(await screen.findByText('No proposals to decide on')).toBeInTheDocument();
-    expect(screen.getByText(/mcp\.add_status/)).toBeInTheDocument();
+    expect(screen.getByText(/mcp\.add_status/).parentElement).toHaveTextContent(/mcp\.add_status = triage to have a task land here first when the agent that adds it gives no status/);
   });
 
   it('shows the daemon’s words when it cannot be read', async () => {

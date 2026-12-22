@@ -41,6 +41,7 @@ import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
 import { CARDS, openFilter } from './screens/cards';
+import { routeStateOf } from './screens/route';
 import { filterOf } from './screens/views';
 import { ScreenBoundary } from './ui/primitives';
 
@@ -158,8 +159,8 @@ function ConnectedApp() {
         keys={screenKeys(route.screen, chartKeys)}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
-        paneSubject={paneSubject(route.screen, dashboard)}
-        paneKey={paneKey(route.screen, dashboard)}
+        paneSubject={paneSubject(route, dashboard)}
+        paneKey={paneKey(route, dashboard)}
         banner={
           <>
             {offline !== null && (
@@ -215,8 +216,9 @@ function screenSummary({ screen, query }: Route, state: DashboardState, cards: C
  * Whether the pane has anything to show (D307): it closes itself when nothing
  * is selected. Tasks and the dashboard open the selection in place instead.
  */
-function paneSubject(screen: Screen, state: DashboardState): boolean {
-  const key = paneKey(screen, state);
+function paneSubject(route: Route, state: DashboardState): boolean {
+  const { screen } = route;
+  const key = paneKey(route, state);
   if (screen === 'tasks' || screen === 'dashboard') return state.route.sel !== null;
   return key !== null;
 }
@@ -224,9 +226,10 @@ function paneSubject(screen: Screen, state: DashboardState): boolean {
 /**
  * On the screens a later wave restyles, the pane is the only place a
  * selection is read, so choosing something opens it; on Tasks and the
- * dashboard Enter or `i` does.
+ * dashboard Enter or `i` does. Triage and Charts can have the same task
+ * selected, so the key names the screen: going from one to the other opens it.
  */
-function paneKey(screen: Screen, state: DashboardState): string | null {
+function paneKey({ screen, query }: Route, state: DashboardState): string | null {
   switch (screen) {
     case 'memory':
       return state.memorySelection?.id ?? null;
@@ -234,10 +237,14 @@ function paneKey(screen: Screen, state: DashboardState): string | null {
       return state.selectedNote?.id ?? null;
     case 'graph':
       return state.graphSelection?.id ?? null;
-    case 'triage':
+    case 'triage': {
+      // The address's, as the store may still have what a chart selected.
+      const { sel } = routeStateOf(query);
+      return sel === null ? null : `triage ${sel}`;
+    }
     case 'charts':
       // A chart selects through the store, so its selection is the route's.
-      return state.route.sel === null ? null : String(state.route.sel);
+      return state.route.sel === null ? null : `charts ${state.route.sel}`;
     default:
       return null;
   }

@@ -54,8 +54,8 @@ When a proposal changes while you type a reason or look for the task it repeats,
 the form says so and keeps what you typed. Press **I have read it** once you have
 read the change; until then nothing is decided.
 
-`tasqx add --triage` files a proposal. With `mcp.add_status = triage` every task
-an agent adds over MCP lands here.
+`tasqx add --triage` files a proposal. With `mcp.add_status = triage` a task
+that an agent adds over MCP lands here too, unless the agent gives it a status.
 
 Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
