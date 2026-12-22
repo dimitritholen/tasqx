@@ -10,44 +10,57 @@ import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+import type { ProjectCounts } from './projectCounts';
 import { archivedLine, archiveSubject, leftIn, unarchivedLine, usedLine } from './projectWords';
-import type { Archived, ProjectCount, Unarchived, Used } from './projectWords';
+import type { Archived, Counted, Unarchived, Used } from './projectWords';
 
 /** One project on the Projects screen: a filter into Tasks, and what can be done with it (#106). */
 
 export interface ProjectRowProps {
   project: Project;
-  /** Undefined while its tasks are not counted. */
-  count: ProjectCount | undefined;
+  counts: ProjectCounts;
   ask: Ask;
 }
 
+/** The open tasks that archiving leaves out of the working list. */
+function LeftBehind({ count }: { count: Counted }) {
+  if (count === 'reading') return null;
+  if (count === 'unreadable') return <p>How many open tasks it has could not be read.</p>;
+  if (count.open === 0) return <p>No open tasks left in it.</p>;
+  return (
+    <p>
+      <strong>{leftIn(count.open, count.overdue)}.</strong> The working list and <span className="mono">tasqx next</span> leave them out; other
+      lists and reports still show them.
+    </p>
+  );
+}
+
 /** What archiving does, before the yes to it. */
-function ArchiveAsk({ project, count, ask }: ProjectRowProps) {
+function ArchiveAsk({ project, counts, ask }: ProjectRowProps) {
   const { store } = useStore();
   const { client } = useConnection();
   const { name } = project;
+  const count = counts.counted(name);
+  const subject = archiveSubject(project, count);
+  async function archive(): Promise<string> {
+    await counts.check(project, subject);
+    return archivedLine(await writeProject<Archived>(client, store, 'project.archive', { name }));
+  }
   return (
     <PaneAsk
       ask={ask}
       label={`Archive ${name}`}
-      subject={archiveSubject(project, count)}
+      subject={subject}
+      waiting={count === 'reading' ? 'Its open tasks are being counted. Archive waits for that.' : undefined}
       method="project.archive"
       verb="Archive"
       done={`${name} archived.`}
-      send={async () => archivedLine(await writeProject<Archived>(client, store, 'project.archive', { name }))}
+      send={archive}
     >
       <p>
         Archive <strong>{name}</strong>? It goes out of rotation, tasks untouched. Unarchive puts it back.
       </p>
-      {count === undefined && <p>How many open tasks it has is not known now.</p>}
-      {count?.open === 0 && <p>No open tasks left in it.</p>}
-      {count !== undefined && count.open > 0 && (
-        <p>
-          <strong>{leftIn(count.open, count.overdue)}.</strong> The working list and <span className="mono">tasqx next</span> leave them out;
-          other lists and reports still show them.
-        </p>
-      )}
+      <LeftBehind count={count} />
       {project.default && (
         <p>
           It is your default project. That is cleared: a bare <span className="mono">tasqx add</span> then has no project until you set
@@ -124,16 +137,19 @@ function Actions({ project, ask, turns }: Pick<ProjectRowProps, 'project' | 'ask
 }
 
 export function ProjectRow(props: ProjectRowProps) {
-  const { project, count, ask } = props;
+  const { project, counts, ask } = props;
+  const count = counts.last(project.name);
   const turns = useTurns(props);
   return (
     <li className="project-item" data-item>
       <button type="button" className="project-row" onClick={() => navigate({ screen: 'tasks', query: { filter: projectFilter(project.name) } })}>
         <span className="project-name">{project.name}</span>
         {project.description !== null && <span className="project-description muted">{project.description}</span>}
-        <span className="project-counts muted mono">
-          {count?.open ?? 0} open · {count?.done ?? 0} done
-        </span>
+        {count !== undefined && (
+          <span className="project-counts muted mono">
+            {count.open} open · {count.done} done
+          </span>
+        )}
         {project.default && <span className="muted">default</span>}
         {project.archived && <Pill status="waiting">archived</Pill>}
       </button>
