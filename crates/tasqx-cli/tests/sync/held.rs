@@ -63,6 +63,18 @@ impl HeldSync {
         std::fs::remove_file(&self.lock).unwrap();
     }
 
+    /// Let the push go on to a remote it cannot read, and how the sync ended.
+    pub(crate) fn fail(self) -> (Option<i32>, String) {
+        let head = self.lock.with_file_name("HEAD");
+        let aside = self.lock.with_file_name("aside");
+        std::fs::rename(&head, &aside).unwrap();
+        std::fs::create_dir(&head).unwrap();
+        let ended = self.release();
+        std::fs::remove_dir(&head).unwrap();
+        std::fs::rename(&aside, &head).unwrap();
+        ended
+    }
+
     /// Let the push go on, and how the sync ended.
     pub(crate) fn release(self) -> (Option<i32>, String) {
         std::fs::remove_file(&self.lock).unwrap();

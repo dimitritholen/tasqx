@@ -54,6 +54,9 @@ where the binaries, checksums and installers are.
   are in `notes_renumbered` and `deduplicated`, two keys that are there only
   when there is something to say. `sync --status` and `config edit` show them
   too.
+- **A second try no longer erases what a failed sync changed** (D355). The status
+  named the numbers of a sync that failed or was stopped, until the next one
+  changed a number too. Now it names those of both.
 
 ## 0.18.0
 

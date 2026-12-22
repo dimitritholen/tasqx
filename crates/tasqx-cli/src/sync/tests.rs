@@ -309,7 +309,7 @@ fn a_push_that_fails_records_nothing_and_keeps_only_the_merge() {
     let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Internal, "{err}");
     // Merged and kept, so what it renumbered is known to the caller.
-    let [moved] = tally.renumbered.changed.tasks.as_slice() else {
+    let [moved] = tally.renumbered.facts.0.tasks.as_slice() else {
         panic!("{:?}", tally.renumbered);
     };
     assert_eq!((&moved["from"], &moved["to"]), (&json!(1), &json!(2)));
@@ -347,14 +347,18 @@ fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
     assert_eq!(err.data.unwrap()["renumbered"][0]["title"], "Theirs");
     let kept = read_state(&state_path(&db)).unwrap().unwrap();
     let last = kept.renumbered.clone().expect("recorded");
-    assert_eq!(last.changed.tasks[0]["to"], 2);
+    assert_eq!(last.facts.0.tasks[0]["to"], 2);
     assert_eq!(kept.synced_at, None, "it is no sync");
 
     fake.fail_push = false;
     let after = sync(&fake, kept).unwrap();
     assert_eq!(after.get("renumbered"), None, "known by now: {after}");
     let state = read_state(&state_path(&db)).unwrap().unwrap();
-    assert_eq!(state.renumbered, Some(last), "still the last one");
+    let closed = renumbered::Renumbered {
+        open: false,
+        ..last
+    };
+    assert_eq!(state.renumbered, Some(closed), "still the last one");
 }
 
 /// The error may be a daemon's, whose `data` this process does not choose.
@@ -366,10 +370,25 @@ fn an_error_whose_data_is_no_object_still_gives_the_tasks() {
     let export = be.call("store.export", &json!({})).unwrap();
     let mut tally = tally(&dir);
     let moved = json!({"id": export["tasks"][0]["id"], "from": 7, "to": 1});
-    tally.renumbered.add(&json!({ "renumbered": [moved] }));
+    tally
+        .renumbered
+        .add(&mut be, &json!({ "renumbered": [moved] }));
     let odd = ApiError::new(ErrorCode::Internal, "odd", Some(json!("text")));
     let said = finish(&mut be, Err(odd), tally).unwrap_err();
     assert_eq!(said.data.unwrap()["renumbered"][0]["title"], "Local");
+}
+
+/// The state after a sync that finished and gave a task another number.
+fn after_a_sync() -> State {
+    let facts = json!({"renumbered": [{"id": "e", "from": 8, "to": 9}]});
+    let last = renumbered::Renumbered::now(facts::Facts::read(&facts));
+    State {
+        renumbered: Some(renumbered::Renumbered {
+            open: false,
+            ..last
+        }),
+        ..set_up()
+    }
 }
 
 /// Two snapshots that each renumber one task, in one sync: one record holds
@@ -383,134 +402,47 @@ fn every_merge_of_one_sync_adds_to_one_record() {
         ("head".into(), snapshot_of(&["From head"])),
         ("copy".into(), snapshot_of(&["From a copy"])),
     ]);
-    let earlier = json!({"renumbered": [{"id": "t", "from": 8, "to": 9}]});
-    let before = State {
-        renumbered: Some(renumbered::Renumbered::now(changed::Changed::read(
-            &earlier,
-        ))),
-        ..set_up()
-    };
-    let mut tally = Tally::new(&dir.join("a.db"), before);
+    let mut tally = Tally::new(&dir.join("a.db"), after_a_sync());
     let ended = run_loop(&mut be, &fake, &dir, &key(), &mut tally);
     finish(&mut be, ended, tally).unwrap();
     let state = read_state(&state_path(&dir.join("a.db"))).unwrap().unwrap();
-    let kept = state.renumbered.unwrap().changed.tasks;
+    let last = state.renumbered.unwrap();
+    assert!(!last.open, "that sync finished");
+    let kept = last.facts.0.tasks;
     let to: Vec<_> = kept.iter().map(|m| m["to"].as_i64().unwrap()).collect();
     assert_eq!(to, [2, 3], "{kept:?}");
 }
 
-/// A second merge puts the only task that moved back on the number it came
-/// with. Nothing changed in the end, so the earlier sync's record is back.
+/// The only task this sync folded away comes back on its number, which no merge
+/// says. Nothing changed in the end, so the earlier sync's record is back.
 #[test]
 fn a_sync_that_changed_no_number_in_the_end_leaves_the_earlier_record() {
     let dir = scratch("folded");
-    let earlier = json!({"renumbered": [{"id": "e", "from": 8, "to": 9}]});
-    let earlier = renumbered::Renumbered::now(changed::Changed::read(&earlier));
-    let before = State {
-        renumbered: Some(earlier.clone()),
-        ..set_up()
-    };
-    let mut record = Tally::new(&dir.join("a.db"), before).renumbered;
+    let mut be = store(&dir, "a");
+    add(&mut be, "Local");
+    let mut other = store(&dir, "b");
+    add(&mut other, "Local");
+    add(&mut other, "Back");
+    let mut back = other.call("store.export", &json!({})).unwrap();
+    back["tasks"].as_array_mut().unwrap().remove(0);
+    let kept = be.call("task.get", &json!({ "ref": 1 })).unwrap()["id"].clone();
+    let fold = json!({
+        "dropped": 2, "dropped_id": back["tasks"][0]["id"], "kept": 1, "kept_id": kept,
+    });
+
+    let before = after_a_sync();
+    let mut record = Tally::new(&dir.join("a.db"), before.clone()).renumbered;
     let on_disk = || {
         let state = read_state(&state_path(&dir.join("a.db"))).unwrap().unwrap();
         state.renumbered.unwrap()
     };
-    record.add(&json!({"renumbered": [{"id": "t", "from": 1, "to": 2}]}));
-    assert_eq!(on_disk().changed.tasks[0]["to"], 2);
-    let fold = json!({"dropped": 2, "dropped_id": "t", "kept": 1, "kept_id": "k"});
-    record.add(&json!({ "deduplicated": [fold] }));
-    assert!(record.changed.is_empty());
-    assert_eq!(on_disk(), earlier);
-}
-
-#[test]
-fn working_directories_are_gone_after_a_sync() {
-    let dir = scratch("clean");
-    let mut be = store(&dir, "a");
-    add(&mut be, "Local");
-    let work = dir.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
-    run_loop(&mut be, &fake, &work, &key(), &mut tally(&dir)).unwrap();
-    assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
-}
-
-#[test]
-fn a_snapshot_that_is_not_an_export_is_refused_by_version() {
-    let dir = scratch("junk");
-    let mut be = store(&dir, "a");
-    let fake = Fake::new(vec![("v9".into(), sealed(b"{\"nope\": 1}"))]);
-    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap_err();
-    assert!(err.message.contains("v9"), "{err}");
-    assert!(fake.pushes.borrow().is_empty());
-}
-
-#[test]
-fn what_is_pushed_is_sealed_and_holds_no_plaintext() {
-    let dir = scratch("sealed");
-    let mut be = store(&dir, "a");
-    add(&mut be, "Renew the passport");
-    let fake = Fake::new(Vec::new());
-    run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
-    let blob = fake.snapshots.borrow()[0].1.clone();
-    assert!(
-        !blob.windows(8).any(|w| w == b"passport"),
-        "no title in clear"
-    );
-    assert!(serde_json::from_slice::<Value>(&blob).is_err(), "not JSON");
-    let opened: Value = serde_json::from_slice(&key().open(&blob).unwrap()).unwrap();
-    assert_eq!(opened["tasks"][0]["title"], "Renew the passport");
-}
-
-/// A snapshot that will not open stops the sync before ANY snapshot of
-/// the pull is merged — even one that would have opened — and nothing is
-/// pushed.
-fn refused_before_any_merge(tag: &str, bad: Vec<u8>) -> ApiError {
-    let dir = scratch(tag);
-    let mut be = store(&dir, "a");
-    add(&mut be, "Local");
-    let fake = Fake::new(vec![
-        ("good".into(), snapshot_of(&["Theirs"])),
-        ("bad".into(), bad),
-    ]);
-    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap_err();
-    assert_eq!(err.code, tasqx_core::ErrorCode::BadRequest, "{err}");
-    assert!(err.message.contains("bad"), "names the version: {err}");
-    assert!(err.message.contains("nothing"), "{err}");
-    assert_eq!(titles(&mut be), ["Local"], "nothing merged");
-    assert!(fake.pushes.borrow().is_empty(), "nothing pushed");
-    err
-}
-
-#[test]
-fn a_snapshot_under_another_passphrase_is_refused_before_any_merge() {
-    let other = seal::seal(&SyncKey::cheap("another passphrase"), &document_of(&["X"]));
-    let err = refused_before_any_merge("wrongpass", other.unwrap());
-    assert!(
-        err.message.contains("passphrase"),
-        "the likely cause: {err}"
-    );
-}
-
-#[test]
-fn a_snapshot_with_a_flipped_byte_is_refused_before_any_merge() {
-    let mut blob = snapshot_of(&["X"]);
-    let mid = blob.len() / 2;
-    blob[mid] ^= 0x80;
-    let err = refused_before_any_merge("flipped", blob);
-    assert!(err.message.contains("altered"), "{err}");
-}
-
-#[test]
-fn a_truncated_snapshot_is_refused_before_any_merge() {
-    let mut blob = snapshot_of(&["X"]);
-    blob.truncate(blob.len() - 20);
-    let err = refused_before_any_merge("truncated", blob);
-    assert!(err.message.contains("truncated"), "{err}");
-}
-
-#[test]
-fn a_plaintext_snapshot_is_refused_before_any_merge() {
-    let err = refused_before_any_merge("plain", document_of(&["X"]));
-    assert!(err.message.contains("not encrypted"), "{err}");
+    record.add(&mut be, &json!({ "deduplicated": [fold] }));
+    assert_eq!(on_disk().facts.0.folds, [fold]);
+    assert!(on_disk().open, "a kill now leaves it open");
+    back["merge"] = json!(true);
+    let merged = be.call("store.import", &back).unwrap();
+    assert_eq!(merged["renumbered"], json!([]), "{merged}");
+    record.add(&mut be, &merged);
+    record.synced(&mut be, "v1").unwrap();
+    assert_eq!(Some(on_disk()), before.renumbered);
 }

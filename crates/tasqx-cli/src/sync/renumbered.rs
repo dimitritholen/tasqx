@@ -10,45 +10,53 @@ use tasqx_core::ApiError;
 use crate::backend::Backend;
 
 use super::changed::Changed;
+use super::facts::{Facts, Given};
+use super::naming;
 use super::state::{state_path, write_state, State};
 
-/// The last sync that changed a number: when, and every number it changed.
+/// The last sync that changed a number: when, and what its merges did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Renumbered {
     pub(crate) at: String,
-    pub(crate) changed: Changed,
+    /// That sync has not finished: it failed or was killed, or it is running.
+    /// The next one goes on from this record; one that finished is replaced.
+    pub(crate) open: bool,
+    pub(crate) facts: Facts,
 }
 
 impl Renumbered {
-    /// The record of `changed`, stamped now.
-    pub(super) fn now(changed: Changed) -> Renumbered {
+    /// The record of `facts` while their sync runs, stamped now.
+    pub(super) fn now(facts: Facts) -> Renumbered {
         let at = crate::clock::now().to_string();
-        Renumbered { at, changed }
+        let open = true;
+        Renumbered { at, open, facts }
     }
 
     /// The record in a state file. One that does not read as a record is none:
     /// it is not worth the connection the rest of the file holds.
     pub(super) fn read(state: &Value) -> Option<Renumbered> {
-        let changed = Changed::read(state);
+        let facts = Facts::read(state);
         let at = state.get("renumbered_at")?.as_str()?.to_string();
-        (!changed.is_empty()).then_some(Renumbered { at, changed })
+        let open = state["renumbered_open"] == true;
+        (!facts.0.is_empty()).then_some(Renumbered { at, open, facts })
     }
 
-    /// Put the lists and the time into `out`, an object: the state file and the
-    /// answer of `sync --status` spell it the same way, and neither has a key
-    /// of it when there is nothing to name.
-    pub(super) fn put(&self, out: &mut Value) {
-        if !self.changed.is_empty() {
-            self.changed.put(out);
-            out["renumbered_at"] = json!(self.at);
+    /// Put the record into the state file's object.
+    pub(super) fn put(&self, state: &mut Value) {
+        self.facts.0.put(state);
+        state["renumbered_at"] = json!(self.at);
+        if self.open {
+            state["renumbered_open"] = json!(true);
         }
     }
 
-    /// The same record with names to show, as [`Changed::named`] finds them.
-    pub(super) fn named(&self, be: &mut Backend) -> Renumbered {
-        Renumbered {
-            at: self.at.clone(),
-            changed: self.changed.named(be),
+    /// Put what there is to say of it into the answer of `sync --status`: no
+    /// key of it when there is nothing.
+    pub(super) fn tell(&self, be: &mut Backend, status: &mut Value) {
+        let lines = naming::lines(be, &self.facts);
+        if !lines.is_empty() {
+            lines.put(status);
+            status["renumbered_at"] = json!(self.at);
         }
     }
 }
@@ -60,57 +68,80 @@ impl Renumbered {
 pub(super) struct Record {
     path: PathBuf,
     pub(super) state: State,
-    /// The record of the sync before this one.
+    /// The record of the last sync that finished.
     earlier: Option<Renumbered>,
-    /// Every number this sync changed, over every merge so far.
-    pub(super) changed: Changed,
-    /// `changed` as last written.
-    kept: Changed,
-    /// Why the last write of `changed` failed.
+    /// What every merge so far did, those of a sync that did not finish too.
+    pub(super) facts: Facts,
+    given: Given,
+    /// What the status said when this sync began of one that did not finish.
+    known: Changed,
+    /// `facts` as last written.
+    kept: Facts,
+    /// Why the last write of `facts` failed.
     unwritten: Option<String>,
 }
 
 impl Record {
     /// `before` is the state the sync begins with.
     pub(super) fn new(store: &Path, before: State) -> Record {
+        let last = before.renumbered.clone();
+        let (open, earlier) = match last {
+            Some(last) if last.open => (last.facts, None),
+            closed => (Facts::default(), closed),
+        };
         Record {
             path: state_path(store),
-            earlier: before.renumbered.clone(),
+            earlier,
             state: before,
-            changed: Changed::default(),
-            kept: Changed::default(),
+            kept: open.clone(),
+            facts: open,
+            given: Given::new(),
+            known: Changed::default(),
             unwritten: None,
         }
     }
 
-    /// Add what one `store.import` changed and write it. When nothing is left
-    /// of what this sync changed, the earlier record is back. A write that
-    /// fails is no reason to stop the sync: it is tried again at the end.
-    pub(super) fn add(&mut self, imported: &Value) {
-        let before = self.changed.clone();
-        self.changed.add(imported);
-        if self.changed != before {
-            self.state.renumbered = if self.changed.is_empty() {
-                self.earlier.clone()
-            } else {
-                Some(Renumbered::now(self.changed.clone()))
-            };
-            self.write_changed();
+    /// Before the first merge: what a sync that did not finish has said, so
+    /// this one does not say it again.
+    pub(super) fn begin(&mut self, be: &mut Backend) {
+        self.known = naming::lines(be, &self.facts);
+    }
+
+    /// Add what one `store.import` changed and write it. A write that fails is
+    /// no reason to stop the sync: it is tried again at the end.
+    pub(super) fn add(&mut self, be: &mut Backend, imported: &Value) {
+        let before = self.facts.clone();
+        self.facts.add(imported, &mut self.given);
+        if self.facts != before {
+            self.state.renumbered = Some(Renumbered::now(self.facts.clone()));
+            self.settle(be);
+            self.write_facts();
         }
     }
 
-    fn write_changed(&mut self) {
+    /// When nothing is left to say, the earlier record is back.
+    fn settle(&mut self, be: &mut Backend) {
+        if !self.facts.0.is_empty() && !naming::any(be, &self.facts) {
+            self.state.renumbered = self.earlier.clone();
+        }
+    }
+
+    fn write_facts(&mut self) {
         self.unwritten = match write_state(&self.path, &self.state) {
             Ok(()) => {
-                self.kept = self.changed.clone();
+                self.kept = self.facts.clone();
                 None
             }
             Err(e) => Some(e.message),
         };
     }
 
-    /// The sync ended well, with the remote at `version`.
-    pub(super) fn synced(&mut self, version: &str) -> Result<(), ApiError> {
+    /// The sync ended well, with the remote at `version`: its record is closed.
+    pub(super) fn synced(&mut self, be: &mut Backend, version: &str) -> Result<(), ApiError> {
+        self.settle(be);
+        if let Some(last) = &mut self.state.renumbered {
+            last.open = false;
+        }
         self.state.version = Some(version.to_string());
         self.state.synced_at = Some(crate::clock::now().to_string());
         write_state(&self.path, &self.state)
@@ -119,8 +150,14 @@ impl Record {
     /// The sync ended badly: write once more what could not be written before.
     pub(super) fn failed(&mut self) {
         if self.unwritten.is_some() {
-            self.write_changed();
+            self.write_facts();
         }
+    }
+
+    /// What this sync has to say: each number that changed, but not what a sync
+    /// that did not finish said before it.
+    pub(super) fn news(&self, be: &mut Backend) -> Changed {
+        naming::lines(be, &self.facts).beyond(&self.known)
     }
 
     /// What a sync that ended in `error` answers. Its `data` holds every number
@@ -132,10 +169,11 @@ impl Record {
     /// text is cleaned.
     pub(super) fn explain(&self, be: &mut Backend, error: ApiError) -> ApiError {
         let message = crate::render::san(&error.message);
-        let changed = self.changed.marked(&self.kept).named(be);
+        let changed = self.news(be);
         if changed.is_empty() {
             return ApiError { message, ..error };
         }
+        let changed = changed.marked(&naming::lines(be, &self.kept));
         let where_to_read = self.where_to_read(&changed, &message);
         let data = error.data.filter(Value::is_object);
         let mut data = data.unwrap_or_else(|| json!({}));

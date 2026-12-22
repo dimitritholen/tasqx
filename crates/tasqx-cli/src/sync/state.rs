@@ -143,7 +143,7 @@ pub(super) fn write_key(path: &Path, passphrase: &str) -> Result<(), ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::changed::Changed;
+    use super::super::facts::Facts;
     use super::super::tests::scratch;
     use super::*;
 
@@ -179,10 +179,10 @@ mod tests {
             connector: "dir".into(),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
-            renumbered: Some(Renumbered::now(Changed::read(&json!({
+            renumbered: Some(Renumbered::now(Facts::read(&json!({
                 "renumbered": [{"id": "t", "from": 1, "to": 2}],
                 "notes_renumbered": [{"id": "n", "from": 3, "to": 4}],
-                "deduplicated": [{"dropped": 5, "kept": 6, "kept_id": "k"}],
+                "deduplicated": [{"dropped": 5, "dropped_id": "d", "kept": 6, "kept_id": "k"}],
             })))),
         };
         write_state(&path, &s).unwrap();

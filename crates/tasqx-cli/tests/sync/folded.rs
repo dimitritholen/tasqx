@@ -23,7 +23,7 @@ fn both_finished<'w>(world: &'w World) -> (Machine<'w>, Machine<'w>) {
     (first, second)
 }
 
-const RENUMBERED: &str = "note: renumbered: #2 is taken here, so task \"water\" is now #3";
+const RENUMBERED: &str = "note: renumbered: #2 was taken here, so task \"water\" is now #3";
 const FOLDED: &str = "note: occurrence #2 duplicated #3 (both spawned from #1); kept #3";
 
 #[test]

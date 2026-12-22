@@ -36,14 +36,18 @@ fn note_words(moved: &Value) -> String {
 
 /// `noun` is what moved, `name` the key its name is under, and `of` goes
 /// before each number.
+///
+/// The number "is taken here", unless the entry says that nothing has it by now
+/// (D355).
 fn renumbered(moved: &Value, noun: &str, name: &str, of: &str) -> String {
+    let is = if moved["taken"] == false { "was" } else { "is" };
     let number = |key: &str| moved.get(key).and_then(Value::as_i64).unwrap_or(0);
     let named = match moved.get(name) {
         Some(Value::String(_)) => format!("\"{}\"", s(moved, name)),
         _ => s(moved, "id"),
     };
     format!(
-        "renumbered: {of}#{} is taken here, so {noun} {named} is now {of}#{}",
+        "renumbered: {of}#{} {is} taken here, so {noun} {named} is now {of}#{}",
         number("from"),
         number("to"),
     )
@@ -82,7 +86,18 @@ pub(crate) fn not_kept(error: &tasqx_core::ApiError) -> String {
 
 /// A note for every renumbered task and quick-capture note, as `import` prints
 /// them.
+///
+/// A number whose task the same import folded away is free again, which the
+/// answer says under `deduplicated`.
 pub(super) fn renumbered_notes(ctx: &Ctx, result: &Value) -> String {
+    let folds = entries(result, "deduplicated");
+    let task_words = |moved: &Value| {
+        let mut moved = moved.clone();
+        if folds.iter().any(|fold| fold["dropped"] == moved["from"]) {
+            moved["taken"] = Value::Bool(false);
+        }
+        task_words(&moved)
+    };
     let tasks = entries(result, "renumbered").iter().map(task_words);
     let notes = entries(result, "notes_renumbered").iter().map(note_words);
     tasks

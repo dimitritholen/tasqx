@@ -168,3 +168,22 @@ fn imported_names_every_renumbered_note() {
     let bare = of(json!({"id": "N", "from": 3, "to": 5}));
     assert!(bare.contains("so note N is now note #5"), "{bare}");
 }
+
+/// D355: the task that had #2 went into the one that wanted it, so #2 is free.
+#[test]
+fn a_number_whose_task_was_folded_away_was_taken_and_is_not() {
+    let result = json!({
+        "imported": 1,
+        "renumbered": [{"id": "A", "from": 2, "to": 3}, {"id": "B", "from": 1, "to": 4}],
+        "deduplicated": [{"dropped": 2, "kept": 3, "spawned_from": 1}],
+    });
+    let out = imported(&plain(200), &result);
+    assert!(
+        out.contains("#2 was taken here, so task A is now #3"),
+        "{out}"
+    );
+    assert!(
+        out.contains("#1 is taken here, so task B is now #4"),
+        "{out}"
+    );
+}

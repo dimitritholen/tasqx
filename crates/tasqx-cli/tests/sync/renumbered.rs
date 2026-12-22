@@ -11,6 +11,7 @@ use crate::world::{Machine, World};
 
 mod folded;
 mod notes;
+mod rounds;
 
 /// Two set-up machines with `n` tasks each, all numbered from 1, the first of
 /// them already on the remote.
