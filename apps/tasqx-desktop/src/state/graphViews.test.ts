@@ -1,6 +1,7 @@
 import { DEFAULT_GRAPH_FILTERS, DEFAULT_GRAPH_REQUEST } from './graph';
-import { applyChange, changeViews, emptyViews, importViews, loadViews, MemoryViewsStorage, parseViews, serializeViews } from './graphViews';
+import { applyChange, emptyViews, importViews, loadViews, MemoryViewsStorage, parseViews, serializeViews } from './graphViews';
 import type { GraphView } from './graphViews';
+import { savedViews } from './savedViews';
 
 function view(name: string, project: string | null = 'tasqx'): GraphView {
   return {
@@ -25,8 +26,8 @@ describe('saved graph views', () => {
     const storage = new MemoryViewsStorage();
     expect(await loadViews(storage)).toEqual({ file: emptyViews(), notice: null });
 
-    const { file, notice } = await changeViews(storage, { put: [view('Around #42')] });
-    expect(notice).toBeNull();
+    const file = await savedViews(storage).change({ put: [view('Around #42')] });
+    expect(savedViews(storage).get()).toEqual({ views: file, notice: null });
     expect(JSON.parse(storage.text ?? '')).toMatchObject({ schema: 1, views: [{ name: 'Around #42', project: 'tasqx' }] });
     expect(await loadViews(storage)).toEqual({ file, notice: null });
   });
@@ -60,19 +61,21 @@ describe('saved graph views', () => {
 
   it('a save that finds a bad file says where the views that were in it are now', async () => {
     const storage = new MemoryViewsStorage('not JSON');
-    const { file, notice } = await changeViews(storage, { put: [view('A')] });
-    expect(file.views.map((v) => v.name)).toEqual(['A']);
+    await savedViews(storage).change({ put: [view('A')] });
+    const { views, notice } = savedViews(storage).get();
+    expect(views.views.map((v) => v.name)).toEqual(['A']);
     expect(storage.quarantined).toEqual(['not JSON']);
     expect(notice).toMatch(/moved aside to graph-views\.json\.corrupt-1\.bak/);
   });
 
   it('changes only the view it names, so what another window saved stays', async () => {
     const storage = new MemoryViewsStorage();
-    await changeViews(storage, { put: [view('Mine')] });
+    const saved = savedViews(storage);
+    await saved.change({ put: [view('Mine')] });
     // The other window writes the same file, and this one is not told.
     storage.text = serializeViews(applyChange(parsed(storage.text), { put: [view('Theirs')] }));
-    expect((await changeViews(storage, { put: [view('Mine too')] })).file.views.map((v) => v.name)).toEqual(['Mine', 'Theirs', 'Mine too']);
-    expect((await changeViews(storage, { remove: [view('Mine')] })).file.views.map((v) => v.name)).toEqual(['Theirs', 'Mine too']);
+    expect((await saved.change({ put: [view('Mine too')] }))?.views.map((v) => v.name)).toEqual(['Mine', 'Theirs', 'Mine too']);
+    expect((await saved.change({ remove: [view('Mine')] }))?.views.map((v) => v.name)).toEqual(['Theirs', 'Mine too']);
   });
 
   it('keys views by project and name', () => {
