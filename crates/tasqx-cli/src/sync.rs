@@ -13,8 +13,9 @@
 //! The store's remote is its own: `sync setup` records the connector's name
 //! in `<store>.sync.json` beside the store, where each sync then records the
 //! version and time it left the remote at, and the numbers that the last sync to
-//! change any has changed here ([`renumbered`]). Nothing about sync is in
-//! `config.toml`, so two stores on one machine can sync to two remotes.
+//! change any has changed here ([`renumbered`]). Nothing about that connection
+//! is in `config.toml`, so two stores on one machine can sync to two remotes.
+//! Whether the daemon syncs by itself is ([`automatic`], D366).
 //!
 //! One attempt:
 //!
@@ -35,7 +36,7 @@
 //! recorded straight after that merge, since no later sync will say it.
 //!
 //! **The snapshot boundary.** A connector only ever holds ciphertext (D202).
-//! `pull_snapshots` and `push_snapshot` in [`snapshots`] are the only two places
+//! `open_snapshots` and `push_snapshot` in [`snapshots`] are the only two places
 //! bytes cross between this store and the remote: the push seals the export with
 //! the store's sync passphrase ([`seal`]) before the connector is handed the
 //! file, and the pull opens every snapshot before any of them is merged —
@@ -44,6 +45,8 @@
 //! document is written to a file of its own in the attempt's private working
 //! directory, since that file is what `store.import` reads. The passphrase is
 //! `<store>.sync.key` beside the store, 0600, never in `<store>.sync.json`.
+
+use std::path::Path;
 
 use serde_json::{json, Value};
 use tasqx_core::remote::{self, Limits};
@@ -54,6 +57,7 @@ use crate::theme::Ctx;
 
 mod answers;
 mod asking;
+mod automatic;
 mod changed;
 mod cloud_folders;
 mod connection;
@@ -84,6 +88,9 @@ mod two_passphrases;
 mod word_passphrase;
 
 pub(crate) use asking::refusal as setup_refusal;
+pub(crate) use automatic::{
+    forget as forget_automatic, keep, run as run_automatic, told_when_set, Times,
+};
 pub(crate) use connection::saved_settings;
 pub(crate) use connector::{connector_at, describe, short_version};
 pub(crate) use joining::show_code;
@@ -92,6 +99,7 @@ pub(crate) use setup::{apply_setup, join, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
 use connection::Connection;
+use lock::By;
 use run_loop::{run_loop, Connected, Synced, Tally};
 use seal::SyncKey;
 
@@ -102,11 +110,23 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let _lock = SyncLock::store(&store, "nothing was synced")?;
-    let before = read_state(&state_path(&store))?.ok_or_else(not_set_up)?;
+    let result = sync_once(be, &store, By::Person)?;
+    automatic::forget_failure(&store);
+    let text = crate::render::synced(ctx, &result);
+    Ok((result, text))
+}
+
+/// Sync `store` and answer how it went.
+fn sync_once(be: &mut Backend, store: &Path, by: By) -> Result<Value, ApiError> {
+    const REFUSED: &str = "nothing was synced";
+    let _lock = SyncLock::store_by(by, store, REFUSED)?;
+    let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
-    let _connector = SyncLock::connector(&store, &name, "nothing was synced")?;
-    let Some(passphrase) = read_key(&key_path(&store))? else {
+    let _connector = SyncLock::connector_by(by, store, &name, REFUSED)?;
+    if by == By::Itself {
+        automatic::for_a_person(lock::turns(store, &name)?);
+    }
+    let Some(passphrase) = read_key(&key_path(store))? else {
         return Err(ApiError::bad_request(format!(
             "sync: this store has no sync passphrase, so its snapshots cannot be encrypted \
              (it was set up before sync encrypted them): run `tasqx sync setup {name}` again \
@@ -114,17 +134,15 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         )));
     };
     let key = SyncKey::new(passphrase);
-    let connector = connector_at(&store, &name)?.with_limits(Limits {
+    let connector = connector_at(store, &name)?.with_limits(Limits {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
-    let folder = Connection::of(&store)?.and_then(|c| c.folder().map(Into::into));
+    let folder = Connection::of(store)?.and_then(|c| c.folder().map(Into::into));
     let remote = Connected { connector, folder };
-    let mut tally = Tally::new(&store, before);
+    let mut tally = Tally::new(store, before).by(by);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
-    let result = finish(be, ended, tally)?;
-    let text = crate::render::synced(ctx, &result);
-    Ok((result, text))
+    finish(be, ended, tally)
 }
 
 /// Record in the store's state how a sync ended, and answer it.
@@ -135,7 +153,7 @@ fn finish(
 ) -> Result<Value, ApiError> {
     let record = &mut tally.renumbered;
     let ended = match ended {
-        Ok(synced) => record.synced(be, &synced.version).map(|()| synced),
+        Ok(synced) => record.synced(be, &synced).map(|()| synced),
         Err(e) => {
             record.failed();
             Err(e)
@@ -187,10 +205,13 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
             .and_then(|s| s.version.as_deref())
             .map(crate::render::san),
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
+        "automatic": automatic::standing(be, &store),
     });
     if let Some(last) = state.as_ref().and_then(|s| s.renumbered.as_ref()) {
         last.tell(be, &mut result);
     }
-    let text = crate::render::sync_status(ctx, &result, crate::clock::now());
+    let now = crate::clock::now();
+    let text = crate::render::sync_status(ctx, &result, now)
+        + &crate::render::sync_automatic(ctx, &result, now);
     Ok((result, text))
 }

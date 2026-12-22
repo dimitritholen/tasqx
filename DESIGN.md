@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
+| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -21241,6 +21241,103 @@ for a filter and the ends of the days, which is a ruling of its own.
 **Where:** `crates/tasqx-core/src/engine/{replay,event_log}.rs` and
 `crates/tasqx-core/src/dispatch.rs`; `crates/tasqx-cli/src/chart/members.rs`; in `apps/tasqx-desktop`
 `src/state/{history,panels,due}.ts` and `src/screens/UrgencyMeter.tsx`.
+### D366 — A running daemon syncs by itself for who turned that on: it starts `tasqx sync` as a child, and what another computer sent is never a reason to push (task #240; builds on D5, D201, D337 and D354)
+
+**Problem.** Two computers stay equal only as long as somebody types `tasqx sync`
+on both. D201 left the schedule to cron and the Task Scheduler.
+
+**Decision.** `sync.automatic`, off by default, in `config.toml`. The last question
+of `sync setup` and `sync join` turns it on with `y`; Enter and Esc leave it off. A
+script is not asked. D201 keeps the connection out of `config.toml`, and that
+stands: only this yes or no is there, for every store that is set up.
+
+**It works while `tasqx daemon` runs, and nothing starts that.** D5's lazy start
+was never built: no command spawns a daemon, and the desktop app connects to one
+or says that there is none. So the question, `config set`, the status and the wiki
+all say it. A service installer was not built here; the wiki has the steps for each
+system.
+
+**A child process, not a thread of the daemon.** The daemon starts its own program
+as `tasqx --json --socket <its own> sync --automatic`. A connector that hangs is
+then in another process and holds neither the engine's lock, a request nor a
+shutdown, and the merge goes through the daemon as every sync's does (D201). The
+child holds the daemon's end of a pipe as its stdin and ends when that closes, so
+it goes with the daemon however that ends, `kill -9` too. It ends with its
+connector: by the job object on Windows, by the parent death signal on Linux
+(D337), and by its process group elsewhere. The arguments hold no secret. The child
+finds the secrets where `tasqx sync` does; what is only in the environment of a
+shell the daemon may lack, which is said when it is turned on.
+
+**When.**
+
+| What | How long | Why |
+|---|---|---|
+| Quiet after a change | 10 s | An agent files tasks a second apart, a person types the next command within some seconds: one sync, not ten |
+| At most after the first change | 2 min | An agent can go on for hours |
+| A look at the remote | 5 min | The connector protocol (D198) has no question smaller than a pull, so each look downloads the whole copy |
+| After failures in a row | 5, 10, 20, then 30 min | A network comes back within the half hour that somebody notices |
+| After one that needs a person | 6 h, or at once when the connection is written: a setup or a sync by hand | Repeating it changes nothing |
+| After one that gave way | 30 s | |
+| One sync | 30 min, then it is stopped | Three attempts, each with the connector's own limits |
+
+All of it counts on the monotonic clock, so a clock that is put back moves nothing,
+and a computer that slept syncs once.
+
+**What asks for a push.** `<store>.sync.json` gets `event`: the last event in the
+store's log when it was exported for the sync that ended well. The store changed when
+the last event in the log is another one. A merge writes events too, and the mark is
+taken after it, so what came in is no change. After a merge, a store that had not
+changed pushes only if it has an event of a task or a note that the snapshot lacks,
+which happens when a cloud client put another computer's copy over ours. It does not
+compare the documents, as a sync by hand does: two stores with the same history can
+differ for good, in the number of a task (D177), the words of a project (D190) or the
+ids of a project and a doc that a merge joined by name and by source (D183). Each would
+push over the other every five minutes. A sync by hand still compares and may push
+once more than needed; that is as it was.
+
+When the remote is at the version of the last sync, nothing is merged: with no
+change here nothing is opened either, and with one the copy is opened, to see that
+the passphrase still fits, and pushed over.
+
+**It never does what a person would be asked.** Another passphrase, two passphrases
+in one folder, a refused setting and a missing connector stop it as they stop a sync
+by hand. Two more stop it alone. A remote that is empty while this store has synced
+with it gets no new copy: the folder may only be away. And a store whose log does not
+hold `event` was replaced or put back from an older copy, and is not mixed with the
+shared one. `event.list` takes an `id` for that. A setup forgets `event`, so the next
+automatic sync opens the copy.
+
+**A person goes first.** The locks of D337 stay the only ones. An automatic sync
+takes each only when it is free and records no failure when it is not. Whoever waits
+for a lock now shares a lock on a file beside it (`<store>.sync.turn`,
+`remotes/<name>.turn`). An automatic sync that sees one has 2 seconds left and ends,
+well within the 5 seconds that the other waits. A push that is cut off there is what
+a killed sync leaves: everything merged stays, and the next one goes on.
+
+**Where it shows.** `sync --status` alone: on or off, whether a daemon answered, when
+the last one that went well was, its numbers, and the failure with since when, how
+many tries and whose turn it is. It is in `<store>.sync.auto.json`, without titles, and
+without the secrets that the process knows (D323). A setup and a disconnect remove it.
+No other command says or waits for anything.
+
+**`import --merge` logs only what it changed.** Each merge wrote an `import` event
+for every task, project and note in the document, and a `memory.add` for every doc,
+also when it changed none. With a sync every five minutes that is the size of the
+store, many times a day, in the log and in every open screen. Now a merge logs a row
+it wrote. A restore still logs each one, and an export carries none of them (#1116).
+
+**`daemon.idle_timeout`:** each automatic sync is a client, so a timeout over 5
+minutes never passes while it is on, and a shorter one ends both.
+
+**Rejected.** A thread that runs the connectors in the daemon: a stuck one would hold
+up its shutdown. A watch on the shared folder: it exists for one connector only, and
+a cloud app writes there all the time. A notification when it fails: the owner of a
+laptop without a network would get one every half hour.
+
+**Where:** `crates/tasqx-cli/src/sync/automatic/`, `sync/lock.rs`, `sync/run_loop.rs`,
+`sync/guided/automatic.rs`, `render/echo/sync_automatic.rs`, `serve/daemon_process.rs`,
+and `engine/transfer/import/own_log.rs` in the core.
+
 ### D370 — No file that a stored doc came from is looked at under the engine lock; a doc that changed meanwhile is not written over (task #296; amends D203 and D357)
 
 **Problem.** `memory.refresh` looked at the origin of every doc, and `memory.import`

@@ -27,9 +27,9 @@ pub(super) fn unthemed(cli: &Cli) -> Option<Exit> {
             Some(exit)
         }
         Command::Mcp(Mcp { action }) => Some(mcp(cli, action)),
-        Command::Daemon(Daemon { db }) => {
+        Command::Daemon(Daemon { db, sync_faster }) => {
             let exit = Exit::self_framed("daemon", cli.json);
-            run_daemon(cli.socket.as_deref(), db.as_deref());
+            run_daemon(cli.socket.as_deref(), db.as_deref(), *sync_faster);
             Some(exit)
         }
         // D248: no store, no theme; exit 0 whatever happens.

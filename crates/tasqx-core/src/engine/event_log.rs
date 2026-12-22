@@ -5,8 +5,9 @@ use super::*;
 impl Engine {
     /// `event.list` — the audit log, newest first. Params: `limit` (default 50),
     /// at most one scope — either `ref` (one task) or `entity` (a whole
-    /// [`Entity`] class) — an optional `from` lower bound (D59), and `ops`,
-    /// the operations to keep. `statuses` adds what each event left its task as.
+    /// [`Entity`] class) — an optional `from` lower bound (D59), `ops`,
+    /// the operations to keep, and `id`, the one event to find (D366).
+    /// `statuses` adds what each event left its task as.
     ///
     /// `entity` is validated against the closed vocabulary rather than passed
     /// into the `WHERE` clause; the comment below records why an empty list was
@@ -145,24 +146,14 @@ impl Engine {
             let task = self.resolve_ref_value(r)?;
             preds.push(format!("entity_id = ?{}", binds.len() + 1));
             binds.push(SqlValue::Text(task.id));
-        } else if let Some(ent) = opt_str(p, "entity")? {
-            // `entity` is a CLOSED, compile-time vocabulary — the writers can
-            // only ever spell `Entity::ALL` — so a value outside it is a caller
-            // error, not a query that legitimately found nothing. Passed raw
-            // into `WHERE entity = ?1`, `entity: "tsak"` was `{count: 0}` at
-            // `ok: true`, and an empty audit log reads as an answer.
-            //
-            // `ref` above stays a lookup rather than a vocabulary check because
-            // a task id is an OPEN runtime set — and `resolve_ref_value` already
-            // returns `not_found` for one that names nothing.
-            let ent = Entity::parse(&ent).ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "unknown entity {ent:?} (expected one of: {})",
-                    Entity::accepted()
-                ))
-            })?;
+        } else if let Some(entity) = opt_str(p, "entity")? {
             preds.push(format!("entity = ?{}", binds.len() + 1));
-            binds.push(SqlValue::Text(ent.as_str().to_string()));
+            binds.push(SqlValue::Text(known_entity(&entity)?.to_string()));
+        }
+        // D366: narrows whichever scope there is, down to one row or none.
+        if let Some(id) = opt_str(p, "id")? {
+            preds.push(format!("id = ?{}", binds.len() + 1));
+            binds.push(SqlValue::Text(id));
         }
         Ok(())
     }
@@ -202,6 +193,26 @@ fn add_statuses(ev: &mut Value) {
             ev[key] = status;
         }
     }
+}
+
+/// `entity` as the log spells it.
+///
+/// `entity` is a CLOSED, compile-time vocabulary — the writers can
+/// only ever spell `Entity::ALL` — so a value outside it is a caller
+/// error, not a query that legitimately found nothing. Passed raw
+/// into `WHERE entity = ?1`, `entity: "tsak"` was `{count: 0}` at
+/// `ok: true`, and an empty audit log reads as an answer.
+///
+/// `ref` stays a lookup rather than a vocabulary check because
+/// a task id is an OPEN runtime set — and `resolve_ref_value` already
+/// returns `not_found` for one that names nothing.
+fn known_entity(entity: &str) -> Result<&'static str, ApiError> {
+    Entity::parse(entity).map(Entity::as_str).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "unknown entity {entity:?} (expected one of: {})",
+            Entity::accepted()
+        ))
+    })
 }
 
 /// `ops` (#170): only these operations, so a reader that wants closes and

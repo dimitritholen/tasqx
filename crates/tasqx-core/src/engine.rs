@@ -92,7 +92,7 @@ use import_fields::{import_field, import_keys, import_shape};
 use list_fields::{fields_want_depends_on, fields_want_tokens, parse_fields};
 use list_sort::{compare_by, parse_sort, SortKey};
 use project_lookup::{require_live_project, validate_filter_projects};
-use project_upsert::upsert_project;
+use project_upsert::{upsert_project, UpsertedProject};
 use resolve::ref_param;
 use snapshot::{TaskSnapshot, SNAPSHOT_QUERY_COUNT};
 use task_json::{flag_unrecognized_status, list_row_json, RowFacts};

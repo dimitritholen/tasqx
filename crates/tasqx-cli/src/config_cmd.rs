@@ -17,8 +17,8 @@ mod verb;
 pub(crate) use effective::{effective_setting, warn_about_config_file};
 pub(crate) use readers::{
     config_board_port, config_daemon_idle_timeout, config_detail_time_format,
-    config_detail_time_format_in, config_is_enabled, config_mcp_add_status, config_otlp_port,
-    open_configured,
+    config_detail_time_format_in, config_is_enabled, config_is_enabled_now, config_mcp_add_status,
+    config_otlp_port, open_configured,
 };
 pub(crate) use themes::{run_theme, themes_dir};
 pub(crate) use verb::run_config;

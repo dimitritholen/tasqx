@@ -36,6 +36,22 @@ fn usage_flags(usage: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Flags for tasqx's own use, hidden from help: the daemon starts its child
+/// with the one, and the tests shorten the waits with the other (D366). Named
+/// here, so another one is a decision somebody has to write down.
+const INTERNAL_FLAGS: [(&str, &str); 2] = [("sync", "automatic"), ("daemon", "sync-faster")];
+
+#[test]
+fn every_internal_flag_is_hidden_from_help() {
+    use clap::CommandFactory;
+    let cmd = crate::Cli::command();
+    for (verb, long) in INTERNAL_FLAGS {
+        let sub = cmd.find_subcommand(verb).expect(verb);
+        let arg = sub.get_arguments().find(|a| a.get_long() == Some(long));
+        assert!(arg.expect(long).is_hide_set(), "{verb} --{long}");
+    }
+}
+
 /// The general form of the guard above. Until this existed, NOTHING in the
 /// repo inspected clap's arguments — `get_arguments` appeared zero times —
 /// so every one of the eighteen drift guards compared verbs, aliases and
@@ -57,7 +73,7 @@ fn every_clap_flag_is_documented_in_its_verbs_usage() {
         let Some(doc) = find(verb) else { continue }; // covered by the verb guard
         for arg in sub.get_arguments() {
             let Some(long) = arg.get_long() else { continue };
-            if matches!(long, "help" | "version") {
+            if matches!(long, "help" | "version") || INTERNAL_FLAGS.contains(&(verb, long)) {
                 continue;
             }
             // Either spelling counts as documented: `add`'s usage names

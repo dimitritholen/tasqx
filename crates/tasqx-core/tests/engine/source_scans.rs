@@ -212,7 +212,9 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// D357: `memory.import` lands each entry through `land_entry`, which writes a
 /// new or changed one through `write_entry`, and that through `upsert_doc`.
 /// D370: `land_refresh` does the same through `land_found` and `write_found`.
-const EVENT_VIA_HELPER: [&str; 10] = [
+/// D366: `store.import` writes the `import` of each task through `log_tasks`.
+const EVENT_VIA_HELPER: [&str; 11] = [
+    "log_tasks(",
     "land_found(",
     "write_found(",
     "land_entry(",

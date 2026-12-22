@@ -9,6 +9,7 @@ otlp.enabled          false                                    [38;2;167;186;19
 otlp.port             4318                                     [38;2;167;186;197mdefault[0m
 board.port            0                                        [38;2;167;186;197mdefault[0m
 daemon.idle_timeout   0                                        [38;2;167;186;197mdefault[0m
+sync.automatic        false                                    [38;2;167;186;197mdefault[0m
 default_project       website                                  [38;2;167;186;197mstore[0m
 mcp.add_status        pending                                  [38;2;167;186;197mdefault[0m
 tasks.stalled_after   24h                                      [38;2;167;186;197mdefault[0m

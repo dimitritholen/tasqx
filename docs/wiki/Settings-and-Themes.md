@@ -52,6 +52,7 @@ of `config list` says which one it was.
 | `otlp.port` | `4318` | The port for that |
 | `board.port` | `0` | The port of [`tasqx board`](Dashboard-and-Live-View.md#tasqx-board). `0` takes a free one each time |
 | `daemon.idle_timeout` | `0` | After how many quiet minutes the [daemon](The-Daemon.md) stops. `0` is never |
+| `sync.automatic` | `false` | Lets the daemon [sync by itself](Syncing-Between-Machines.md#sync-by-itself) |
 
 ## tasqx theme
 

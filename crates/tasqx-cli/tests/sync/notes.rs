@@ -30,9 +30,8 @@ fn sync_names_a_note_that_got_another_number_and_the_status_keeps_it() {
     let quiet = b.ok(&["sync"]);
     assert_eq!(quiet.lines().count(), 1, "said once: {quiet}");
 
-    let status = b.ok(&["sync", "--status"]);
     let when = "note: the last sync that changed numbers here: today";
-    assert_eq!(status.lines().skip(1).collect::<Vec<_>>(), [when, NOTE]);
+    assert_eq!(b.status_lines()[1..], [when, NOTE]);
     let file = std::fs::read_to_string(b.state_file()).unwrap();
     assert!(!file.contains("dentist"), "text outside the store: {file}");
 }
@@ -60,7 +59,7 @@ fn notes_that_keep_their_numbers_are_not_mentioned() {
     a.ok(&["sync"]);
     let out = b.json(&["sync"]);
     assert_eq!(out.get("notes_renumbered"), None, "{out}");
-    assert_eq!(b.ok(&["sync", "--status"]).lines().count(), 1);
+    assert_eq!(b.status_lines().len(), 1);
 }
 
 /// The merge is in the store before the push, so the next sync finds the note

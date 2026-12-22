@@ -188,5 +188,6 @@ pub(super) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
             }
         }
     }
+    sync::forget_automatic(&store);
     Ok(())
 }

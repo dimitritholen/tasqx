@@ -19,6 +19,9 @@ pub(crate) struct Daemon {
     /// `--socket` / $TASQX_SOCK / the platform default.
     #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub(crate) db: Option<String>,
+    /// Make every wait of automatic sync this many times shorter, for tests.
+    #[arg(long, hide = true, value_name = "TIMES", default_value_t = 1)]
+    pub(crate) sync_faster: u32,
 }
 
 /// Live view: connect to a daemon, subscribe, and re-render the working set

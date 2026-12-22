@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// What [`upsert_project`] did.
+pub(super) struct UpsertedProject {
+    pub(super) id: String,
+    /// The payload's description, when the one that was here stood.
+    pub(super) dropped: Option<String>,
+    pub(super) changed: bool,
+}
+
 /// Write a project row, keyed by NAME, and answer the row's id and, on a
 /// dropped description, the text that lost. D37, D190.
 ///
@@ -19,7 +27,8 @@ use super::*;
 /// from the other side (#767) is worse than an import that leaves a
 /// description importing a bare `id` cannot express in place. A destination
 /// with no real description yet takes whatever real description the payload
-/// sent. "Real" trims: `opt_str_nonempty` only refuses `""`, so a
+/// sent. A row that would stay as it is, is not `changed`.
+/// "Real" trims: `opt_str_nonempty` only refuses `""`, so a
 /// whitespace-only string reaches this function as `Some("   ")` on either
 /// side — counted as blank here rather than as content, on both, so it
 /// neither blocks a real payload description from landing nor overwrites a
@@ -34,36 +43,16 @@ pub(super) fn upsert_project(
     archived: bool,
     created: &str,
     payload_id: Option<&str>,
-) -> Result<(String, Option<String>), ApiError> {
-    let is_blank = |d: &str| d.trim().is_empty();
-    if let Some((id, local_description)) = tx
+) -> Result<UpsertedProject, ApiError> {
+    let held = tx
         .query_row(
             "SELECT id, description FROM projects WHERE name = ?1",
             params![name],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
         )
-        .optional()?
-    {
-        let local_is_real = local_description.as_deref().is_some_and(|d| !is_blank(d));
-        let payload_is_real = description.is_some_and(|d| !is_blank(d));
-        let dropped = match (local_is_real, &local_description, description) {
-            (true, Some(local), Some(payload)) if payload_is_real && local != payload => {
-                Some(payload.to_string())
-            }
-            _ => None,
-        };
-        let write_description = if local_is_real {
-            local_description
-        } else if payload_is_real {
-            description.map(str::to_string)
-        } else {
-            local_description
-        };
-        tx.execute(
-            "UPDATE projects SET description = ?2, archived = ?3 WHERE id = ?1",
-            params![id, write_description, archived as i64],
-        )?;
-        return Ok((id, dropped));
+        .optional()?;
+    if let Some((id, local)) = held {
+        return write_onto_held(tx, id, local, description, archived);
     }
     let taken = |id: &str| -> Result<bool, ApiError> {
         Ok(tx.query_row(
@@ -80,5 +69,37 @@ pub(super) fn upsert_project(
         "INSERT INTO projects (id, name, description, archived, created) VALUES (?1,?2,?3,?4,?5)",
         params![id, name, description, archived as i64, created],
     )?;
-    Ok((id, None))
+    Ok(UpsertedProject {
+        id,
+        dropped: None,
+        changed: true,
+    })
+}
+
+/// The half of [`upsert_project`] for a name this store already has.
+fn write_onto_held(
+    tx: &Transaction,
+    id: String,
+    local: Option<String>,
+    payload: Option<&str>,
+    archived: bool,
+) -> Result<UpsertedProject, ApiError> {
+    let is_real = |d: &str| !d.trim().is_empty();
+    let payload = payload.filter(|d| is_real(d)).map(str::to_string);
+    let (description, dropped) = if local.as_deref().is_some_and(is_real) {
+        let dropped = payload.filter(|p| Some(p) != local.as_ref());
+        (local, dropped)
+    } else {
+        (payload.or(local), None)
+    };
+    let changed = tx.execute(
+        "UPDATE projects SET description = ?2, archived = ?3 WHERE id = ?1 \
+         AND (description IS NOT ?2 OR archived IS NOT ?3)",
+        params![id, description, archived as i64],
+    )? > 0;
+    Ok(UpsertedProject {
+        id,
+        dropped,
+        changed,
+    })
 }

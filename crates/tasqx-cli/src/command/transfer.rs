@@ -66,6 +66,9 @@ pub(crate) struct Sync {
     /// Print the connector, the last version synced and when, and sync nothing.
     #[arg(long)]
     pub(crate) status: bool,
+    /// How the daemon runs it (D366). It ends when stdin does.
+    #[arg(long, hide = true, conflicts_with = "status")]
+    pub(crate) automatic: bool,
 }
 
 #[derive(Subcommand)]

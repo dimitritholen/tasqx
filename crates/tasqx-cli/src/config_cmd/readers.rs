@@ -22,6 +22,15 @@ pub(crate) fn config_is_enabled(key: &str) -> bool {
     v == "true"
 }
 
+/// [`config_is_enabled`], read from the file every time and not through
+/// [`config::ConfigFile::user`]: a daemon asks for as long as it runs, and the
+/// setting is written by another process (D366).
+pub(crate) fn config_is_enabled_now(key: &str) -> bool {
+    let s = config::find(key).unwrap_or_else(|| panic!("{key} is a registered setting"));
+    let written = config::config_dir().and_then(|dir| config::toml_value(Some(&dir), s));
+    config::resolve(s, None, written.as_deref()).0 == "true"
+}
+
 /// Read `[detail] time_format` from `config.toml`.
 ///
 /// Falls back to `Both` on every failure — no config dir, no file, malformed

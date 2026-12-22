@@ -203,6 +203,9 @@ port = 8080  # bookmarked
 [daemon]
 idle_timeout = 15
 
+[sync]
+automatic = true
+
 [tasks]
 stalled_after = "2d"
 
@@ -220,6 +223,26 @@ thing = 1
 x = 1
 "#;
 
+/// What [`EVERY_SETTING`] holds.
+const WANT: &[(&str, &str)] = &[
+    ("theme.name", "gruvbox"),
+    ("dashboard.enabled", "false"),
+    ("dashboard.panels", "tasks,burndown"),
+    ("dashboard.refresh", "manual"),
+    ("dashboard.window", "30d"),
+    ("tokens.enabled", "true"),
+    ("otlp.enabled", "true"),
+    ("otlp.port", "4319"),
+    ("board.port", "8080"),
+    ("daemon.idle_timeout", "15"),
+    ("detail.time_format", "iso"),
+    ("mcp.add_status", "triage"),
+    ("work.agent", "codex"),
+    ("work.codex_hook_hint", "false"),
+    ("tasks.stalled_after", "2d"),
+    ("sync.automatic", "true"),
+];
+
 /// #737: reads moved from the `toml` crate onto `toml_edit`, the crate
 /// writes already used. Pinned here over a file naming EVERY `Home::Toml`
 /// setting in every shape a hand-edited file takes — `[section]` headers,
@@ -235,29 +258,12 @@ fn every_setting_round_trips_through_one_parser() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("config.toml");
     std::fs::write(&path, EVERY_SETTING).unwrap();
-    let want = [
-        ("theme.name", "gruvbox"),
-        ("dashboard.enabled", "false"),
-        ("dashboard.panels", "tasks,burndown"),
-        ("dashboard.refresh", "manual"),
-        ("dashboard.window", "30d"),
-        ("tokens.enabled", "true"),
-        ("otlp.enabled", "true"),
-        ("otlp.port", "4319"),
-        ("board.port", "8080"),
-        ("daemon.idle_timeout", "15"),
-        ("detail.time_format", "iso"),
-        ("mcp.add_status", "triage"),
-        ("work.agent", "codex"),
-        ("work.codex_hook_hint", "false"),
-        ("tasks.stalled_after", "2d"),
-    ];
     let toml_keys: Vec<&str> = SETTINGS
         .iter()
         .filter(|s| s.home == Home::Toml)
         .map(|s| s.key)
         .collect();
-    let mut covered: Vec<&str> = want.iter().map(|(k, _)| *k).collect();
+    let mut covered: Vec<&str> = WANT.iter().map(|(k, _)| *k).collect();
     covered.sort_unstable();
     let mut all = toml_keys.clone();
     all.sort_unstable();
@@ -265,7 +271,7 @@ fn every_setting_round_trips_through_one_parser() {
         covered, all,
         "the fixture must name every Home::Toml setting"
     );
-    for (key, value) in want {
+    for &(key, value) in WANT {
         let s = find(key).unwrap();
         assert_eq!(toml_value(Some(&dir), s).as_deref(), Some(value), "{key}");
         let strict = toml_value_strict(Some(&dir), s).unwrap();

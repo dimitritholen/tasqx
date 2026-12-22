@@ -45,7 +45,8 @@ work, and so do Syncthing and a network drive.
    first. If it is wrong, tasqx asks again, and changes nothing. If the copy goes away
    while tasqx asks, tasqx stops and changes nothing.
 
-From then on, run `tasqx sync` when you start and when you stop working.
+From then on, run `tasqx sync` when you start and when you stop working, or let tasqx
+[sync by itself](#sync-by-itself).
 
 **Everything in the `tasqx-sync` folder belongs to tasqx.** Keep no files of your own in
 it, and no copies of its files: tasqx can merge such a copy and then remove it.
@@ -109,6 +110,69 @@ The changes of another computer can arrive before the file that points to them. 
 keeps them until it has seen them unused on seven later days, so the folder can hold more
 than the last few versions.
 
+## Sync by itself
+
+tasqx can sync for you, so that you do not have to type `tasqx sync` again. This is off until
+you turn it on. At the end of `sync setup` and `sync join`, press `y`. Or do it later, on
+each computer:
+
+```console
+tasqx config set sync.automatic true
+tasqx daemon
+```
+
+**It works only while `tasqx daemon` runs.** The daemon does not start by itself. No other
+command starts it, and the desktop app does not either. Start it yourself and leave it
+running, or let your computer
+[start it when you sign in](The-Daemon.md#start-it-when-you-sign-in). You need no restart of
+the daemon after you turn automatic sync on or off.
+
+The daemon then syncs:
+
+- **after a change,** once nothing has changed for 10 seconds. If the changes go on, it
+  waits 2 minutes at most.
+- **every 5 minutes,** to get the changes of your other computers. Each time it downloads
+  the shared copy, also when nothing is new. On a connection where you pay for data, leave
+  this off.
+- **when the daemon starts.**
+
+A change that comes from another computer is not sent back, so your computers do not keep
+each other busy.
+
+**You can still run `tasqx sync` at any moment.** It goes first: an automatic sync that is
+busy stops for it within a few seconds and tries again later.
+
+**To see how it goes,** run `tasqx sync --status`. It shows if automatic sync is on, when it
+last ran and what it did. If it failed, the status shows why, since when, and if you have to
+do something. Other commands say nothing about it and do not wait for it.
+
+**When it fails,** for example without a network, it tries again after 5, 10 and 20 minutes,
+and then every 30 minutes. Your changes stay on this computer until it works again. It asks
+nothing and guesses nothing. It stops and waits for you when:
+
+- the passphrase of this computer does not open the shared copy;
+- the folder holds copies with different passphrases;
+- a setting is wrong, or the connector is not there;
+- your task file was replaced, or put back from an older copy.
+
+It then looks again when you run `tasqx sync` or `tasqx sync setup`, when the daemon starts,
+and after 6 hours. If the shared copy is gone, it makes no new one. It keeps looking, and
+`tasqx sync` puts the copy back.
+
+**Secrets from a shell.** The daemon finds the R2 secret in the password store of your
+system. If you gave it in `TASQX_R2_SECRET_ACCESS_KEY` instead, or if you use
+`TASQX_R2_ENDPOINT`, the daemon has it only when you start the daemon from a shell where it
+is set. tasqx says so when you turn automatic sync on.
+
+**To turn it off:**
+
+```console
+tasqx config set sync.automatic false
+```
+
+You can also change it on the screen of `tasqx config edit`. The setting is for every task
+file on this computer that syncs. `sync setup` does not ask again when it is already on.
+
 ## Cloudflare R2, step by step
 
 Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
@@ -165,7 +229,7 @@ A folder has no join code. Run `tasqx sync setup` and choose the folder.
 | Command | What it does |
 |---|---|
 | `tasqx sync` | Gets the changes of the others, adds yours, and sends the result |
-| `tasqx sync --status` | Shows the connector and the last sync. It sends nothing |
+| `tasqx sync --status` | Shows the connector, the last sync and [automatic sync](#sync-by-itself). It sends nothing |
 | `tasqx sync setup` | Asks where the shared place is, and sets it up |
 | `tasqx sync setup dir` | Sets up a folder. It asks for the path |
 | `tasqx sync setup r2` | Sets up an R2 bucket |
@@ -236,8 +300,8 @@ as it was. If a setup is stopped halfway, the next sync, setup or `d` puts the o
 connection back first. An R2 secret that the setup already saved in the password store
 of your system is not put back: the new one stays there.
 
-`sync` runs once and stops. tasqx does not sync by itself. To do it on a schedule, see
-[below](#headless-machines-and-ci).
+`sync` runs once and stops. To let tasqx do it for you, see
+[Sync by itself](#sync-by-itself).
 
 Agents cannot sync. There is no MCP tool for it.
 
@@ -328,8 +392,9 @@ tasqx sync join TQX1-...
 | `TASQX_R2_SECRET_ACCESS_KEY` | The R2 secret, read by the connector at every sync. While it is set, the secret is not put in the password store. Keep it set for every later `tasqx sync` |
 | `TASQX_R2_ENDPOINT` | Another R2 address, for example `https://<account_id>.eu.r2.cloudflarestorage.com` for a bucket in the EU |
 
-**On a schedule.** On macOS and Linux, add a line with `crontab -e`. This one syncs
-every 15 minutes:
+**On a schedule.** A computer without a daemon can sync on a schedule. A script gets no
+question about [automatic sync](#sync-by-itself). On macOS and Linux, add a line with
+`crontab -e`. This one syncs every 15 minutes:
 
 ```text
 */15 * * * * /usr/local/bin/tasqx sync >>~/tasqx-sync.log 2>&1

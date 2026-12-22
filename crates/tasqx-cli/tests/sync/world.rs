@@ -156,6 +156,15 @@ impl Machine<'_> {
         text
     }
 
+    /// `sync --status` without its last line, which is about automatic sync.
+    pub(crate) fn status_lines(&self) -> Vec<String> {
+        let text = self.ok(&["sync", "--status"]);
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let last = lines.pop().expect("a status");
+        assert!(last.starts_with("automatic   off"), "{text}");
+        lines
+    }
+
     pub(crate) fn state_file(&self) -> PathBuf {
         self.dir.join("tasks.db.sync.json")
     }

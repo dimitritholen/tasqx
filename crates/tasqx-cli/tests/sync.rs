@@ -16,6 +16,8 @@
 //! conflict and mid-push-failure paths need a remote that misbehaves on cue;
 //! those are unit tests over a fake remote in `src/sync/tests.rs`.
 
+#[path = "sync/automatic.rs"]
+mod automatic;
 mod common;
 #[path = "sync/held.rs"]
 mod held;

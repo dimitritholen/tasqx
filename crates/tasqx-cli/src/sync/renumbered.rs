@@ -12,6 +12,7 @@ use crate::backend::Backend;
 use super::changed::Changed;
 use super::facts::{Facts, Given};
 use super::naming;
+use super::run_loop::Synced;
 use super::state::{state_path, write_state, State};
 
 /// The last sync that changed a number: when, and what its merges did.
@@ -151,13 +152,14 @@ impl Record {
         };
     }
 
-    /// The sync ended well, with the remote at `version`: its record is closed.
-    pub(super) fn synced(&mut self, be: &mut Backend, version: &str) -> Result<(), ApiError> {
+    /// The sync ended well: its record is closed.
+    pub(super) fn synced(&mut self, be: &mut Backend, synced: &Synced) -> Result<(), ApiError> {
         self.decide(be);
         if let Some(last) = &mut self.state.renumbered {
             last.open = false;
         }
-        self.state.version = Some(version.to_string());
+        self.state.version = Some(synced.version.clone());
+        self.state.event = Some(synced.event.clone());
         self.state.synced_at = Some(crate::clock::now().to_string());
         write_state(&self.path, &self.state)
     }

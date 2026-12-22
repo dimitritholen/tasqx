@@ -58,13 +58,18 @@ pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             dry_run,
             merge,
         }) => run_import(be, ctx, file, dry_run, merge),
-        Command::Sync(Sync { action, status }) => match action {
+        Command::Sync(Sync {
+            action,
+            status,
+            automatic,
+        }) => match action {
             Some(SyncAction::Setup { connector, set }) => {
                 sync::setup(be, ctx, connector.as_deref(), &set)
             }
             Some(SyncAction::Join { code }) if code.is_empty() => sync::show_code(be, ctx),
             Some(SyncAction::Join { code }) => sync::join(be, ctx, &code.join(" ")),
             None if status => sync::status(be, ctx),
+            None if automatic => sync::run_automatic(be, ctx),
             None => sync::run(be, ctx),
         },
         _ => unreachable!("not routed here"),

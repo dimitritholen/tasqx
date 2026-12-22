@@ -5,18 +5,19 @@ use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use tasqx_core::daemon;
+use tasqx_core::{daemon, Engine};
 
 use crate::backend::{daemon_retired_marker, open_engine_at, resolve_socket};
 use crate::clock;
 use crate::config_cmd::{config_daemon_idle_timeout, config_is_enabled, config_otlp_port};
+use crate::sync;
 
 /// `tasqx daemon`: open one Engine and serve the local socket until Ctrl-C.
 /// Diagnostics go to stderr; the socket carries the newline-delimited JSON API.
 ///
 /// Refused outright on a pinned clock (D149): a daemon outlives the capture
 /// that pinned it and would answer every later client at a frozen instant.
-pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
+pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>, sync_faster: u32) {
     clock::refuse_to_serve_a_pin();
     let socket = resolve_socket(socket_flag);
     let engine = match open_engine_at(db) {
@@ -80,11 +81,30 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
         retired_marker,
         ..Default::default()
     };
-    match daemon::serve_with_options(engine, &socket, shutdown, options) {
+    let times = sync::Times::default().divided_by(sync_faster);
+    match serve_and_keep(engine, &socket, &shutdown, options, times) {
         Ok(()) => eprintln!("tasqx daemon: stopped"),
         Err(e) => {
             eprintln!("tasqx daemon: bind/serve failed on {socket}: {e}");
             exit(1);
         }
     }
+}
+
+/// Serve until the end, with the automatic sync beside it. That one is off
+/// until `sync.automatic` is on, which it looks at as long as it runs (D366).
+fn serve_and_keep(
+    engine: Engine,
+    socket: &str,
+    shutdown: &Arc<AtomicBool>,
+    options: daemon::DaemonOptions,
+    times: sync::Times,
+) -> std::io::Result<()> {
+    let keeper = sync::keep(&engine, socket, times, shutdown);
+    let served = daemon::serve_with_options(engine, socket, shutdown.clone(), options);
+    shutdown.store(true, Ordering::SeqCst);
+    if let Some(keeper) = keeper {
+        let _ = keeper.join();
+    }
+    served
 }

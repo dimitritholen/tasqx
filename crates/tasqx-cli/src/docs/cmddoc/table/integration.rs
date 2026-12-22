@@ -27,8 +27,9 @@ pub(super) const INTEGRATION: &[CmdDoc] = &[
         summary: "Long-lived single-writer server.",
         usage: "tasqx daemon [--db PATH]",
         examples: &[ex_norun("tasqx daemon", "bind the socket/named pipe and serve")],
-        notes: &["Long-lived single-writer; one-shot commands auto-route through it. Ctrl-C stops it cleanly."],
-        see_also: &["watch", "api"],
+        notes: &["Long-lived single-writer; one-shot commands auto-route through it. Ctrl-C stops it cleanly.",
+                 "Nothing starts it for you. While it runs it also delivers reminders and, with `sync.automatic` on, runs `tasqx sync` by itself."],
+        see_also: &["watch", "api", "sync"],
         topic: Topic::Daemon,
     },
     CmdDoc {

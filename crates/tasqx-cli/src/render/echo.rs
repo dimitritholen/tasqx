@@ -45,6 +45,7 @@ mod notes;
 mod project;
 mod renumbered;
 mod sync;
+mod sync_automatic;
 #[cfg(test)]
 mod test_support;
 mod undone;
@@ -62,6 +63,7 @@ pub use project::{
 pub(crate) use renumbered::not_kept;
 pub use renumbered::renumbered_words;
 pub use sync::{sync_set_up, sync_status, synced};
+pub use sync_automatic::sync_automatic;
 pub use undone::undone;
 
 /// Titles of the other tasks a write moved, read back by the verb, keyed by

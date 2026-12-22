@@ -10,6 +10,7 @@ use crate::command::SyncAction;
 use crate::theme::{detect_stderr_cols, Caps, Ctx};
 
 use super::answers::{collect_passphrase, collect_values, Ask, AskTwice, PASSPHRASE_ENV};
+use super::automatic;
 use super::cloud_folders::Machine;
 use super::connection::Connection;
 use super::connector::{connector_at, describe};
@@ -208,6 +209,23 @@ impl Asking<'_> {
                 Some(code) => dialogue.is_set_up_with(&code, self.own_address().is_some()),
                 None => dialogue.is_set_up(),
             },
+        }
+        self.offer_automatic(&mut dialogue, name);
+    }
+
+    /// Once, and not to who has it on. What cannot be written is said: the
+    /// setup itself is done.
+    fn offer_automatic(&self, dialogue: &mut Dialogue, name: &str) {
+        if automatic::is_on() {
+            return;
+        }
+        let in_shell = automatic::only_in_the_environment(name, self.env);
+        if !dialogue.syncs_by_itself(&in_shell) {
+            return dialogue.will_not_sync_by_itself();
+        }
+        match automatic::turn_on() {
+            Ok(()) => dialogue.will_sync_by_itself(),
+            Err(e) => dialogue.refused(&format!("Automatic sync is not on: {}", e.message)),
         }
     }
 
