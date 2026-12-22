@@ -1,0 +1,217 @@
+use std::collections::VecDeque;
+
+use super::super::prompt::cancelled;
+use super::super::tests::scratch;
+use super::super::word_passphrase::WORDS;
+use super::*;
+use crate::theme::{default_theme, Caps};
+
+/// What the person does at each question.
+pub(in crate::sync) enum Does {
+    Press(Key),
+    Type(&'static str),
+    TypePath(PathBuf),
+    TypeTwice(&'static str),
+}
+
+/// A person who follows a script, and all that was said.
+pub(in crate::sync) struct Script {
+    does: VecDeque<Does>,
+    pub(in crate::sync) said: String,
+}
+
+impl Script {
+    pub(in crate::sync) fn new(does: impl IntoIterator<Item = Does>) -> Script {
+        Script {
+            does: does.into_iter().collect(),
+            said: String::new(),
+        }
+    }
+}
+
+impl Person for Script {
+    fn say(&mut self, text: &str) {
+        self.said.push_str(text);
+    }
+
+    /// The end of the script is Esc.
+    fn key(&mut self, offered: &[Key]) -> Result<Key, ApiError> {
+        match self.does.pop_front() {
+            None => Err(cancelled()),
+            Some(Does::Press(key)) => {
+                assert!(offered.contains(&key), "{key:?} is not in {offered:?}");
+                Ok(key)
+            }
+            Some(_) => panic!("asked for a key:\n{}", self.said),
+        }
+    }
+
+    fn line(&mut self, _: &str) -> Result<String, ApiError> {
+        match self.does.pop_front() {
+            Some(Does::Type(text)) => Ok(text.into()),
+            Some(Does::TypePath(path)) => Ok(path.display().to_string()),
+            _ => panic!("asked for a line:\n{}", self.said),
+        }
+    }
+
+    fn passphrase_twice(&mut self) -> Result<(String, String), ApiError> {
+        match self.does.pop_front() {
+            Some(Does::TypeTwice(text)) => Ok((text.into(), text.into())),
+            _ => panic!("asked for a passphrase:\n{}", self.said),
+        }
+    }
+}
+
+pub(in crate::sync) fn plain(cols: usize) -> Ctx {
+    Ctx::new(default_theme(), Caps::PLAIN).with_cols(cols)
+}
+
+fn press(key: char) -> Does {
+    Does::Press(Key::Char(key))
+}
+
+const ENTER: Does = Does::Press(Key::Enter);
+
+fn cloud(name: &'static str, path: &str) -> CloudFolder {
+    CloudFolder {
+        name,
+        path: path.into(),
+    }
+}
+
+/// The place that these answers lead to, and what was said.
+fn place(folders: &[CloudFolder], does: Vec<Does>) -> (Result<Place, ApiError>, String) {
+    let mut person = Script::new(does);
+    let place = Dialogue {
+        person: &mut person,
+        ctx: &plain(100),
+    }
+    .place(folders, None);
+    assert!(person.does.is_empty(), "not all was asked");
+    (place, person.said)
+}
+
+fn passphrase(before: Before, does: Vec<Does>) -> (Result<(String, String), ApiError>, String) {
+    let mut person = Script::new(does);
+    let got = Dialogue {
+        person: &mut person,
+        ctx: &plain(56),
+    }
+    .passphrase(before);
+    (got, person.said)
+}
+
+#[test]
+fn one_key_picks_a_cloud_folder_and_its_own_folder_is_shown_first() {
+    let folders = [
+        cloud("OneDrive (personal)", "/one"),
+        cloud("Dropbox", "/box"),
+    ];
+    let (got, said) = place(&folders, vec![press('2'), ENTER]);
+    let own = Path::new("/box").join("tasqx-sync");
+    assert!(said.contains(&own.display().to_string()), "{said}");
+    assert_eq!(got.unwrap(), Place::Folder(own));
+
+    // Back asks again, and leaving there chooses nothing.
+    let (got, said) = place(&folders, vec![press('1'), press('b')]);
+    assert!(got.is_err());
+    assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
+}
+
+#[test]
+fn the_list_shortens_the_home_folder_and_the_question_after_it_does_not() {
+    let home = Path::new("/home/me");
+    let folder = home.join("Dropbox");
+    let mut person = Script::new([press('1')]);
+    let mut dialogue = Dialogue {
+        person: &mut person,
+        ctx: &plain(100),
+    };
+    let folders = [CloudFolder {
+        name: "Dropbox",
+        path: folder.clone(),
+    }];
+    assert!(dialogue.place(&folders, Some(home)).is_err());
+    let short = Path::new("~").join("Dropbox").display().to_string();
+    let (list, question) = person.said.split_once("tasqx will keep").unwrap();
+    assert!(list.contains(&short), "{list}");
+    let whole = folder.join("tasqx-sync").display().to_string();
+    assert!(question.contains(&whole), "{question}");
+}
+
+#[test]
+fn r2_and_a_typed_path_stay_possible_and_no_folder_says_so() {
+    let (got, said) = place(&[], vec![press('r')]);
+    assert_eq!(got.unwrap(), Place::R2);
+    assert!(
+        said.contains("No OneDrive, Dropbox or iCloud Drive"),
+        "{said}"
+    );
+
+    let root = scratch("guided-typed");
+    let (got, _) = place(&[], vec![press('p'), Does::TypePath(root.clone()), ENTER]);
+    assert_eq!(got.unwrap(), Place::Folder(root.clone()), "empty: as typed");
+
+    std::fs::write(root.join("photo.jpg"), "x").unwrap();
+    let (got, _) = place(&[], vec![press('p'), Does::TypePath(root.clone()), ENTER]);
+    assert_eq!(got.unwrap(), Place::Folder(root.join("tasqx-sync")));
+}
+
+#[test]
+fn a_path_that_is_empty_or_not_whole_asks_again() {
+    let folders = [cloud("Dropbox", "/box")];
+    let (_, said) = place(&folders, vec![press('p'), Does::Type("some/where")]);
+    assert!(said.contains("some/where is not a whole path"), "{said}");
+    let (_, said) = place(&folders, vec![press('p'), Does::Type("  ")]);
+    assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
+}
+
+#[test]
+fn a_new_copy_gets_a_proposal_that_enter_takes_and_o_replaces() {
+    let (got, said) = passphrase(Before::Nothing, vec![ENTER]);
+    let (first, again) = got.unwrap();
+    assert_eq!(first, again);
+    assert_eq!(first.split(' ').count(), WORDS);
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words(&said).contains(&first), "{said}");
+    assert!(words(&said).contains("without them nobody can read it"));
+
+    let own = vec![press('o'), Does::TypeTwice("my own words")];
+    let (got, _) = passphrase(Before::Nothing, own);
+    assert_eq!(got.unwrap().0, "my own words");
+}
+
+/// A proposal here would be one that cannot open the copy.
+#[test]
+fn a_copy_that_is_there_gets_no_proposal() {
+    for (before, mut does) in [(Before::Copy, vec![]), (Before::Unknown, vec![press('y')])] {
+        does.push(Does::TypeTwice("the old one"));
+        let (got, said) = passphrase(before, does);
+        assert_eq!(got.unwrap().0, "the old one");
+        assert!(said.contains("passphrase of the copy that is there"));
+        assert!(!said.contains("six words"), "{said}");
+    }
+    let (got, _) = passphrase(Before::Unknown, vec![press('n'), ENTER]);
+    assert_eq!(got.unwrap().0.split(' ').count(), WORDS);
+}
+
+#[test]
+fn every_line_but_a_long_path_fits_in_56_columns() {
+    let long = "/home/someone/a/rather/long/place/for/a/cloud/folder/OneDrive";
+    let folders = [cloud("OneDrive (business)", long)];
+    let mut person = Script::new([]);
+    let mut dialogue = Dialogue {
+        person: &mut person,
+        ctx: &plain(56),
+    };
+    dialogue.list(&folders, None);
+    dialogue.list(&[], None);
+    let _ = dialogue.confirmed(Path::new("/x"));
+    let _ = dialogue.passphrase(Before::Nothing);
+    let _ = dialogue.passphrase(Before::Unknown);
+    dialogue.refused(&"a reason of several words ".repeat(5));
+    for line in person.said.lines().filter(|l| !l.contains(long)) {
+        assert!(width(line) <= 56, "{line:?}");
+        assert_eq!(line.trim_end(), line, "trailing spaces: {line:?}");
+    }
+}

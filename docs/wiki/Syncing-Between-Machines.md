@@ -8,33 +8,55 @@ The shared place is a folder, or a storage bucket at Cloudflare R2.
 
 ## The no-account start: a shared folder
 
-You need a folder that every computer can reach. A folder in Dropbox, iCloud Drive or
-Syncthing works, and so does a network drive. Make a new folder for tasqx, and put
-nothing else in it.
+You need a folder that every computer can reach. OneDrive, Dropbox and iCloud Drive
+work, and so do Syncthing and a network drive.
 
 1. Check that you have the connector. It is a second small program, `tasqx-remote-dir`.
    Homebrew and Scoop install it.
    [Without them](Getting-Started.md#the-sync-connectors) you add it yourself.
 
-2. Say which folder to use:
+2. Run the setup:
 
    ```console
-   tasqx sync setup dir --set path="$HOME/Dropbox/tasqx-sync"
+   tasqx sync setup
    ```
 
-   tasqx asks for a passphrase, twice. Choose a long one, of several words. tasqx
-   encrypts everything with it before it goes to the folder. **Keep it somewhere safe.**
-   Without it nobody can read the copy in the folder.
+   It lists the OneDrive, Dropbox and iCloud Drive folders on this computer. Press the
+   number of one. tasqx makes its own folder in it, `tasqx-sync`, and shows you the path
+   before it writes anything. Press `p` to type the path of another folder.
 
-3. Sync:
+3. Write down the passphrase. tasqx proposes six random words. Press Enter to use them,
+   or `o` to type your own, of several words. tasqx encrypts everything with it before it
+   goes to the folder. **Keep it somewhere safe,** and not only on this computer. Without
+   it nobody can read the copy in the folder.
+
+4. Sync:
 
    ```console
    tasqx sync
    ```
 
-4. Do the same on the other computer, with the same folder and the **same passphrase**.
+5. Do the same on the other computer, and choose the same folder. tasqx sees the copy
+   that is there, and asks for its passphrase. Type the **same passphrase**.
 
 From then on, run `tasqx sync` when you start and when you stop working.
+
+### When setup does not find or take your folder
+
+- **Your folder is not in the list.** tasqx looks where the cloud apps say their folder
+  is. It does not search your disk. A second business account, or a cloud app it does not
+  know, is not in the list. Press `p` and type the path. If other files are in that
+  folder, tasqx makes `tasqx-sync` in it. There is no iCloud Drive on Linux.
+- **tasqx cannot write in it.** Setup says why and asks again.
+- **The copy is not completely on this computer yet.** Some cloud apps keep a file online
+  until you open it. Setup waits a minute at most, and then says what is missing. See that
+  the cloud app runs and is signed in, let it finish, and try again. `tasqx sync` also
+  stops then, and does not write over the copy.
+
+tasqx cannot see if you are signed in to the cloud app. If you are not, the folder stays
+on this computer only.
+
+### When two computers write at the same moment
 
 If two computers write at the same moment, Dropbox or Syncthing can make a second copy
 of the shared file. The next `tasqx sync` reads both copies and merges them. It removes
@@ -51,13 +73,16 @@ Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
    for this bucket only. Copy the Access Key ID and the Secret Access Key. You see the
    secret once.
 3. **Copy your account ID** from the R2 overview page. It has 32 characters.
-4. **Run the setup.** It asks for these values and for a passphrase:
+4. **Run the setup,** and press `r`:
 
    ```console
-   tasqx sync setup r2
+   tasqx sync setup
    ```
 
-   You can leave the object key empty. It is then `tasqx/snapshot.tqx`.
+   It asks for these values. You can leave the object key empty. It is then
+   `tasqx/snapshot.tqx`. Then it asks if there is already a tasqx copy. On the first
+   computer press `n`, and write down the passphrase that it proposes. On each other
+   computer press `y`, and type that passphrase.
 5. **Run `tasqx sync`.** Then do steps 4 and 5 on each other computer, with the same
    passphrase.
 
@@ -67,7 +92,9 @@ Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
 |---|---|
 | `tasqx sync` | Gets the changes of the others, adds yours, and sends the result |
 | `tasqx sync --status` | Shows the connector and the last sync. It sends nothing |
-| `tasqx sync setup dir` | Chooses the shared place |
+| `tasqx sync setup` | Asks where the shared place is, and sets it up |
+| `tasqx sync setup dir` | Sets up a folder. It asks for the path |
+| `tasqx sync setup r2` | Sets up an R2 bucket |
 
 `sync` prints one line:
 
@@ -134,7 +161,8 @@ Agents cannot sync. There is no MCP tool for it.
 
 ## `config edit`'s Sync section
 
-You can also do all this on a screen. Run `tasqx config edit`. Below the settings is a
+You can also do this on a screen, but it does not look for your cloud folders and
+proposes no passphrase. Run `tasqx config edit`. Below the settings is a
 line about sync, with these keys:
 
 | Key | What it does |
@@ -167,8 +195,16 @@ Type it when tasqx asks, or put it in an environment variable.
 
 ## Headless machines and CI
 
-Without a terminal, tasqx cannot ask. Give every value in the command, and the secrets
-in the environment:
+Without a terminal, tasqx cannot ask, and it proposes no folder and no passphrase. Name
+the connector, give every value in the command, and the secrets in the environment. For
+a folder:
+
+```console
+export TASQX_SYNC_PASSPHRASE='several long words'
+tasqx sync setup dir --set path="$HOME/Dropbox/tasqx-sync"
+```
+
+For R2:
 
 ```console
 export TASQX_SYNC_PASSPHRASE='several long words'

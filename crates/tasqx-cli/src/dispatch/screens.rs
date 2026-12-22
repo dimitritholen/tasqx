@@ -6,7 +6,7 @@ use std::process::exit;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command, Memory, MemoryAction, Notes, Work};
+use crate::command::{Cli, Command, Memory, MemoryAction, Notes, Sync, Work};
 use crate::exit::Exit;
 use crate::output::emit;
 use crate::theme::Ctx;
@@ -16,7 +16,7 @@ use crate::tui::dashboard_screen::{
 use crate::tui::memory_screen::{memory_screen_active, run_memory_screen};
 use crate::tui::notes_screen::run_notes_screen;
 use crate::tui::pick_screen::PICK_NEEDS_A_TERMINAL;
-use crate::{code_str, tui, work};
+use crate::{code_str, sync, tui, work};
 
 /// The terminal facts, read ONCE for both gates that consult them: the
 /// explicit refusal (which must stay ABOVE the store-open — see the pick
@@ -77,6 +77,10 @@ pub(super) fn gate(cli: &Cli, ctx: &Ctx) -> Result<Window, ApiError> {
         if let Some(e) = work::refusal(r#ref.as_deref(), agent.as_deref(), interactive) {
             return Err(e);
         }
+    }
+    // `sync setup` without a connector asks for one, and refuses here too.
+    if let Some(Command::Sync(Sync { action, .. })) = &cli.command {
+        sync::setup_refusal(action.as_ref())?;
     }
 
     // The explicit `tasqx dashboard`, gated in the same place and for the same

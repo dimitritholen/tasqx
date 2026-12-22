@@ -83,6 +83,11 @@ two sections before you upgrade.
   [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/Desktop-App.md#get-the-installer)
   says which file to take and how to go past the warning. The app needs the tasqx
   CLI with `tasqx daemon` running.
+- **`tasqx sync setup` finds your cloud folder** (D352): it lists the OneDrive,
+  Dropbox and iCloud Drive folders on this computer, and one key picks one.
+  tasqx makes its own folder in it and shows the path first. For a new copy it
+  proposes a passphrase of six random words, which you can replace. Typing a path,
+  R2, and `sync setup dir --set path=...` in a script work as before.
 - **`tasqx sync` names every task that got another number on this machine**
   (D349): the old number, the title and the new number, as `import --merge`
   does. `sync --status` keeps the last ones, `--json` lists them all, and

@@ -1,12 +1,14 @@
-Choose the remote: ask the connector what it needs, hand it your answers, and record it beside this store once it accepts them.
+Choose the remote. Without a connector it offers the OneDrive, Dropbox and iCloud Drive folders on this computer, another folder, or R2.
 
-Also sets the sync passphrase every snapshot is encrypted with before the connector sees it: asked twice at a prompt that does not echo, or read from `TASQX_SYNC_PASSPHRASE`, never from `--set`. Every machine syncing with the remote needs the same one; it is kept in `<store>.sync.key` beside the store, readable by you alone.
+With a connector it asks what that one needs and records it beside this store once it accepts your answers.
 
-Usage: tasqx sync setup [OPTIONS] <CONNECTOR>
+Also sets the sync passphrase every snapshot is encrypted with before the connector sees it. For a new copy it proposes six random words, which you can replace by your own. Your own is asked for twice at a prompt that does not echo, or read from `TASQX_SYNC_PASSPHRASE`, never from `--set`. Keep it: without it nobody can read the copy, and every machine syncing with the remote needs the same one. It is kept in `<store>.sync.key` beside the store, readable by you alone.
+
+Usage: tasqx sync setup [OPTIONS] [CONNECTOR]
 
 Arguments:
-  <CONNECTOR>
-          The connector's name: `dir` runs `tasqx-remote-dir` from PATH
+  [CONNECTOR]
+          The connector's name: `dir` runs `tasqx-remote-dir` from PATH. Required when stdin is not a terminal
 
 Options:
       --json

@@ -1,0 +1,108 @@
+use super::super::guided::tests::{plain, Does, Script};
+use super::super::prompt::Key;
+use super::super::tests::scratch;
+use super::*;
+
+const VERSION: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n";
+
+/// `run` with a dialogue that follows `does`, and what was said.
+fn with<T>(does: Vec<Does>, run: impl FnOnce(&Asking, &mut Dialogue) -> T) -> (T, String) {
+    let mut person = Script::new(does);
+    let ctx = plain(100);
+    let asking = Asking {
+        store: Path::new("unused.db"),
+        ctx: plain(100),
+        env: &|_| None,
+    };
+    let mut dialogue = Dialogue {
+        person: &mut person,
+        ctx: &ctx,
+    };
+    let got = run(&asking, &mut dialogue);
+    (got, person.said)
+}
+
+fn before(name: &str, path: &Path) -> Result<Before, ApiError> {
+    let values = remote::Values::from([("path".into(), path.display().to_string())]);
+    with(vec![], |a, d| a.before(d, name, &values)).0
+}
+
+#[test]
+fn a_folder_with_a_copy_is_told_from_a_new_one_and_a_bucket_is_unknown() {
+    let root = scratch("asking-before");
+    assert_eq!(before("dir", &root).unwrap(), Before::Nothing);
+    std::fs::write(root.join("HEAD"), VERSION).unwrap();
+    assert_eq!(before("dir", &root).unwrap(), Before::Copy);
+    assert_eq!(before("r2", &root).unwrap(), Before::Unknown);
+    assert_eq!(before("dir", Path::new("no")).unwrap(), Before::Nothing);
+}
+
+#[test]
+fn preparing_leaves_a_copy_as_it_is_and_refuses_the_files_of_something_else() {
+    let root = scratch("asking-prepare");
+    std::fs::write(root.join("HEAD"), VERSION).unwrap();
+    let ((_, before, made), _) = with(vec![], |_, d| prepare(d, &root).unwrap());
+    assert_eq!(before, Before::Copy);
+    drop(made);
+    assert_eq!(
+        std::fs::read(root.join("HEAD")).unwrap(),
+        VERSION.as_bytes()
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+
+    std::fs::write(root.join("HEAD"), "ref: refs/heads/main").unwrap();
+    let (refused, _) = with(vec![], |_, d| prepare(d, &root).unwrap_err());
+    assert!(refused.contains("holds other files"), "{refused}");
+}
+
+/// A script that sets the variable is asked nothing, and an empty one is
+/// refused before anything is asked.
+#[test]
+fn the_environment_answers_before_the_person() {
+    let mut person = Script::new([]);
+    let ctx = plain(100);
+    for (value, taken) in [("from env", true), ("", false)] {
+        let env = |k: &str| (k == PASSPHRASE_ENV).then(|| value.to_string());
+        let asking = Asking {
+            store: Path::new("unused.db"),
+            ctx: plain(100),
+            env: &env,
+        };
+        let mut dialogue = Dialogue {
+            person: &mut person,
+            ctx: &ctx,
+        };
+        let got = asking.passphrase(&mut dialogue, |_| panic!("looked at the remote"));
+        assert_eq!(got.is_ok(), taken);
+    }
+    assert_eq!(person.said, "");
+}
+
+/// Nobody can read a copy with a passphrase that an error repeats, so no way
+/// out of the question holds the one that was shown.
+#[test]
+fn cancelling_at_the_proposal_repeats_none_of_it() {
+    let (got, said) = with(vec![], |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
+    let error = got.unwrap_err().to_string();
+    assert_eq!(error.matches("cancelled").count(), 1, "{error}");
+    let shown = said.lines().nth(2).unwrap().trim();
+    assert!(shown.split(' ').count() >= 6, "{said}");
+    assert!(shown.split(' ').all(|word| !error.contains(word)));
+
+    let enter = vec![Does::Press(Key::Enter)];
+    let (got, said) = with(enter, |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
+    assert!(said.contains(&got.unwrap()));
+}
+
+#[test]
+fn without_a_connector_or_a_terminal_the_refusal_names_the_way_out() {
+    let setup = |connector: Option<&str>, set: &[&str]| SyncAction::Setup {
+        connector: connector.map(str::to_string),
+        set: set.iter().map(|s| s.to_string()).collect(),
+    };
+    assert!(refusal(None).is_ok());
+    assert!(refusal(Some(&setup(Some("dir"), &["path=/x"]))).is_ok());
+    let e = refusal(Some(&setup(None, &["path=/x"]))).unwrap_err();
+    assert_eq!(e.code, tasqx_core::ErrorCode::BadRequest);
+    assert!(e.message.contains("sync setup dir --set path="), "{e}");
+}

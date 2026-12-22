@@ -6,6 +6,7 @@ mod integration;
 mod projects;
 mod reading;
 mod settings;
+mod transfer;
 mod working;
 
 use super::CmdDoc;
@@ -18,6 +19,7 @@ const GROUPS: &[&[CmdDoc]] = &[
     projects::PROJECTS,
     reading::READING,
     settings::SETTINGS,
+    transfer::TRANSFER,
     integration::INTEGRATION,
 ];
 

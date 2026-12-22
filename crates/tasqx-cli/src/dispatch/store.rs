@@ -59,7 +59,9 @@ pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             merge,
         }) => run_import(be, ctx, file, dry_run, merge),
         Command::Sync(Sync { action, status }) => match action {
-            Some(SyncAction::Setup { connector, set }) => sync::setup(be, ctx, &connector, &set),
+            Some(SyncAction::Setup { connector, set }) => {
+                sync::setup(be, ctx, connector.as_deref(), &set)
+            }
             None if status => sync::status(be, ctx),
             None => sync::run(be, ctx),
         },

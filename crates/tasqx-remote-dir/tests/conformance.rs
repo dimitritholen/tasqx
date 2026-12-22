@@ -440,3 +440,28 @@ fn an_unreadable_conflict_copy_stops_pruning_altogether() {
         assert!(remote.join("snapshots").join(v).exists(), "{v} pruned");
     }
 }
+
+/// A copy whose HEAD the cloud client has not delivered is not an empty
+/// remote: a push that took it for one would write its own HEAD over it.
+#[test]
+fn a_head_that_has_not_arrived_is_retryable_when_the_folder_shows_there_was_one() {
+    for (label, sign) in [
+        ("history", "history"),
+        ("icloud-head", ".HEAD.icloud"),
+        ("icloud-history", ".history.icloud"),
+    ] {
+        let (work, remote, c) = configured(label);
+        let v = version(push_bytes(&c, &work, b"first", None));
+        std::fs::remove_file(remote.join("HEAD")).unwrap();
+        std::fs::remove_file(remote.join("history")).unwrap();
+        std::fs::write(remote.join(sign), format!("{v}\n")).unwrap();
+
+        let msg = c.pull(&work.join("out")).unwrap_err().to_string();
+        assert!(msg.contains("not fully synced yet"), "{label}: {msg}");
+        let blob = work.join("outgoing");
+        std::fs::write(&blob, b"second").unwrap();
+        let msg = c.push(&blob, None).unwrap_err().to_string();
+        assert!(msg.contains("not fully synced yet"), "{label}: {msg}");
+        assert!(!remote.join("HEAD").exists(), "{label}: HEAD was written");
+    }
+}
