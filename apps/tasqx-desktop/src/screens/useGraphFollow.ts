@@ -15,13 +15,18 @@ export function useGraphFollow(request: GraphRequest | null, supported: boolean,
   const { controller } = useConnection();
   const opened = useRef(false);
   useEffect(() => store.graph.filterBy(filters), [filters, store]);
+  // Before the graph is opened: what is loading already is not what that asks for.
+  useEffect(() => {
+    if (!supported) return;
+    store.graph.catchUp();
+    return store.reads.watch('graph', () => void store.graph.refresh());
+  }, [supported, store]);
   useEffect(() => {
     if (!supported || request === null) return;
     const asked = !opened.current || controller.getState().resyncReasons.at(-1) === 'manual refresh';
     opened.current = true;
     store.graph.open(request, asked);
   }, [supported, request, store, controller]);
-  useEffect(() => (supported ? store.reads.watch('graph', () => void store.graph.refresh()) : undefined), [supported, store]);
 }
 
 /** The task a graph without a root opens on: the first of the page, and still that one when another comes to lead it. */

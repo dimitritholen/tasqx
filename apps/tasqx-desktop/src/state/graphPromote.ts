@@ -18,10 +18,13 @@ async function nodeRev(client: ApiClient, nodeId: string): Promise<number | null
  * `from` endpoint's last-read `_rev` as `expected_rev` where that endpoint
  * has one (a task or a memory doc), read immediately before so a stale page
  * cannot write over a concurrent change. The inferred edge is replaced by
- * the structural one the server now stores. Throws the API's error as-is.
+ * the structural one the server now stores, and stays selected if it was: only
+ * in the graph it was promoted in, as another may be open once this answers.
+ * Throws the API's error as-is.
  */
 export async function promoteEdge(host: GraphHost, client: ApiClient, edgeId: string, relation: string): Promise<LinkAddResult> {
-  const edge = host.read().graph.data?.edges.find((candidate) => candidate.id === edgeId);
+  const { graph: seen, graphRequest } = host.read();
+  const edge = seen.data?.edges.find((candidate) => candidate.id === edgeId);
   if (edge === undefined || edge.kind !== 'inferred') {
     throw new ApiError('bad_request', `desktop client: ${edgeId} is not an inferred edge on screen`);
   }
@@ -41,9 +44,13 @@ export async function promoteEdge(host: GraphHost, client: ApiClient, edgeId: st
     confidence: null,
     source: 'links',
   };
-  const { graph } = host.read();
-  if (graph.data !== null) {
-    host.set({ graph: { ...graph, data: promoteInGraphData(graph.data, edgeId, structural) }, graphSelection: { kind: 'edge', id: structural.id } });
+  const { graph, graphSelection, graphRequest: open } = host.read();
+  if (graph.data !== null && open === graphRequest) {
+    const isSelected = graphSelection?.kind === 'edge' && graphSelection.id === edgeId;
+    host.set({
+      graph: { ...graph, data: promoteInGraphData(graph.data, edgeId, structural) },
+      ...(isSelected ? { graphSelection: { kind: 'edge', id: structural.id } } : {}),
+    });
   }
   return link;
 }

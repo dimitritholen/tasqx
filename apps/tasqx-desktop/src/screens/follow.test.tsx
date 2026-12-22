@@ -261,6 +261,21 @@ describe('Graph', () => {
     expect(notice()).toBeNull();
   });
 
+  it('is read once more on a return during its first read', async () => {
+    const answers: ((graph: unknown) => void)[] = [];
+    await graph({ 'graph.query': () => new Promise((resolve) => answers.push(resolve)) });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => void (window.location.hash = '#/reports'));
+    await screen.findByRole('table', { name: 'Report' });
+    act(() => void (window.location.hash = '#/graph?root=1'));
+    await screen.findByLabelText('Root');
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]!(drawn('Before')));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!(drawn('After')));
+    expect(nodes().getByText('After')).toBeInTheDocument();
+  });
+
   it('keeps what was expanded', async () => {
     const hop = graphResult(T2, [graphNode(T2), graphNode('task:u9', { label: 'One hop on' })], [graphEdge(T2, 'task:u9')]);
     const it = await graph({ 'graph.query': (params: Record<string, unknown>) => (params['root'] === T2 ? hop : drawn('Before')) });
