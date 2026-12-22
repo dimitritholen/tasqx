@@ -26,7 +26,8 @@ import { Button, EmptyState, ErrorState, Field, Pill } from '../ui/primitives';
  * Open a node where it lives: a task in the Tasks inspector, a document or an
  * annotation in the Memory inspector, a project as the Tasks screen filtered
  * to it. An annotation needs its task's short id; the task is usually on
- * screen, and is asked for (`task.get` by uuid) when it is not.
+ * screen, and is asked for (`task.get` by uuid) when it is not. A reader who
+ * went elsewhere before that is answered, or to another node, stays there.
  */
 export async function openGraphNode(store: DashboardStore, data: Pick<GraphData, 'nodes'>, node: GraphNodeRow): Promise<void> {
   const [, uuid] = splitNodeId(node.id);
@@ -41,8 +42,10 @@ export async function openGraphNode(store: DashboardStore, data: Pick<GraphData,
     case 'annotation': {
       if (node.task === null) return;
       const owner = data.nodes.find((candidate) => candidate.id === node.task);
-      const shortId = owner?.short_id ?? (await store.taskShortId(splitNodeId(node.task)[1]));
-      if (shortId === null) return;
+      const at = (): unknown[] => [window.location.hash, store.getState().graphSelection];
+      const from = at();
+      const shortId = owner?.short_id ?? (await store.task.find(splitNodeId(node.task)[1])).short_id;
+      if (at().some((now, which) => now !== from[which])) return;
       void store.selectMemoryAnnotation(uuid, shortId);
       navigate({ screen: 'memory', query: {} });
       return;

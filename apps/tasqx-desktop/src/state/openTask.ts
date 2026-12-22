@@ -46,6 +46,8 @@ export class OpenTask {
   private reads = 0;
   /** The newest read made for the pane; an answer to an older one says nothing (D307). */
   private paneRead = 0;
+  /** Every read before this one was of another store. */
+  private dropped = 0;
   /** The same per task, for its row on the page. */
   private readonly rowRead = new Map<string, number>();
   private readonly copies = new Map<string, TaskDetail>();
@@ -63,7 +65,8 @@ export class OpenTask {
   /** The task the pane shows, unless the selection has moved on from it. */
   /** Another store is open (D336): no copy is of it, and no read on its way lands. */
   forget(): void {
-    [this.paneRead, this.asked] = [++this.reads, { task: '', size: 0 }];
+    this.dropped = this.paneRead = ++this.reads;
+    this.asked = { task: '', size: 0 };
     this.rowRead.clear();
     this.copies.clear();
   }
@@ -109,6 +112,7 @@ export class OpenTask {
   async refreshById(id: string): Promise<TaskDetail> {
     const client = this.client();
     const read = ++this.reads;
+    const before = { row: this.rowRead.get(id) ?? 0, pane: this.paneRead };
     this.rowRead.set(id, read);
     const open = this.open();
     const mine = open?.id === id;
@@ -120,10 +124,17 @@ export class OpenTask {
     } catch (err) {
       const error = toApiError(err);
       if (error.code === 'not_found') this.lost(id, read);
-      // Any other failure keeps the copy on screen: the connection has its own word for it.
-      else if (mine && read === this.paneRead) this.show({ loading: false });
+      else this.failed(id, read, before);
       throw error;
     }
+  }
+
+  /** This read said nothing of the task: the copy stays, the connection has its own word for it, and a read from before it still counts. */
+  private failed(id: string, read: number, before: { row: number; pane: number }): void {
+    if (this.rowRead.get(id) === read) this.rowRead.set(id, before.row);
+    if (read !== this.paneRead) return;
+    this.paneRead = before.pane;
+    this.show({ loading: false });
   }
 
   /** `refreshById` where there is nobody to tell: after a write, after an event. */
@@ -173,6 +184,7 @@ export class OpenTask {
   }
 
   private land(task: TaskDetail, read: number): void {
+    if (read < this.dropped) return;
     if ((this.rowRead.get(task.id) ?? 0) <= read) {
       this.rowRead.set(task.id, read);
       this.copies.set(task.id, task);
@@ -195,7 +207,7 @@ export class OpenTask {
    * another task's by now, so the pane asks.
    */
   private lost(id: string, read: number): void {
-    if ((this.rowRead.get(id) ?? 0) > read) return;
+    if (read < this.dropped || (this.rowRead.get(id) ?? 0) > read) return;
     this.edits.gone(id);
     if (read === this.paneRead && this.open()?.id === id) void this.loadByNumber(this.host.read().route.sel);
   }

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { baselineScript, harness, live, mount } from '../test/harness';
 import {
@@ -308,6 +308,23 @@ describe('GraphScreen', () => {
     await it.user.click(within(inspector()).getByRole('button', { name: 'Open in detail' }));
     await waitFor(() => expect(window.location.hash).toBe('#/memory'));
     expect(it.store.getState().memorySelection).toEqual({ kind: 'doc', id: 'd1' });
+  });
+
+  it.each(['another screen', 'another node'])('opens no annotation once the reader went to %s while its task was asked for', async (where) => {
+    const answers: ((task: unknown) => void)[] = [];
+    const note = graphNode('annotation:a1', { label: 'A remark', task: 'task:u9' });
+    const it = await live(
+      graphScript({ 'graph.query': graphResult(T1, [graphNode(T1), note], []), 'task.get': () => new Promise((resolve) => answers.push(resolve)) }),
+      '#/graph?root=1',
+    );
+    await it.user.click(await within(await screen.findByRole('grid', { name: 'Graph nodes' })).findByText('A remark'));
+    await it.user.click(within(inspector()).getByRole('button', { name: 'Open in detail' }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    const hash = where === 'another node' ? window.location.hash : '#/projects';
+    act(() => (where === 'another node' ? it.store.graph.select({ kind: 'node', id: T1 }) : void (window.location.hash = hash)));
+    await act(async () => answers[0]!(taskDetail({ short_id: 9 })));
+    expect(window.location.hash).toBe(hash);
+    expect(it.store.getState().memorySelection).toBeNull();
   });
 
   it('applies a saved view: its request, its filters and its pins, in one query', async () => {

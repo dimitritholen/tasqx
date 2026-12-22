@@ -20454,6 +20454,12 @@ since, does nothing at all: it draws nothing, ends no loading state and shows no
 update that waits. Where the question itself changes, as with a filter, only the
 newest read lands (D307).
 
+The same holds for an answer to a write or a press. It changes what it was
+about, where that is still shown, and never what the reader opened or selected
+since: a note that is archived, an edge that is promoted, an annotation that is
+opened from the Graph once its task is known. A reload that overtakes "Load more"
+brings that page too. A read that fails overtakes nothing.
+
 **What the reader does stays.**
 
 - What was read last stays on screen while it is read again, while the
