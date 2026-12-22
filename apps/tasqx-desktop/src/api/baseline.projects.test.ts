@@ -12,6 +12,7 @@ it('an older project list never lands on a newer one', async () => {
   const reads = [refreshProjects(client, store), refreshProjects(client, store)];
   answers[1]!(['alpha']);
   answers[0]!(['alpha', 'archived since']);
-  await Promise.all(reads);
+  // The older one answers what is shown.
+  expect((await Promise.all(reads)).map((list) => list?.map(({ name }) => name))).toEqual([['alpha'], ['alpha']]);
   expect(store.getState().projects.data.map(({ name }) => name)).toEqual(['alpha']);
 });
