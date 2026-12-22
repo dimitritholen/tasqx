@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import type { Project } from '../api/types';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
@@ -90,4 +90,13 @@ export function held<T>(answer: T): { reply: () => Promise<T>; release: () => Pr
   let let_go = (): void => {};
   const wait = new Promise<void>((done) => (let_go = done));
   return { reply: () => wait.then(() => answer), release: () => act(async () => let_go()) };
+}
+
+export const question = (name: string) => screen.getByRole('group', { name: `Archive ${name}` });
+
+/** The answer that the question about `name` waits with until it knows what it says. */
+export async function confirm(it: Harness, name: string): Promise<void> {
+  const archive = within(question(name)).getByRole('button', { name: 'Archive' });
+  await waitFor(() => expect(archive).toBeEnabled());
+  await it.user.click(archive);
 }
