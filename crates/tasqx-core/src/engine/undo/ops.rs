@@ -77,6 +77,12 @@ pub const UNDOABLE_OPS: [&str; 12] = [
 /// Every other op the engine writes, paired with the reason `undo` refuses it
 /// and — the half that makes a refusal useful — what does take it back.
 ///
+/// A command in backticks runs as it stands: a verb, or for what has none the
+/// envelope for `tasqx api` on stdin, quoted so that a POSIX shell and
+/// PowerShell read it alike. `way_back.rs` fills in the names the event holds,
+/// such as `<ref>` and `<id>`, and only what the reader has to choose, such as
+/// `<text>`, is left between angle brackets.
+///
 /// This is a closed vocabulary checked against the writers: the guard named in
 /// [`UNDOABLE_OPS`] reads every `insert_event` call out of the engine sources
 /// and fails if an op is in neither table, or if a table names an op nothing
@@ -97,8 +103,9 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
          original and linked the two in one step (D238). `tasqx reopen <ref>` brings its status \
          back to triage, but the notes, the dependents and the `duplicates` link stay on the \
          original: `tasqx annotate <original> --move <note> --to <ref>` moves a note back, \
-         `tasqx undep`/`tasqx dep` re-point a dependent, and `tasqx api link.remove {id}` drops \
-         the link.",
+         `tasqx undep <dependent> <original>` and `tasqx dep <dependent> <ref>` re-point a \
+         dependent, and `echo '{\"tasqx\":\"1\",\"method\":\"link.remove\",\"params\":\
+         {\"id\":\"<link>\"}}' | tasqx api` drops the link.",
     ),
     (
         "add",
@@ -113,22 +120,23 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "claim",
         "A claim is a lease another agent may already have read and stepped around (D236); \
-         `tasqx release <ref>` gives it up.",
+         `tasqx release <ref> --holder <holder>` gives it up.",
     ),
     (
         "renew",
         "A renewal records the new expiry, not the one it replaced (D236); `tasqx release \
-         <ref>` gives the claim up, or `tasqx claim <ref> --lease` sets another length.",
+         <ref> --holder <holder>` gives the claim up, or `tasqx claim <ref> --holder <holder> \
+         --lease <duration>` sets another length.",
     ),
     (
         "release",
         "The lease may already have been taken by somebody else since (D236); `tasqx claim \
-         <ref>` takes it again if it is still free.",
+         <ref> --holder <holder>` takes it again if it is still free.",
     ),
     (
         "takeover",
         "The previous holder's lease had expired and is not put back (D236); `tasqx release \
-         <ref>` gives the claim up.",
+         <ref> --holder <holder>` gives the claim up.",
     ),
     (
         "reopen",
@@ -148,13 +156,13 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "check.remove",
         "The row is gone and the event carries only its id, not the body, state or position it \
-         held; `tasqx check add` writes the criterion again, at the end.",
+         held; `tasqx check add <ref> <criterion>` writes the criterion again, at the end.",
     ),
     (
         "tag.normalize",
         "The D172 migration folding a legacy tag into its normalized form may have merged two \
-         tags irreversibly; `tasqx tag`/`tasqx untag <ref> <tag>` set the tags to whatever they \
-         should be.",
+         tags irreversibly; `tasqx tag <ref> <tag>` and `tasqx untag <ref> <tag>` set the tags to \
+         whatever they should be.",
     ),
     (
         "dependency.add",
@@ -165,14 +173,16 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "token.add",
         "A token measurement is the only record of what a turn cost, and a self-report cannot \
-         be recomputed; `tasqx tokens recompute` re-derives measurements, or `token.remove \
-         {measurement_id}` over the API (#210) retracts one written in error.",
+         be recomputed; `tasqx tokens recompute` re-derives measurements, or \
+         `echo '{\"tasqx\":\"1\",\"method\":\"token.remove\",\"params\":\
+         {\"measurement_id\":\"<id>\"}}' | tasqx api` retracts one written in error.",
     ),
     (
         "token.remove",
-        "Deleting a measurement is itself the correction (#210); reinserting it would mint a \
-         new id and stamp, not restore the one that left; `tasqx api token.add` re-adds the \
-         counts this event's payload still names.",
+        "Deleting a measurement is itself the correction; reinserting it would mint a \
+         new id and stamp, not restore the one that left; `tasqx --json history <ref>` still \
+         shows the counts it held, and `tasqx tokens add <ref> --total <count>` records one \
+         again.",
     ),
     (
         "tokens.attributed",
@@ -204,14 +214,14 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "use",
         "Putting the old default project back is itself a `use`, which must re-check D22's \
-         archived-project rule the previous name may now trip; `tasqx use <name>` says which \
-         project you mean.",
+         archived-project rule the previous name may now trip; `tasqx use <previous>` makes \
+         that project the default again.",
     ),
     (
         "archive",
         "Putting a project back is `project.unarchive`, and the archive may also have cleared \
          the store's default project, which the log does not restore; `tasqx unarchive <name>` \
-         brings the project back, `tasqx use <name>` re-aims the default.",
+         brings the project back, `tasqx use <name>` then makes it the default again.",
     ),
     (
         "unarchive",
@@ -231,33 +241,35 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "memory.remove",
         "The event records the doc's id, source and project, not its title or text; \
-         `tasqx memory add` re-files it, or `tasqx memory import` restores it from its file.",
+         `tasqx memory add <title> <body>` files it again, or `tasqx memory import <file>` \
+         restores it from its file.",
     ),
     (
         "memory.update",
         "The event records the doc's NEW fields, never what they replaced; `tasqx memory \
-         update` again with the old text is the way back.",
+         update <id> --body <text>` with the old text is the way back.",
     ),
     (
         "note.add",
-        "A note is not a task and undo walks the task log (D241); `tasqx api note.remove \
-         {\"id\": <id>}` deletes the note you name.",
+        "A note is not a task and undo walks the task log (D241); `tasqx note <id> rm` \
+         deletes it.",
     ),
     (
         "note.update",
         "The event records the note's NEW project, status and rev, never the body it \
-         replaced (D241); `tasqx api note.update` again with the old values is the way back.",
+         replaced (D241); `tasqx note <id> edit <text>` puts an old text back, and \
+         `tasqx note <id> archive` or `tasqx note <id> unarchive` an old status.",
     ),
     (
         "note.remove",
         "The event records the note's id and project, not its text, so there is nothing to \
-         put back (D241); `tasqx api note.add` files it again.",
+         put back (D241); `tasqx note <text>` files it again.",
     ),
     (
         "note.promote",
         "Promotion is final (D241): it wrote a task or a memory doc and archived the note as \
-         its record. If that task or doc is unwanted, `tasqx cancel <ref>` or `tasqx memory rm \
-         <id>` it, and add a new note to capture the idea again.",
+         its record. If it is unwanted, `tasqx cancel <task>` drops the task or \
+         `tasqx memory rm <doc>` the doc, and `tasqx note <text>` captures the idea again.",
     ),
     (
         "undo",
@@ -267,12 +279,15 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "link.add",
         "An `add` is idempotent (D160), so the event cannot tell an edge this call created from \
-         one already there; `tasqx api link.remove {id}` deletes the edge the response names.",
+         one already there; `echo '{\"tasqx\":\"1\",\
+         \"method\":\"link.remove\",\"params\":{\"id\":\"<id>\"}}' | tasqx api` deletes the edge.",
     ),
     (
         "link.remove",
         "The row is gone and the event carries the link's id, ends and relation, not its \
-         metadata or when it was made; `tasqx api link.add` writes the edge again.",
+         metadata or when it was made; `echo '{\"tasqx\":\"1\",\"method\":\"link.add\",\
+         \"params\":{\"from\":\"<from>\",\"to\":\"<to>\",\"relation\":\"<relation>\"}}' | tasqx api` \
+         writes the edge again.",
     ),
     (
         "annotation.remove",

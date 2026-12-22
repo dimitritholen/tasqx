@@ -24,11 +24,11 @@ pub(super) fn revert_done(
     }
     if !payload["tokens"].is_null() {
         return Err(ApiError::conflict(format!(
-            "this completion of #{} also recorded a token measurement, and undo does not retract \
-             one (a measurement is the only record of what a turn cost). Nothing was changed; \
-             `tasqx reopen {}` reopens the task and `token.remove` over the API retracts the \
-             measurement.",
-            task.short_id, task.short_id
+            "this completion of #{} also recorded a token measurement, the only record of what the \
+             turn cost, and undo does not retract one. Nothing was changed; `tasqx reopen <ref>` \
+             reopens the task and `echo '{{\"tasqx\":\"1\",\"method\":\"token.remove\",\
+             \"params\":{{\"measurement_id\":\"<measurement>\"}}}}' | tasqx api` retracts it.",
+            task.short_id
         )));
     }
     let started = payload["interval_started"].as_str();

@@ -290,6 +290,11 @@ where the binaries, checksums and installers are.
   registration is gone.
 - **An empty `PATH` entry no longer offers a client from the current directory**
   (D326).
+- **What `tasqx undo` says to run instead now runs as it stands.** For a change
+  it does not take back it could name `tasqx api link.remove {id}`, which
+  `tasqx api` refuses. It now names a command, with the task's number, the id
+  and the claim's holder filled in, or a whole `echo '{…}' | tasqx api` line
+  that works in bash and in PowerShell.
 
 ## 0.17.0
 
