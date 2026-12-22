@@ -75,8 +75,17 @@ fn without_head(root: &Path) -> Result<Version, String> {
     // `history` is written after HEAD.
     match names.iter().find(arriving).map(String::as_str) {
         Some(sign) => Err(gone(root, sign)),
-        None if is_there("history") => Err(gone(root, "history")),
+        None if shows_a_push(&root.join("history")) => Err(gone(root, "history")),
         None => Ok(Version::None),
+    }
+}
+
+/// Whether `history` holds a version. A file of that name without one is
+/// somebody else's; one that cannot be read may be ours.
+fn shows_a_push(history: &Path) -> bool {
+    match std::fs::read(history) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).lines().any(is_hash),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
 }
 
