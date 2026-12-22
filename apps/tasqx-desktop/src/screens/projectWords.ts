@@ -58,4 +58,4 @@ export function unarchivedLine({ name, open_tasks }: Unarchived): string {
 
 /** What the question before an archive says: if any of it changes, it is asked again. */
 export const archiveSubject = (project: Project, count: Counted): string =>
-  JSON.stringify([project.default, ...(typeof count === 'string' ? [count] : [count.open, count.overdue])]);
+  JSON.stringify([project.archived, project.default, ...(typeof count === 'string' ? [count] : [count.open, count.overdue])]);

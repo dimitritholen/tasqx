@@ -1,10 +1,12 @@
 import { useConnection } from '../api';
 import type { ApiClient } from '../api';
+import { readProjects } from '../api/baseline';
 import { ApiError } from '../api/envelope';
 import type { Project, Summary } from '../api/types';
 import { useStore } from '../state/store';
 import { useLiveRead } from '../state/useLiveRead';
 import type { LiveRead } from '../state/useLiveRead';
+import type { Still } from './PaneAsk';
 import { archiveSubject } from './projectWords';
 import type { Counted, ProjectCount } from './projectWords';
 
@@ -41,11 +43,12 @@ export interface ProjectCounts {
   /** What there is to say of it before the project is archived. */
   counted: (project: string) => Counted;
   /**
-   * Throws unless a new count still says what the reader was shown. A deadline
-   * that passes sends no event, so what is on screen may be behind. What
-   * changes between this count and the write after it is not seen.
+   * Throws unless the project and its tasks, read again, are what the reader
+   * was shown, and `still` lets it pass after that: the write is to follow at
+   * once. A deadline that passes sends no event, so what is on screen may be
+   * behind. What changes between this read and the write is not seen.
    */
-  check: (project: Project, shown: string) => Promise<void>;
+  check: (project: Project, shown: string, still: Still) => Promise<void>;
 }
 
 export function useProjectCounts(): ProjectCounts {
@@ -54,15 +57,23 @@ export function useProjectCounts(): ProjectCounts {
   const read = useLiveRead<Counts>(SLOT, '', 'reports', readCounts);
   const last = (project: string) => read.data && countOf(read.data, project);
 
-  async function check(project: Project, shown: string): Promise<void> {
+  async function check(project: Project, shown: string, still: Still): Promise<void> {
     const { owner } = store.fields.live();
-    const again = () => readCounts(client).then((counts): Counted => countOf(counts, project.name), (): Counted => 'unreadable');
-    const now = await store.fields.comparing(project.id, again);
+    const counts = readCounts(client);
+    const [count, projects] = await store.fields.comparing(project.id, async () => {
+      const counted = await counts.then((all): Counted => countOf(all, project.name), (): Counted => 'unreadable');
+      // Last, as the counts may take long: a default that is set meanwhile is in it.
+      return [counted, await readProjects(client, store).catch(() => null)] as const;
+    });
+    still();
     if (store.fields.live().owner !== owner) throw new ApiError('conflict', 'another store was opened; nothing was archived');
-    if (archiveSubject(project, now) === shown) return;
-    // The question shows what is counted here, and then asks again.
-    await store.reads.run(SLOT, () => readCounts(client));
-    throw new ApiError('conflict', 'its open tasks changed; nothing was archived');
+    // Where nothing can be read the reader said yes to that, and the last list is what there is.
+    const now = (projects ?? (count === 'unreadable' ? store.getState().projects.data : [])).find(({ id }) => id === project.id);
+    if (now !== undefined && archiveSubject(now, count) === shown) return;
+    // The question shows what was read here, and then asks again.
+    await store.reads.run(SLOT, () => counts);
+    still();
+    throw new ApiError('conflict', 'it changed or could not be read again; nothing was archived');
   }
 
   return { read, last, counted: (project) => (read.error === null ? (last(project) ?? 'reading') : 'unreadable'), check };

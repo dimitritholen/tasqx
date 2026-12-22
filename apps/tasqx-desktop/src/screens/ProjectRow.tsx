@@ -7,7 +7,7 @@ import { writeProject } from '../state/projects';
 import { useStore } from '../state/store';
 import { Button, Pill } from '../ui/primitives';
 import { PaneAsk } from './PaneAsk';
-import type { Ask } from './PaneAsk';
+import type { Ask, Still } from './PaneAsk';
 import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import type { ProjectCounts } from './projectCounts';
@@ -42,8 +42,8 @@ function ArchiveAsk({ project, counts, ask }: ProjectRowProps) {
   const { name } = project;
   const count = counts.counted(name);
   const subject = archiveSubject(project, count);
-  async function archive(): Promise<string | null> {
-    await counts.check(project, subject);
+  async function archive(still: Still): Promise<string | null> {
+    await counts.check(project, subject, still);
     const { answer, holds } = await writeProject<Archived>(client, store, 'project.archive', { name });
     return holds((now) => now.archived) ? archivedLine(answer) : null;
   }

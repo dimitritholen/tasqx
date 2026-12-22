@@ -1,7 +1,7 @@
 import { waitFor, within } from '@testing-library/react';
 
-import { fails } from '../test/scripted';
-import { button, changed, composer, daemon, DETAIL, EPOCH, open, pane } from '../test/pane';
+import { EDIT_CAPABILITIES, fails } from '../test/scripted';
+import { button, changed, composer, daemon, DETAIL, EPOCH, held, open, pane } from '../test/pane';
 import type { Harness } from '../test/harness';
 
 async function askToCancel(it: Harness): Promise<HTMLElement> {
@@ -101,5 +101,34 @@ describe('a question that changes while the reader is somewhere else', () => {
     await changedAfter(async () => button('Cancel task').focus());
     expect(button('Keep it open')).toHaveFocus();
     expect(scrolled).toHaveBeenCalled();
+  });
+});
+
+describe('a yes that was taken back before it was sent', () => {
+  it('cancels nothing on a daemon where the task is read again first', async () => {
+    const { script } = daemon({ 'task.cancel': { short_id: 2, unblocked: [] } });
+    const known = script['core.capabilities'] as typeof EDIT_CAPABILITIES;
+    script['core.capabilities'] = { ...known, params: { ...known.params, 'task.cancel': ['ref'] } };
+    const it = await open(script);
+    await askToCancel(it);
+    const wire = held();
+    it.transport.script['task.get'] = wire.answer;
+    await it.user.click(button('Cancel task'));
+    await it.user.click(button('Keep it open'));
+    await wire.release(DETAIL);
+    expect(it.transport.calls.filter((call) => call.method === 'task.cancel')).toEqual([]);
+  });
+
+  it('is not sent again after a refusal', async () => {
+    const wire = held();
+    const { script, server } = daemon({ 'task.cancel': wire.answer });
+    const it = await open(script);
+    await askToCancel(it);
+    await it.user.click(button('Cancel task'));
+    await it.user.click(button('Keep it open'));
+    server.task = { ...DETAIL, tags: ['new'], _rev: 8 };
+    await wire.release(fails('conflict', 'expected_rev 7 but task is at rev 8'));
+    await waitFor(() => expect(it.store.getState().paneWrites).toEqual({}));
+    expect(it.transport.calls.filter((call) => call.method === 'task.cancel')).toHaveLength(1);
   });
 });

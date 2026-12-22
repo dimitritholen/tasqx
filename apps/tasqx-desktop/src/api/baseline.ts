@@ -111,7 +111,7 @@ export function refreshProjects(client: ApiClient, store: DashboardStore): Promi
 }
 
 /** With the archived ones: Projects says how many there are, and Activity names them (#106). */
-async function readProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
+export async function readProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
   const seq = store.beginRead('projects');
   try {
     const result = await client.request<ProjectListResult>('project.list', { include_archived: true });

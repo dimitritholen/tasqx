@@ -46,12 +46,12 @@ export function CancelAsk({ task, ask }: { task: TaskDetail; ask: Ask }) {
       verb="Cancel task"
       keepLabel="Keep it open"
       done={`Cancelled #${id}.`}
-      send={async () => {
+      send={async (still) => {
         const { unblocked = [] } = await store.task.write<{ unblocked?: number[] }>(
           task.id,
           'task.cancel',
           { ref: task.id },
-          guardOn(task, seen),
+          guardOn(task, seen, still),
         );
         return unblocked.length === 0 ? `Cancelled #${id}.` : `Cancelled #${id}. No longer blocked: ${shortIds(unblocked)}.`;
       }}

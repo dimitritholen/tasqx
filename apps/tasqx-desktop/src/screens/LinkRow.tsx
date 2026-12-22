@@ -7,7 +7,7 @@ import { Icon } from '../ui/icons';
 import { openGraphNode } from './GraphInspector';
 import { nodeIcon } from './linkKinds';
 import { PaneAsk } from './PaneAsk';
-import type { Ask } from './PaneAsk';
+import type { Ask, Still } from './PaneAsk';
 import { ItemButton } from './paneParts';
 import { useWrites } from './paneWrites';
 import { selectFound, setSelection } from './route';
@@ -27,7 +27,7 @@ function stillSays(row: Neighbour, open: TaskDetail, other: TaskDetail): boolean
  * task it is stored on; that a blocker was renamed or finished does not move
  * that one, so what lands between this read and the write is not seen (D329).
  */
-async function removeRow(desk: OpenTask, task: TaskDetail, row: Neighbour): Promise<void> {
+async function removeRow(desk: OpenTask, task: TaskDetail, row: Neighbour, still: Still): Promise<void> {
   if (row.kind === 'link') {
     await desk.write(task.id, 'link.remove', { id: row.linkId });
     return;
@@ -36,7 +36,7 @@ async function removeRow(desk: OpenTask, task: TaskDetail, row: Neighbour): Prom
     const [open, other] = await Promise.all([desk.refreshById(task.id), desk.refreshById(row.id!)]);
     if (!stillSays(row, open, other)) throw new ApiError('conflict', `#${row.shortId} changed since it was read`);
     const [owner, blocker] = row.kind === 'blocks' ? [other, open] : [open, other];
-    const guard = { id: owner.id, rev: owner._rev, same: () => false };
+    const guard = { id: owner.id, rev: owner._rev, same: () => false, still };
     try {
       await desk.write(task.id, 'dependency.remove', { ref: owner.id, depends_on: blocker.id }, guard);
       return;
@@ -95,7 +95,7 @@ export function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; ro
           method={method}
           verb={`Remove ${what}`}
           done={`Removed the ${what}.`}
-          send={() => removeRow(store.task, task, row)}
+          send={(still) => removeRow(store.task, task, row, still)}
         >
           <p>
             Remove this {what}?{' '}
