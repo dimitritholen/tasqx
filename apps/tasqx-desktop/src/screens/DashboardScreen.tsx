@@ -9,6 +9,7 @@ import { DASH } from '../state/useShell';
 import { drawnAt, useLiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { Activity } from './ActivityPanel';
+import { AppliesLater } from './AppliesLater';
 import { DonePerDay, Projects } from './DashFigures';
 import { DashPanel } from './DashPanel';
 import { Tiles } from './DashTiles';
@@ -59,7 +60,7 @@ export function DashboardScreen() {
       {set !== undefined && <SetAge read={read} at={set.at} />}
       <Tiles cards={cards} set={set} now={now} />
       <div className="dash-body">
-        <Queue order={orderOf(sort)} own={set?.cards ? { rows: set.queue, now } : undefined} total={cards.working} />
+        <Queue order={orderOf(set?.sort ?? sort)} behind={set !== undefined && set.sort.join() !== sort.join()} own={set?.cards ? { rows: set.queue, now } : undefined} total={cards.working} />
         <div className="dash-side">
           <DashPanel title="Projects" side="open tasks" read={read} failed="Could not load the projects" skeleton={5}>
             {(data) => <Projects set={data} />}
@@ -74,7 +75,7 @@ export function DashboardScreen() {
   );
 }
 
-function Queue({ order, own, total }: { order: string; own: OwnRows | undefined; total: number }) {
+function Queue({ order, behind, own, total }: { order: string; behind: boolean; own: OwnRows | undefined; total: number }) {
   return (
     <section className="dash-queue" aria-labelledby="dash-queue">
       <header className="dash-head">
@@ -83,6 +84,7 @@ function Queue({ order, own, total }: { order: string; own: OwnRows | undefined;
         </h2>
         <span className="panel-side">{order}</span>
       </header>
+      <AppliesLater behind={behind} />
       <TaskTable label="Working set" preview={{ limit: QUEUE_SHOWN, own }} />
       <a className="panel-link" href={formatRoute({ screen: 'tasks', query: {} })}>
         {total > 0 ? `All ${counted(total, 'task')} →` : 'Tasks →'}

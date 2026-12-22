@@ -173,7 +173,7 @@ function Away({ kind, snapshotAt, offlineSince, nextRetryAt }: Props) {
           Showing what this screen last read, <Snapshot at={snapshotAt} />.{' '}
         </>
       )}
-      {stopped ? 'Nothing retries until you ask; changes are paused.' : 'Read and filter freely; changes are paused until the daemon answers.'}{' '}
+      {stopped ? 'Nothing retries until you ask; changes are paused.' : 'You can read what is here; changes are paused, and new filters wait, until the daemon answers.'}{' '}
       {!stopped && <Countdown at={nextRetryAt} />}
     </p>
   );

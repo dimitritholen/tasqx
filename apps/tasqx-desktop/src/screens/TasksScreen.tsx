@@ -8,12 +8,14 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
+import { AppliesLater, isPageBehind } from './AppliesLater';
 import { FILTER_INPUT_ID, FilterField } from './FilterField';
 import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
 import { NEW_TASK, NewTaskForm } from './NewTaskForm';
+import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
 
 /**
@@ -105,25 +107,6 @@ function StoreEmpty({ onNew, canWrite }: { onNew: () => void; canWrite: boolean 
         tasqx add "Ship the pricing page" project:website
       </code>
     </div>
-  );
-}
-
-/** "▶ running ⊘ blocked ⧗ waiting": what the rail's marks mean, under the table. */
-function Legend() {
-  return (
-    <p className="state-legend">
-      <span>
-        <span className="rail-run">▶</span> running
-      </span>
-      <span>
-        <span className="rail-blocked">⊘</span> blocked (unmet dependency)
-      </span>
-      <span>
-        <span className="rail-wait">⧗</span> waiting
-      </span>
-      <span>no mark · pending</span>
-      <span>triage, backlog, done and cancelled show their word in the Due cell</span>
-    </p>
   );
 }
 
@@ -260,14 +243,12 @@ export function TasksScreen() {
   useEscapeFallback(clearFilter);
 
   const blockedShown = tasks.data.filter((row) => row.blocked).length;
-  const badFilter = isRefusedQuery(tasks.error) ? tasks.error : undefined;
+  const behind = isPageBehind(store, target);
+  const badFilter = isRefusedQuery(tasks.error) && !behind ? tasks.error : undefined;
   const empty = taskPage.store_empty ? (
     <StoreEmpty onNew={() => newTask()} canWrite={writable && canCreate} />
-  ) : tasks.loading || badFilter !== undefined ? null : (
-    <NoMatch
-      filter={target.filter}
-      onNew={writable && canCreate ? newTask : undefined}
-    />
+  ) : tasks.loading || behind || badFilter !== undefined ? null : (
+    <NoMatch filter={target.filter} onNew={writable && canCreate ? newTask : undefined} />
   );
 
   return (
@@ -308,6 +289,7 @@ export function TasksScreen() {
       {badFilter !== undefined && tasks.data.length > 0 && (
         <p className="last-valid mono">Showing the last result that loaded, kept until the filter is fixed.</p>
       )}
+      <AppliesLater behind={behind} />
 
       <TaskTable label="Tasks" empty={empty} />
 
@@ -324,7 +306,7 @@ export function TasksScreen() {
               Next <Kbd keys="]" />
             </Button>
           </footer>
-          <Legend />
+          <StateLegend />
         </>
       )}
     </div>

@@ -42,7 +42,7 @@ test('warm offline is a labelled region with the time of the copy, and neither a
   const region = screen.getByRole('region', { name: 'Offline' });
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(within(region).queryByRole('status')).not.toBeInTheDocument();
-  expect(region).toHaveTextContent(`Showing what this screen last read, snapshot ${clock(read)}. Read and filter freely`);
+  expect(region).toHaveTextContent(`Showing what this screen last read, snapshot ${clock(read)}. You can read what is here; changes are paused, and new filters wait, until the daemon answers.`);
   expect(region).toHaveTextContent(/Next try in \d+ s\./);
 });
 

@@ -4,6 +4,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { useChartKeys } from './charts/chartKeys';
 import { ConnectionContext, createAppConnection, useConnection, useRefresh } from './api';
 import type { ConnectionController } from './api';
+import { pageKey } from './api/baseline';
 import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
@@ -208,7 +209,7 @@ function Inspector({ screen }: { screen: Screen }) {
 /** The figures of a screen that has them, for the bar over it. */
 function screenSummary({ screen, query }: Route, state: DashboardState, cards: Cards): ReactNode {
   const { route, taskPage, tasks, summary } = state;
-  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} failed={tasks.error !== null} cards={cards} />;
+  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} failed={tasks.error !== null || (!tasks.loading && taskPage.query !== pageKey(route))} cards={cards} />;
   if (screen === 'dashboard' && summary.data.report !== null) return <DashboardSummary cards={cards} />;
   return screen === 'charts' ? <ChartsSummary query={query} /> : undefined;
 }

@@ -21115,6 +21115,13 @@ the task pane can still be typed in, and is saved once the daemon is back.
 the page and its text changes when an outage begins, is stopped or is over: not
 for a try, the countdown, the catching up or another screen.
 
+(5) A filter, sort, page or search that only the daemon can answer stays as it was
+set, and one line under it says that it applies once tasqx is back and that what is
+shown answers the choice before it (`AppliesLater`, task #298). It goes when the
+choice is taken back. The rows are then neither counted nor called empty under the
+new choice. Nothing is filtered in the app instead: the held rows are one page, so
+the answer would be of a part.
+
 **Why.** The window counted as having a copy once the first sync had landed, so a
 screen that was opened for the first time during an outage showed an empty list,
 or a zero, as if the daemon had said so. One time for the window would be wrong
@@ -21129,5 +21136,5 @@ up to date after it was read, but only a read says that all of it was right.
 **Accepted cost:** so the time can be older than what is shown.
 
 **Where:** `src/state/slice.ts`, `src/screens/{screenCopy,WriteButton,paneWrites}.ts*`,
-`src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
+`src/screens/AppliesLater.tsx`, `src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
 `apps/tasqx-desktop`.
