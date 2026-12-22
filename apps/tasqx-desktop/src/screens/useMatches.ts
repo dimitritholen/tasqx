@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useConnection } from '../api';
-import { toApiError } from '../api/envelope';
+import { ApiError, toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { paneKey } from '../state/paneFields';
 import type { Match } from '../state/paneFields';
@@ -14,6 +14,9 @@ import type { Matches } from './findMatches';
 const SEARCH_AFTER_MS = 150;
 
 const only = (match: Match): Matches => ({ shown: [match], more: 0, failed: [], exact: true, error: null });
+
+/** An id that names nothing to pick, and why. */
+const refused = (error: ApiError): Matches => ({ shown: [], more: 0, failed: [], exact: true, error });
 
 /**
  * What the text in a field of the task can mean; null while it is not known.
@@ -39,8 +42,12 @@ export function useMatches(task: TaskDetail, kind: string, links: boolean): Matc
     const timer = setTimeout(() => {
       if (!asked.named) return void search(client, asked.words, asked.links, self).then(show);
       lookUp(client, asked.words, asked.links).then(
-        (match) => current && store.fields.setTarget(self, kind, asked.words, match),
-        (err: unknown) => show({ shown: [], more: 0, failed: [], exact: true, error: toApiError(err) }),
+        (match) => {
+          // What the words find leaves the task itself out as well.
+          if (match.node === `task:${self}`) show(refused(new ApiError('bad_request', `#${match.shortId} is this task itself.`)));
+          else if (current) store.fields.setTarget(self, kind, asked.words, match);
+        },
+        (err: unknown) => show(refused(toApiError(err))),
       );
     }, SEARCH_AFTER_MS);
     return () => {
