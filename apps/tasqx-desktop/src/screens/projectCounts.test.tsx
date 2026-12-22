@@ -96,6 +96,32 @@ describe('the open tasks of a project', () => {
     await waitFor(() => expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]));
   });
 
+  it('that were read behind the question since are not replaced by the older ones it compared', async () => {
+    const daemon = three();
+    const it = await onProjects(daemon);
+    await it.user.click(button('Archive alpha'));
+    await waitFor(() => expect(yes()).toBeEnabled());
+    daemon.open['alpha'] = { count: 4, overdue: 1 };
+    const listed = it.transport.script['project.list'] as (params: Record<string, unknown>) => unknown;
+    const list = held(null);
+    it.transport.script['project.list'] = (params: Record<string, unknown>) => list.reply().then(() => listed(params));
+    await confirm(it, 'alpha');
+    // The counts are compared at four, and the check waits for the projects. A read sent after that is still out when they come.
+    daemon.open['alpha'] = { count: 5, overdue: 1 };
+    const counted = it.transport.script['report.summary'] as (params: Record<string, unknown>) => unknown;
+    const later = held(null);
+    it.transport.script['report.summary'] = (params: Record<string, unknown>) => later.reply().then(() => counted(params));
+    act(() => it.store.reads.stale('reports'));
+    await list.release();
+    await waitFor(() => expect(it.store.getState().comparing).toEqual({}));
+    await later.release();
+    await act(() => it.store.reads.settled('project-counts'));
+    expect(question('alpha')).toHaveTextContent(again);
+    expect(row('alpha')).toHaveTextContent('5 open');
+    expect(question('alpha')).toHaveTextContent('5 open tasks left in it');
+    expect(sentTo(it, 'project.archive')).toEqual([]);
+  });
+
   it('that cannot be read again on the yes are said to be so before anything is archived', async () => {
     const it = await onProjects(three());
     await it.user.click(button('Archive alpha'));
