@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import type { EventListResult, EventRow, TaskDetail } from '../api/types';
+import type { EventListResult, EventRow } from '../api/types';
 import type { Proposal, TriageListResult } from '../api/triage';
 import type { Match } from './paneFields';
 
@@ -38,10 +38,6 @@ export function decided(shortId: number, decision: Decision): string {
   if (decision.action === 'decline') return `Declined #${shortId}.`;
   return `Marked #${shortId} a duplicate of #${decision.of.shortId}.`;
 }
-
-/** What the reader saw of a proposal: if any of it changes, what they decided is not sent. */
-export const proposalSeen = (task: TaskDetail): string =>
-  JSON.stringify([task.title, task.status, task.project, task.annotations_total, task.checks.map(({ body }) => body), task.claimed_by ?? null]);
 
 /** The proposal after `shortId`, or with none after it the last one before it. The list goes by number. */
 export function nextAfter(proposals: Proposal[], shortId: number): number | null {

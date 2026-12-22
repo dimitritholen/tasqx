@@ -37,6 +37,9 @@ export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | u
   return { id: task.id, rev: task._rev, same: (now) => shown !== undefined && seen(now) === shown, still };
 }
 
+/** A guard on all of `task`: whatever changed since it was read refuses the write, and only the reader sends it again (D353). */
+export const guardOnAll = (task: TaskDetail): Guard => ({ id: task.id, rev: task._rev, same: () => false });
+
 /** What this needs of the store it is part of. */
 export interface TaskHost extends PaneHost {
   client: () => ApiClient | null;
