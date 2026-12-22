@@ -10,6 +10,41 @@ test('runs a single-key binding', () => {
   expect(run).toHaveBeenCalledTimes(1);
 });
 
+describe('a key that opened a field and is still held down', () => {
+  function opened() {
+    const field = document.createElement('textarea');
+    document.body.append(field);
+    onTestFinished(() => field.remove());
+    renderHook(() => useShortcuts([{ keys: 'x', run: () => field.focus() }]));
+    fireEvent.keyDown(document.body, { key: 'x' });
+    expect(field).toHaveFocus();
+    return field;
+  }
+  // `fireEvent` answers false for an event that was prevented: nothing is typed then.
+  const typed = (field: Element, key: string, repeat = false) => fireEvent.keyDown(field, { key, repeat });
+
+  test('is not typed in it', () => {
+    const field = opened();
+    expect(typed(field, 'x', true)).toBe(false);
+    expect(typed(field, 'x', true)).toBe(false);
+  });
+
+  test('is typed again once it was let go of', () => {
+    const field = opened();
+    fireEvent.keyUp(field, { key: 'x' });
+    expect(typed(field, 'x')).toBe(true);
+    expect(typed(field, 'x', true)).toBe(true);
+  });
+
+  test('is typed again after another key, whose own repeats are typed too', () => {
+    const field = opened();
+    expect(typed(field, 'a')).toBe(true);
+    expect(typed(field, 'a', true)).toBe(true);
+    expect(typed(field, 'x')).toBe(true);
+    expect(typed(field, 'x', true)).toBe(true);
+  });
+});
+
 test('runs a modifier chord with Ctrl off macOS', () => {
   const run = vi.fn();
   renderHook(() => useShortcuts([{ keys: 'mod+k', run, global: true }]));
@@ -76,18 +111,19 @@ test('ignores bindings inside a contenteditable', () => {
   expect(run).not.toHaveBeenCalled();
 });
 
-test('keeps one document listener however many hooks are mounted', () => {
+test('listens on the document once, however many hooks are mounted', () => {
   const add = vi.spyOn(document, 'addEventListener');
   const remove = vi.spyOn(document, 'removeEventListener');
   try {
     const first = renderHook(() => useShortcuts([{ keys: 'j', run: vi.fn() }]));
+    const listening = add.mock.calls.length;
     const second = renderHook(() => useShortcuts([{ keys: 'k', run: vi.fn() }]));
-    expect(add.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+    expect(add.mock.calls).toHaveLength(listening);
 
     first.unmount();
-    expect(remove.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(0);
+    expect(remove.mock.calls).toHaveLength(0);
     second.unmount();
-    expect(remove.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+    expect(remove.mock.calls).toEqual(add.mock.calls);
   } finally {
     add.mockRestore();
     remove.mockRestore();
