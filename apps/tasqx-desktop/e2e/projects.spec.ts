@@ -194,3 +194,33 @@ test('a line that says a long name without a break stays in the screen', async (
   expect(await cut('form.new-task')).toBeLessThanOrEqual(0);
   world.app.cli('use', 'alpha');
 });
+
+test('the counts end at the right in a narrow window, with a description or without', async ({ page }) => {
+  world.app.cli('init', 'bare');
+  world.app.cli('init', 'told', '--desc', 'Short');
+  await page.setViewportSize({ width: 800, height: 600 });
+  await world.app.open(page, '#/projects');
+  const end = async (name: string) => {
+    const box = (await row(page, name).locator('.project-counts').boundingBox())!;
+    return Math.round(box.x + box.width);
+  };
+  expect(await end('bare')).toBe(await end('told'));
+});
+
+test('Keep takes back a yes whose counts are still being read', async ({ page }) => {
+  world.app.cli('init', 'kept.back');
+  await world.app.open(page, '#/projects');
+  await press(page, 'Archive kept.back').click();
+  const question = page.getByRole('group', { name: 'Archive kept.back', exact: true });
+  await expect(question.getByRole('button', { name: 'Archive' })).toBeEnabled();
+  const counts = await hold(page, 'report.summary');
+  await question.getByRole('button', { name: 'Archive' }).click();
+  await expect.poll(() => counts.count).toBeGreaterThan(0);
+  await question.getByRole('button', { name: 'Keep' }).click();
+  counts.release();
+  // The next one goes through, and nothing went out before it.
+  await press(page, 'Set default to kept.back').click();
+  await expect(said(page)).toContainText('kept.back now the default');
+  expect(stored('kept.back')?.archived).toBe(false);
+  world.app.cli('use', 'alpha');
+});
