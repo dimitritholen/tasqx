@@ -15,6 +15,7 @@ import { Refusal, Unanswered } from './paneParts';
 import { useWrite } from './paneWrites';
 import { RemoveConfirm } from './RemoveConfirm';
 import { useRemoval } from './useRemoval';
+import { WriteButton } from './WriteButton';
 import { useListFocus } from '../ui/useListFocus';
 
 /**
@@ -43,9 +44,9 @@ function AddNoteForm({ task, label, onAdded }: { task: TaskDetail; label: string
       <Field label={label}>
         <textarea rows={3} value={body} onChange={(event) => setBody(event.target.value)} />
       </Field>
-      <Button size="sm" type="submit" loading={busy} disabled={body.trim() === ''}>
+      <WriteButton size="sm" type="submit" loading={busy} disabled={body.trim() === ''}>
         Add
-      </Button>
+      </WriteButton>
       <Refusal error={error} />
     </form>
   );

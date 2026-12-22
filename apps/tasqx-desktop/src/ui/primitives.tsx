@@ -123,7 +123,8 @@ export function ErrorState({
 }: {
   title: string;
   error: { code: string; message: string };
-  onRetry: () => void;
+  /** Left out where it cannot be tried now. */
+  onRetry?: () => void;
 }) {
   return (
     <EmptyState
@@ -133,7 +134,7 @@ export function ErrorState({
           <span className="mono">{error.code}</span> {error.message}
         </>
       }
-      action={<Button onClick={onRetry}>Retry</Button>}
+      action={onRetry && <Button onClick={onRetry}>Retry</Button>}
     />
   );
 }

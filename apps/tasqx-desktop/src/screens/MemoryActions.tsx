@@ -1,11 +1,11 @@
 import { useStore } from '../state/store';
-import { Button } from '../ui/primitives';
 import { AddDocForm, MEMORY_DOC } from './AddDocForm';
 import { ImportForm, MEMORY_IMPORT } from './ImportForm';
 import { MemoryFilesDone } from './MemoryFilesDone';
 import { useDisclosure } from './paneFocus';
 import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+import { WriteButton } from './WriteButton';
 
 /** Add a document, import files and read changed ones again. `onChanged` asks for the list again. */
 export function MemoryActions({ onChanged }: { onChanged: () => void }) {
@@ -22,19 +22,19 @@ export function MemoryActions({ onChanged }: { onChanged: () => void }) {
     <>
       <div className="edit-buttons">
         {!adding.open && (
-          <Button size="sm" onClick={() => adding.toggle()}>
+          <WriteButton size="sm" onClick={() => adding.toggle()}>
             Add document
-          </Button>
+          </WriteButton>
         )}
         {offers('memory.import', 'path') && (
-          <Button size="sm" aria-expanded={importing.open} disabled={!can('memory.import', 'path')} onClick={importing.toggle}>
+          <WriteButton size="sm" aria-expanded={importing.open} disabled={!can('memory.import', 'path')} onClick={importing.toggle}>
             Import files
-          </Button>
+          </WriteButton>
         )}
         {offers('memory.refresh') && (
-          <Button size="sm" aria-busy={refresh.busy || undefined} disabled={!can('memory.refresh')} onClick={() => void refresh.run(() => store.openMemory.refreshAll())}>
+          <WriteButton size="sm" aria-busy={refresh.busy || undefined} disabled={!can('memory.refresh')} onClick={() => void refresh.run(() => store.openMemory.refreshAll())}>
             Refresh from files
-          </Button>
+          </WriteButton>
         )}
       </div>
       <Refusal error={refresh.error} />

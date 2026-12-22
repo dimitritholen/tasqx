@@ -9,6 +9,7 @@ import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Button, EmptyState, Pill } from '../ui/primitives';
 import { RemoveConfirm } from './RemoveConfirm';
+import { WriteButton } from './WriteButton';
 
 /**
  * The open note (D241): its whole body as plain text with the http(s) links
@@ -115,23 +116,23 @@ export function NoteInspector() {
           </Button>
         )}
         {note.status === 'open' && (
-          <Button size="sm" loading={busy === 'archive'} onClick={() => void act('archive', (n) => store.setNoteStatus(n, 'archived'))}>
+          <WriteButton size="sm" loading={busy === 'archive'} onClick={() => void act('archive', (n) => store.setNoteStatus(n, 'archived'))}>
             Archive
-          </Button>
+          </WriteButton>
         )}
         {note.status === 'archived' && !promoted && (
-          <Button size="sm" loading={busy === 'unarchive'} onClick={() => void act('unarchive', (n) => store.setNoteStatus(n, 'open'))}>
+          <WriteButton size="sm" loading={busy === 'unarchive'} onClick={() => void act('unarchive', (n) => store.setNoteStatus(n, 'open'))}>
             Unarchive
-          </Button>
+          </WriteButton>
         )}
         {!promoted && (
           <>
-            <Button size="sm" loading={busy === 'task'} onClick={() => void act('task', (n) => store.promoteNote(n, 'task'))}>
+            <WriteButton size="sm" loading={busy === 'task'} onClick={() => void act('task', (n) => store.promoteNote(n, 'task'))}>
               Promote to task
-            </Button>
-            <Button size="sm" loading={busy === 'memory'} onClick={() => void act('memory', (n) => store.promoteNote(n, 'memory'))}>
+            </WriteButton>
+            <WriteButton size="sm" loading={busy === 'memory'} onClick={() => void act('memory', (n) => store.promoteNote(n, 'memory'))}>
               Promote to memory
-            </Button>
+            </WriteButton>
           </>
         )}
         <RemoveConfirm label="Remove note" busy={busy === 'remove'} onConfirm={() => void act('remove', (n) => store.removeNote(n))} />

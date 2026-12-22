@@ -2,6 +2,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 
+import { clock } from '../state/due';
+import { ConnectionNews } from './ConnectionNews';
 import { OfflineBanner, offlineKind } from './OfflineBanner';
 
 type Props = ComponentProps<typeof OfflineBanner>;
@@ -9,6 +11,7 @@ type Props = ComponentProps<typeof OfflineBanner>;
 function banner(overrides: Partial<Props> = {}) {
   const props: Props = {
     kind: 'warm',
+    snapshotAt: null,
     offlineSince: new Date('2026-09-19T14:05:00Z').getTime(),
     nextRetryAt: Date.now() + 8000,
     attempt: 3,
@@ -33,16 +36,33 @@ test('the four states follow from the connection and whether a copy is on screen
   expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, false)).toBe('cold');
 });
 
-test('warm offline is a labelled region with one polite message, never an alert, and the countdown stays out of it', () => {
-  banner();
+test('warm offline is a labelled region with the time of the copy, and neither an alert nor a live region', () => {
+  const read = Date.now();
+  banner({ snapshotAt: read });
   const region = screen.getByRole('region', { name: 'Offline' });
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  const status = within(region).getByRole('status');
-  expect(status).toHaveTextContent('Showing the last copy this window loaded. Changes are paused. Retrying automatically.');
-  expect(status).not.toHaveTextContent('Next try');
+  expect(within(region).queryByRole('status')).not.toBeInTheDocument();
+  expect(region).toHaveTextContent(`Showing what this screen last read, snapshot ${clock(read)}. Read and filter freely`);
   expect(region).toHaveTextContent(/Next try in \d+ s\./);
-  // The copy's time needs #127; it is marked as planned, not invented.
-  expect(within(region).getAllByText('planned · #127')[0]).toBeInTheDocument();
+});
+
+test('a screen that shows nothing it read claims no copy', () => {
+  banner();
+  expect(screen.getByRole('region', { name: 'Offline' })).not.toHaveTextContent(/snapshot|last read/);
+});
+
+test('the news is the outage, its stop and its end, and nothing before the first one', () => {
+  const at = new Date(2026, 8, 19, 14, 5).getTime();
+  const { rerender } = render(<ConnectionNews state={{ offline: false, offlineSince: null, stopped: false }} />);
+  const line = screen.getByRole('status');
+  expect(line).toBeEmptyDOMElement();
+  const say = (offline: boolean, stopped = false) => {
+    rerender(<ConnectionNews state={{ offline, stopped, offlineSince: offline ? at : null }} />);
+    return line.textContent;
+  };
+  expect(say(true)).toBe('Offline since 14:05. Changes are paused. Retrying automatically.');
+  expect(say(true, true)).toBe('Offline, not retrying. Press r to try again.');
+  expect(say(false)).toBe('Back online. Changes can be saved again.');
 });
 
 test('while retrying, Retry now (r) and Stop call back (D160 keeps Stop)', async () => {
@@ -67,10 +87,9 @@ test('stopped says nothing retries and offers Try again, without a Stop', async 
 });
 
 test('reconnecting is its own region and says the list is still the earlier copy', () => {
-  banner({ kind: 'reconnecting', nextRetryAt: null });
+  banner({ kind: 'reconnecting', nextRetryAt: null, snapshotAt: Date.now() });
   const region = screen.getByRole('region', { name: 'Reconnecting' });
-  expect(within(region).getByRole('status')).toHaveTextContent('Reconnected. Synchronising.');
-  expect(region).toHaveTextContent('The list below is still the earlier copy');
+  expect(region).toHaveTextContent(/The list below is still the earlier copy, snapshot \d\d:\d\d\./);
 });
 
 test('cold offline shows no data, only what to do and where the address is set', () => {

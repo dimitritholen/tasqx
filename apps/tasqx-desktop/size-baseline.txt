@@ -5,7 +5,7 @@
 # After a split or a move: npm run lint:size -- --lower
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 e2e/keyboard.spec.ts	lines	46	test
-src/App.tsx	lines	94	ConnectedApp
+src/App.tsx	lines	92	ConnectedApp
 src/api/connection.ts	file	390
 src/api/transport.test.ts	lines	51	scriptHost
 src/api/types.ts	file	359
@@ -29,14 +29,13 @@ src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell
 src/shell/CommandPalette.tsx	lines	87	CommandPalette
 src/shell/KeyStrip.tsx	lines	90	KeysDialog
-src/shell/OfflineBanner.tsx	lines	104	OfflineBanner
 src/shell/shortcuts.ts	depth	4	onKeyDown
 src/state/charts.ts	lines	65	layoutDag
 src/state/charts.ts	params	5	squarify
 src/state/due.test.ts	params	5	at
 src/state/graph.ts	file	375
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	518
+src/state/store.ts	file	507
 src/styles/components.css	file	451
-src/styles/shell.css	file	849
+src/styles/shell.css	file	840
 vite-plugins/daemonBridge.ts	lines	64	attachEvents

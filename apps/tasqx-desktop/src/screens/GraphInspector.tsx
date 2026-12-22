@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import { useConnection } from '../api';
 import { ApiError } from '../api/envelope';
 import { projectFilter } from '../api/filter';
 import { LINK_RELATIONS } from '../api/types';
@@ -14,6 +13,8 @@ import { splitNodeId } from '../state/nodeId';
 import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill } from '../ui/primitives';
+import { useWrites } from './paneWrites';
+import { WriteButton } from './WriteButton';
 
 /**
  * The Graph screen's inspector: one node or one edge of the loaded
@@ -111,7 +112,7 @@ function NodeInspector({ node, data }: { node: GraphNodeRow; data: GraphData }) 
 
 function EdgeInspector({ edgeId, data }: { edgeId: string; data: GraphData }) {
   const { store } = useStore();
-  const { client } = useConnection();
+  const { offers, writable } = useWrites();
   const [relation, setRelation] = useState<string>(LINK_RELATIONS[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -158,7 +159,7 @@ function EdgeInspector({ edgeId, data }: { edgeId: string; data: GraphData }) {
           <p className="muted">
             Inferred edges are computed for this view and never stored. Promoting one writes it as an explicit link.
           </p>
-          {client.supports('link.add') ? (
+          {offers('link.add') ? (
             <>
               <Field label="Relation">
                 <select value={relation} onChange={(event) => setRelation(event.target.value)}>
@@ -169,14 +170,14 @@ function EdgeInspector({ edgeId, data }: { edgeId: string; data: GraphData }) {
                   ))}
                 </select>
               </Field>
-              <Button size="sm" loading={busy} onClick={() => void promote()}>
+              <WriteButton size="sm" loading={busy} onClick={() => void promote()}>
                 Promote
-              </Button>
+              </WriteButton>
             </>
           ) : (
             <p className="muted">This daemon does not offer link.add.</p>
           )}
-          {error !== null && <ErrorState title="Could not promote this edge" error={error} onRetry={() => void promote()} />}
+          {error !== null && <ErrorState title="Could not promote this edge" error={error} onRetry={writable ? () => void promote() : undefined} />}
         </section>
       )}
     </div>

@@ -18136,8 +18136,9 @@ screen, its age), cold (no copy), reconnecting, and stopped after Stop, with
 Try again. Whether there is a copy does not depend on retrying: a launch
 with no copy stays cold when it is stopped, and shows no zero anywhere, the
 sidebar's counts included. The window is read-only whenever it is offline.
-D303's explanation lines are unchanged. The copy's age chip reads
-"planned · #127" until that task gives the daemon a time to report.
+D303's explanation lines are unchanged. (**Amended by D363**: warm and cold are
+of the screen in view, the notice says when its copy was read, and one line
+outside the notice is what is announced.)
 
 A filter, sort or page change whose read comes back empty closes the pane and
 clears the selection; a link that opens on a task outside its page keeps it.
@@ -21085,3 +21086,48 @@ In a browser there is no dialog, and the path is typed. The form that edits a do
 holds to the revision its reader read, as D353 has it for a proposal, and shows the
 stored doc whole above the button that says it was read. For stale
 references the reader names the checkout: no project says where its repository is.
+
+### D363 — Offline is said of the screen in view: the time its own copy was read, or that it has none; no write leaves the app, and one line is announced (task #127; amends D307, extends D329)
+
+**Decision.** (1) Every read the desktop app holds keeps the time it last
+succeeded: `goodAt` on a `Slice` (`src/state/slice.ts`) and on a slot of
+`LiveReads`. Only `landed`, a slot's own success and a graph read set it. A
+failed read, a row put in place by an event and an expansion of the graph leave
+it, and another store resets it. It belongs to the answer that is held, so
+another question that fails keeps the time of the rows still on screen.
+
+(2) `src/screens/screenCopy.ts` names the reads of each screen: the ones it is
+there to show, and those beside them, such as the open task. The notice says
+`snapshot 13:58`, with the day when that is not today, for the oldest of all of
+them. A screen none of whose main reads succeeded is cold: only the notice, with
+Retry now and Connection settings, though another screen has a copy. Settings
+shows nothing it read, so it keeps the state of the window and claims no time.
+
+(3) A write is refused at three depths while the connection is not live.
+`WriteButton`, which is also what opens a form that writes, is disabled and has
+no handler. `useWrite`'s `run` sends nothing,
+so Enter in a form does not either. `ApiClient` refuses every method that is not
+a read, before it leaves, as `unavailable`: nothing was sent, so nobody is asked
+to check whether it was saved. What was typed stays where it is; a field outside
+the task pane can still be typed in, and is saved once the daemon is back.
+
+(4) `ConnectionNews` is the one live region for the connection. It is always in
+the page and its text changes when an outage begins, is stopped or is over: not
+for a try, the countdown, the catching up or another screen.
+
+**Why.** The window counted as having a copy once the first sync had landed, so a
+screen that was opened for the first time during an outage showed an empty list,
+or a zero, as if the daemon had said so. One time for the window would be wrong
+for every screen but one. The buttons of a note, of Memory and of the graph's
+Promote had no check at all, and a write sent into a closed connection came back
+as a change that "may already be saved". The status line lived in the notice, so
+a screen without a copy put another one on the page and it was read again.
+
+**Rejected: a check per button**, which is what had been forgotten. **Rejected:
+the moment the connection went as the time of the copy.** Events do keep a list
+up to date after it was read, but only a read says that all of it was right.
+**Accepted cost:** so the time can be older than what is shown.
+
+**Where:** `src/state/slice.ts`, `src/screens/{screenCopy,WriteButton,paneWrites}.ts*`,
+`src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
+`apps/tasqx-desktop`.

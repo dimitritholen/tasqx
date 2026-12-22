@@ -6,6 +6,7 @@ import type { GraphData, GraphFilters, GraphPins, GraphRequest } from './graph';
 import { samePicture } from './graphPicture';
 import { promoteEdge } from './graphPromote';
 import { ReadOrder } from './readOrder';
+import { landed } from './slice';
 import type { DashboardState, GraphSelection } from './store';
 
 /** What the open graph reads and changes of the store. */
@@ -44,6 +45,8 @@ export class OpenGraph {
   private moving = false;
   /** The reader asked for what is new, so a selection does not hold it back. */
   private wanted = false;
+  /** When the whole was last read again, for a drawing that waits before it is shown. */
+  private readAt = 0;
   /** What the screen leaves out of the picture. */
   private filters = DEFAULT_GRAPH_FILTERS;
 
@@ -85,7 +88,7 @@ export class OpenGraph {
       const result = await ask(this.client(), request);
       if (!this.order.land(read)) return;
       this.loading = false;
-      this.slice({ data: graphDataOf(result), loading: false });
+      this.slice(landed(graphDataOf(result)));
     } catch (err) {
       if (this.order.isOvertaken(read)) return;
       this.loading = false;
@@ -109,6 +112,7 @@ export class OpenGraph {
       if (this.order.isDropped(read)) return;
       const current = this.host.read().graph.data;
       if (this.order.isOvertaken(read) || current === null) return this.yielded();
+      // The rest of the drawing is no newer for it, so its time stays.
       this.slice({ data: mergeGraphData(current, result), loading: false });
       if (this.host.read().graphNews === null) return;
       // What waited was read without this hop.
@@ -208,7 +212,8 @@ export class OpenGraph {
   }
 
   private land(data: GraphData): void {
-    if (!this.isDrawn()) return this.slice({ data, error: null });
+    this.readAt = Date.now();
+    if (!this.isDrawn()) return this.slice({ data, error: null, goodAt: this.readAt });
     if (this.isHeld() && !this.isShown(data)) this.host.set({ graphNews: { data, error: null } });
     else this.draw(data);
   }
@@ -238,7 +243,7 @@ export class OpenGraph {
 
   private draw(data: GraphData): void {
     this.host.set({ graphNews: null });
-    this.slice({ data: { ...data, inPlace: true } });
+    this.slice({ data: { ...data, inPlace: true }, goodAt: this.readAt });
   }
 
   /** Centre the camera on a node, and select it. */

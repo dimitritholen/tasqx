@@ -52,8 +52,9 @@ export function useUnanswered(task: string): boolean {
 /**
  * One write of a task's field: whether it is out, and the last refusal. Both
  * live in the store, so closing the pane and opening it again neither sends
- * the same thing twice nor loses what the daemon said (D329). A second press
- * while one is out does nothing; the control is not disabled for it, because a
+ * the same thing twice nor loses what the daemon said (D329). While the view is
+ * not live nothing is sent, however it was asked for: what was typed stays. A
+ * second press while one is out does nothing; the control is not disabled for it, because a
  * disabled control loses keyboard focus.
  */
 export function useWrite(
@@ -68,10 +69,12 @@ export function useWrite(
   run: (write: () => Promise<string | void>) => Promise<boolean>;
 } {
   const { state, store } = useStore();
+  const { writable } = useWrites();
   const { busy = false, error = null, sent = {} } = state.paneWrites[paneKey(task, field)] ?? {};
   // A refusal that was on screen has been read; one that came after the pane closed has not.
   useEffect(() => () => store.fields.settle(task, field), [field, store, task]);
-  return { busy, error, sent, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
+  const run = (write: () => Promise<string | void>) => (writable ? store.fields.submitOnce(task, field, write) : Promise.resolve(false));
+  return { busy, error, sent, clear: () => store.fields.settle(task, field), run };
 }
 
 /**

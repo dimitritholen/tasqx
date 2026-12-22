@@ -91,6 +91,7 @@ export function ProjectsScreen() {
   const { state, store } = useStore();
   const refresh = useRefresh();
   const { data: projects, loading, error } = state.projects;
+  const live = useConnection().state.status === 'live';
   const counts = useProjectCounts();
   const { list, ...focus } = useListFocus<HTMLUListElement>();
   const [shown, setShown] = useState(false);
@@ -100,7 +101,8 @@ export function ProjectsScreen() {
   const archived = projects.length - liveProjects(projects).length;
 
   function body(): ReactNode {
-    if (error !== null) return <ErrorState title="Could not load projects" error={error} onRetry={refresh} />;
+    // A read the outage cut off leaves the list that was there, as its notice says.
+    if (error !== null && (live || projects.length === 0)) return <ErrorState title="Could not load projects" error={error} onRetry={refresh} />;
     if (loading && projects.length === 0) return <Loading />;
     if (listed.length === 0) return <NoProjects archived={archived} />;
     return (

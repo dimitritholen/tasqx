@@ -4,7 +4,7 @@ import type { MemoryDoc } from '../api/types';
 import { plainPath, refreshedOne } from '../state/memoryFiles';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
-import { Button, Pill } from '../ui/primitives';
+import { Pill } from '../ui/primitives';
 import { useListFocus } from '../ui/useListFocus';
 import { BackLinks } from './BackLinks';
 import { DocForm } from './DocForm';
@@ -18,6 +18,7 @@ import { useWrite, useWrites } from './paneWrites';
 import { RemoveConfirm } from './RemoveConfirm';
 import { draftOf, leftOf } from './useDocForm';
 import { useRemoval } from './useRemoval';
+import { WriteButton } from './WriteButton';
 
 /** One doc of the Memory Explorer, whole (`memory.get`), and what can be done with it. Its body is text, never markup. */
 
@@ -56,7 +57,7 @@ function DocActions({ doc, editing, say }: { doc: MemoryDoc; editing: Disclosure
     <>
       <div className="edit-buttons">
         {offers('memory.update') && (
-          <Button
+          <WriteButton
             size="sm"
             aria-expanded={editing.open}
             disabled={!can('memory.update')}
@@ -66,12 +67,12 @@ function DocActions({ doc, editing, say }: { doc: MemoryDoc; editing: Disclosure
             }}
           >
             Edit
-          </Button>
+          </WriteButton>
         )}
         {hasFile && (
-          <Button size="sm" aria-busy={busy || undefined} disabled={!can('memory.refresh', 'id')} onClick={() => void run(async () => say(refreshedOne(await store.openMemory.refreshDoc(doc.id))))}>
+          <WriteButton size="sm" aria-busy={busy || undefined} disabled={!can('memory.refresh', 'id')} onClick={() => void run(async () => say(refreshedOne(await store.openMemory.refreshDoc(doc.id))))}>
             Refresh from its file
-          </Button>
+          </WriteButton>
         )}
       </div>
       <Refusal error={error} />

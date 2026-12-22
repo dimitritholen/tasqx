@@ -11,6 +11,7 @@ import { inlineKeys } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useForm, useWrites } from './paneWrites';
 import { ProjectOptions } from './ProjectOptions';
+import { WriteButton } from './WriteButton';
 
 /** Whom the form for an import belongs to: its method, the name one that got no answer is kept under. */
 export const MEMORY_IMPORT = 'memory.import';
@@ -62,9 +63,9 @@ export function ImportForm({ byHand, onClose }: { byHand: boolean; onClose: () =
       <NotImported error={error} />
       <NotTaken method="memory.import" />
       <div className="memory-add-actions">
-        <Button size="sm" variant="primary" type="submit" loading={busy} disabled={path === '' || !can('memory.import', 'path')}>
+        <WriteButton size="sm" variant="primary" type="submit" loading={busy} disabled={path === '' || !can('memory.import', 'path')}>
           Import
-        </Button>
+        </WriteButton>
         <Button
           size="sm"
           variant="ghost"

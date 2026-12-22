@@ -23,7 +23,7 @@ describe('LiveReads', () => {
     expect(reads.get('k').data).toBe(1);
     answers[1]!.resolve(2);
     await done;
-    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null });
+    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null, goodAt: expect.any(Number) });
   });
 
   it('a read whose question has gone is finished and lands nowhere; only the last question follows it', async () => {
@@ -59,15 +59,15 @@ describe('LiveReads', () => {
   it('what it holds is no longer fresh once the screen left, until a new answer lands', async () => {
     const reads = new LiveReads();
     await reads.run('k', async () => 1);
-    expect(reads.get('k')).toEqual({ data: 1, fresh: true, error: null });
+    expect(reads.get('k')).toEqual({ data: 1, fresh: true, error: null, goodAt: expect.any(Number) });
     reads.drop('k');
-    expect(reads.get('k')).toEqual({ data: 1, fresh: false, error: null });
+    expect(reads.get('k')).toEqual({ data: 1, fresh: false, error: null, goodAt: expect.any(Number) });
     await reads.run('k', () => Promise.reject(new ApiError('internal', 'disk full')));
     expect(reads.get('k')).toMatchObject({ data: 1, fresh: false, error: { code: 'internal' } });
     reads.drop('k');
     expect(reads.get('k').error).toBeNull();
     await reads.run('k', async () => 2);
-    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null });
+    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null, goodAt: expect.any(Number) });
   });
 
   it('keeps what it had when a later read fails, and says what went wrong', async () => {

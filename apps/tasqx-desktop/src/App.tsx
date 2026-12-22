@@ -7,6 +7,7 @@ import type { ConnectionController } from './api';
 import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
+import { ConnectionNews } from './shell/ConnectionNews';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { useFocusAfterSwitch } from './shell/pane';
 import { formatRoute, navigate, useRoute } from './shell/router';
@@ -42,6 +43,7 @@ import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
 import { CARDS, openFilter } from './screens/cards';
 import { routeStateOf } from './screens/route';
+import { useCopiedAt } from './screens/screenCopy';
 import { filterOf } from './screens/views';
 import { ScreenBoundary } from './ui/primitives';
 
@@ -131,13 +133,16 @@ function ConnectedApp() {
   const chartKeys = useChartKeys();
   // The baseline has landed at least once in this window: there is a copy to show.
   const hasCopy = dashboard.summary.data.report !== null;
-  const offline = offlineKind(state, hasCopy);
+  // Whether the screen in view has one is its own matter (#127); Settings shows nothing it read.
+  const copiedAt = useCopiedAt(route);
+  const offline = offlineKind(state, route.screen === 'settings' ? hasCopy : copiedAt !== null);
   // Read-only while offline, copy or not; not in the first connect of a launch.
   const readOnly = state.status !== 'live' && (hasCopy || offline !== null);
   const cold = offline === 'cold' && route.screen !== 'settings';
 
   return (
     <div className="app-root" data-testid="app">
+      <ConnectionNews state={state} />
       <AppShell
         screen={route.screen}
         commands={commands}
@@ -165,13 +170,9 @@ function ConnectedApp() {
           <>
             {offline !== null && (
               <OfflineBanner
+                {...state}
                 kind={offline}
-                offlineSince={state.offlineSince}
-                nextRetryAt={state.nextRetryAt}
-                attempt={state.attempt}
-                noDaemonAt={state.noDaemonAt}
-                diagnostic={state.diagnostic}
-                stopped={state.stopped}
+                snapshotAt={copiedAt}
                 connectionHref={formatRoute({ screen: 'settings', query: {} })}
                 onStop={() => void controller.stop()}
                 onRetryNow={() => void controller.retryNow()}
@@ -183,8 +184,8 @@ function ConnectedApp() {
         inspector={<Inspector key={dashboard.switches} screen={route.screen} />}
       >
         {/* Keyed on the screen, so leaving a broken one leaves its error behind, and on the store,
-            so another one is read from nothing (D336). With nothing loaded and no daemon, the
-            screen would only show zeros: the cold notice stands alone. */}
+            so another one is read from nothing (D336). Without a daemon and with nothing it
+            read, a screen would only show zeros: the cold notice stands alone. */}
         {!cold && (
           <ScreenBoundary key={`${route.screen} ${dashboard.switches}`}>
             <View connection={<ConnectionPanel />} />

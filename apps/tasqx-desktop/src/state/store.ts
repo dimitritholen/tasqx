@@ -27,11 +27,13 @@ import { afterSwitch, initialState } from './initialState';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { ReadOrder } from './readOrder';
+import { landed, type Slice } from './slice';
 import type { SummaryData } from './summaryCards';
 import type { TriageSaid } from './triage';
 
 export { selectCards } from './summaryCards';
 export type { Cards, SummaryData } from './summaryCards';
+export type { Slice } from './slice';
 
 /**
  * Everything the dashboard reads, in one `useSyncExternalStore` store: no
@@ -52,13 +54,6 @@ export interface RouteState {
 /** The working set, most urgent first: what the app opens on. */
 export const DEFAULT_ROUTE: RouteState = { filter: '@working', sort: ['-urgency'], page: 0, sel: null };
 
-/** Data that survives its own failure, plus what the failure was. */
-export interface Slice<T> {
-  data: T;
-  loading: boolean;
-  error: ApiError | null;
-}
-
 /** `task.list`'s paging answer for the page currently on screen. */
 export interface TaskPage {
   total: number;
@@ -67,8 +62,6 @@ export interface TaskPage {
   store_empty: boolean;
   /** The query these rows answer (`pageKey`), or null when no read put them here. */
   query: string | null;
-  /** When they were read, or null for never. */
-  at: number | null;
 }
 
 /** The Memory Explorer's results, whichever of `memory.search`/`.list` answered. */
@@ -245,7 +238,7 @@ export class DashboardStore {
   }
 
   setProjects(projects: Project[]): void {
-    this.setSlice('projects', { data: projects, loading: false, error: null });
+    this.setSlice('projects', landed(projects));
   }
 
   /**
@@ -267,18 +260,18 @@ export class DashboardStore {
   setTasks(result: TaskListResult, offset: number, query: string | null = null): void {
     const { tasks, total, next_offset, store_empty } = result;
     this.set({
-      tasks: { data: tasks, loading: false, error: null },
-      taskPage: { total, offset, next_offset, store_empty, query, at: Date.now() },
+      tasks: landed(tasks),
+      taskPage: { total, offset, next_offset, store_empty, query },
     });
   }
 
   setSummary(data: SummaryData): void {
-    this.setSlice('summary', { data, loading: false, error: null });
+    this.setSlice('summary', landed(data));
   }
 
   /** The Memory Explorer's own `setTasks`: puts rows on screen without a request. */
   setMemoryResults(data: MemoryResults): void {
-    this.setSlice('memoryResults', { data, loading: false, error: null });
+    this.setSlice('memoryResults', landed(data));
   }
 
   /** Replace one page row in place; a row not on this page is left alone. */
@@ -354,11 +347,7 @@ export class DashboardStore {
     try {
       const result = await client.request<NoteListResult>('note.list', noteListParams(filters, 0, limit));
       if (seq !== this.notesSeq) return;
-      this.setSlice('notes', {
-        data: { notes: result.notes, total: result.total, nextOffset: result.next_offset, filters },
-        loading: false,
-        error: null,
-      });
+      this.setSlice('notes', landed({ notes: result.notes, total: result.total, nextOffset: result.next_offset, filters }));
     } catch (err) {
       if (seq !== this.notesSeq) return;
       this.fail('notes', err);

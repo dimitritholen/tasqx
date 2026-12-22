@@ -12,6 +12,7 @@ import { StandingField } from './StandingField';
 import { StoredNow } from './StoredNow';
 import { useProjectNames } from './taskFields';
 import { useDocForm } from './useDocForm';
+import { WriteButton } from './WriteButton';
 
 /** What becomes of an edit of a doc that has a file: said before anyone types (D357). */
 function FromFile({ path }: { path: string }) {
@@ -111,9 +112,9 @@ export function DocForm({ doc, byHand, onClose, onSaved }: DocFormProps) {
       </DocFields>
       <NotTaken method="memory.update" />
       <div className="memory-add-actions">
-        <Button size="sm" variant="primary" type="submit" aria-busy={busy || undefined} disabled={!ready}>
+        <WriteButton size="sm" variant="primary" type="submit" aria-busy={busy || undefined} disabled={!ready}>
           Save
-        </Button>
+        </WriteButton>
         <Button
           size="sm"
           variant="ghost"

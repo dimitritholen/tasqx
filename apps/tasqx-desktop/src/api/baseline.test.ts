@@ -99,7 +99,7 @@ describe('loadBaseline', () => {
 
     const state = store.getState();
     expect(state.tasks.data.map((row) => row.short_id)).toEqual([1, 2]);
-    expect(state.taskPage).toEqual({ total: 312, offset: 0, next_offset: 50, store_empty: false, query: '@working|-urgency|0', at: expect.any(Number) });
+    expect(state.taskPage).toEqual({ total: 312, offset: 0, next_offset: 50, store_empty: false, query: '@working|-urgency|0' });
     expect(state.projects.data.map((row) => row.name)).toEqual(['tasqx']);
     expect(selectCards(state)).toMatchObject({ open: 11, active: 1, overdue: 3, blocked: 4, completed: 918, working: 6 });
     expect(state.summary.data.nextMoment).toBe('2026-12-24T09:00:00Z');

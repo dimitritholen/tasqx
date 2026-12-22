@@ -6,6 +6,7 @@ import { Refusal } from './paneParts';
 import { useForm } from './paneWrites';
 import { ProjectOptions } from './ProjectOptions';
 import { StandingField } from './StandingField';
+import { WriteButton } from './WriteButton';
 
 /** Whom the form for a new document belongs to. */
 export const MEMORY_DOC = 'memory-document';
@@ -45,9 +46,9 @@ export function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => 
       </Field>
       <StandingField project={project} checked={standing !== ''} onChange={(checked) => type('standing', checked ? 'yes' : '')} />
       <div className="memory-add-actions">
-        <Button size="sm" type="submit" loading={busy} disabled={title.trim() === '' || body.trim() === ''}>
+        <WriteButton size="sm" type="submit" loading={busy} disabled={title.trim() === '' || body.trim() === ''}>
           Add document
-        </Button>
+        </WriteButton>
         <Button size="sm" variant="ghost" onClick={cancel} type="button">
           Cancel
         </Button>
