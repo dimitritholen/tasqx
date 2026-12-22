@@ -2,7 +2,7 @@
 //! which does not echo.
 
 use std::io::{BufRead, Write};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::terminal;
@@ -31,6 +31,9 @@ pub(super) trait Person {
     /// terminal does not keep it. `None`, with nothing shown, when it has no
     /// such place.
     fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError>;
+    /// Wait until `done`, which waits for a moment itself and then tells. Esc
+    /// and Ctrl-C cancel setup.
+    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError>;
     /// A line of text, which echoes.
     fn line(&mut self, label: &str) -> Result<String, ApiError>;
     /// The passphrase, typed twice, which does not echo.
@@ -113,6 +116,19 @@ impl Person for AtTerminal {
                 _ => {}
             }
         }
+    }
+
+    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError> {
+        const LOOK: Duration = Duration::from_millis(50);
+        let _raw = Raw::enter()?;
+        while !done(LOOK) {
+            while event::poll(Duration::ZERO).map_err(failed)? {
+                if let Event::Key(key) = event::read().map_err(failed)? {
+                    self.answer(&key, &[])?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn line(&mut self, label: &str) -> Result<String, ApiError> {

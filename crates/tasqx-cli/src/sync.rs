@@ -61,6 +61,7 @@ mod guided;
 mod journal;
 mod layout;
 mod lock;
+mod looking;
 mod prompt;
 mod renumbered;
 mod run_loop;

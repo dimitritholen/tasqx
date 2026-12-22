@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use super::super::prompt::cancelled;
 use super::super::tests::scratch;
@@ -59,6 +60,11 @@ impl Person for Script {
         }
         self.pages.push_str(page);
         self.key(offered).map(Some)
+    }
+
+    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError> {
+        while !done(Duration::from_millis(5)) {}
+        Ok(())
     }
 
     fn line(&mut self, _: &str) -> Result<String, ApiError> {

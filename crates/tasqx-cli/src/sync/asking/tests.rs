@@ -22,6 +22,13 @@ fn with<T>(does: Vec<Does>, run: impl FnOnce(&Asking, &mut Dialogue) -> T) -> (T
     (got, person)
 }
 
+/// A copy that is all here.
+fn plant_copy(root: &Path) {
+    std::fs::create_dir_all(root.join("snapshots")).unwrap();
+    std::fs::write(root.join("snapshots").join(VERSION.trim()), "abc").unwrap();
+    std::fs::write(root.join("HEAD"), VERSION).unwrap();
+}
+
 fn before(name: &str, path: &Path) -> Result<Before, ApiError> {
     let values = remote::Values::from([("path".into(), path.display().to_string())]);
     with(vec![], |a, d| a.before(d, name, &values)).0
@@ -31,7 +38,7 @@ fn before(name: &str, path: &Path) -> Result<Before, ApiError> {
 fn a_folder_with_a_copy_is_told_from_a_new_one_and_a_bucket_is_unknown() {
     let root = scratch("asking-before");
     assert_eq!(before("dir", &root).unwrap(), Before::Nothing);
-    std::fs::write(root.join("HEAD"), VERSION).unwrap();
+    plant_copy(&root);
     assert_eq!(before("dir", &root).unwrap(), Before::Copy);
     assert_eq!(before("r2", &root).unwrap(), Before::Unknown);
     assert_eq!(before("dir", Path::new("no")).unwrap(), Before::Nothing);
@@ -40,18 +47,20 @@ fn a_folder_with_a_copy_is_told_from_a_new_one_and_a_bucket_is_unknown() {
 #[test]
 fn preparing_leaves_a_copy_as_it_is_and_refuses_the_files_of_something_else() {
     let root = scratch("asking-prepare");
-    std::fs::write(root.join("HEAD"), VERSION).unwrap();
-    let ((_, before, made), _) = with(vec![], |_, d| prepare(d, &root).unwrap());
-    assert_eq!(before, Before::Copy);
+    plant_copy(&root);
+    let ((_, made), _) = with(vec![], |_, d| prepare(d, &root).unwrap());
     drop(made);
     assert_eq!(
         std::fs::read(root.join("HEAD")).unwrap(),
         VERSION.as_bytes()
     );
-    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
 
     std::fs::write(root.join("HEAD"), "ref: refs/heads/main").unwrap();
     let (refused, _) = with(vec![], |_, d| prepare(d, &root).unwrap_err());
+    let Stopped::Refused(refused) = refused else {
+        panic!("{refused:?}");
+    };
     assert!(refused.contains("holds other files"), "{refused}");
 }
 
@@ -72,7 +81,7 @@ fn the_environment_answers_before_the_person() {
             person: &mut person,
             ctx: &ctx,
         };
-        let got = asking.passphrase(&mut dialogue, |_| panic!("looked at the remote"));
+        let got = asking.passphrase(&mut dialogue, &|_| panic!("looked at the remote"));
         assert_eq!(got.is_ok(), taken);
     }
     assert_eq!(person.said, "");
@@ -81,7 +90,7 @@ fn the_environment_answers_before_the_person() {
 /// No way out of the question repeats the words where the terminal keeps them.
 #[test]
 fn no_way_out_of_the_proposal_repeats_it() {
-    let (got, person) = with(vec![], |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
+    let (got, person) = with(vec![], |a, d| a.passphrase(d, &|_| Ok(Before::Nothing)));
     let error = got.unwrap_err().to_string();
     assert_eq!(error.matches("cancelled").count(), 1, "{error}");
     let shown = person.pages.lines().nth(2).unwrap().trim();
@@ -91,7 +100,7 @@ fn no_way_out_of_the_proposal_repeats_it() {
 
     let enter = vec![Does::Press(Key::Enter)];
     let (got, person) = with(enter, |a, d| {
-        let got = a.passphrase(d, |_| Ok(Before::Nothing));
+        let got = a.passphrase(d, &|_| Ok(Before::Nothing));
         d.is_set_up();
         got
     });
