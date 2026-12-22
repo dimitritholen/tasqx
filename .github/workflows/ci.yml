@@ -417,41 +417,96 @@ jobs:
   # (loop termination rests entirely on monotonic cursor advance) to buy a
   # green tick.
   # Scheduled weekly + manually dispatchable rather than per-push: the sweep
-  # rebuilds and reruns the suite once per mutant — the note above says how many
-  # there currently are, which is why the count is not repeated here — and that
-  # is minutes on a 24-core dev box against the better part of an hour on this
-  # runner at `--jobs 2`. The exact wall clock is in the sweep line above, where
-  # it is dated; a second copy down here would be the same figure decaying in a
-  # place nobody re-derives.
+  # rebuilds and reruns the suite once per mutant, which is hours of runner time.
+  #
+  # In shards since tasqx #282. As one job it was cut off at 60 minutes every
+  # week from October on, and `continue-on-error` kept those runs green, so
+  # nobody saw that there was no report. Ten, because the log of run 50788549132
+  # has 75 of 289 mutants done in the 55 minutes after the baseline: some 90
+  # seconds each, two at a time, so three and a half hours in one job. To resize,
+  # read the shard durations with `gh run view <run> --json jobs`; the matrix and
+  # `SHARDS` below have to agree, which tasqx-cli's tests/mutation_sweep.rs holds.
   mutants:
-    name: cargo-mutants (advisory)
+    name: cargo-mutants ${{ matrix.shard }} (advisory)
     runs-on: ubuntu-latest
-    # Only on the schedule or a manual click — never on a PR, where a 40-minute
-    # advisory job would just delay the checks people actually wait for.
+    # Only on the schedule or a manual click — never on a PR, where an advisory
+    # job this long would just delay the checks people actually wait for.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     continue-on-error: true
     timeout-minutes: 60
+    strategy:
+      # One slow shard must not take the other reports down with it.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # Built from source rather than via a third-party install action: this job
-      # is weekly, so the extra minutes cost nothing, and it keeps the release
+      # is weekly, so the extra minute costs nothing, and it keeps the release
       # pipeline free of another supply-chain dependency. --locked pins the
       # tool's own lockfile so a broken upstream release cannot turn this red.
       - run: cargo install cargo-mutants --locked
-      # No flags: scope, timeouts and cap_lints all come from
-      # .cargo/mutants.toml, so this runs exactly what a developer runs locally.
-      # Exit 3 means "mutants survived", which is a report, not a failure.
-      - run: cargo mutants --jobs 2
-      # The report is the deliverable; without it a red run says nothing
-      # actionable and the next person has to reproduce it locally.
+      # Scope and cap_lints come from .cargo/mutants.toml, so this
+      # tests what a developer's run does. Round-robin, because neighbouring
+      # mutants cost about the same and the slow ones would share a shard.
+      #
+      # The memory limit is for the parser mutants that loop forever: they grow a
+      # list while they do, and the runner went down with them (runs 37299465291
+      # and 38242229718, "received a shutdown signal") and took the report along.
+      # Under the limit the test process aborts and the mutant is caught.
+      #
+      # The config's timeout, eight times the unmutated run, is 25 minutes or more
+      # on this runner. One hanging mutant would use up a shard, so three here.
+      #
+      # Exits 2 and 3 are "mutants survived" and "mutants timed out": a report,
+      # not a failure. Anything else is a shard without a result, so it is red.
+      # This step's limit is under the job's, so the upload below still runs.
+      - name: Sweep this shard
+        timeout-minutes: 50
+        run: |
+          ulimit -v 6291456 # KiB, for each process
+          cargo mutants --jobs 2 --sharding round-robin \
+            --shard ${{ matrix.shard }}/${{ strategy.job-total }} \
+            --timeout-multiplier 3 || status=$?
+          case "${status:-0}" in 0 | 2 | 3) ;; *) exit "$status" ;; esac
+      # The report is the deliverable; the summary job reads it, and without it
+      # the next person has to reproduce the run locally.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutants-report
+          name: mutants-report-${{ matrix.shard }}
           path: mutants.out/
           retention-days: 7
+
+  # Adds the shards up to the one line quoted above, or says that a shard did
+  # not finish and there is no result. Red in that case, without failing the run.
+  mutants-summary:
+    name: cargo-mutants summary (advisory)
+    runs-on: ubuntu-latest
+    needs: mutants
+    # `always()`: a shard that was cut off is exactly what this has to report.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # No shard with a report leaves nothing to download; the script says so.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: mutants-report-*
+          path: reports
+      - name: Add up the shards
+        env:
+          SHARDS: 10
+        run: |
+          set -o pipefail
+          scripts/mutants-summary.py reports "$SHARDS" | tee summary.txt || status=$?
+          { echo '## Mutation sweep'; echo '```text'; cat summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -z "${status:-}" ] || echo "::error title=Mutation sweep::$(tail -n 1 summary.txt)"
+          exit "${status:-0}"
 
   # The two installers, EXECUTED rather than read.
   #
