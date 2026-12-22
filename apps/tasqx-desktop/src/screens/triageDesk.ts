@@ -3,11 +3,11 @@ import { useRef, useState } from 'react';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { currentRoute } from '../shell/router';
-import { guardOn } from '../state/openTask';
+import { guardOnAll } from '../state/openTask';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
-import { decided, decisionParams, DECISIONS, INBOX, nextAfter, proposalSeen } from '../state/triage';
+import { decided, decisionParams, DECISIONS, INBOX, nextAfter } from '../state/triage';
 import type { Decision, Inbox } from '../state/triage';
 import { useWrite, useWrites } from './paneWrites';
 import { setSelection } from './route';
@@ -24,14 +24,15 @@ function isShown(task: TaskDetail): boolean {
 function refusalOf(store: DashboardStore, task: TaskDetail, err: unknown): ApiError {
   const error = toApiError(err);
   const now = store.task.newest(task.id);
-  if (error.code !== 'conflict' || now?.status !== 'triage' || proposalSeen(now) === proposalSeen(task)) return error;
+  if (error.code !== 'conflict' || now?.status !== 'triage' || now._rev === task._rev) return error;
   return new ApiError('conflict', 'It changed while you were reading, so nothing was decided. This is how it is now.');
 }
 
 const DONE: Record<Decision['action'], string> = { accept: 'accepted', decline: 'declined', duplicate: 'marked a duplicate' };
 
 /**
- * Send one decision on what the reader saw. The next proposal is taken from
+ * Send one decision on what the reader saw: never again by itself on a newer
+ * revision, whatever changed in it. The next proposal is taken from
  * the list as it is after it, and only selected when the reader is still on
  * this one, in this store.
  */
@@ -41,7 +42,7 @@ async function decide(store: DashboardStore, task: TaskDetail, decision: Decisio
   if (isTaken) throw new ApiError('conflict', 'Another decision on it is being saved.');
   const isSameStore = () => store.getState().owner === owner;
   try {
-    await store.task.write(task.id, 'task.triage', { ref: task.id, ...decisionParams(decision) }, guardOn(task, proposalSeen));
+    await store.task.write(task.id, 'task.triage', { ref: task.id, ...decisionParams(decision) }, guardOnAll(task));
   } catch (err) {
     const error = refusalOf(store, task, err);
     // The pane says it where the proposal is; one that was left has nowhere else to.

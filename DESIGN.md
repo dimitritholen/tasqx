@@ -20660,8 +20660,10 @@ the command line. A duplicate names its task the way a link does (D329).
 **What is decided is what was read.** `task.triage_list` answers numbers and no
 revision, so a decision takes the UUID and the revision of the task in the pane,
 and a row takes the keys only once its task is loaded there. A proposal that
-changed since is read again and nothing is decided. One decision is out at a time
-for a proposal, over the three kinds.
+changed since, in anything, is read again and nothing is decided: the decision is
+never sent again by itself on a newer revision, as other guarded writes of the
+pane are (D329). A reason that was typed is kept, and the reader decides again.
+One decision is out at a time for a proposal, over the three kinds.
 
 **The selection moves for the reader's own decision only.** After it the list is
 read again and the proposal that follows is selected and has the focus, if the
