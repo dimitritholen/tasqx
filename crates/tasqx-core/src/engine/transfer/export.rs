@@ -32,9 +32,9 @@ impl Engine {
         // row's wait/schedule release and every recomputed urgency agree about
         // what time it is.
         let now_ts = crate::clock::now();
-        let filter = Filter::parse(&opt_str(p, "filter")?.unwrap_or_default(), now_ts)
+        let mut filter = Filter::parse(&opt_str(p, "filter")?.unwrap_or_default(), now_ts)
             .map_err(ApiError::bad_request)?;
-        validate_filter_projects(self.conn(), &filter)?;
+        self.settle_filter(&mut filter, now_ts)?;
         let include_unscoped = include_unscoped_param(p, &filter)?;
         // ONE snapshot for the whole document. This function issues
         // SNAPSHOT_QUERY_COUNT statements (`load_task_snapshots`) plus three

@@ -47,7 +47,7 @@ The top line counts your tasks. Below it are seven panels:
 
 | Key | Panel | What it shows |
 |---|---|---|
-| `1` | `tasks` | Every open task, blocked tasks too. At the right: how long it runs, `blocked`, `overdue` or the due date |
+| `1` | `tasks` | Every open task, blocked tasks too. At the right: how long it runs, [`stalled`](Finding-Tasks.md#tasks-without-progress), `blocked`, `overdue` or the due date |
 | `2` | `projects` | Open tasks for each project |
 | `3` | `burndown` | Open tasks over time. The space between the two lines is work you finished |
 | `4` | `pulse` | Tasks done in 7 days, tasks open now, and the usual time from adding to finishing |

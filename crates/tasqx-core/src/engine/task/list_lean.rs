@@ -113,10 +113,7 @@ fn lean_match(
         blocked: blocked.contains(id),
         title: required_text_at(row, 10)?,
     };
-    if !scope
-        .filter
-        .matches_with_claims(&ctx, &ClaimCtx { claimed_by })
-    {
+    if !(scope.filter).matches_row(id, &ctx, ClaimCtx { claimed_by }) {
         return Ok(None);
     }
     let urgency = urgency::score_at(priority, due, created, scope.now);

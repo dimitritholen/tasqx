@@ -95,16 +95,18 @@ pub(super) struct RowFacts<'a> {
     pub(super) claim: Option<(&'a str, &'a str)>,
     pub(super) depends_on: Option<&'a [i64]>,
     pub(super) tokens: Option<&'a Value>,
+    pub(super) stalled_since: Option<&'a str>,
     pub(super) now: Timestamp,
 }
 
 /// The keys a list row adds to [`task_to_json`]'s.
-const LIST_ROW_KEYS: [&str; 5] = [
+const LIST_ROW_KEYS: [&str; 6] = [
     "blocked",
     "claimed_by",
     "claim_expires",
     "depends_on",
     "tokens",
+    "stalled_since",
 ];
 
 /// One key of a `task.list` row, `None` when the row has no such key.
@@ -131,6 +133,8 @@ fn list_row_field(r: &RowFacts<'_>, key: &str) -> Option<Value> {
         // never a blended total (D48) — so a caller sees exactly what a
         // measurement row shows, summed.
         "tokens" => r.tokens.cloned(),
+        // D359: only on a stalled task, so no other row changes.
+        "stalled_since" => r.stalled_since.map(|s| json!(s)),
         _ => task_json_field(r.t, r.tags, r.now, key),
     }
 }

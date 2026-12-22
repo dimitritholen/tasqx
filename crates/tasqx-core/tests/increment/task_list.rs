@@ -311,14 +311,15 @@ fn an_unknown_fields_key_is_rejected_and_every_published_one_projects() {
     );
 
     // Every published name really is a key the projection emits, and asking for
-    // it returns it. `status_unrecognized` is the one field absent from a
-    // well-formed row by design (D28), so it is proven separately below.
+    // it returns it. `status_unrecognized` and `stalled_since` are absent from an
+    // ordinary row by design (D28); the first is proven separately below, the
+    // second in tests/stalled.rs.
     for f in tasqx_core::engine::TASK_FIELDS.iter() {
         let r = e
             .task_list(&json!({ "fields": [f] }))
             .unwrap_or_else(|e| panic!("published field {f} was rejected: {}", e.message));
         assert_eq!(count(&r), 1, "projecting {f} lost rows");
-        if f != "status_unrecognized" {
+        if !["status_unrecognized", "stalled_since"].contains(&f.as_str()) {
             assert!(
                 r["tasks"][0].get(f).is_some(),
                 "published field {f} projected nothing"

@@ -540,7 +540,7 @@ tasqx [GLOBAL-FLAGS] [VERB] [REF...] [ARGS / FILTER] [--flags]
 | Verb | Aliases | Forgiving behavior |
 |---|---|---|
 | `add` | `a`, `new` | NL dates (`due:friday`, `due:"in 3 days"`), inline `+tag` / `project:` / `!high` shorthand in the title. A `project:` names a project `init` created — a typo is exit 4, not a silent bucket (D23). |
-| `list` | `ls`, `l`, *(bare)* | `project:` in a filter matches an existing project name exactly (case-sensitive); an unknown or wrong-case name is `not_found`, not a fuzzy match (D109). **Not yet built:** saved filters (`tasqx ls @overdue`) — `list` refuses any `@` token but `@working`/`@blocked` today (audit-2026-09 #226.2). |
+| `list` | `ls`, `l`, *(bare)* | `project:` in a filter matches an existing project name exactly (case-sensitive); an unknown or wrong-case name is `not_found`, not a fuzzy match (D109). **Not yet built:** saved filters (`tasqx ls @overdue`) — `list` refuses any `@` token but `@working`, `@blocked`, `@claimed` and `@stalled` today (audit-2026-09 #226.2). |
 | `done` | `d`, `complete`, `x` | Prints newly-unblocked tasks. One ref per call; ranges are deferred (**D260**). |
 | `start`/`stop` | `s` / `st` | Both take an explicit `<REF>`; a bare form resuming `@last`/`@active` is deferred (**D260**). |
 | `modify` | `mod`, `m`, `edit` | `tasqx modify 42 due:mon !high est:4h` — sugar compiles to a `set` map; same NL dates as `add`. Unset with `--clear <field>`; recurrence is just another field (D13). |
@@ -20760,3 +20760,65 @@ sync may have to follow it. Each line costs two lookups in the store when it is 
 **Where:** `crates/tasqx-cli/src/sync/{facts,naming,changed,renumbered}.rs`,
 `crates/tasqx-cli/src/render/echo/{renumbered,folded}.rs`,
 `crates/tasqx-core/src/engine/notes/words.rs`.
+
+### D359 — An active task whose event log is silent for longer than `tasks.stalled_after` is pointed out, and nothing else happens to it (task #259; builds on D59, D213, D236 and D272)
+
+**Decision.** An active task is *stalled* when the last event that shows progress
+is older than `tasks.stalled_after`: 24 hours unless set, `off` or `0` for never. It
+is read from the event log on each read that shows it. There is no column, no schema
+change and no new index.
+
+**What is progress.** Every op on the task, except those that say nothing about work
+on it: `renew` and `release` of a claim, and what tasqx, a hook or an import writes by
+itself (`briefed`, `reminded`, `import`, `tag.normalize`, `token.add`,
+`token.remove`, `tokens.attributed`). The list names the exceptions, so an op that is
+added later counts as progress until somebody decides otherwise: a mark that is
+missing costs less than one that is wrong. `renew` is out because an agent's lease can
+be prolonged by a loop that does nothing else. `claim` counts: somebody took the task.
+The start of the clock counts too, for a task whose history did not come along with
+an import. The last event is the one with the largest `ts`, not the last `id`: an
+imported event may carry an id that says nothing about its time. The text of `ts`
+sorts wrong only within one second (D59), which no bound here can notice.
+
+**Where it is said.** `list` and the dashboard mark the row with a hollow `▷` (`~`
+without Unicode) and the words `stalled 3d`, so the mark does not depend on colour.
+It stands in the place of the running mark and clock. `@stalled` filters. `list`, `next` and `tasqx_next` name at most three, longest silent
+first, count the rest, and say how to finish, stop or go on: verbs in the terminal,
+tool names for an agent. A note is the way to say that work goes on, and it clears
+the mark. `list` speaks of the rows it shows, `next` of its whole scope.
+
+**A task under somebody else's live claim** is named with its holder and "leave it to
+them", after the reader's own. When only such tasks are stalled, the line asks for
+nothing. A live claim on a stalled task most often means that a lease is renewed
+while a long job runs.
+
+**tasqx only points it out.** It never stops, closes or releases the task, and
+tracked time stays as it is: only the person knows whether the clock ran for a
+reason, and `adjust` exists for when it did not. The daemon does nothing for it.
+
+**On the wire** `task.list` rows have `stalled_since` and `task.next` has `stalled`,
+only when there is something to say (D28), so an answer without such a task is the
+same bytes as before. `stalled_since` can be named in `fields`, but the MCP tool list
+does not offer it, and `@stalled` is not named there either: `tasqx_next` gives an
+agent the filter word when it needs it. The tool list is unchanged.
+
+**Cost.** One statement for the store, not one per task: `idx_tasks_status` finds the
+active tasks and `idx_events_entity_id` the events of each. It runs only for a
+list that can hold an active task.
+
+The setting is read from the file at each use, so a daemon or an MCP server that is
+already running follows a change.
+
+**Rejected: a `last_progress` column.** Every write path would have to keep it, and
+the log already knows. **Rejected: `modified` as the sign of progress.** A renewal
+and an import move it. **Rejected: to count silence since the clock started.** A long
+task with notes every hour would be marked. **Rejected: to stop the clock after a
+while.** It would throw away time that may be real. **Accepted cost:** work that
+leaves no event, such as a day of reading, is marked until somebody writes a note.
+**Accepted cost:** the desktop app does not show the mark yet.
+
+**Where:** `crates/tasqx-core/src/engine/task/stalled.rs`,
+`crates/tasqx-core/src/markdown/stalled.rs`,
+`crates/tasqx-core/src/filter/{predicate,parsed}.rs`,
+`crates/tasqx-cli/src/render/table/stalled.rs`,
+`crates/tasqx-cli/src/tui/task_row/facts.rs`.

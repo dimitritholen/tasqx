@@ -28,6 +28,7 @@ mod card_text;
 mod cells;
 mod detail;
 mod next;
+mod stalled;
 mod time;
 
 #[cfg(test)]
@@ -39,4 +40,5 @@ pub use card_frame::{Borders, CARD_WIDTH};
 pub use card_text::width;
 pub use detail::{git_ref_lines, task_detail};
 pub(crate) use next::task_next;
+pub use stalled::{silent_short, silent_words, stalled_line, StalledWords};
 pub use time::{dur_compact, fmt_duration, fmt_instant, DetailOpts, TimeFormat};

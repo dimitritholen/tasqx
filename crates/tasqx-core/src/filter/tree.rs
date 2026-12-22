@@ -87,4 +87,6 @@ pub(super) enum Expr {
     Pred(Pred),
     /// `@claimed`: under a live claim, whoever holds it, on an open task.
     Claimed,
+    /// `@stalled`: active, and its log silent for longer than the setting (D359).
+    Stalled,
 }

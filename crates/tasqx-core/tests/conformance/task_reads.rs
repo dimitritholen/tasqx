@@ -1,12 +1,12 @@
 //! `task.list`, `task.get`, `task.next`, `task.brief` and the triage inbox: the
 //! frozen answers.
 
-use crate::case::{case, plain_task, pr_on, rich_task, scrub_one, self_report, Case};
+use crate::case::{case, plain_task, pr_on, rich_task, scrub_one, self_report, stalled_task, Case};
 use crate::memory::MEMORY_HIT_ROW;
 use crate::task_rows::{
     TASK_ANNOTATION_PAGE, TASK_BLOCKED, TASK_BLOCKS, TASK_CARD_NOTES, TASK_CHECKS, TASK_CLAIM,
     TASK_CORE, TASK_GET_RELATIONS, TASK_GIT_REFS, TASK_LIST_CLAIM, TASK_LIVE_TIME,
-    TASK_SPAWNED_FROM, TASK_STATUS_FLAG, TASK_TOKENS, TASK_URGENCY_BREAKDOWN,
+    TASK_SPAWNED_FROM, TASK_STALLED, TASK_STATUS_FLAG, TASK_TOKENS, TASK_URGENCY_BREAKDOWN,
 };
 use crate::vocabulary::{nul, nul_of, opt, opt_of, req, req_of, Field, Shape, Ty};
 use serde_json::json;
@@ -34,6 +34,7 @@ const R_TASK_LIST: Shape = &[&[
             TASK_BLOCKED,
             TASK_LIST_CLAIM,
             TASK_STATUS_FLAG,
+            TASK_STALLED,
         ],
     ),
 ]];
@@ -213,6 +214,12 @@ const NEXT_ROW: &[Field] = &[
         &[&[req("body", Ty::Str), req("created", Ty::Str)]],
     ),
 ];
+const NEXT_STALLED_ROW: &[Field] = &[
+    req("short_id", Ty::Int),
+    req("title", Ty::Str),
+    req("stalled_since", Ty::Str),
+    nul("claimed_by", Ty::Str),
+];
 const R_TASK_NEXT: Shape = &[&[
     // The row is `task.list`'s own, null when nothing is workable.
     nul_of(
@@ -224,6 +231,7 @@ const R_TASK_NEXT: Shape = &[&[
             TASK_BLOCKED,
             TASK_LIST_CLAIM,
             TASK_STATUS_FLAG,
+            TASK_STALLED,
         ],
     ),
     nul("summary", Ty::Str),
@@ -238,6 +246,15 @@ const R_TASK_NEXT: Shape = &[&[
         ],
     ),
     opt_of("recent", Ty::Array, &[NEXT_ROW]),
+    // D359: only when an active task in scope has had no recent progress.
+    opt_of(
+        "stalled",
+        Ty::Object,
+        &[&[
+            req("total", Ty::Int),
+            req_of("tasks", Ty::Array, &[NEXT_STALLED_ROW]),
+        ]],
+    ),
 ]];
 
 pub(super) const CASES: &[Case] = &[
@@ -256,6 +273,24 @@ pub(super) const CASES: &[Case] = &[
             json!({ "resume": true })
         },
         R_TASK_NEXT,
+    ),
+    case(
+        "task.next",
+        "D359: an active task without recent progress",
+        |e| {
+            stalled_task(e);
+            json!({})
+        },
+        R_TASK_NEXT,
+    ),
+    case(
+        "task.list",
+        "D359: the row of an active task without recent progress",
+        |e| {
+            stalled_task(e);
+            json!({})
+        },
+        R_TASK_LIST,
     ),
     case(
         "task.list",

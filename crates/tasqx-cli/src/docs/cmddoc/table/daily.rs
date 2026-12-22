@@ -83,6 +83,7 @@ pub(super) const DAILY: &[CmdDoc] = &[
             "A value containing a space is double-quoted, and the quotes must reach tasqx: `tasqx list 'project:\"Home Renovation\"'`. Nothing is guessed back together: a shell-stripped `project:Home Renovation` is the project `Home` plus a title word.",
             "A bare word matches the title, case-insensitively, and several must all appear: `tasqx list weekly review`. Quote a phrase to match it as one, `tasqx list '\"memory explorer\"'`, or spell it `title:review`. `status:any` (or `status:all`) lists every status, done and cancelled included.",
             "`--sort`, `--limit`, `--offset` and `--fields` map straight onto `task.list`'s own params (`core.capabilities` names all five) — `tasqx list --sort due --limit 20 --fields short_id,title,due`. An unknown sort key or field name is refused, naming the valid set.",
+            "An active task with no progress for longer than `tasks.stalled_after` (24 hours) has the mark `▷` and `stalled 3d`, and a line under the table says what to do about it. `tasqx list @stalled` lists them.",
             "The piped table (no TTY) is a fixed 100 cells wide; on a terminal it sizes to `$COLUMNS` (clamped 40–160) or the terminal's own width, whichever it can read. Widen a truncated title with `COLUMNS=200 tasqx list` or narrow the row with `--fields`.",
         ],
         see_also: &["next", "report", "show"],
@@ -131,6 +132,7 @@ pub(super) const DAILY: &[CmdDoc] = &[
             "The single highest-urgency unblocked task — the \"what now\" button.",
             "A filter narrows `@working` rather than replacing it: `tasqx next project:work` still skips blocked and backlog tasks in that project, unlike `tasqx list project:work` which shows every status once a filter is given.",
             "Tasks in an archived project are left out unless the filter names the project: `tasqx next project:old` reaches an archived `old`. `tasqx unarchive old` puts the whole project back.",
+            "Active tasks without progress are named under the answer, with the commands to finish, stop or go on. tasqx never stops one by itself.",
             "`--card` prints the picked task as a fixed 72-column box-drawn card meant to be \
              pasted into a document (a chat, a PR); `--ascii` draws its borders with `+ - |`. \
              The default screen is unchanged.",

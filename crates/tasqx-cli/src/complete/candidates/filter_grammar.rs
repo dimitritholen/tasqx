@@ -201,6 +201,7 @@ fn token_shapes(typed: &str) -> Vec<CompletionCandidate> {
     filter::KEYWORDS
         .into_iter()
         .chain(filter::CLAIM_KEYWORDS)
+        .chain(filter::STALLED_KEYWORDS)
         .chain(filter::OPERATORS)
         .chain(filter::VALUE_PREFIXES.iter().map(|&(prefix, _)| prefix))
         // Matched on the BARE spelling, always: it is what the user is typing,

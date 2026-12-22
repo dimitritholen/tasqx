@@ -9,7 +9,7 @@ pub(super) fn one_line(s: &str) -> String {
 }
 
 /// `s` cut to `max` characters on a character boundary, with `…` after a cut.
-pub(super) fn cut_chars(s: &str, max: usize) -> String {
+pub(crate) fn cut_chars(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &s[..i]),
         None => s.to_string(),

@@ -9,8 +9,8 @@ use tasqx_core::ApiError;
 
 use crate::config::location::config_dir;
 use crate::config::many::parse_many;
-use crate::config::setting::{Choices, Setting};
-use crate::config::value::{coerce, lookup, type_str, FileValue, Mismatch};
+use crate::config::setting::{Choices, Kind, Setting};
+use crate::config::value::{coerce, lookup, type_str, FileValue, Mismatch, SPAN_TAKES};
 
 /// Read and parse a `config.toml`; `Ok(None)` when there is no file, which is a
 /// legitimate fresh-install state. `note` finishes the "is not valid TOML"
@@ -111,9 +111,10 @@ type Parsed = Result<Option<Arc<toml_edit::DocumentMut>>, String>;
 /// itself, three times before the first line of output on every command.
 /// A write through [`super::write_value`] or [`super::clear_value`] is seen by the next read
 /// in the same process, which is what the settings screen relies on.
-/// An edit made by another process after the first read is not. The one
-/// reader that runs long after start-up, `tasqx work`'s codex hook hint, does
-/// not come through here: it reads the file fresh (`work::hook_hint::hint_once_in`, D289).
+/// An edit made by another process after the first read is not. The
+/// readers that run long after start-up do not come through here and read the
+/// file fresh: `tasqx work`'s codex hook hint (`work::hook_hint::hint_once_in`,
+/// D289) and the bound for stalled tasks (`config_cmd::readers`, D359).
 pub struct ConfigFile {
     dir: Option<PathBuf>,
     parsed: Mutex<Option<(u64, Parsed)>>,
@@ -192,6 +193,7 @@ impl ConfigFile {
         };
         // A vocabulary refusal knows more than "wrong type" — carry its own words.
         let reason = match (v.as_str(), s.choices) {
+            (Some(x), _) if s.kind == Kind::Span => Some(format!("{x:?} is not {SPAN_TAKES}")),
             (Some(x), Choices::OneOf(allowed)) if !allowed.contains(&x) => {
                 Some(format!("{x:?} is not one of {}", allowed.join(", ")))
             }

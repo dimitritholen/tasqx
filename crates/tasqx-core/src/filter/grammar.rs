@@ -42,6 +42,7 @@ predicate  := \"+\" VALUE                    # has this tag; VALUE not empty, lo
             | \"@working\"                   # pending or active, and not blocked; a chooser (next, pick, a list with an actor) also skips other holders' live claims
             | \"@blocked\" | \"+blocked\" | \"status:blocked\"   # the blocked flag
             | \"@claimed\"                   # under a live claim, anyone's
+            | \"@stalled\"                   # active, with no progress for longer than tasks.stalled_after
             | \"project:\" VALUE
             | \"proj:\" VALUE                  # the same as project:
             | \"status:\" VALUE                # `any` or `all` = every status, done and cancelled too
@@ -156,6 +157,10 @@ pub const KEYWORDS: [&str; 2] = ["@working", "@blocked"];
 /// grammar offers both, in this order.
 pub const CLAIM_KEYWORDS: [&str; 1] = ["@claimed"];
 
+/// D359's valueless predicate, apart from [`KEYWORDS`] for the reason
+/// [`CLAIM_KEYWORDS`] is. A consumer offering the grammar offers all three.
+pub const STALLED_KEYWORDS: [&str; 1] = ["@stalled"];
+
 /// The boolean operators that join terms.
 ///
 /// Not predicates: each one is an error on its own (`expected a filter term`)
@@ -177,6 +182,6 @@ pub const OPERATORS: [&str; 2] = ["and", "or"];
 /// `VALUE_PREFIXES` so a seventh `key:` predicate cannot be advertised by the
 /// grammar and omitted from the refusal.
 pub(super) const TOKEN_SHAPES: &str =
-    "+tag, -tag, @working, @blocked, @claimed, project: (or proj:), status:, \
-                            priority:, title:, due.before:, due.after:, completed.before: or \
+    "+tag, -tag, @working, @blocked, @claimed, @stalled, project: (or proj:), \
+                            status:, priority:, title:, due.before:, due.after:, completed.before: or \
                             completed.after:";

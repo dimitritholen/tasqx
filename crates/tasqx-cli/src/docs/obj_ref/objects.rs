@@ -49,6 +49,7 @@ pub(in crate::docs) const OBJECTS: [Object; 12] = [
             ("", "", d::TASK_SPAWNED_FROM),
             ("", "", d::TASK_EXPORT_SPAWNED_FROM),
             ("", "", d::TASK_CLAIM),
+            ("", "", d::TASK_STALLED),
             ("", "", d::TASK_LIST_CLAIM),
             ("", "", d::TASK_EXPORT_CLAIM),
             ("", "", d::TASK_URGENCY_BREAKDOWN),

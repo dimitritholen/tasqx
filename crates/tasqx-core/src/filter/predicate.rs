@@ -130,6 +130,9 @@ pub(super) fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, Filt
     if !quoted && tok == "@claimed" {
         return Ok(Expr::Claimed);
     }
+    if !quoted && tok == "@stalled" {
+        return Ok(Expr::Stalled);
+    }
     if let Some(v) = tok.strip_prefix("title:") {
         if v.is_empty() {
             return Err(FilterError::EmptyTitle);

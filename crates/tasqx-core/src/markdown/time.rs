@@ -116,6 +116,13 @@ fn time_bucket(secs: i64) -> (&'static str, i64) {
     (word, divisor)
 }
 
+/// `secs` in the unit [`humanize_span`] would say it in: how many whole ones,
+/// and the length of one.
+pub(super) fn whole_units(secs: i64) -> (i64, i64) {
+    let (_, unit) = time_bucket(secs);
+    (secs / unit, unit)
+}
+
 /// `4h`, `6h12`, `45m`, `30s` — a tracked time or an estimate, exact to the
 /// minute. The one spelling the card, `show`, the write echo, the dashboard
 /// and the HTML report give these durations.

@@ -15,6 +15,7 @@ fn a_bare_partial_offers_the_grammar_shapes() {
     let want: Vec<String> = filter::KEYWORDS
         .into_iter()
         .chain(filter::CLAIM_KEYWORDS)
+        .chain(filter::STALLED_KEYWORDS)
         .chain(filter::OPERATORS)
         .chain(filter::VALUE_PREFIXES.iter().map(|&(p, _)| p))
         .map(str::to_string)
@@ -30,7 +31,7 @@ fn a_bare_partial_offers_the_grammar_shapes() {
     // engine filters a possible value.
     assert_eq!(
         values(filter_candidates("@")),
-        ["@working", "@blocked", "@claimed"]
+        ["@working", "@blocked", "@claimed", "@stalled"]
     );
     assert_eq!(values(filter_candidates("@w")), ["@working"]);
     // #229 item 5: `proj:` joined `project:` as a real read-side prefix,

@@ -97,7 +97,7 @@ impl Engine {
         // project archived between them and the scan put its tasks beside
         // rows written after the archive.
         let _snapshot = ReadScope::open(&self.conn)?;
-        validate_filter_projects(self.conn(), &filter)?;
+        self.settle_filter(&mut filter, now_ts)?;
         // D236: a list chooses work — and leaves out what someone ELSE holds
         // a live claim on — only when it names its `actor` AND asks for
         // `@working`. Every other list (`@claimed`, `status:active`, any
@@ -145,6 +145,7 @@ impl Engine {
         // field.
         let limit = resolve_task_list_limit(p)?;
         self.shelve_archived(&mut filter)?;
+        self.settle_rows(&mut filter, fields.as_ref(), now_ts)?;
         let scope = ListScope {
             filter: &filter,
             choosing_for: caller.as_deref().filter(|_| choosing),
@@ -191,15 +192,7 @@ impl Engine {
         // yielding a narrower row.
         let mut out = Vec::with_capacity(tasks.len());
         for (snapshot, totals, claim) in &tasks {
-            let deps: Option<Vec<i64>> = want_deps.then(|| {
-                let mut v: Vec<i64> = snapshot
-                    .depends_on
-                    .iter()
-                    .filter_map(|id| short_ids.get(id).copied())
-                    .collect();
-                v.sort_unstable();
-                v
-            });
+            let deps: Option<Vec<i64>> = want_deps.then(|| edge_short_ids(snapshot, &short_ids));
             let token_field: Option<Value> = want_tokens_field.then(|| tokens::bucket_json(totals));
             out.push(list_row_json(
                 &RowFacts {
@@ -211,6 +204,7 @@ impl Engine {
                         .map(|(by, until)| (by.as_str(), until.as_str())),
                     depends_on: deps.as_deref(),
                     tokens: token_field.as_ref(),
+                    stalled_since: filter.stalled_since(&snapshot.task.id),
                     now: now_ts,
                 },
                 fields.as_ref(),
@@ -255,6 +249,17 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// The short ids `snapshot` waits on, ascending.
+fn edge_short_ids(snapshot: &TaskSnapshot, short_ids: &HashMap<String, i64>) -> Vec<i64> {
+    let mut v: Vec<i64> = snapshot
+        .depends_on
+        .iter()
+        .filter_map(|id| short_ids.get(id).copied())
+        .collect();
+    v.sort_unstable();
+    v
 }
 
 /// `task.list`'s `next_offset`: where the next page starts, or null when

@@ -7,6 +7,8 @@ use tasqx_core::filter::overdue_at;
 
 use crate::render::table::cols::TaskRow;
 use crate::render::table::dates::field_ts;
+use crate::render::table::row::is_stalled;
+use crate::render::table::stalled::stalled_glyph;
 use crate::render::{s, status_is_open, summary_line};
 use crate::theme::Ctx;
 
@@ -102,28 +104,7 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         parts.push(("warn", format!("{due_today} due today")));
     }
 
-    // Named by id, not counted. There is normally one timer, and "1 running"
-    // makes the reader run a second command to learn which — the question the
-    // line exists to answer.
-    let running: Vec<String> = tasks
-        .iter()
-        .filter(|t| s(t, "status") == "active")
-        .map(|t| {
-            format!(
-                "#{}",
-                t.get("short_id").and_then(Value::as_i64).unwrap_or(0)
-            )
-        })
-        .collect();
-    if !running.is_empty() {
-        // The rail glyph leads, so the `*` down the left edge is explained
-        // here rather than left as a mark with no key (#1124).
-        let glyph = if ctx.caps.unicode { "▶" } else { "*" };
-        parts.push((
-            "timer.active",
-            format!("{glyph} {} running", running.join(" ")),
-        ));
-    }
+    parts.extend(clock_parts(tasks, ctx.caps.unicode));
 
     let blocked = tasks
         .iter()
@@ -134,6 +115,33 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         parts.push(("muted", format!("{glyph} {blocked} blocked")));
     }
     summary_line(ctx, label, parts)
+}
+
+/// The running tasks, those without progress (D359) apart from the others.
+///
+/// Named by id, not counted. There is normally one timer, and "1 running" makes
+/// the reader run a second command to learn which — the question the line
+/// exists to answer. The rail glyph leads, so the mark down the left edge is
+/// explained here rather than left without a key (#1124).
+fn clock_parts(tasks: &[&Value], unicode: bool) -> Vec<(&'static str, String)> {
+    let (stalled, running): (Vec<&Value>, Vec<&Value>) = tasks
+        .iter()
+        .filter(|t| s(t, "status") == "active")
+        .partition(|t| is_stalled(t));
+    let ids = |of: &[&Value]| {
+        let ids = of.iter().map(|t| format!("#{}", t["short_id"]));
+        ids.collect::<Vec<_>>().join(" ")
+    };
+    let mut parts = Vec::new();
+    if !running.is_empty() {
+        let glyph = if unicode { "▶" } else { "*" };
+        parts.push(("timer.active", format!("{glyph} {} running", ids(&running))));
+    }
+    if !stalled.is_empty() {
+        let glyph = stalled_glyph(unicode);
+        parts.push(("warn", format!("{glyph} {} stalled", ids(&stalled))));
+    }
+    parts
 }
 
 #[cfg(test)]

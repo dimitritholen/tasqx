@@ -105,6 +105,7 @@ const FILTERS: &[&str] = &[
     "@working",
     "@blocked",
     "@claimed",
+    "@stalled",
     "status:pending",
     "status:backlog",
     "status:done",

@@ -110,7 +110,11 @@ fn keywords_match_the_grammar() {
             in_grammar.push(rest[..=end].to_string());
         }
     }
-    let keywords: Vec<&str> = KEYWORDS.into_iter().chain(CLAIM_KEYWORDS).collect();
+    let keywords: Vec<&str> = KEYWORDS
+        .into_iter()
+        .chain(CLAIM_KEYWORDS)
+        .chain(STALLED_KEYWORDS)
+        .collect();
     assert_eq!(
         in_grammar, keywords,
         "GRAMMAR names {in_grammar:?} as valueless predicates and KEYWORDS \

@@ -2,7 +2,8 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
-use tasqx_core::markdown::dur_compact;
+use tasqx_core::engine::task::SHELL_HOLDER;
+use tasqx_core::markdown::{dur_compact, silent_short, silent_words};
 
 use super::text::cells;
 use crate::render;
@@ -21,6 +22,8 @@ pub(crate) enum Edge {
     /// Seconds this run has been going: the active session, never the
     /// stored tracked total (D312).
     Running(i64),
+    /// Running, and without progress for this long (D359): `3d`.
+    Stalled(String),
 }
 
 impl Edge {
@@ -35,6 +38,9 @@ impl Edge {
             Edge::Blocked => "blocked".to_string(),
             Edge::Running(secs) => {
                 format!("{} {}", if unicode { "▶" } else { "*" }, dur_compact(*secs))
+            }
+            Edge::Stalled(silent) => {
+                format!("{} stalled {silent}", render::stalled_glyph(unicode))
             }
         }
     }
@@ -66,6 +72,7 @@ pub(crate) struct Facts {
     pub(super) since: Option<String>,
     /// When this run began, kept so a redraw can measure it again.
     started: Option<Timestamp>,
+    pub(super) stalled: Option<Stalled>,
     pub(super) edge: Edge,
 }
 
@@ -84,6 +91,13 @@ pub(crate) fn late(v: &Value, now: Timestamp) -> bool {
             .is_some_and(|d| tasqx_core::filter::overdue_at(d, now))
 }
 
+/// The tags of a row, sanitised.
+fn tags_of(v: &Value) -> Vec<String> {
+    let tags = v["tags"].as_array().map_or(&[][..], Vec::as_slice);
+    let names = tags.iter().filter_map(Value::as_str);
+    names.map(render::san).collect()
+}
+
 impl Facts {
     /// The facts of one `task.list` / `task.get` row at `now`. Every string
     /// goes through the shared sanitiser here, as `pick::Row` and the
@@ -96,13 +110,9 @@ impl Facts {
         let blocked = v.get("blocked").and_then(Value::as_bool).unwrap_or(false);
         let since = ts("active_since");
         let due_words = due.map(|d| render::due_cell(d, now));
+        let stalled = Stalled::from_json(v, now);
         let edge = match (since, blocked, overdue, &due_words) {
-            // The clock of THIS run: `now` less the moment it started. The
-            // row's `tracked` already holds earlier runs and the open one
-            // up to the read (D166), so it answers a different question —
-            // and a task started for the first time at 11:48 has tracked
-            // nothing before it, yet reads 12m at 12:00.
-            (Some(s), ..) => Edge::Running(run_secs(s, now)),
+            (Some(s), ..) => clock_edge(s, stalled.as_ref(), now),
             (None, true, ..) => Edge::Blocked,
             (None, false, true, _) => Edge::Overdue,
             (None, false, false, Some(d)) => Edge::Due(d.clone()),
@@ -116,20 +126,12 @@ impl Facts {
             estimate: text("estimate")
                 .and_then(tasqx_core::datetime::duration_secs)
                 .map(dur_compact),
-            tags: v
-                .get("tags")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(render::san)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            tags: tags_of(v),
             project: text("project").map(render::san),
             due: due_words,
             blocked,
             started: since,
+            stalled,
             since: since.map(|s| {
                 let t = s.to_zoned(jiff::tz::TimeZone::UTC).time();
                 format!("{:02}:{:02}", t.hour(), t.minute())
@@ -144,13 +146,45 @@ impl Facts {
     /// read.
     pub(crate) fn retime(&mut self, now: Timestamp) {
         if let Some(s) = self.started {
-            self.edge = Edge::Running(run_secs(s, now));
+            self.edge = clock_edge(s, self.stalled.as_ref(), now);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn edge(&self) -> &Edge {
         &self.edge
+    }
+}
+
+/// A running task without progress, as its row was read.
+#[derive(Clone, Debug)]
+pub(super) struct Stalled {
+    pub(super) short: String,
+    pub(super) words: String,
+    /// Who else holds a live claim on it.
+    pub(super) holder: Option<String>,
+}
+
+impl Stalled {
+    fn from_json(v: &Value, now: Timestamp) -> Option<Self> {
+        let holder = v["claimed_by"].as_str().filter(|who| *who != SHELL_HOLDER);
+        Some(Stalled {
+            short: silent_short(v, now)?,
+            words: silent_words(v, now)?,
+            holder: holder.map(render::san),
+        })
+    }
+}
+
+/// The edge of a running task: the clock of THIS run, `now` less the moment it
+/// started, unless nobody made progress on it. The row's `tracked` already
+/// holds earlier runs and the open one up to the read (D166), so it answers a
+/// different question — and a task started for the first time at 11:48 has
+/// tracked nothing before it, yet reads 12m at 12:00.
+fn clock_edge(start: Timestamp, stalled: Option<&Stalled>, now: Timestamp) -> Edge {
+    match stalled {
+        Some(s) => Edge::Stalled(s.short.clone()),
+        None => Edge::Running(run_secs(start, now)),
     }
 }
 

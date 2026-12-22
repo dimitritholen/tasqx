@@ -9,7 +9,7 @@ use crate::config::file::{parse_config, WRITES};
 use crate::config::location::dir_or_default;
 use crate::config::many::canonical_many;
 use crate::config::setting::{Choices, Home, Kind, Setting, MAX_TIMEOUT_MINUTES};
-use crate::config::value::{is_valid_minutes, is_valid_port};
+use crate::config::value::{is_valid_minutes, is_valid_port, parse_span, SPAN_TAKES};
 
 /// Load a `config.toml` as an editable document, preserving comments and
 /// layout. An absent file is an empty document; an unparseable one is an error,
@@ -51,6 +51,47 @@ pub fn store_home_message(s: &Setting) -> String {
     )
 }
 
+/// `value` as the TOML the setting's kind stores, or the refusal that says what
+/// it takes.
+///
+/// A bare `Value`, so [`write_value`] can keep an entry's decor on one path and
+/// insert a new item on the other. A `Str` is free text unless the registry
+/// closed the set for it, in which case the list is the validator. Both matches
+/// are exhaustive on purpose: a wildcard is how a new variant lands unvalidated
+/// and silently.
+fn parse_value(s: &Setting, value: &str) -> Result<toml_edit::Value, ApiError> {
+    let takes =
+        |what: &str| ApiError::bad_request(format!("{} takes {what}, got {value:?}", s.key));
+    let integer = |fits: fn(i64) -> bool| value.parse::<i64>().ok().filter(|&n| fits(n));
+    match s.kind {
+        Kind::Bool => match value {
+            "true" => Ok(true.into()),
+            "false" => Ok(false.into()),
+            _ => Err(takes("true or false")),
+        },
+        Kind::Uint => integer(is_valid_port)
+            .map(Into::into)
+            .ok_or_else(|| takes("a port in 1..=65535")),
+        Kind::Minutes => integer(is_valid_minutes)
+            .map(Into::into)
+            .ok_or_else(|| takes(&format!("minutes in 0..={MAX_TIMEOUT_MINUTES} (0 = never)"))),
+        Kind::Span => parse_span(value)
+            .map(|_| value.trim().into())
+            .ok_or_else(|| takes(SPAN_TAKES)),
+        Kind::Str => match s.choices {
+            Choices::Free | Choices::Themes => Ok(value.into()),
+            Choices::OneOf(allowed) if !allowed.contains(&value) => {
+                Err(takes(&format!("one of {}", allowed.join(", "))))
+            }
+            Choices::OneOf(_) => Ok(value.into()),
+            // Normalised on the way in: a human hand-edits `panels = "now, next"`
+            // and `resolve` only trims the outer edges, so what lands on disk is
+            // the canonical spelling and every reader sees the same string.
+            Choices::ManyOf(allowed) => Ok(canonical_many(s, allowed, value)?.into()),
+        },
+    }
+}
+
 /// Set one setting in `config.toml`, creating the section if needed.
 pub fn write_value(
     dir: Option<&std::path::Path>,
@@ -62,61 +103,7 @@ pub fn write_value(
     if s.home != Home::Toml {
         return Err(ApiError::bad_request(store_home_message(s)));
     }
-    // Built once as a bare `Value` so both branches below can use it: the
-    // decor-preserving path needs a Value, the insert path wraps it in an Item.
-    let parsed: toml_edit::Value = match s.kind {
-        Kind::Bool => match value {
-            "true" => true.into(),
-            "false" => false.into(),
-            _ => {
-                return Err(ApiError::bad_request(format!(
-                    "{} takes true or false, got {value:?}",
-                    s.key
-                )))
-            }
-        },
-        Kind::Uint => match value.parse::<i64>() {
-            Ok(n) if is_valid_port(n) => n.into(),
-            _ => {
-                return Err(ApiError::bad_request(format!(
-                    "{} takes a port in 1..=65535, got {value:?}",
-                    s.key
-                )))
-            }
-        },
-        Kind::Minutes => match value.parse::<i64>() {
-            Ok(n) if is_valid_minutes(n) => n.into(),
-            _ => {
-                return Err(ApiError::bad_request(format!(
-                    "{} takes minutes in 0..={MAX_TIMEOUT_MINUTES} (0 = never), got {value:?}",
-                    s.key
-                )))
-            }
-        },
-        // A `Str` is free text unless the registry closed the set for it, in
-        // which case the list is the validator — the same shape as the `Bool`
-        // and `Uint` arms above, just with the vocabulary carried in `choices`
-        // instead of implied by the type.
-        // Exhaustive over `Choices` rather than ending in `_ =>`: a wildcard
-        // here is how a new variant lands unvalidated and silently, which is
-        // the failure this whole field exists to prevent. The next variant is
-        // a compile error instead.
-        Kind::Str => match s.choices {
-            Choices::Free | Choices::Themes => value.into(),
-            Choices::OneOf(allowed) if !allowed.contains(&value) => {
-                return Err(ApiError::bad_request(format!(
-                    "{} takes one of {}, got {value:?}",
-                    s.key,
-                    allowed.join(", ")
-                )))
-            }
-            Choices::OneOf(_) => value.into(),
-            // Normalised on the way in: a human hand-edits `panels = "now, next"`
-            // and `resolve` only trims the outer edges, so what lands on disk is
-            // the canonical spelling and every reader sees the same string.
-            Choices::ManyOf(allowed) => canonical_many(s, allowed, value)?.into(),
-        },
-    };
+    let parsed = parse_value(s, value)?;
     let path = dir.join("config.toml");
     let mut doc = read_document(&path)?;
     let (section, name) = s.parts();

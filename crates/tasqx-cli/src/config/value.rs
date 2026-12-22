@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use jiff::SignedDuration;
+
 use crate::config::many::parse_many;
 use crate::config::setting::{Choices, Kind, Setting, MAX_TIMEOUT_MINUTES};
 
@@ -48,6 +50,13 @@ pub(super) fn coerce(s: &Setting, v: &toml_edit::Item) -> Option<String> {
             .as_integer()
             .filter(|&n| is_valid_minutes(n))
             .map(|n| n.to_string()),
+        Kind::Span => {
+            let text = match v.as_integer() {
+                Some(n) => n.to_string(),
+                None => v.as_str()?.trim().to_string(),
+            };
+            parse_span(&text).map(|_| text)
+        }
     }
 }
 
@@ -88,6 +97,21 @@ pub(super) fn is_valid_port(n: i64) -> bool {
 pub(super) fn is_valid_minutes(n: i64) -> bool {
     (0..=MAX_TIMEOUT_MINUTES).contains(&n)
 }
+
+/// A [`Kind::Span`] value: `None` for text that is not one, `Some(None)` for
+/// `0` or `off`. The grammar is an estimate's, so there is one to learn.
+pub(crate) fn parse_span(text: &str) -> Option<Option<SignedDuration>> {
+    let text = text.trim();
+    if text == "0" || text.eq_ignore_ascii_case("off") {
+        return Some(None);
+    }
+    let iso = tasqx_core::datetime::parse_duration(text).ok()?;
+    let secs = tasqx_core::datetime::duration_secs(&iso)?;
+    Some(Some(SignedDuration::from_secs(secs)))
+}
+
+/// What a [`Kind::Span`] setting takes, for the refusal of anything else.
+pub(super) const SPAN_TAKES: &str = "a duration (24h, 2d, 90m), or 0 or off for never";
 
 /// The file names a key, but with a value of a type the setting does not
 /// declare — `name = 42` where a string was expected.

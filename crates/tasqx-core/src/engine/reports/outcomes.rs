@@ -38,8 +38,8 @@ impl Engine {
 
         let filter_str = opt_str(p, "filter")?.unwrap_or_default();
         let now_ts = crate::clock::now();
-        let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
-        validate_filter_projects(self.conn(), &filter)?;
+        let mut filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
+        self.settle_filter(&mut filter, now_ts)?;
 
         // D97's window vocabulary, not a second one — but over a different
         // axis than `report.summary` uses it for. There it bounds WHEN SPEND
@@ -80,7 +80,7 @@ impl Engine {
                 }
             }
             let ctx = MatchCtx::from(&snapshot);
-            if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
+            if !filter.matches_row(&t.id, &ctx, snapshot.claims()) {
                 continue;
             }
             // D28's choke point, for the same reason `report.summary` uses it:

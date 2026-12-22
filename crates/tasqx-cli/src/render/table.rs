@@ -8,6 +8,7 @@ mod empty;
 mod health;
 mod list;
 mod row;
+mod stalled;
 mod summary;
 #[cfg(test)]
 mod test_support;
@@ -24,6 +25,7 @@ pub use list::{cut_footer, task_table, task_table_filtered};
 pub(crate) use row::{
     header_line, rail_marker, row_cells, row_line, task_row, urgency_meter, urgency_scale,
 };
+pub(crate) use stalled::{stalled_footer, stalled_glyph, stalled_note};
 pub(crate) use summary::{plural_tasks, table_summary, Summary};
 pub use triage::triage_inbox;
 

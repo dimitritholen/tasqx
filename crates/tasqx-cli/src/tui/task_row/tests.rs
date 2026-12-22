@@ -437,3 +437,28 @@ fn the_top_urgency_band_is_bold_on_the_context_line_in_every_theme() {
         }
     }
 }
+
+/// D359: a running task without progress says that instead of its clock, in
+/// words on the edge and with whoever else holds it on the line below, and a
+/// redraw keeps it.
+#[test]
+fn a_task_without_progress_says_so_on_the_edge_and_below() {
+    let now = at("2026-09-16T12:00:00Z");
+    let mut v = ferry();
+    v["status"] = json!("active");
+    v["active_since"] = json!("2026-09-13T09:00:00Z");
+    v["stalled_since"] = json!("2026-09-13T10:00:00Z");
+    v["claimed_by"] = json!("agent-b");
+    let mut f = Facts::from_json(&v, now);
+    f.retime(now);
+    assert_eq!(f.edge().text(true), "▷ stalled 3d");
+    assert_eq!(f.edge().text(false), "~ stalled 3d");
+    assert_eq!(
+        context(&f, 200, false, true),
+        "No progress for 3 days  ·  claimed by agent-b  ·  due today 17:00  ·  2h"
+    );
+    assert_eq!(
+        context(&f, 45, false, true),
+        "No progress 3d  ·  claimed by agent-b"
+    );
+}

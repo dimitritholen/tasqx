@@ -25,6 +25,7 @@ pub use many::{canonical_many, parse_many, ManyError};
 pub use registry::{find, SETTINGS};
 pub use resolve::{resolve, resolve_with, Source};
 pub use setting::{Choices, Home, Kind, Setting, MAX_TIMEOUT_MINUTES};
+pub(crate) use value::parse_span;
 pub use value::{FileValue, Mismatch};
 pub use write::{clear_value, store_home_message, write_value};
 
