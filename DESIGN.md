@@ -20386,3 +20386,47 @@ renumbering is kept. Two in a row with nobody watching lose the first.
 **Where:** `crates/tasqx-cli/src/render/echo/renumbered.rs`,
 `crates/tasqx-cli/src/sync/renumbered.rs`, `crates/tasqx-cli/src/sync/run_loop.rs`
 (`Tally::add`), `crates/tasqx-cli/src/tui/settings/renumbered.rs`.
+
+### D351 — A killed setup's connector settings are put back by whichever store takes the connector's lock next, and a connector that cannot be tied to tasqx is stopped (tasks #249 and #250; amends D337)
+
+**Decision.**
+
+- **The shared folder goes back first.** Whoever takes the lock on
+  `remotes/<name>.lock`, for a sync, a setup or a disconnect, then looks at every
+  `*.sync.setup` record in the directory. The files a record holds for `<name>`
+  are put back, and the record is rewritten without them (`"files": null`).
+  Only then does the command go on. The key and the state in that record are left
+  for the store they belong to, whose next command puts them back as before.
+  When the folder cannot be put back the command stops, names the record and
+  changes nothing else. A record that does not parse names no connector, so
+  only its own store reports it.
+- **An untied connector does not run.** When Windows refuses the job object, or
+  the connector's place in it, the connector is killed and reaped, and the run
+  fails with "cannot run … Windows did not let tasqx tie it to itself, so it was
+  stopped". Windows also refuses a process that has already ended. So a refused
+  connector gets half a second to end by itself, and one that does is read as it
+  always was. It has not been sent its request at that point, so an untied one
+  never acts on it.
+
+**Why.** A record was read only by its own store. Store A's setup was killed, B in
+the same directory was then set up, and A's next command put A's old settings
+back over B's. The connector's lock is the one place every such command passes,
+and holding it proves that the setup which left the record is over, because a
+setup holds it from before its record until after. With both setups killed, B's
+record would otherwise hold A's half-written settings as the ones to go back to.
+
+**Rejected:** a mark in the folder that says which store set it up last, so that A
+skips its files when the mark is not its own. After two killed setups it leaves
+A's half-written settings in place. **Rejected:** putting back the other store's key
+and state too. That needs its lock, and the order is a store's own lock first.
+**Rejected:** running an untied connector with a warning: it is the case D337
+closed.
+
+**Accepted cost.** Two stores in one directory still share one set of connector
+settings, so the last setup decides for both (task #229). On macOS nothing ties a
+connector, and it runs as before (task #232).
+
+**Where:** `crates/tasqx-cli/src/sync/{journal,lock}.rs`,
+`crates/tasqx-cli/src/sync/journal/record.rs`, `crates/tasqx-core/src/exec/owned.rs`;
+tests in `sync/journal/tests.rs`, `exec/owned.rs` and
+`crates/tasqx-cli/tests/sync/held.rs`.

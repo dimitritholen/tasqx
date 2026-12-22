@@ -44,7 +44,9 @@ impl SyncLock {
 
     /// The lock on the settings the connector `name` keeps in `remotes/<name>`
     /// beside the store, which every store in that directory syncing through
-    /// `name` shares (#229). Taken with the store's held, never before it.
+    /// `name` shares (#229). Taken with the store's held, never before it. Once
+    /// it is held, those settings are put back when a setup of any of these
+    /// stores was stopped halfway (D351).
     pub(crate) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
         let dir = remote::state_dir(store, name).map_err(remote_error)?;
         let path = dir.with_file_name(format!("{name}.lock"));
@@ -53,7 +55,9 @@ impl SyncLock {
                 .map_err(io_error(format!("cannot create {}", parent.display())))?;
         }
         let what = format!("a store that shares the `{name}` connector's settings with this one");
-        take(&path, WAIT, &what, refused)
+        let lock = take(&path, WAIT, &what, refused)?;
+        journal::put_back_shared(store, name, refused)?;
+        Ok(lock)
     }
 }
 

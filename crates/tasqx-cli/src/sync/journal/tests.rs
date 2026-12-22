@@ -103,3 +103,80 @@ fn a_record_that_does_not_parse_is_named_and_nothing_runs() {
     let e = SyncLock::store(&store, "nothing was synced").err().unwrap();
     assert!(e.message.contains("tasks.db.sync.setup"), "{}", e.message);
 }
+
+/// Two stores in one directory, so with one connector folder, which holds "A";
+/// the setup of the first was killed after every write.
+fn a_killed_beside_b(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let (a, connector) = before(tag);
+    drop(Journal::begin(&a, "dir").unwrap());
+    change_all(&a, &connector);
+    let b = a.with_file_name("b.db");
+    (a, b, connector)
+}
+
+/// What a command of `store` that uses the `dir` connector does first.
+fn both_locks(store: &Path) -> (SyncLock, SyncLock) {
+    let own = SyncLock::store(store, "nothing was synced").unwrap();
+    let shared = SyncLock::connector(store, "dir", "nothing was synced").unwrap();
+    (own, shared)
+}
+
+/// Task #249: the first store's record put its old settings back over a setup
+/// the second store had finished since.
+#[test]
+fn a_killed_setup_is_not_put_back_over_a_later_setup_of_another_store() {
+    let (a, b, connector) = a_killed_beside_b("journal-two-stores");
+    {
+        let _locks = both_locks(&b);
+        let journal = Journal::begin(&b, "dir").unwrap();
+        std::fs::write(connector.join("config.json"), "of b").unwrap();
+        journal.finish().unwrap();
+    }
+    let _locks = both_locks(&a);
+    let config = read(&connector.join("config.json"));
+    assert_eq!(config.as_deref(), Some("of b"));
+    assert_eq!(read(&key_path(&a)).as_deref(), Some("old passphrase"));
+    assert_eq!(read(&state_path(&a)).as_deref(), Some("old state"));
+    assert!(!journal_path(&a).exists());
+}
+
+/// Task #249: with both setups killed, the folder goes back to what it held
+/// before the first, whichever store runs next.
+#[test]
+fn two_killed_setups_go_back_to_before_the_first_whichever_store_is_next() {
+    for a_first in [true, false] {
+        let (a, b, connector) = a_killed_beside_b(&format!("journal-both-{a_first}"));
+        {
+            let _locks = both_locks(&b);
+            drop(Journal::begin(&b, "dir").unwrap());
+            std::fs::write(connector.join("config.json"), "of b").unwrap();
+            std::fs::write(key_path(&b), "of b").unwrap();
+        }
+        let order = if a_first { [&a, &b] } else { [&b, &a] };
+        for store in order {
+            drop(both_locks(store));
+            let config = read(&connector.join("config.json"));
+            assert_eq!(config.as_deref(), Some("A"), "a first: {a_first}");
+        }
+        assert!(as_before(&a, &connector), "a first: {a_first}");
+        assert!(!key_path(&b).exists() && !journal_path(&b).exists());
+    }
+}
+
+/// Task #249: another store's sync does not run on half-written settings. It
+/// leaves the first store's own files to that store, and a record of another
+/// connector alone.
+#[test]
+fn a_command_of_another_store_puts_back_only_the_shared_settings() {
+    let (a, b, connector) = a_killed_beside_b("journal-shared-only");
+    drop(SyncLock::connector(&b, "r2", "nothing was synced").unwrap());
+    let config = || read(&connector.join("config.json"));
+    assert_eq!(config().as_deref(), Some("B"), "not its connector");
+
+    drop(both_locks(&b));
+    assert_eq!(config().as_deref(), Some("A"));
+    assert!(!connector.join("pulled.json").exists());
+    assert_eq!(read(&key_path(&a)).as_deref(), Some("new passphrase"));
+    drop(both_locks(&a));
+    assert!(as_before(&a, &connector));
+}
