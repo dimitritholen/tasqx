@@ -10,16 +10,18 @@ use super::keys::{DETAIL_FIT_KEYS, DETAIL_KEYS};
 use super::model::{self, PanelId};
 use super::panels::Seen;
 use crate::render;
-use crate::tui::reader::{goes_back, scroll_key, Card};
+use crate::tui::reader::{goes_back, scroll_key, Card, Origin};
 use crate::tui::Key;
 
 /// The open task and where the reader is in its text.
 pub(super) struct Reading {
     pub(super) card: Card,
     short_id: i64,
-    pub(super) scroll: Cell<usize>,
-    /// What the last frame showed of it: a key scrolls by what is on screen,
-    /// and the state machine is never told the terminal's size.
+    /// Where the reader put themselves, which every resize starts from.
+    pub(super) origin: Cell<Origin>,
+    /// What the last frame showed of it, and the line it starts on: a key
+    /// scrolls by what is on screen, and the state machine is never told the
+    /// terminal's size.
     pub(super) seen: Cell<Seen>,
 }
 
@@ -37,6 +39,19 @@ impl Reading {
         } else {
             DETAIL_FIT_KEYS
         }
+    }
+
+    /// Go to line `to` of the text as it is laid out now.
+    fn go(&self, to: usize) {
+        let seen = Seen {
+            at: to,
+            ..self.seen.get()
+        };
+        self.seen.set(seen);
+        self.origin.set(Origin {
+            line: to,
+            laid: (seen.lines, seen.view),
+        });
     }
 }
 
@@ -59,7 +74,7 @@ impl App {
         self.detail = Some(Reading {
             card: Card::new(&id, Ok(task)),
             short_id,
-            scroll: Cell::new(0),
+            origin: Cell::default(),
             seen: Cell::default(),
         });
     }
@@ -120,16 +135,16 @@ impl App {
             // The help opens over the text, and closing it comes back to it.
             self.help.open();
         } else {
-            let (view, max) = (open.seen.get().view, open.max());
-            if let Some(to) = scroll_key(code, open.scroll.get().min(max), view, max) {
-                open.scroll.set(to);
+            let seen = open.seen.get();
+            if let Some(to) = scroll_key(code, seen.at, seen.view, open.max()) {
+                open.go(to);
             }
         }
     }
 
     #[cfg(test)]
     pub fn detail_scroll(&self) -> usize {
-        self.detail.as_ref().map_or(0, |r| r.scroll.get())
+        self.detail.as_ref().map_or(0, |r| r.seen.get().at)
     }
 
     #[cfg(test)]

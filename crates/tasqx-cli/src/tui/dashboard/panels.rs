@@ -30,7 +30,7 @@ use ratatui::text::{Line, Span};
 
 use super::model::{Dashboard, PanelId};
 use crate::theme::{Caps, Theme};
-use crate::tui::reader::{Card, Paper};
+use crate::tui::reader::{Card, Origin, Paper, Sheet};
 use activity::activity_body;
 use burndown::burndown_body;
 use effort::effort_body;
@@ -101,24 +101,41 @@ impl PanelCtx<'_> {
     }
 }
 
-/// The open task: its answer, the line its text starts on in the layout the
-/// last frame gave it (`before`: its lines, and how many showed), and what it
-/// is drawn with.
+/// The open task: its answer, where the reader put themselves in its text, what
+/// the last frame showed of it, and what it is drawn with.
 pub(super) struct Open<'a> {
     pub(super) card: &'a Card,
-    pub(super) scroll: usize,
-    pub(super) before: (usize, usize),
+    pub(super) origin: Origin,
+    pub(super) last: Seen,
     pub(super) paper: Paper<'a>,
 }
 
-/// The TASKS panel with the task under the cursor open, and what of it is on
-/// screen.
+impl Open<'_> {
+    /// Where the reader put themselves, for a text laid out as `now` on
+    /// `sheet`. Other lines on the sheet the last frame used are another text,
+    /// which a refresh brought: the reader is where that frame left them
+    /// (review of #68). On another sheet it is a resize, and the origin stays.
+    fn origin_in(&self, sheet: Sheet, now: (usize, usize)) -> Origin {
+        let last = &self.last;
+        if last.sheet != Some(sheet) || last.lines == now.0 {
+            return self.origin;
+        }
+        let shown = Origin {
+            line: last.at,
+            laid: (last.lines, last.view),
+        };
+        shown.moved_to(now)
+    }
+}
+
+/// The TASKS panel with the task under the cursor open, what of it is on
+/// screen, and where the reader put themselves.
 pub(super) fn open_tasks(
     dash: &Dashboard,
     size: Size,
     cursor: Cursor,
     open: &Open,
-) -> (Vec<Line<'static>>, Seen) {
+) -> (Vec<Line<'static>>, Seen, Origin) {
     let ctx = PanelCtx {
         s: styles(open.paper.theme, open.paper.caps),
         w: size.width as usize,

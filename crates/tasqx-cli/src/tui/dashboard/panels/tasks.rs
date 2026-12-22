@@ -8,7 +8,7 @@ use super::styles::Styles;
 use super::tasks_window::{tasks_fit, tasks_window};
 use super::{Cursor, Open, PanelCtx};
 use crate::tui::dashboard::model::{self, Dashboard, TaskGroup};
-use crate::tui::reader::{anchor, place, Sheet};
+use crate::tui::reader::{place, Origin, Sheet};
 use crate::tui::task_row as row;
 
 /// The TASKS panel: one list, grouped by project, each row the shared task
@@ -38,7 +38,7 @@ pub(super) fn tasks_open(
     ctx: &PanelCtx,
     cursor: Cursor,
     open: &Open,
-) -> (Vec<Line<'static>>, Seen) {
+) -> (Vec<Line<'static>>, Seen, Origin) {
     let t = &dash.tasks;
     let shown = shown(t, ctx, cursor);
     let fit = tasks_fit(t, ctx.w, ctx.height);
@@ -58,7 +58,9 @@ pub(super) fn tasks_open(
     let place = place(room, above, own, text.len());
     let mut lines = shown.lines;
     let under = shown.at.end;
-    let at = anchor(open.scroll, open.before, (text.len(), place.view));
+    let laid = (text.len(), place.view);
+    let origin = open.origin_in(sheet, laid);
+    let at = origin.line_in(laid);
     let read = place.lines(&text, at, fit.indent());
     lines.splice(under..under, read.into_iter().map(|l| (l, None)));
     lines.drain(..place.shift);
@@ -74,8 +76,9 @@ pub(super) fn tasks_open(
         view: place.view,
         lines: text.len(),
         at,
+        sheet: Some(sheet),
     };
-    (out, seen)
+    (out, seen, origin)
 }
 
 /// Shorter than this, the open list spends every line on tasks and text.
@@ -92,6 +95,8 @@ pub struct Seen {
     pub lines: usize,
     /// The line of the text the frame starts on.
     pub at: usize,
+    /// What the text was laid out on.
+    pub(in crate::tui::dashboard) sheet: Option<Sheet>,
 }
 
 /// The rows on screen while nothing is open.

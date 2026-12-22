@@ -46,24 +46,46 @@ pub(crate) fn place(height: usize, above: usize, own: usize, body: usize) -> Pla
     }
 }
 
-/// Where a reader on line `scroll` of a text laid out as `before` (its lines,
-/// and how many show) is once it is laid out as `now`: after a resize, or a
-/// refresh that changed it.
+/// Where the reader put themselves: a line of the text, and the layout it was
+/// a line of (the text's lines, and how many of them showed).
 ///
-/// A line number means another place in a text wrapped again, so the reader
-/// keeps their share of it instead: at the end while they were at the end,
-/// and never past where the text can start. Kept as it is, an offset beyond
-/// a text that shrank came back when it grew, with no key pressed.
-pub(crate) fn anchor(scroll: usize, before: (usize, usize), now: (usize, usize)) -> usize {
-    let last = now.0.saturating_sub(now.1);
-    if before == now || before.0 == 0 {
-        return scroll.min(last);
+/// Only a scroll key, or a text that changed, makes a new one. Every resize is
+/// laid out from here and never from the line the last one rounded to, or each
+/// round trip loses a little of the reader's place (task #233).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Origin {
+    pub(crate) line: usize,
+    pub(crate) laid: (usize, usize),
+}
+
+impl Origin {
+    /// The line the reader is on once the text is laid out as `now`.
+    ///
+    /// A line number means another place in a text wrapped again, so the
+    /// reader keeps their share of it instead: at the end while they were at
+    /// the end, and never past where the text can start.
+    pub(crate) fn line_in(self, now: (usize, usize)) -> usize {
+        let (lines, view) = self.laid;
+        let last = now.0.saturating_sub(now.1);
+        if self.laid == now || lines == 0 {
+            return self.line.min(last);
+        }
+        let end = lines.saturating_sub(view);
+        if end > 0 && self.line >= end {
+            return last;
+        }
+        (self.line * now.0 / lines).min(last)
     }
-    let end = before.0.saturating_sub(before.1);
-    if end > 0 && scroll >= end {
-        return last;
+
+    /// The reader's place once the text itself changed: the line they are on
+    /// in the new one. An offset past a text that shrank would otherwise come
+    /// back when it grew, with no key pressed.
+    pub(crate) fn moved_to(self, now: (usize, usize)) -> Self {
+        Origin {
+            line: self.line_in(now),
+            laid: now,
+        }
     }
-    (scroll * now.0 / before.0).min(last)
 }
 
 impl Place {

@@ -101,17 +101,14 @@ pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, f
                 time_format: app.time_format,
                 now: app.dash.now,
             };
-            let before = reading.seen.get();
             let open = panels::Open {
                 card: &reading.card,
-                scroll: reading.scroll.get(),
-                before: (before.lines, before.view),
+                origin: reading.origin.get(),
+                last: reading.seen.get(),
                 paper,
             };
-            let (lines, seen) = panels::open_tasks(&app.dash, size, cursor, &open);
-            // Where the frame put the reader is where they are: a text that
-            // shrank does not keep an offset to come back to (review of #68).
-            reading.scroll.set(seen.at);
+            let (lines, seen, origin) = panels::open_tasks(&app.dash, size, cursor, &open);
+            reading.origin.set(origin);
             reading.seen.set(seen);
             lines
         }
@@ -159,8 +156,7 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     let spans = match &app.detail {
         Some(open) => {
             let seen = open.seen.get();
-            let at = open.scroll.get().min(open.max());
-            bar(open.keys(), Some((at, seen.view, seen.lines)))
+            bar(open.keys(), Some((seen.at, seen.view, seen.lines)))
         }
         None => with_badge(bar(KEYS, None), screen, app, surface.keys),
     };
