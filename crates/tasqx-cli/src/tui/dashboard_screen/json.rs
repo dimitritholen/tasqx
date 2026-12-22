@@ -3,6 +3,7 @@
 use super::data::dashboard_data;
 use super::options::{dashboard_panels, dashboard_window_days, parse_panel_list};
 use crate::backend::Backend;
+use crate::output::json_pretty;
 use crate::theme::Ctx;
 use crate::{chart, tui, CmdOutcome};
 
@@ -30,6 +31,6 @@ pub(crate) fn run_dashboard_json(be: &mut Backend, _ctx: &Ctx, panels: Option<&s
         .unwrap_or_else(dashboard_panels);
     let data = dashboard_data(be, days, crate::clock::now(), chart::today())?;
     let doc = tui::dashboard::json::document(&data, days, &order);
-    let render = serde_json::to_string_pretty(&doc).unwrap_or_default();
+    let render = json_pretty(&doc);
     Ok((doc, render))
 }

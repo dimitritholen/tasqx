@@ -100,6 +100,25 @@ fn json_holds_every_renumbered_task() {
     assert!(moved[11]["id"].is_string(), "{out}");
 }
 
+/// Task #258: the title of a task that came from another machine reaches this
+/// terminal through `sync --json`, with its control characters escaped.
+#[test]
+fn json_escapes_the_control_characters_in_a_title_from_elsewhere() {
+    let world = World::new("renumbered-c1");
+    let (a, b) = (world.machine("a"), world.machine("b"));
+    let title = "clear \u{9b}2J \u{7f} it";
+    for (machine, title) in [(&a, title), (&b, "ours")] {
+        machine.set_up();
+        machine.ok(&["add", title]);
+    }
+    a.ok(&["sync"]);
+    let text = b.ok(&["--json", "sync"]);
+    assert!(!text.contains(['\u{9b}', '\u{7f}']), "{text:?}");
+    assert!(text.contains("clear \\u009b2J \\u007f it"), "{text}");
+    let out: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(out["renumbered"][0]["title"], title, "{out}");
+}
+
 /// Task #240 syncs with nobody watching, so the last renumbering outlives the
 /// syncs after it that renumber nothing.
 #[test]

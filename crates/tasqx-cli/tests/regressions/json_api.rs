@@ -368,3 +368,51 @@ fn a_docs_page_that_cannot_be_written_is_a_json_envelope_not_a_bare_exit() {
     }
     let _ = std::fs::remove_file(&blocker);
 }
+
+/// U+007F and U+0080 to U+009F are commands to some terminals and JSON does not
+/// make a writer escape them, so a title could drive the terminal its `--json`
+/// was printed in (task #258). They go out as `\u` escapes, which a parser reads
+/// back as the very title.
+#[test]
+fn json_output_escapes_the_control_characters_json_leaves_raw() {
+    let dir = fresh_config_dir("c1");
+    let controls: String = ('\u{7f}'..='\u{9f}').collect();
+    let title = format!("a{controls}b \u{e9}\u{a0}\u{1f680}");
+    let params = serde_json::json!({ "title": title });
+    let add =
+        serde_json::json!({ "tasqx": "1", "id": "a", "method": "task.add", "params": params });
+    let get = r#"{"tasqx":"1","id":"g","method":"task.get","params":{"ref":"1"}}"#;
+    let run = |args: &[&str], stdin: &str| {
+        use std::io::Write;
+        let mut child = bin("c1", &dir)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn tasqx");
+        let mut pipe = child.stdin.take().expect("stdin");
+        pipe.write_all(stdin.as_bytes()).expect("write stdin");
+        drop(pipe);
+        let out = child.wait_with_output().expect("wait");
+        String::from_utf8(out.stdout).expect("UTF-8")
+    };
+    let titled = |args: &[&str], stdin: &str, at: &str| {
+        let text = run(args, stdin);
+        let raw: Vec<char> = text.chars().filter(|c| controls.contains(*c)).collect();
+        assert!(raw.is_empty(), "{args:?} printed {raw:?} raw");
+        assert!(text.contains("\\u007f\\u0080"), "{args:?}: {text}");
+        // Only those: other text stays as it was.
+        assert!(text.contains("b \u{e9}\u{a0}\u{1f680}"), "{args:?}: {text}");
+        let v: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        assert_eq!(v.pointer(at), Some(&serde_json::json!(title)), "{args:?}");
+    };
+    titled(&["api"], &add.to_string(), "/result/title");
+    titled(&["api"], get, "/result/title");
+    titled(&["--json", "list"], "", "/tasks/0/title");
+    titled(&["--json", "show", "1"], "", "/title");
+    titled(&["export"], "", "/tasks/0/title");
+    titled(&["--json", "export"], "", "/tasks/0/title");
+    let refused = run(&["--json", "show", &format!("x{controls}")], "");
+    assert!(refused.contains("\\u009b"), "{refused}");
+    assert!(!refused.contains('\u{9b}'), "{refused}");
+}

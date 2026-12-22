@@ -3,6 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::backend::Backend;
+use crate::output::json_pretty;
 use crate::{render, CmdOutcome};
 
 pub(crate) fn run_export(
@@ -77,10 +78,7 @@ pub(crate) fn run_export(
     // `import` has always accepted an object with a `tasks` key as well as a
     // bare array, so files written by this build and by every earlier one both
     // still restore; only the direction that can carry MORE has changed.
-    let text = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&result).unwrap_or_default()
-    );
+    let text = format!("{}\n", json_pretty(&result));
     let Some((target, _)) = scratch else {
         return Ok((result, text));
     };

@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use crate::output::emit_via;
+use crate::output::{emit_via, json_line, json_pretty};
 
 /// A writer whose reader has gone away: every byte is refused `BrokenPipe`.
 struct ClosedPipe;
@@ -47,4 +47,25 @@ fn emit_via_passes_a_real_write_fault_through() {
     // Only BrokenPipe is tolerated; a genuine fault must surface so
     // `emit_open` can print the diagnostic and exit 1.
     assert!(emit_via(&mut FaultyPipe, "x").is_err());
+}
+
+/// Task #258: nothing but the controls moves, so what has none of them is the
+/// bytes serde writes. Its own escapes, and text next to the range, stay.
+#[test]
+fn json_without_del_or_c1_is_byte_for_byte_what_serde_writes() {
+    let text = "\u{0}\u{1b}[31m \n \"q\" \\ ~ \u{a0}\u{e9} \u{202e} \u{1f680}";
+    let value = serde_json::json!({ "a": [text, 1, null], text: {} });
+    let pretty = serde_json::to_string_pretty(&value).expect("JSON");
+    assert_eq!(json_pretty(&value), pretty);
+    assert_eq!(json_line(&value), value.to_string());
+}
+
+/// A key can hold one too: `report` groups by project name.
+#[test]
+fn json_escapes_the_controls_in_a_value_and_in_a_key() {
+    let value = serde_json::json!({ "k\u{9b}": "\u{7f}\\\u{80}\u{9f}" });
+    let line = json_line(&value);
+    assert_eq!(line, r#"{"k\u009b":"\u007f\\\u0080\u009f"}"#);
+    let back: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+    assert_eq!(back, value);
 }

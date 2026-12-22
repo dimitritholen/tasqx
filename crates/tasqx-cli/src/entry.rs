@@ -9,7 +9,7 @@ use tasqx_core::ApiError;
 use crate::command::{cli_command, Cli, Command};
 use crate::dispatch::execute;
 use crate::exit::Exit;
-use crate::output::{emit, take_notes, EXIT_AFTER};
+use crate::output::{emit, json_line, json_pretty, take_notes, EXIT_AFTER};
 use crate::{argv, clock, code_str, complete};
 
 /// Report a clap parse failure and exit.
@@ -118,10 +118,7 @@ pub fn run() {
         }
         Exit::Out(Ok((result, render))) => {
             if json {
-                emit(&format!(
-                    "{}\n",
-                    serde_json::to_string_pretty(&result).unwrap_or_default()
-                ));
+                emit(&format!("{}\n", json_pretty(&result)));
             } else {
                 emit(&render);
             }
@@ -149,11 +146,8 @@ pub fn run() {
             // problem restated), and leaves the exit code exactly as before.
             if json {
                 let body = tasqx_core::error::ErrorBody::from(&e);
-                emit(&format!(
-                    "{}\n",
-                    serde_json::to_string(&json!({ "ok": false, "error": body }))
-                        .unwrap_or_default()
-                ));
+                let answer = json!({ "ok": false, "error": body });
+                emit(&format!("{}\n", json_line(&answer)));
             } else {
                 complain(&e);
             }
