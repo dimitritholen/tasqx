@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { useConnection } from '../api';
 import { DEFAULT_MEMORY_FILTERS } from '../state/memory';
 import type { MemoryFilters } from '../state/memory';
 import { useStore } from '../state/store';
@@ -9,6 +8,7 @@ import { Button, EmptyState, Field } from '../ui/primitives';
 import { MemoryList } from './MemoryList';
 import { Refusal } from './paneParts';
 import { useForm } from './paneWrites';
+import { useMemoryQuery } from './useMemoryQuery';
 
 /**
  * The Memory Explorer: filter bar, results list, and the `memory.add` form —
@@ -16,9 +16,6 @@ import { useForm } from './paneWrites';
  * filter bar plays there, and `MemoryInspector` (wired into the shell's
  * global inspector pane in `App.tsx`) plays `TaskInspector`'s.
  */
-
-/** How long a keystroke or filter change waits before it becomes a request. */
-export const MEMORY_DEBOUNCE_MS = 250;
 
 const KIND_OPTIONS: { value: MemoryFilters['kind']; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -91,36 +88,13 @@ function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => void; o
 
 export function MemoryScreen() {
   const { state, store } = useStore();
-  const { state: connection } = useConnection();
   const [filters, setFilters] = useState<MemoryFilters>(DEFAULT_MEMORY_FILTERS);
   const [showAdd, setShowAdd] = useState(() => store.fields.hasForm(MEMORY_DOC));
-  const live = connection.status === 'live';
+  const runNow = useMemoryQuery(filters);
 
   function patch(partial: Partial<MemoryFilters>): void {
     setFilters((current) => ({ ...current, ...partial }));
   }
-
-  function runNow(): void {
-    if (live) void store.runMemoryQuery(filters);
-  }
-
-  useEffect(() => {
-    if (!live) return;
-    const timer = setTimeout(() => void store.runMemoryQuery(filters), MEMORY_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-    // Every filter field is a dep; `filters` itself is read fresh inside the
-    // timer, but re-created on every keystroke, so the fields drive the effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    live,
-    store,
-    filters.query,
-    filters.project,
-    filters.kind,
-    filters.standing,
-    filters.modifiedAfter,
-    filters.modifiedBefore,
-  ]);
 
   const { data, loading, error } = state.memoryResults;
 

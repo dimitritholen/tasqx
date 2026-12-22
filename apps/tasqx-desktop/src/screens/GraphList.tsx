@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import type { GraphEdgeRow, GraphNodeRow } from '../api/types';
 import { formatConfidence } from '../state/graph';
 import { Pill } from '../ui/primitives';
 import { Dash } from './TaskTable';
+import { useRowGrid } from './useRowGrid';
 
 /**
  * The accessible view of the graph: the visible nodes and edges as two
@@ -21,29 +21,10 @@ interface Row {
 }
 
 function KeyGrid({ label, variant, columns, rows }: { label: string; variant: string; columns: string[]; rows: Row[] }) {
-  const [focused, setFocused] = useState(0);
-  const refs = useRef<(HTMLDivElement | null)[]>([]);
-  const index = rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
-    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      rows[index]?.onActivate();
-      return;
-    }
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = Math.max(0, Math.min(rows.length - 1, index + step));
-    setFocused(next);
-    refs.current[next]?.focus();
-  }
+  const grid = useRowGrid(rows.map((row) => row.key), { keys: ['Enter', ' '], run: (at) => rows[at]?.onActivate() });
 
   return (
-    <div className={`graph-grid ${variant}`} role="grid" aria-label={label} aria-rowcount={rows.length + 1} onKeyDown={onKeyDown}>
+    <div className={`graph-grid ${variant}`} role="grid" aria-label={label} aria-rowcount={rows.length + 1} onKeyDown={grid.onKeyDown}>
       <div className="graph-row graph-head" role="row">
         {columns.map((column) => (
           <span className="graph-cell" role="columnheader" key={column}>
@@ -56,13 +37,9 @@ function KeyGrid({ label, variant, columns, rows }: { label: string; variant: st
           className="graph-row"
           role="row"
           key={row.key}
-          ref={(node) => {
-            refs.current[at] = node;
-          }}
+          {...grid.row(at)}
           aria-selected={row.selected}
-          tabIndex={at === Math.max(index, 0) ? 0 : -1}
           onClick={row.onActivate}
-          onFocus={() => setFocused(at)}
         >
           {row.cells.map((cell, column) => (
             <span className="graph-cell" role="gridcell" key={column}>

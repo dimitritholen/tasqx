@@ -118,6 +118,6 @@ function Picture({ set, events, read, query, option, now }: PictureProps) {
   const mode = modeOf(query);
   if (mode === 'dag') return <Dag tasks={shown} onSelect={select} />;
   if (mode === 'treemap') return <Treemap tasks={shown} onSelect={select} />;
-  if (mode === 'sky') return <SkyView tasks={shown} onSelect={select} />;
+  if (mode === 'sky') return <SkyView tasks={shown} view={`${option} ${includeDone}`} onSelect={select} />;
   return <FlowView set={set} events={events} tasks={scoped} scope={option === 'all' ? null : nameOf(scopeFrom(option))} weeks={weeksOf(query)} now={now} read={read} onSelect={select} />;
 }

@@ -61,6 +61,13 @@ export function StaleNote({ error, at, onRetry }: { error: ApiError | null; /** 
   );
 }
 
+/** Over a list or a table that is read again in place: nothing while that goes well, so it never moves for it. */
+export function ReadAge({ read }: { read: LiveRead<{ at: number }> }) {
+  const live = useConnection().state.status === 'live';
+  if (read.data === undefined || (live && read.error === null)) return null;
+  return <SetAge read={read} at={read.data.at} />;
+}
+
 /** Beside a set that is not the daemon's last word: when it was read, and whether a newer one failed or is on its way (D328). */
 export function SetAge({ read, at }: { read: LiveRead<unknown>; at: number }) {
   const { status } = useConnection().state;

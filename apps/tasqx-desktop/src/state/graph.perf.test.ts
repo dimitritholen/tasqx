@@ -7,8 +7,8 @@ import {
   graphDataOf,
   GRAPH_MAX_NODES,
   layoutGraphModel,
-  syncGraphModel,
 } from './graph';
+import { syncGraphModel } from './graphSync';
 
 /**
  * The 1,000-node acceptance target (D160), held to a budget. jsdom has no

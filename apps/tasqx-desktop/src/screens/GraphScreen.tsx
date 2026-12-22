@@ -5,7 +5,6 @@ import { useConnection } from '../api';
 import { GRAPH_NODE_TYPES, TASK_STATUSES } from '../api/types';
 import type { GraphNodeType } from '../api/types';
 import { updateQuery, useRoute } from '../shell/router';
-import { useTheme } from '../shell/theme';
 import {
   applyGraphFilters,
   createGraphModel,
@@ -17,31 +16,23 @@ import {
   type GraphPreset,
   layoutGraphModel,
   parseRootRef,
-  requestKey,
   resolvePresetFilters,
   searchNodes,
-  syncGraphModel,
 } from '../state/graph';
 import type { GraphFilters, GraphPins, GraphRequest } from '../state/graph';
-import {
-  changeViews,
-  emptyViews,
-  importInto,
-  importNotice,
-  readViews,
-  removeView,
-  serializeViews,
-  upsertView,
-  viewsStorage,
-} from '../state/graphViews';
-import type { GraphCamera, GraphView, ViewsFile } from '../state/graphViews';
+import { importViews, serializeViews } from '../state/graphViews';
+import type { GraphCamera, GraphView, ViewKey, ViewsChange, ViewsFile } from '../state/graphViews';
+import { syncGraphModel } from '../state/graphSync';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
-import { GraphCanvas, hasWebGL } from './GraphCanvas';
+import { GraphBody } from './GraphBody';
+import type { Drawn } from './GraphBody';
+import { hasWebGL } from './GraphCanvas';
 import { openGraphNode } from './GraphInspector';
-import { GraphList } from './GraphList';
 import { useViewName, ViewNameForm } from './GraphViewName';
-import { MEMORY_DEBOUNCE_MS } from './MemoryScreen';
+import { useFirstTask, useGraphFollow } from './useGraphFollow';
+import { useGraphViews } from './useGraphViews';
+import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
 import { RemoveConfirm } from './MemoryInspector';
 
 /**
@@ -181,6 +172,9 @@ function Filters({
   );
 }
 
+/** A saved view's choice in the list: by what it is filed under, since another window may change the order. */
+const choiceOf = ({ project, name }: ViewKey): string => `view:${JSON.stringify([project, name])}`;
+
 /** Presets, saved views, and the views file's export/import. */
 function Views({
   views,
@@ -192,20 +186,20 @@ function Views({
 }: {
   views: ViewsFile;
   presets: GraphPreset[];
-  onViews(change: (file: ViewsFile) => ViewsFile, notice?: string): Promise<ViewsFile | null>;
+  onViews(change: ViewsChange, notice?: string): Promise<ViewsFile | null>;
   snapshot(name: string): GraphView;
   onApplyPreset(id: string): void;
   onApplyView(view: GraphView): void;
 }) {
   const [chosen, setChosen] = useState('');
   const [exporting, setExporting] = useState(false);
-  const saved = chosen.startsWith('view:') ? views.views[Number(chosen.slice(5))] : undefined;
+  const saved = views.views.find((view) => choiceOf(view) === chosen);
   const { name, type, keep, save } = useViewName();
 
   function choose(value: string): void {
     setChosen(value);
     if (value.startsWith('preset:')) onApplyPreset(value.slice(7));
-    const view = value.startsWith('view:') ? views.views[Number(value.slice(5))] : undefined;
+    const view = views.views.find((candidate) => choiceOf(candidate) === value);
     if (view !== undefined) {
       keep(view.name);
       onApplyView(view);
@@ -216,15 +210,15 @@ function Views({
     event.preventDefault();
     if (name.trim() === '') return;
     const view = snapshot(name.trim());
-    save(name, () => onViews((file) => upsertView(file, view)).then((file) => (file !== null && setChosen(`view:${file.views.length - 1}`), file !== null)));
+    save(name, () => onViews({ put: [view] }).then((file) => (file !== null && setChosen(choiceOf(view)), file !== null)));
   }
 
   async function onImport(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file === undefined) return;
-    const text = await file.text();
-    void onViews(importInto(text), importNotice(views, text));
+    const { change, notice } = importViews(await file.text());
+    void onViews(change, notice);
   }
 
   return (
@@ -241,8 +235,8 @@ function Views({
           </optgroup>
           {views.views.length > 0 && (
             <optgroup label="Saved views">
-              {views.views.map((view, at) => (
-                <option value={`view:${at}`} key={`${view.project ?? ''}/${view.name}`}>
+              {views.views.map((view) => (
+                <option value={choiceOf(view)} key={choiceOf(view)}>
                   {view.project === null ? view.name : `${view.name} (${view.project})`}
                 </option>
               ))}
@@ -256,7 +250,7 @@ function Views({
           label="Delete view"
           busy={false}
           onConfirm={() => {
-            void onViews((file) => removeView(file, saved));
+            void onViews({ remove: [saved] });
             setChosen('');
           }}
         />
@@ -281,7 +275,6 @@ export function GraphScreen() {
   const { state, store } = useStore();
   const { state: connection, client } = useConnection();
   const route = useRoute();
-  const theme = useTheme();
   const live = connection.status === 'live';
   const supported = live && client.supports('graph.query');
   // The whole-store presets need a daemon that accepts `select`.
@@ -301,19 +294,17 @@ export function GraphScreen() {
   const [webgl] = useState(hasWebGL);
   const [canvasFailed, setCanvasFailed] = useState<string | null>(null);
   const [listView, setListView] = useState(false);
-  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const [rootDraft, setRootDraft] = useState('');
   const [rootError, setRootError] = useState<string | undefined>(undefined);
   const [find, setFind] = useState('');
   const [findNote, setFindNote] = useState<string | null>(null);
-  const [views, setViews] = useState<ViewsFile>(emptyViews);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { views, notice, dismiss, persist } = useGraphViews();
   const [camera, setCamera] = useState<{ state: GraphCamera; seq: number } | null>(null);
   const cameraRef = useRef<GraphCamera | null>(null);
   // Bumped when a saved view replaces the request, so <Filters> re-reads its tag.
   const [applied, setApplied] = useState(0);
 
-  const firstTask = state.tasks.data[0]?.short_id ?? null;
+  const firstTask = useFirstTask();
   const rootText =
     route.query['root'] ?? (state.route.sel !== null ? String(state.route.sel) : firstTask === null ? null : String(firstTask));
   const root = rootText === null ? null : parseRootRef(rootText);
@@ -324,50 +315,31 @@ export function GraphScreen() {
   const data = state.graph.data;
   const pins = state.graphPins;
 
-  useEffect(() => {
-    let cancelled = false;
-    readViews(viewsStorage())
-      .then(({ file, notice: problem }) => {
-        if (cancelled) return;
-        setViews(file);
-        if (problem !== null) setNotice(problem);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setNotice(`Saved graph views could not be read: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // A new root or a new server request is a new neighbourhood; coming back to
   // the screen with the one already loaded keeps it, expansions included.
-  useEffect(() => {
-    if (!supported || (root === null && request.select === null)) return;
-    const next: GraphRequest = { ...request, root: request.select === null ? root : null };
-    const current = store.getState();
-    if (current.graph.data !== null && current.graphRequest !== null && requestKey(current.graphRequest) === requestKey(next)) {
-      return;
-    }
-    void store.loadGraph(next);
-  }, [supported, root, request, store]);
+  const wanted = useMemo<GraphRequest | null>(() => {
+    if (request.select !== null) return { ...request, root: null };
+    return root === null ? null : { ...request, root };
+  }, [request, root]);
+  useGraphFollow(wanted, supported);
+
   // Bring the model in line with the data, lay out what is new and filter —
   // the renderer redraws from the model's own events — then read back what is
   // visible for the list. Memoised on exactly what changes the model.
-  const visible = useMemo(() => {
+  const drawn = useMemo<Drawn>(() => {
     if (data === null) {
       graph.clear();
-      return { nodes: [], edges: [] };
+      return { nodes: [], edges: [], inPlace: false };
     }
-    if (syncGraphModel(graph, data, pins)) layoutGraphModel(graph);
+    const anew = syncGraphModel(graph, data, pins);
+    if (anew) layoutGraphModel(graph);
     applyGraphFilters(graph, filters);
     return {
       nodes: data.nodes.filter((node) => graph.hasNode(node.id) && !graph.getNodeAttribute(node.id, 'hidden')),
       edges: data.edges.filter((edge) => graph.hasEdge(edge.id) && !graph.getEdgeAttribute(edge.id, 'hidden')),
+      inPlace: data.inPlace === true && !anew,
     };
   }, [graph, data, pins, filters]);
-
-  const labels = useMemo(() => new Map((data?.nodes ?? []).map((node) => [node.id, node.label])), [data]);
 
   function patchFilters(patch: Partial<GraphFilters>): void {
     setFilters((current) => ({ ...current, ...patch }));
@@ -375,12 +347,6 @@ export function GraphScreen() {
 
   // Stable, so the tag debounce in <Filters> does not restart on every render.
   const [patchRequest] = useState(() => (patch: Partial<ServerRequest>) => setRequest((current) => ({ ...current, ...patch })));
-
-  /** The views on offer are those the file holds: a change shows once it is written. */
-  function persist(change: (file: ViewsFile) => ViewsFile, message?: string): Promise<ViewsFile | null> {
-    const written = changeViews(viewsStorage(), change).then((file) => (setViews(file), message !== undefined && setNotice(message), file));
-    return written.catch((err: unknown) => (setNotice(`Saved graph views could not be written: ${err instanceof Error ? err.message : String(err)}`), null));
-  }
 
   function snapshot(name: string): GraphView {
     const rootNode = data?.nodes.find((node) => node.id === data.root);
@@ -421,7 +387,7 @@ export function GraphScreen() {
     if (view.request.root !== null) updateQuery({ root: String(view.request.root) });
     // Loaded here rather than by the effect, so the pins travel with it; the
     // effect then finds this request already loaded and leaves it alone.
-    if (supported) void store.loadGraph(view.request, { pins: view.pins });
+    if (supported) void store.graph.load(view.request, { pins: view.pins });
     if (view.camera !== null) setCamera({ state: view.camera, seq: (camera?.seq ?? 0) + 1 });
   }
 
@@ -440,7 +406,7 @@ export function GraphScreen() {
     if (data === null) return;
     const [first, ...rest] = searchNodes(graph, data, find);
     if (first !== undefined) {
-      store.focusGraphNode(first.id);
+      store.graph.focus(first.id);
       setFindNote(rest.length > 0 ? `${rest.length + 1} matches; focused "${first.label}".` : `Focused "${first.label}".`);
       return;
     }
@@ -455,14 +421,13 @@ export function GraphScreen() {
   const canvasUsable = webgl && canvasFailed === null;
   const showList = listView || !canvasUsable;
   const selection = state.graphSelection;
-  const hovered = hoverEdge === null ? undefined : data?.edges.find((edge) => edge.id === hoverEdge);
 
   function body() {
-    if (!live) return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the graph." />;
-    if (!supported) {
+    if (!live && data === null) return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the graph." />;
+    if (live && !supported) {
       return <EmptyState title="No graph on this daemon" message="This daemon does not offer graph.query. Update tasqx." />;
     }
-    if (root === null && request.select === null) {
+    if (wanted === null) {
       return <EmptyState title="No root yet" message="Enter a task number or a node reference above to open its neighbourhood." />;
     }
     if (state.graph.error !== null) {
@@ -470,7 +435,7 @@ export function GraphScreen() {
         <ErrorState
           title="Could not load the graph"
           error={state.graph.error}
-          onRetry={() => void store.loadGraph({ ...request, root: request.select === null ? root : null }, { pins })}
+          onRetry={() => void store.graph.load(wanted, { pins })}
         />
       );
     }
@@ -481,56 +446,9 @@ export function GraphScreen() {
         </div>
       );
     }
-    return (
-      <>
-        {data.truncated && (
-          <p className="graph-truncated" role="status">
-            Truncated: showing {data.nodes.length} nodes and {data.edges.length} edges;{' '}
-            {data.omittedNodes} more nodes and {data.omittedEdges} more edges were cut by the {request.maxNodes}-node
-            limit. {request.maxNodes < 1000 ? 'Raise the limit or narrow the filters.' : 'Narrow the filters or the depth.'}
-          </p>
-        )}
-        {data.edges.length === 0 && <p className="muted">Nothing is linked to this node yet.</p>}
-        {!canvasUsable && (
-          <p className="muted" role="note">
-            {canvasFailed ?? 'WebGL is not available here, so the graph is shown as a list.'}
-          </p>
-        )}
-        {showList ? (
-          <GraphList
-            nodes={visible.nodes}
-            edges={visible.edges}
-            labels={labels}
-            pinned={new Set(Object.keys(pins))}
-            selected={selection}
-            onNode={(id) => store.selectGraph({ kind: 'node', id })}
-            onEdge={(id) => store.selectGraph({ kind: 'edge', id })}
-          />
-        ) : (
-          <div className="graph-stage" aria-busy={state.graph.loading || undefined}>
-            <GraphCanvas
-              graph={graph}
-              selectedNode={selection?.kind === 'node' ? selection.id : null}
-              selectedEdge={selection?.kind === 'edge' ? selection.id : null}
-              focus={state.graphFocus}
-              camera={camera}
-              cameraRef={cameraRef}
-              theme={theme}
-              onNode={(id) => store.selectGraph({ kind: 'node', id })}
-              onEdge={(id) => store.selectGraph({ kind: 'edge', id })}
-              onExpand={(id) => void store.expandGraphNode(id)}
-              onHoverEdge={setHoverEdge}
-              onFailed={(reason) => setCanvasFailed(`The graph could not be drawn (${reason}), so it is shown as a list.`)}
-            />
-            <p className="graph-hover mono" aria-live="polite">
-              {hovered === undefined
-                ? `${visible.nodes.length} nodes · ${visible.edges.length} edges · double-click a node to expand`
-                : `${hovered.kind} · ${hovered.relation} · confidence ${hovered.confidence?.toFixed(2) ?? '—'} · ${hovered.source}`}
-            </p>
-          </div>
-        )}
-      </>
-    );
+    const missing = canvasUsable ? null : (canvasFailed ?? 'WebGL is not available here, so the graph is shown as a list.');
+    const canvas = { shown: !showList, missing, onFailed: (reason: string) => setCanvasFailed(`The graph could not be drawn (${reason}), so it is shown as a list.`) };
+    return <GraphBody data={data} graph={graph} drawn={drawn} limit={request.maxNodes} camera={{ to: camera, now: cameraRef }} canvas={canvas} />;
   }
 
   return (
@@ -540,7 +458,7 @@ export function GraphScreen() {
       {notice !== null && (
         <div className="graph-notice" role="alert">
           <span>{notice}</span>
-          <Button size="sm" variant="ghost" onClick={() => setNotice(null)}>
+          <Button size="sm" variant="ghost" onClick={dismiss}>
             Dismiss
           </Button>
         </div>
@@ -606,7 +524,7 @@ export function GraphScreen() {
 
       {selection?.kind === 'node' && data !== null && (
         <span className="sr-only" aria-live="polite">
-          Selected {labels.get(selection.id) ?? selection.id}
+          Selected {data.nodes.find((node) => node.id === selection.id)?.label ?? selection.id}
         </span>
       )}
       {/* Enter on a list row selects; this opens the selection without the inspector. */}

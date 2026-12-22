@@ -11,22 +11,17 @@ src/api/transport.test.ts	lines	51	scriptHost
 src/api/types.ts	file	359
 src/screens/ChartViews.tsx	lines	78	DagChart
 src/screens/ConnectionPanel.tsx	lines	79	ConnectionPanel
-src/screens/GraphCanvas.tsx	lines	106	GraphCanvas
-src/screens/GraphCanvas.tsx	lines	67	GraphCanvas > useEffect #2
 src/screens/GraphInspector.tsx	lines	69	EdgeInspector
 src/screens/GraphList.tsx	lines	67	GraphList
-src/screens/GraphScreen.tsx	file	626
+src/screens/GraphScreen.tsx	file	544
 src/screens/GraphScreen.tsx	lines	109	Filters
-src/screens/GraphScreen.tsx	lines	311	GraphScreen
-src/screens/GraphScreen.tsx	lines	75	GraphScreen > body
+src/screens/GraphScreen.tsx	lines	238	GraphScreen
 src/screens/GraphScreen.tsx	lines	90	Views
-src/screens/MemoryList.tsx	lines	110	MemoryList
-src/screens/MemoryScreen.tsx	lines	123	MemoryScreen
+src/screens/MemoryList.tsx	lines	89	MemoryList
+src/screens/MemoryScreen.tsx	lines	105	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	104	NoteRows
-src/screens/ProjectsScreen.tsx	lines	73	ProjectsScreen
-src/screens/ReportsScreen.tsx	lines	66	ReportsScreen
-src/screens/SkyChart.tsx	lines	62	SkyChart
+src/screens/ProjectsScreen.tsx	lines	64	ProjectsScreen
 src/screens/TaskTable.tsx	file	387
 src/screens/TaskTable.tsx	lines	147	TaskTable
 src/screens/TasksScreen.tsx	file	406
@@ -40,11 +35,9 @@ src/shell/shortcuts.ts	depth	4	onKeyDown
 src/state/charts.ts	lines	65	layoutDag
 src/state/charts.ts	params	5	squarify
 src/state/due.test.ts	params	5	at
-src/state/graph.ts	file	453
-src/state/graph.ts	lines	56	syncGraphModel
+src/state/graph.ts	file	389
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	758
-src/state/store.ts	lines	46	runMemoryQuery
+src/state/store.ts	file	580
 src/styles/components.css	file	451
 src/styles/shell.css	file	849
 vite-plugins/daemonBridge.ts	lines	64	attachEvents

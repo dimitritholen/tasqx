@@ -111,7 +111,7 @@ function useRemoval(onChanged: () => void) {
 function DocInspector({ onChanged }: { onChanged: () => void }) {
   const { state, store } = useStore();
   const { removing, refused, remove } = useRemoval(onChanged);
-  const { doc, links } = state.memoryDetail.data;
+  const { doc, links, gone } = state.memoryDetail.data;
   if (doc === null) return null;
 
   return (
@@ -147,7 +147,11 @@ function DocInspector({ onChanged }: { onChanged: () => void }) {
 
       <BackLinks links={links} />
 
-      <RemoveConfirm label="Remove document" busy={removing !== null} onConfirm={() => void remove(doc.id, () => store.removeMemoryDoc(doc.id))} />
+      {gone === true ? (
+        <p role="status">This document is gone: it was removed elsewhere. This is how it was last read.</p>
+      ) : (
+        <RemoveConfirm label="Remove document" busy={removing !== null} onConfirm={() => void remove(doc.id, () => store.removeMemoryDoc(doc.id))} />
+      )}
       <Refusal error={refused} />
     </div>
   );

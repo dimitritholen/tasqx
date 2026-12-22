@@ -8,11 +8,11 @@ import { DEFAULT_GRAPH_FILTERS, type GraphFilters, type GraphPins, type GraphReq
  * `appDataDir()/graph-views.json` on this machine and never in the tasqx
  * store (D160). The file is schema-1 JSON keyed by project and view name.
  *
- * The file itself is the Tauri host's (src-tauri/src/graph_views.rs: read, write a
- * temp file then rename over, move a bad file aside); everything that decides
- * what a file MEANS is here, behind `ViewsStorage`, so the parse, the
- * corruption recovery and export/import run in a unit test against
- * `MemoryViewsStorage`.
+ * The file itself is the Tauri host's (src-tauri/src/graph_views.rs). Every
+ * window of the app shares it, so the host reads, changes and writes it under
+ * one lock (D350), and is told which views to put and to remove, never the
+ * whole list. What a view IS, and when a file is bad, is decided here, behind
+ * `ViewsStorage`, so that runs in a unit test against `MemoryViewsStorage`.
  */
 
 export const VIEWS_SCHEMA = 1;
@@ -40,14 +40,23 @@ export interface ViewsFile {
   views: GraphView[];
 }
 
+/** What a view is filed under: one with the same project and name is the same view. */
+export type ViewKey = Pick<GraphView, 'project' | 'name'>;
+
+/** The views to put in the file and those to take out; every other view stays as the file has it. */
+export interface ViewsChange {
+  put?: GraphView[];
+  remove?: ViewKey[];
+}
+
 /** The file seam. Only the host touches the disk; tests hand in `MemoryViewsStorage`. */
 export interface ViewsStorage {
   /** The file's text, or null when there is none yet. */
   read(): Promise<string | null>;
-  /** Replace the file atomically: a reader sees the old text or the new, never half. */
-  write(text: string): Promise<void>;
-  /** Move the file aside and answer the name it now has. */
-  quarantine(): Promise<string>;
+  /** Make the change to the file as it is at that moment, atomically, and answer its new text. */
+  change(change: ViewsChange): Promise<string>;
+  /** Move the file aside if it still says `seen`, start an empty one, and answer the name the old one has now. Null when another window was first. */
+  quarantine(seen: string): Promise<string | null>;
 }
 
 export function emptyViews(): ViewsFile {
@@ -128,98 +137,61 @@ export async function loadViews(storage: ViewsStorage): Promise<{ file: ViewsFil
   if (text === null) return { file: emptyViews(), notice: null };
   const parsed = parseViews(text);
   if (parsed.ok) return { file: parsed.file, notice: null };
-  const movedTo = await storage.quarantine();
-  await storage.write(serializeViews(emptyViews()));
+  const movedTo = await storage.quarantine(text);
+  if (movedTo === null) return loadViews(storage);
   return {
     file: emptyViews(),
     notice: `Saved graph views could not be read (${parsed.reason}). The file was moved aside to ${movedTo} and a new, empty one started.`,
   };
 }
 
-export function saveViews(storage: ViewsStorage, file: ViewsFile): Promise<void> {
-  return storage.write(serializeViews(file));
-}
+/** The reads and writes of one views file, one at a time: this window's last save is the one that stays. */
+const turns = new WeakMap<ViewsStorage, Promise<unknown>>();
 
-/** The reads and writes of one views file, one at a time, and the list it holds after the last of them. */
-interface Turns {
-  done: Promise<unknown>;
-  file: ViewsFile | null;
-}
-const turns = new WeakMap<ViewsStorage, Turns>();
-
-function inTurn<T>(storage: ViewsStorage, run: (turns: Turns) => Promise<T>): Promise<T> {
-  const queue = turns.get(storage) ?? { done: Promise.resolve(), file: null };
-  turns.set(storage, queue);
-  const next = queue.done.then(() => run(queue));
-  queue.done = next.catch(() => undefined);
+function inTurn<T>(storage: ViewsStorage, run: () => Promise<T>): Promise<T> {
+  const next = (turns.get(storage) ?? Promise.resolve()).then(run);
+  turns.set(storage, next.catch(() => undefined));
   return next;
 }
 
 /** `loadViews`, after the writes before it: a screen built while one is out shows the list with it. */
 export function readViews(storage: ViewsStorage): Promise<{ file: ViewsFile; notice: string | null }> {
-  return inTurn(storage, async (queue) => {
-    const read = await loadViews(storage);
-    queue.file = read.file;
-    return read;
+  return inTurn(storage, () => loadViews(storage));
+}
+
+/** Change the views file, a bad one moved aside first. Resolves to what it holds then, other windows' views included. */
+export function changeViews(storage: ViewsStorage, change: ViewsChange): Promise<ViewsFile> {
+  return inTurn(storage, async () => {
+    await loadViews(storage);
+    const parsed = parseViews(await storage.change(change));
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return parsed.file;
   });
 }
 
-/**
- * Change the views file. Every window and every store shares it, so `change`
- * is made, when its turn comes, to the list as the file holds it then: a later
- * save never writes over an earlier one. Resolves to what was written.
- */
-export function changeViews(storage: ViewsStorage, change: (file: ViewsFile) => ViewsFile): Promise<ViewsFile> {
-  return inTurn(storage, async (queue) => {
-    const file = change(queue.file ?? (await loadViews(storage)).file);
-    await saveViews(storage, file);
-    queue.file = file;
-    return file;
-  });
-}
-
-/** What an import of `text` says it did. */
-export function importNotice(file: ViewsFile, text: string): string {
-  const result = importViews(file, text);
-  return result.ok ? `Imported ${result.count} view${result.count === 1 ? '' : 's'}.` : `Nothing imported: ${result.reason}.`;
-}
-
-/** The change an import of `text` makes to whatever the file holds when it is written. */
-export const importInto = (text: string) => (file: ViewsFile): ViewsFile => {
-  const merged = importViews(file, text);
-  return merged.ok ? merged.file : file;
-};
-
-function sameKey(a: GraphView, b: GraphView): boolean {
-  return a.project === b.project && a.name === b.name;
-}
-
-/** Insert or replace by (project, name). */
-export function upsertView(file: ViewsFile, view: GraphView): ViewsFile {
-  return { ...file, views: [...file.views.filter((other) => !sameKey(other, view)), view] };
-}
-
-export function removeView(file: ViewsFile, view: GraphView): ViewsFile {
-  return { ...file, views: file.views.filter((other) => !sameKey(other, view)) };
-}
-
-/**
- * Merge an exported file into ours; an imported view replaces a local one of
- * the same project and name. A file that does not parse changes nothing.
- */
-export function importViews(file: ViewsFile, text: string): { ok: true; file: ViewsFile; count: number } | { ok: false; reason: string } {
+/** What an import of `text` changes, and what it says it did. A file that does not parse changes nothing. */
+export function importViews(text: string): { change: ViewsChange; notice: string } {
   const parsed = parseViews(text);
-  if (!parsed.ok) return parsed;
-  let merged = file;
-  for (const view of parsed.file.views) merged = upsertView(merged, view);
-  return { ok: true, file: merged, count: parsed.file.views.length };
+  if (!parsed.ok) return { change: {}, notice: `Nothing imported: ${parsed.reason}.` };
+  const { views } = parsed.file;
+  return { change: { put: views }, notice: `Imported ${views.length} view${views.length === 1 ? '' : 's'}.` };
+}
+
+const sameKey = (a: ViewKey, b: ViewKey): boolean => a.project === b.project && a.name === b.name;
+
+/** The change made to a list: a view that is put replaces the one with its key and goes last. */
+export function applyChange(file: ViewsFile, { put = [], remove = [] }: ViewsChange): ViewsFile {
+  let views = file.views.filter((view) => !remove.some((key) => sameKey(key, view)));
+  for (const view of put) views = [...views.filter((other) => !sameKey(other, view)), view];
+  return { ...file, views };
 }
 
 /** The Tauri host's three commands (src-tauri/src/graph_views.rs). */
 export const tauriViewsStorage: ViewsStorage = {
   read: () => invoke<string | null>('graph_views_read'),
-  write: (text) => invoke<void>('graph_views_write', { contents: text }),
-  quarantine: () => invoke<string>('graph_views_quarantine'),
+  change: ({ put = [], remove = [] }) =>
+    invoke<string>('graph_views_change', { put, remove: remove.map(({ project, name }) => ({ project, name })) }),
+  quarantine: (seen) => invoke<string | null>('graph_views_quarantine', { seen }),
 };
 
 /** The test double, and what a browser dev build uses: nothing outlives the page. */
@@ -232,15 +204,17 @@ export class MemoryViewsStorage implements ViewsStorage {
     return this.text;
   }
 
-  async write(text: string): Promise<void> {
-    this.text = text;
+  async change(change: ViewsChange): Promise<string> {
+    const parsed = this.text === null ? { ok: true as const, file: emptyViews() } : parseViews(this.text);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return (this.text = serializeViews(applyChange(parsed.file, change)));
   }
 
-  async quarantine(): Promise<string> {
-    const name = `graph-views.json.corrupt-${this.quarantined.length + 1}.bak`;
-    this.quarantined.push(this.text ?? '');
-    this.text = null;
-    return name;
+  async quarantine(seen: string): Promise<string | null> {
+    if (this.text !== seen) return null;
+    this.quarantined.push(seen);
+    this.text = serializeViews(emptyViews());
+    return `graph-views.json.corrupt-${this.quarantined.length}.bak`;
   }
 }
 

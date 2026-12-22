@@ -16,8 +16,8 @@ import {
   requestKey,
   resolvePresetFilters,
   searchNodes,
-  syncGraphModel,
 } from './graph';
+import { syncGraphModel } from './graphSync';
 import type { GraphData, GraphModel } from './graph';
 
 const T1 = 'task:t1';

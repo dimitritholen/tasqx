@@ -49,7 +49,7 @@ it('drops every slice read from the store before, and keeps the address and what
   expect(state.route).toBe(route);
   expect(store.reads.get('panel').data).toBeUndefined();
   expect(store.task.newest('uuid-2')).toBeUndefined();
-  expect(store.asked).toEqual({ page: null, sel: null, notes: null });
+  expect(store.asked).toEqual({ page: null, sel: null, notes: null, memory: null });
 });
 
 it('keeps all of it on a reconnect to the same store', async () => {

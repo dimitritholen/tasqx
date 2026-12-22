@@ -32,6 +32,10 @@ The bar on the left has the screens:
 
 Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 
+Every screen follows what changes elsewhere, such as in the terminal or by an
+agent. While you move the graph or have something selected in it, it stays as
+it is, and a notice offers the newer one.
+
 ## The task pane
 
 Select a task and press `i`, or press Enter. The pane opens on the right.

@@ -83,6 +83,8 @@ export interface GraphData {
   truncated: boolean;
   omittedNodes: number;
   omittedEdges: number;
+  /** The neighbourhood that was drawn, read again: its nodes keep their places (D350). */
+  inPlace?: true;
 }
 
 export function graphDataOf(result: GraphQueryResult): GraphData {
@@ -136,6 +138,20 @@ export function mergeGraphData(current: GraphData, result: GraphQueryResult): Gr
     omittedNodes,
     omittedEdges,
   };
+}
+
+/**
+ * Whether two readings draw the same picture, whatever their order. When a
+ * node was last modified is not in it: that moves with writes nobody sees here.
+ */
+export function samePicture(a: GraphData, b: GraphData): boolean {
+  const seen = ({ root, truncated, omittedNodes, omittedEdges, nodes, edges }: GraphData): string =>
+    JSON.stringify([
+      [root, truncated, omittedNodes, omittedEdges],
+      nodes.map(({ id, label, summary, project, status }) => JSON.stringify([id, label, summary, project, status])).sort(),
+      edges.map(({ id, relation, kind, confidence, source }) => JSON.stringify([id, relation, kind, confidence, source])).sort(),
+    ]);
+  return seen(a) === seen(b);
 }
 
 /** Replace one inferred edge with the structural link `link.add` made of it. */
@@ -204,88 +220,8 @@ export function createGraphModel(): GraphModel {
   return new Graph<NodeAttrs, EdgeAttrs>({ type: 'directed', multi: true, allowSelfLoops: false });
 }
 
-/** A stable pseudo-random point per id, so a fresh layout starts the same way every time. */
-function seedPosition(id: string): { x: number; y: number } {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i += 1) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const angle = ((hash >>> 0) % 3600) / 3600 * Math.PI * 2;
-  const radius = 10 + ((hash >>> 12) % 100);
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-}
-
 /** Pinned node ids, with a saved position or null for "wherever it is now". */
 export type GraphPins = Record<string, { x: number; y: number } | null>;
-
-/**
- * Bring the Graphology instance in line with `data`, in place so a renderer
- * attached to it keeps its camera: nodes and edges that left are dropped, new
- * ones are added next to a neighbour already placed (so an expansion grows
- * out of the node it came from), and pins are applied. Returns whether any
- * node was added, which is when a layout pass is worth running.
- */
-export function syncGraphModel(graph: GraphModel, data: GraphData, pins: GraphPins): boolean {
-  const wanted = new Set(data.nodes.map((node) => node.id));
-  graph.forEachNode((id) => {
-    if (!wanted.has(id)) graph.dropNode(id);
-  });
-  const edgeIds = new Set(data.edges.map((edge) => edge.id));
-  graph.forEachEdge((id) => {
-    if (!edgeIds.has(id)) graph.dropEdge(id);
-  });
-
-  const anchors = new Map<string, string>();
-  for (const edge of data.edges) {
-    anchors.set(edge.to, edge.from);
-    if (!anchors.has(edge.from)) anchors.set(edge.from, edge.to);
-  }
-
-  let added = false;
-  for (const node of data.nodes) {
-    if (graph.hasNode(node.id)) continue;
-    const anchor = anchors.get(node.id);
-    const seed = seedPosition(node.id);
-    const near = anchor !== undefined && graph.hasNode(anchor) ? graph.getNodeAttributes(anchor) : null;
-    graph.addNode(node.id, {
-      label: node.label,
-      x: near ? near.x + seed.x / 20 : seed.x,
-      y: near ? near.y + seed.y / 20 : seed.y,
-      size: node.id === data.root ? 10 : node.type === 'project' ? 8 : 5,
-      nodeType: node.type,
-      project: node.project,
-      status: node.status,
-      modified: node.modified,
-      fixed: false,
-      hidden: false,
-    });
-    added = true;
-  }
-
-  for (const edge of data.edges) {
-    if (graph.hasEdge(edge.id) || edge.from === edge.to) continue;
-    if (!graph.hasNode(edge.from) || !graph.hasNode(edge.to)) continue;
-    const inferred = edge.kind === 'inferred';
-    graph.addDirectedEdgeWithKey(edge.id, edge.from, edge.to, {
-      relation: edge.relation,
-      kind: edge.kind,
-      confidence: edge.confidence,
-      source: edge.source,
-      type: inferred ? 'dashed' : 'line',
-      size: inferred ? 1 : 2,
-      label: inferred ? `${edge.relation} · ${formatConfidence(edge.confidence)}` : null,
-      hidden: false,
-    });
-  }
-
-  graph.updateEachNodeAttributes((id, attrs) => {
-    const pin = pins[id];
-    if (pin === undefined) return attrs.fixed ? { ...attrs, fixed: false } : attrs;
-    return pin === null ? { ...attrs, fixed: true } : { ...attrs, ...pin, fixed: true };
-  });
-  return added;
-}
 
 export function formatConfidence(confidence: number | null): string {
   return confidence === null ? '—' : confidence.toFixed(2);

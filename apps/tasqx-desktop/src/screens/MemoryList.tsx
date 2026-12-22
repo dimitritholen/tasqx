@@ -1,5 +1,4 @@
-import { useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { MemoryResultRow } from '../state/memory';
@@ -7,6 +6,7 @@ import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
 import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';
+import { useRowGrid } from './useRowGrid';
 
 /**
  * The Memory Explorer's list: `memory.search`/`.list` rows, flattened to one
@@ -18,6 +18,8 @@ import { useListEntry } from './useListEntry';
 const SKELETON_ROWS = 6;
 
 const COLUMNS = ['Type', 'Title', 'Source', 'Project', 'Standing', 'Modified'];
+
+const rowKey = (row: MemoryResultRow): string => `${row.kind}-${row.id}`;
 
 function KindPill({ kind }: { kind: MemoryResultRow['kind'] }) {
   return <Pill status={kind === 'doc' ? 'active' : 'pending'}>{kind === 'doc' ? 'Document' : 'Annotation'}</Pill>;
@@ -55,15 +57,13 @@ export function MemoryList({
 }) {
   const { state, store } = useStore();
   const { state: connection } = useConnection();
-  const [focused, setFocused] = useState(0);
-  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const { data, error, loading } = rows;
   const selection = state.memorySelection;
-  const index = data.length === 0 ? -1 : Math.min(focused, data.length - 1);
+  const grid = useRowGrid(data.map(rowKey), { keys: ['Enter'], run: (at) => select(data[at]) });
   const skeleton = error === null && loading && data.length === 0;
 
-  useListEntry(rowRefs, () => data.findIndex(isSelected));
+  useListEntry(grid.refs, () => data.findIndex(isSelected));
 
   function select(row: MemoryResultRow | undefined): void {
     if (row === undefined) return;
@@ -73,23 +73,6 @@ export function MemoryList({
 
   function isSelected(row: MemoryResultRow): boolean {
     return selection !== null && selection.kind === row.kind && selection.id === row.id;
-  }
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
-    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      select(data[index]);
-      return;
-    }
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = Math.max(0, Math.min(data.length - 1, index + step));
-    setFocused(next);
-    rowRefs.current[next]?.focus();
   }
 
   function placeholder(): ReactNode {
@@ -108,7 +91,7 @@ export function MemoryList({
         role="grid"
         aria-label="Memory search results"
         aria-busy={loading || connection.stale || undefined}
-        onKeyDown={onKeyDown}
+        onKeyDown={grid.onKeyDown}
       >
         <div className="memory-row memory-head" role="row">
           {COLUMNS.map((column) => (
@@ -123,14 +106,10 @@ export function MemoryList({
             <div
               className="memory-row"
               role="row"
-              key={`${row.kind}-${row.id}`}
-              ref={(node) => {
-                rowRefs.current[at] = node;
-              }}
+              key={rowKey(row)}
+              {...grid.row(at)}
               aria-selected={isSelected(row)}
-              tabIndex={at === Math.max(index, 0) ? 0 : -1}
               onClick={() => select(row)}
-              onFocus={() => setFocused(at)}
             >
               <span className="memory-cell" role="gridcell">
                 <KindPill kind={row.kind} />

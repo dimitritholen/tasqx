@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { useConnection } from '../api';
-import type { ApiError } from '../api/envelope';
+import type { ApiClient } from '../api/client';
 import { projectFilter } from '../api/filter';
 import type { Summary, SummaryGroup } from '../api/types';
+import { ReadAge } from '../charts/PanelError';
 import { navigate } from '../shell/router';
+import { useLiveRead } from '../state/useLiveRead';
 import { EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
 
 /**
@@ -101,46 +103,34 @@ function ReportTable({ groupBy, groups }: { groupBy: GroupBy; groups: SummaryGro
   );
 }
 
+interface Report {
+  at: number;
+  by: GroupBy;
+  data: Summary;
+}
+
+async function readReport(client: ApiClient, by: GroupBy, period: number): Promise<Report> {
+  const since = PERIODS[period]?.since;
+  const data = await client.request<Summary>('report.summary', { group_by: by, metrics: METRICS, ...(since !== undefined && { since }) });
+  return { at: Date.now(), by, data };
+}
+
 export function ReportsScreen() {
-  const { state: connection, client } = useConnection();
-  const live = connection.status === 'live';
+  const live = useConnection().state.status === 'live';
   const [groupBy, setGroupBy] = useState<GroupBy>('project');
   const [period, setPeriod] = useState(0);
-  const [summary, setSummary] = useState<{ by: GroupBy; data: Summary } | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!live) return;
-    let current = true;
-    const since = PERIODS[period]?.since;
-    client
-      .request<Summary>('report.summary', {
-        group_by: groupBy,
-        metrics: METRICS,
-        ...(since !== undefined && { since }),
-      })
-      .then((data) => {
-        if (!current) return;
-        setSummary({ by: groupBy, data });
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (current) setError(err as ApiError);
-      });
-    return () => {
-      current = false;
-    };
-  }, [live, client, groupBy, period, attempt]);
+  const read = useLiveRead<Report>('report', `${groupBy} ${period}`, 'reports', (client) => readReport(client, groupBy, period));
 
   function body() {
-    if (!live) return <EmptyState title="Not connected" message="Connect to the tasqx daemon to build a report." />;
-    if (error !== null)
-      return <ErrorState title="Could not load the report" error={error} onRetry={() => setAttempt((n) => n + 1)} />;
-    if (summary === null) return <Skeleton />;
-    if (summary.data.groups.length === 0)
+    // The last report stays, whatever happens to the read of a newer one.
+    if (read.data !== undefined) {
+      const { by, data } = read.data;
+      if (data.groups.length > 0) return <ReportTable groupBy={by} groups={data.groups} />;
       return <EmptyState title="Nothing to report" message="No task matches this report yet." />;
-    return <ReportTable groupBy={summary.by} groups={summary.data.groups} />;
+    }
+    if (read.error !== null) return <ErrorState title="Could not load the report" error={read.error} onRetry={read.retry} />;
+    if (!live) return <EmptyState title="Not connected" message="Connect to the tasqx daemon to build a report." />;
+    return <Skeleton />;
   }
 
   return (
@@ -166,6 +156,7 @@ export function ReportsScreen() {
           </select>
         </Field>
       </div>
+      <ReadAge read={read} />
       {body()}
     </div>
   );

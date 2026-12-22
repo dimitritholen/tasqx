@@ -10,7 +10,8 @@ import { openTask } from '../shell/pane';
 import { formatConfidence } from '../state/graph';
 import type { GraphData } from '../state/graph';
 import { relativeTime } from '../state/relative';
-import { splitNodeId, useStore } from '../state/store';
+import { splitNodeId } from '../state/nodeId';
+import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill } from '../ui/primitives';
 
@@ -71,13 +72,13 @@ function NodeInspector({ node, data }: { node: GraphNodeRow; data: GraphData }) 
         <Button size="sm" onClick={() => void openGraphNode(store, data, node)}>
           Open in detail
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => store.focusGraphNode(node.id)}>
+        <Button size="sm" variant="ghost" onClick={() => store.graph.focus(node.id)}>
           Focus
         </Button>
-        <Button size="sm" variant="ghost" loading={state.graph.loading} onClick={() => void store.expandGraphNode(node.id)}>
+        <Button size="sm" variant="ghost" loading={state.graph.loading} onClick={() => void store.graph.expand(node.id)}>
           Expand
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => store.toggleGraphPin(node.id)}>
+        <Button size="sm" variant="ghost" onClick={() => store.graph.togglePin(node.id)}>
           {pinned ? 'Unpin' : 'Pin'}
         </Button>
         {node.id !== data.root && (
@@ -120,7 +121,7 @@ function EdgeInspector({ edgeId, data }: { edgeId: string; data: GraphData }) {
     setBusy(true);
     setError(null);
     try {
-      await store.promoteGraphEdge(edgeId, relation);
+      await store.graph.promote(edgeId, relation);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError('internal', String(err)));
     } finally {

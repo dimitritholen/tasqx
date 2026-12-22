@@ -16,6 +16,9 @@ import { watchTurn } from './turn';
  * burst of requests (D307).
  */
 
+/** What only a screen that is up reads. */
+const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph'] as const;
+
 /** What re-reads each thing an event can make out of date; the open task has its own rule. */
 function refreshers(controller: ConnectionController, store: DashboardStore): Record<Exclude<Stale, 'open' | 'detail'>, () => void> {
   return {
@@ -25,8 +28,7 @@ function refreshers(controller: ConnectionController, store: DashboardStore): Re
     // A note's event carries no body, so the Notes list is re-read whole (D241).
     notes: () => void store.reloadNotes().catch(() => undefined),
     // Read only while a screen that shows them is up (D328).
-    charts: () => store.reads.stale('charts'),
-    activity: () => store.reads.stale('activity'),
+    ...Object.fromEntries(SCREENS.map((kind) => [kind, () => store.reads.stale(kind)])) as Record<(typeof SCREENS)[number], () => void>,
   };
 }
 

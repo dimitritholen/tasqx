@@ -1,15 +1,5 @@
 import { DEFAULT_GRAPH_FILTERS, DEFAULT_GRAPH_REQUEST } from './graph';
-import {
-  emptyViews,
-  importViews,
-  loadViews,
-  MemoryViewsStorage,
-  parseViews,
-  removeView,
-  saveViews,
-  serializeViews,
-  upsertView,
-} from './graphViews';
+import { applyChange, changeViews, emptyViews, importViews, loadViews, MemoryViewsStorage, parseViews, serializeViews } from './graphViews';
 import type { GraphView } from './graphViews';
 
 function view(name: string, project: string | null = 'tasqx'): GraphView {
@@ -24,13 +14,18 @@ function view(name: string, project: string | null = 'tasqx'): GraphView {
   };
 }
 
+function parsed(text: string | null) {
+  const result = parseViews(text ?? '');
+  if (!result.ok) throw new Error(result.reason);
+  return result.file;
+}
+
 describe('saved graph views', () => {
   it('starts empty when there is no file, and round-trips schema 1', async () => {
     const storage = new MemoryViewsStorage();
     expect(await loadViews(storage)).toEqual({ file: emptyViews(), notice: null });
 
-    const file = upsertView(emptyViews(), view('Around #42'));
-    await saveViews(storage, file);
+    const file = await changeViews(storage, { put: [view('Around #42')] });
     expect(JSON.parse(storage.text ?? '')).toMatchObject({ schema: 1, views: [{ name: 'Around #42', project: 'tasqx' }] });
     expect(await loadViews(storage)).toEqual({ file, notice: null });
   });
@@ -49,26 +44,47 @@ describe('saved graph views', () => {
     expect(parseViews(storage.text ?? '')).toEqual({ ok: true, file: emptyViews() });
   });
 
+  it('leaves a bad file alone that another window has replaced meanwhile, and reads that', async () => {
+    const good = serializeViews(applyChange(emptyViews(), { put: [view('A')] }));
+    const storage = new MemoryViewsStorage('not JSON');
+    const read = storage.read.bind(storage);
+    vi.spyOn(storage, 'read').mockImplementationOnce(async () => {
+      const seen = await read();
+      storage.text = good;
+      return seen;
+    });
+    expect(await loadViews(storage)).toMatchObject({ file: { views: [{ name: 'A' }] }, notice: null });
+    expect(storage.quarantined).toEqual([]);
+  });
+
+  it('changes only the view it names, so what another window saved stays', async () => {
+    const storage = new MemoryViewsStorage();
+    await changeViews(storage, { put: [view('Mine')] });
+    // The other window writes the same file, and this one is not told.
+    storage.text = serializeViews(applyChange(parsed(storage.text), { put: [view('Theirs')] }));
+    expect((await changeViews(storage, { put: [view('Mine too')] })).views.map((v) => v.name)).toEqual(['Mine', 'Theirs', 'Mine too']);
+    expect((await changeViews(storage, { remove: [view('Mine')] })).views.map((v) => v.name)).toEqual(['Theirs', 'Mine too']);
+  });
+
   it('keys views by project and name', () => {
-    let file = upsertView(emptyViews(), view('A'));
-    file = upsertView(file, view('A', null));
-    file = upsertView(file, { ...view('A'), request: { ...view('A').request, depth: 3 } });
+    const deeper = { ...view('A'), request: { ...view('A').request, depth: 3 } };
+    const file = applyChange(emptyViews(), { put: [view('A'), view('A', null), deeper] });
     expect(file.views.map((v) => [v.project, v.name, v.request.depth])).toEqual([
       [null, 'A', 2],
       ['tasqx', 'A', 3],
     ]);
-    expect(removeView(file, view('A')).views).toHaveLength(1);
+    expect(applyChange(file, { remove: [view('A')] }).views).toHaveLength(1);
   });
 
   it('imports an export, replacing same-keyed views, and refuses a bad file whole', () => {
-    const exported = serializeViews(upsertView(emptyViews(), { ...view('A'), filters: DEFAULT_GRAPH_FILTERS }));
-    const local = upsertView(upsertView(emptyViews(), view('A')), view('B'));
-    const result = importViews(local, exported);
-    expect(result).toMatchObject({ ok: true, count: 1 });
-    if (!result.ok) return;
-    expect(result.file.views).toHaveLength(2);
-    expect(result.file.views.find((v) => v.name === 'A')?.filters.minConfidence).toBe(0);
+    const exported = serializeViews(applyChange(emptyViews(), { put: [{ ...view('A'), filters: DEFAULT_GRAPH_FILTERS }] }));
+    const local = applyChange(emptyViews(), { put: [view('A'), view('B')] });
+    const { change, notice } = importViews(exported);
+    expect(notice).toBe('Imported 1 view.');
+    const merged = applyChange(local, change);
+    expect(merged.views).toHaveLength(2);
+    expect(merged.views.find((v) => v.name === 'A')?.filters.minConfidence).toBe(0);
 
-    expect(importViews(local, '{"schema":7}')).toEqual({ ok: false, reason: 'schema 7, expected 1' });
+    expect(importViews('{"schema":7}')).toEqual({ change: {}, notice: 'Nothing imported: schema 7, expected 1.' });
   });
 });

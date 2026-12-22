@@ -63,7 +63,7 @@ pub fn run() {
             daemon_commands::daemon_reserve,
             daemon_commands::daemon_disconnect,
             graph_views::graph_views_read,
-            graph_views::graph_views_write,
+            graph_views::graph_views_change,
             graph_views::graph_views_quarantine,
             browser::open_release_page,
             browser::open_url,

@@ -157,6 +157,13 @@ where the binaries, checksums and installers are.
   replaced by its opening and the instruction to read the context file first.
   That file is as private as your temp folder: 0600 on Unix, and on Windows the
   rights of `%TEMP%`, which are your own unless you point `TEMP` elsewhere.
+- **The desktop app's Projects counts, Memory, Graph and Reports follow what
+  happens elsewhere** (D350). They showed what they had read until you pressed
+  `r` or came back, so what an agent wrote never appeared. Focus, search text and
+  the open document stay as they are. While you move the graph or have something
+  selected in it, a notice says that it has changed, with a button to show it.
+- **Two windows of the desktop app no longer lose each other's saved Graph
+  views** (D350). A save wrote the whole list as that window knew it.
 - **The burndown shows imported tasks as open until they were completed** (D339).
   A finished task that was imported without its history was open on no day, and
   looked like work that arrived and was done on one. The dashboard,
