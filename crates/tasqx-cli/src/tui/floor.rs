@@ -63,8 +63,12 @@ pub(crate) fn draw_too_small(
         return;
     }
     let size = format!(
-        "{}x{} · needs {}x{}",
-        area.width, area.height, floor.0, floor.1
+        "{}x{} {} needs {}x{}",
+        area.width,
+        area.height,
+        if unicode { '·' } else { '-' },
+        floor.0,
+        floor.1
     );
     let lines = ["window too small", size.as_str(), "q to close"];
     let lines = &lines[..lines.len().min(area.height as usize)];

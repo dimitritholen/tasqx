@@ -8,6 +8,8 @@ use tasqx_core::remote;
 
 use crate::theme::{self, Caps, ColorDepth};
 
+mod ascii;
+
 pub(super) fn caps() -> Caps {
     Caps {
         depth: ColorDepth::Truecolor,
@@ -530,31 +532,6 @@ fn a_shadowed_save_names_what_was_written_and_what_wins() {
         a.status,
         "saved slate-light to config.toml, but $TASQX_THEME still wins: theme.name = mono"
     );
-}
-
-/// No Unicode, no `…`, `·` or `▏` either, in any mode.
-#[test]
-fn every_mode_is_ascii_on_an_ascii_terminal() {
-    let ascii = Caps {
-        depth: ColorDepth::Ansi16,
-        ansi: true,
-        unicode: false,
-    };
-    for mode in ["browse", "pick", "sync pick", "form", "form end", "confirm"] {
-        let mut a = in_mode(mode);
-        if mode == "browse" {
-            a.warn(config::store_home_message(
-                config::find("default_project").unwrap(),
-            ));
-        }
-        for (w, h) in [(40, 12), (56, 16), (80, 24)] {
-            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-            term.draw(|f| render(&a, &theme::load("slate", None), &ascii, f))
-                .unwrap();
-            let text = all_text(term.backend().buffer());
-            assert!(text.is_ascii(), "{mode} {w}x{h}:\n{text}");
-        }
-    }
 }
 
 /// Ctrl+Y is not `y`: neither with Ctrl nor with Alt does a key of the

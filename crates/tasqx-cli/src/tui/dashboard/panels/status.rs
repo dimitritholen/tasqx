@@ -3,6 +3,7 @@
 use ratatui::style::Style as RtStyle;
 use ratatui::text::Span;
 
+use super::fit::mid;
 use super::styles::styles;
 use crate::theme::{Caps, Theme};
 use crate::tui::dashboard::model::Dashboard;
@@ -27,7 +28,7 @@ pub fn status_line(dash: &Dashboard, width: u16, theme: &Theme, caps: &Caps) -> 
     let s = styles(theme, caps);
     let header = rt_style(theme.role("header"), caps);
     let mut spans = vec![Span::styled("tasqx".to_string(), header)];
-    let sep = || Span::styled(" · ".to_string(), s.muted);
+    let sep = || Span::styled(mid(caps.unicode), s.muted);
 
     // Zero counts stay legible rather than turning invisible: colour is
     // emphasis here, never the only channel.

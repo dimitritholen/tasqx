@@ -101,10 +101,16 @@ pub(super) fn more_line(
 ) -> Option<Line<'static>> {
     (hidden > 0).then(|| {
         Line::from(Span::styled(
-            row::cut(&format!("…{hidden} more"), w, unicode),
+            row::cut(&more(hidden, unicode), w, unicode),
             s.muted,
         ))
     })
+}
+
+/// `…3 more`: what a list says of its rows below the last one shown.
+pub(super) fn more(hidden: usize, unicode: bool) -> String {
+    let mark = if unicode { "…" } else { "..." };
+    format!("{mark}{hidden} more")
 }
 
 pub(super) fn width_of(spans: &[Span<'static>]) -> usize {
@@ -143,7 +149,7 @@ pub(super) fn clip(spans: Vec<Span<'static>>, w: usize, unicode: bool) -> Vec<Sp
     out
 }
 
-/// The unit words and joins every chart spells the same way.
+/// What joins the facts of the header, a heading and a chart.
 pub(super) fn mid(unicode: bool) -> &'static str {
     if unicode {
         " · "

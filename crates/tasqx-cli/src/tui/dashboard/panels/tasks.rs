@@ -2,7 +2,7 @@
 
 use ratatui::text::{Line, Span};
 
-use super::fit::{empty, more_line};
+use super::fit::{empty, mid, more_line};
 use super::styles::Styles;
 use super::tasks_window::{tasks_fit, tasks_window};
 use super::{Cursor, Open, PanelCtx};
@@ -191,11 +191,11 @@ pub fn tasks_range(dash: &Dashboard, width: u16, height: u16, at: usize) -> (usi
 /// group that is not announced is a change of subject the reader has to infer
 /// from the rows themselves.
 fn group_heading(g: &TaskGroup, s: &Styles, w: usize, unicode: bool) -> Line<'static> {
-    let bar = if unicode { "▍" } else { "|" };
+    let (bar, dash) = if unicode { ("▍", "—") } else { ("|", "-") };
     let name = g.project().unwrap_or("(no project)").to_string();
-    let mut tail = format!(" — {} open", g.rows.len());
+    let mut tail = format!(" {dash} {} open", g.rows.len());
     if g.overdue > 0 {
-        tail.push_str(&format!(" · {} overdue", g.overdue));
+        tail.push_str(&format!("{}{} overdue", mid(unicode), g.overdue));
     }
     Line::from(vec![
         // Two cells of nothing, so the heading starts where the cursor column

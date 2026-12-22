@@ -8,6 +8,7 @@
 //! the wrong column, or by a task whose title happens to read "BLOCKED on
 //! legal". Three assertions are needed, and none of them alone is enough.
 
+mod ascii;
 mod charts;
 mod chrome;
 mod colour;

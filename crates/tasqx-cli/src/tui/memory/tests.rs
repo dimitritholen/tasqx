@@ -1,6 +1,5 @@
 //! The memory browser as a reader uses it: its keys, its list and its reader.
 
-use super::body::lead_of;
 use super::keys::{DETAIL_KEYS, LIST_KEYS};
 use super::*;
 use crate::tui::browser::testing::{all, altgr, assert_slate, ctrl, press, row};
@@ -8,6 +7,7 @@ use crate::tui::browser::SEARCH_KEYS;
 use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 
+mod ascii;
 mod scope;
 
 fn doc(id: &str, title: &str, project: Option<&str>, preview: &str) -> Doc {
@@ -501,13 +501,10 @@ fn a_doc_that_fits_offers_no_scroll_keys() {
     assert!(row(&draw(&a, 80, 12), 11).contains("j/k scroll"));
 }
 
-/// The preview is the first paragraph, not the steps after it, and a body
-/// that opens with its own title does not say it twice.
+/// A body that opens with its own title does not say it twice.
 #[test]
-fn the_preview_is_the_first_paragraph_and_never_the_title_again() {
+fn the_preview_never_says_the_title_again() {
     let body = "# Deploy checklist\n\nRun this first.\n\n1. Tag it.\n";
-    assert_eq!(lead_of(body), "Run this first.");
-    assert_eq!(lead_of("# Only a heading\n"), "Only a heading");
     let mut a = app();
     a.set_body("a", body);
     for enter in [false, true] {

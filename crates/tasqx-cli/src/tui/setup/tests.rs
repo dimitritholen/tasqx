@@ -11,6 +11,8 @@ use super::*;
 use crate::setup::{Item, Status, ITEMS};
 use crate::theme::Caps;
 
+mod ascii;
+
 fn app() -> App {
     App::new(
         vec![
@@ -361,7 +363,7 @@ fn under_the_floor_the_screen_says_the_window_is_too_small() {
     };
     let small = text(39, 12);
     assert!(
-        small.contains("window too small") && small.contains("39x12 · needs 40x12"),
+        small.contains("window too small") && small.contains("39x12 - needs 40x12"),
         "{small}"
     );
     assert!(!text(40, 12).contains("too small"));

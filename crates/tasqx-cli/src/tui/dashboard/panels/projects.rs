@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use tasqx_core::markdown::dur_compact;
 
 use super::bars::{bar_spans, name_and_bar};
-use super::fit::{cell, empty, width_of, window};
+use super::fit::{cell, empty, mid, more, width_of, window};
 use super::styles::Styles;
 use super::{cursor_cell, Cursor, PanelCtx};
 use crate::render;
@@ -197,9 +197,9 @@ pub(super) fn projects_body(
             .filter(|r| r.open == 0)
             .count();
         let text = if idle == hidden {
-            format!("…{hidden} more, nothing open")
+            format!("{}, nothing open", more(hidden, unicode))
         } else {
-            format!("…{hidden} more")
+            more(hidden, unicode)
         };
         out.push(Line::from(Span::styled(
             row::cut(&text, w, unicode),
@@ -210,14 +210,14 @@ pub(super) fn projects_body(
     if !urgent.is_empty() && left >= 3 {
         let name = here.flatten().unwrap_or("(no project)");
         out.push(Line::default());
-        let tail = " · most urgent";
+        let tail = format!("{}most urgent", mid(unicode));
         out.push(Line::from(vec![
             Span::styled("  ".to_string(), s.muted),
             Span::styled(
-                row::cut(name, w.saturating_sub(row::cells(tail) + 2), unicode),
+                row::cut(name, w.saturating_sub(row::cells(&tail) + 2), unicode),
                 s.project,
             ),
-            Span::styled(tail.to_string(), s.muted),
+            Span::styled(tail, s.muted),
         ]));
         let id_w = urgent
             .iter()

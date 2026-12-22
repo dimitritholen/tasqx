@@ -106,8 +106,9 @@ fn no_fact_of_the_detail_is_left_out() {
     let whole = text(&ferry(), 60, false).join(" ").to_lowercase();
     for row in render::detail_rows(&ctx, &ferry(), now()) {
         for word in row.value.to_lowercase().split_whitespace() {
-            // `(in 5 hours)` is said by the row's own right edge.
-            let skipped = ["(in", "5", "hours)", "today"].contains(&word);
+            // `(in 5 hours)` is said by the row's own right edge, and the
+            // reader spells the separator as its terminal can.
+            let skipped = ["(in", "5", "hours)", "today", "·"].contains(&word);
             assert!(skipped || whole.contains(word), "{}: {word:?}", row.label);
         }
     }

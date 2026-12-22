@@ -9,6 +9,7 @@ use crate::tui::browser::SEARCH_KEYS;
 use ratatui::buffer::Buffer;
 use serde_json::json;
 
+mod ascii;
 mod search;
 
 pub(super) fn note(short: i64, body: &str, status: &str, promoted: Option<&str>) -> Note {
