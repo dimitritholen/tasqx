@@ -756,7 +756,7 @@ crates/tasqx-core/src/engine/undo/clock.rs	lines	49	revert_stop
 crates/tasqx-core/src/engine/undo/completion.rs	lines	47	revert_done
 crates/tasqx-core/src/engine/undo/modify.rs	lines	63	revert_modify
 crates/tasqx-core/src/engine/undo/relations.rs	lines	45	revert_dependency_remove
-crates/tasqx-core/src/engine/undo/revert.rs	lines	122	impl Engine::event_revert_with
+crates/tasqx-core/src/engine/undo/revert.rs	lines	114	impl Engine::event_revert_with
 crates/tasqx-core/src/engine/vectors/embedding.rs	lines	53	embed_missing
 crates/tasqx-core/src/engine/vectors/persist.rs	lines	44	write_guarded
 crates/tasqx-core/src/engine/vectors/reconcile.rs	lines	96	impl Engine::try_reconcile

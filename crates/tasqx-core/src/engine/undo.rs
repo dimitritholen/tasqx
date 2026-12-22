@@ -96,5 +96,6 @@ mod ops;
 mod relations;
 mod revert;
 mod status;
+mod way_back;
 
 pub use ops::{NOT_UNDOABLE, UNDOABLE_OPS};

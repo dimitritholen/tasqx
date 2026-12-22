@@ -122,8 +122,8 @@ pub(super) fn revert_adjust_tracked(
     let delta = event_field(opt_i64(payload, "delta_seconds"))?.ok_or_else(|| {
         ApiError::conflict(
             "this `adjust_tracked` event carries no `delta_seconds`, so the log does not say \
-             how much the correction moved the total. Nothing was changed; `tasqx adjust` \
-             corrects it again.",
+             how much the correction moved the total. Nothing was changed; `tasqx adjust <ref> \
+             <duration>` corrects it again.",
         )
     })?;
     let total = task.tracked_seconds.saturating_sub(delta);

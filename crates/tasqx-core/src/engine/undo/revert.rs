@@ -133,10 +133,6 @@ impl Engine {
             super::task::guard_rev(expected_rev, &mine)?;
         }
 
-        if !UNDOABLE_OPS.contains(&op.as_str()) {
-            return Err(not_undoable(&op, &event_ts));
-        }
-
         // A payload that will not parse cannot be inverted from. `Value::Null`
         // rather than an error here so the per-op arms below each say what they
         // needed and did not find, naming the key — a bare "malformed payload"
@@ -146,35 +142,28 @@ impl Engine {
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
             .unwrap_or(Value::Null);
 
+        if !UNDOABLE_OPS.contains(&op.as_str()) {
+            let refusal = not_undoable(&op, &event_ts);
+            let refusal = way_back::fill(&tx, &entity_id, &payload, &refusal);
+            return Err(ApiError::conflict(refusal));
+        }
+
         // Every op in the closed set is written against a task row (the
         // constants in `ops.rs` are checked against the real writers, entity included,
         // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
         // reached with a project or doc id.
         let task = self.task_by_id_on(&tx, &entity_id)?;
 
-        let restored = match op.as_str() {
-            "stop" => revert_stop(&tx, &task, &payload, &event_ts)?,
-            "done" => revert_done(&tx, &task, &payload, spawn.as_deref())?,
-            "cancel" => revert_cancel(&tx, &task, &payload, &event_ts)?,
-            "modify" => revert_modify(&tx, &task, &payload)?,
-            "tag.add" => revert_tag_add(&tx, &task, &payload)?,
-            "tag.remove" => revert_tag_remove(&tx, &task, &payload)?,
-            "dependency.remove" => revert_dependency_remove(&tx, &task, &payload)?,
-            "annotation.add" => revert_annotation_add(&tx, &task, &payload)?,
-            "annotation.update" => revert_annotation_update(&tx, &task, &payload)?,
-            "annotation.move" => revert_annotation_move(&tx, &task, &payload)?,
-            "adjust_tracked" => revert_adjust_tracked(&tx, &task, &payload)?,
-            "accept" => revert_accept(&tx, &task)?,
-            // Unreachable while this match covers UNDOABLE_OPS, and an error
-            // rather than a fallthrough precisely so that if the two ever drift
-            // the store is left alone instead of being told the undo happened.
-            other => {
-                return Err(ApiError::internal(format!(
-                    "`{other}` is listed in UNDOABLE_OPS but has no inverse here — the list and \
-                     the match have drifted, and nothing was undone"
-                )))
-            }
+        let newest = Newest {
+            op: &op,
+            payload: &payload,
+            ts: &event_ts,
+            spawn: spawn.as_deref(),
         };
+        let restored = newest.revert(&tx, &task).map_err(|e| ApiError {
+            message: way_back::fill(&tx, &task.id, &payload, &e.message),
+            ..e
+        })?;
         // D236: a done, cancel or modify to cancelled cleared the task's claim
         // (the close trigger) and recorded it; undoing it puts back a lease
         // that is still live.
@@ -220,6 +209,41 @@ impl Engine {
     }
 }
 
+/// The event being undone, as its inverse reads it.
+struct Newest<'a> {
+    op: &'a str,
+    payload: &'a Value,
+    ts: &'a str,
+    spawn: Option<&'a str>,
+}
+
+impl Newest<'_> {
+    /// Run the op's inverse, answering what it put back.
+    fn revert(&self, tx: &Transaction, task: &Task) -> Result<Value, ApiError> {
+        match self.op {
+            "stop" => revert_stop(tx, task, self.payload, self.ts),
+            "done" => revert_done(tx, task, self.payload, self.spawn),
+            "cancel" => revert_cancel(tx, task, self.payload, self.ts),
+            "modify" => revert_modify(tx, task, self.payload),
+            "tag.add" => revert_tag_add(tx, task, self.payload),
+            "tag.remove" => revert_tag_remove(tx, task, self.payload),
+            "dependency.remove" => revert_dependency_remove(tx, task, self.payload),
+            "annotation.add" => revert_annotation_add(tx, task, self.payload),
+            "annotation.update" => revert_annotation_update(tx, task, self.payload),
+            "annotation.move" => revert_annotation_move(tx, task, self.payload),
+            "adjust_tracked" => revert_adjust_tracked(tx, task, self.payload),
+            "accept" => revert_accept(tx, task),
+            // Unreachable while this match covers UNDOABLE_OPS, and an error
+            // rather than a fallthrough precisely so that if the two ever drift
+            // the store is left alone instead of being told the undo happened.
+            other => Err(ApiError::internal(format!(
+                "`{other}` is listed in UNDOABLE_OPS but has no inverse here — the list and \
+                     the match have drifted, and nothing was undone"
+            ))),
+        }
+    }
+}
+
 /// The refusal for an op outside [`UNDOABLE_OPS`], carrying the op's own reason
 /// and the set that IS undoable.
 ///
@@ -227,7 +251,7 @@ impl Engine {
 /// well-formed — `tasqx undo` takes no arguments and there is nothing they could
 /// have spelled differently. What refuses it is the state the store happens to
 /// be in, which is exactly what exit 5 means here.
-fn not_undoable(op: &str, event_ts: &str) -> ApiError {
+fn not_undoable(op: &str, event_ts: &str) -> String {
     let reason = NOT_UNDOABLE
         .iter()
         .find(|(known, _)| *known == op)
@@ -243,11 +267,11 @@ fn not_undoable(op: &str, event_ts: &str) -> ApiError {
                  inverse for one is how an undo corrupts a store."
             )
         });
-    ApiError::conflict(format!(
+    format!(
         "the newest thing in this store's log is `{op}` (at {event_ts}), and `undo` will not \
          reverse it. {reason} `undo` reverses exactly these operations and nothing else: {}.",
         UNDOABLE_OPS.join(", ")
-    ))
+    )
 }
 
 /// A typed read of a logged event field. The util layer refuses a wrong-typed
