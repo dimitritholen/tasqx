@@ -35,6 +35,58 @@ const isSeen = (page: Page, text: string) =>
     )
     .toBe(true);
 
+const CHANGED = 'It changed while you were reading. This is how it is now.';
+
+test('a proposal that changes under an open decline is only declined once the reader has read it', async ({ page }) => {
+  const id = propose(LONG);
+  world.app.cli('annotate', id, 'Proceed as intended');
+  await openIt(page);
+  await page.keyboard.press('x');
+  const field = inspector(page).getByRole('textbox', { name: 'Why not (optional)' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Not this year');
+  world.app.cli('annotate', id, '--edit', '1', 'Stop, decision changed');
+  await isSeen(page, CHANGED);
+  await isSeen(page, 'I have read it');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Not this year');
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByText(CHANGED)).toBeVisible();
+  expect(status(id)).toBe('triage');
+  await page.keyboard.press('Tab');
+  await expect(inspector(page).getByRole('button', { name: 'I have read it' })).toBeFocused();
+  // The press that says so is not the one that decides, however long it is held.
+  for (let press = 0; press < 4; press += 1) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Not this year');
+  expect(status(id)).toBe('triage');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => status(id)).toBe('cancelled');
+});
+
+test('a duplicate picked from the matches changes nothing while the change is unread', async ({ page }) => {
+  const id = propose(LONG);
+  await openIt(page);
+  await page.keyboard.press('u');
+  await page.keyboard.type('Find these birds');
+  const matches = inspector(page).getByRole('list', { name: 'Matches' }).getByRole('button');
+  await expect(matches).toHaveCount(5);
+  await page.keyboard.press('Enter');
+  await expect(matches.first()).toBeFocused();
+  world.app.cli('modify', id, '+unread');
+  await isSeen(page, CHANGED);
+  await expect(matches.first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(status(id)).toBe('triage');
+  await inspector(page).getByRole('button', { name: 'I have read it' }).click();
+  await expect(inspector(page).getByRole('textbox', { name: 'The task it repeats' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(matches.first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => status(id)).toBe('cancelled');
+});
+
 test('a duplicate that is refused says why where the focus is, in the field', async ({ page }) => {
   const id = propose(LONG);
   world.app.cli('claim', id, '--holder', 'agent-review', '--lease', '30m');

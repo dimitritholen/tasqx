@@ -8,9 +8,10 @@ import type { Inbox, Outcome } from '../state/triage';
 import { useHeld, useLiveRead } from '../state/useLiveRead';
 import { Button } from '../ui/primitives';
 import { leftName, LeftText, typedFor } from './LeftText';
+import { FieldNotice } from './FieldNotice';
 import { inlineKeys, useFieldFocus } from './paneFocus';
 import { PaneInput, usePaneText } from './PaneField';
-import { NotTaken, Refusal } from './paneParts';
+import { NotTaken } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { setSelection } from './route';
 import { TargetForm } from './TargetForm';
@@ -27,11 +28,11 @@ interface PartProps {
 function DeclineForm({ task, desk }: PartProps) {
   const { can, paused } = useWrites();
   const enabled = can('task.triage');
-  const [reason, setReason] = usePaneText(task, 'decline');
+  const [reason, setReason] = usePaneText(task, 'decline', undefined, desk.reading.rev);
   const { busy, error, run } = useWrite(task.id, 'decline');
   const field = useFieldFocus(desk.byHand);
   const send = () => {
-    if (enabled && !desk.busy) void run(() => desk.decide({ action: 'decline', reason }));
+    if (enabled && !desk.busy && !desk.reading.changed) void run(() => desk.decide({ action: 'decline', reason }));
   };
   return (
     <form
@@ -52,13 +53,15 @@ function DeclineForm({ task, desk }: PartProps) {
         onChange={setReason}
         onSend={send}
       >
-        <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined} aria-label={`Decline #${task.short_id}`}>
-          Decline
-        </Button>
+        {!desk.reading.changed && (
+          <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined} aria-label={`Decline #${task.short_id}`}>
+            Decline
+          </Button>
+        )}
       </PaneInput>
+      <FieldNotice field={field} error={error} reading={desk.reading} />
       <NotTaken method="task.triage" />
       <p className="pane-hint">The reason is kept as an annotation. Reopen brings the proposal back.</p>
-      <Refusal error={error} />
     </form>
   );
 }
@@ -76,6 +79,7 @@ function DuplicateForm({ task, desk }: PartProps) {
       doing="mark this a duplicate of it"
       autoFocus={desk.byHand}
       onEscape={desk.close}
+      reading={desk.reading}
       send={(of) => desk.decide({ action: 'duplicate', of })}
     >
       <p className="pane-hint">This closes the proposal. Its annotations move to that task.</p>
