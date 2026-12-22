@@ -9,7 +9,6 @@ import type {
   NoteListResult,
   NotePromoteResult,
   Project,
-  Summary,
   TaskDetail,
   TaskListResult,
   TaskRow,
@@ -26,10 +25,12 @@ import { PaneFields, type FieldsState, type PaneHost } from './paneFields';
 import { afterSwitch, initialState } from './initialState';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
+import { ReadOrder } from './readOrder';
+import type { SummaryData } from './summaryCards';
 import type { TriageSaid } from './triage';
 
 export { selectCards } from './summaryCards';
-export type { Cards } from './summaryCards';
+export type { Cards, SummaryData } from './summaryCards';
 
 /**
  * Everything the dashboard reads, in one `useSyncExternalStore` store: no
@@ -67,17 +68,6 @@ export interface TaskPage {
   query: string | null;
   /** When they were read, or null for never. */
   at: number | null;
-}
-
-/** The counts every screen shows: one report plus what it cannot give. */
-export interface SummaryData {
-  report: Summary | null;
-  blocked: number;
-  completed: number;
-  /** How many tasks `@working` lists. */
-  working: number;
-  /** The first open deadline or completion still ahead: when it passes, a count is out of date (D328). */
-  nextMoment: string | null;
 }
 
 /** The Memory Explorer's results, whichever of `memory.search`/`.list` answered. */
@@ -143,6 +133,8 @@ export interface DashboardState extends FieldsState {
   graphFocus: { id: string; seq: number } | null;
   /** What the last decision on a proposal did (#110). */
   triageSaid: TriageSaid | null;
+  /** How many proposals wait, by the newest read that says so: the summary's or the inbox's. Null before one. */
+  triageCount: number | null;
   /** Task edits in progress, by uuid; nothing but the user drops one. */
   drafts: Record<string, TaskDraft>;
 }
@@ -167,6 +159,8 @@ export class DashboardStore {
   private readonly listeners = new Set<() => void>();
   /** What the dashboard's panels and the Charts screen read for themselves (D328). */
   readonly reads = new LiveReads();
+  /** The reads that say how many proposals wait. */
+  readonly triageReads = new ReadOrder();
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
   private readonly readSeq = new Map<ReadKey, number>();
@@ -206,6 +200,7 @@ export class DashboardStore {
   private forget(): void {
     this.set(afterSwitch(this.state));
     this.reads.forget();
+    this.triageReads.drop();
     this.task.forget();
     this.graph.forget();
     this.openMemory.forget();
@@ -449,6 +444,11 @@ export class DashboardStore {
   async reloadNotes(): Promise<void> {
     const filters = this.asked.notes;
     if (filters !== null) await this.runNotesQuery(filters, this.notesReach);
+  }
+
+  /** What `read` of `triageReads` counted, unless a later one was here first. */
+  countTriage(read: number, triageCount: number): void {
+    if (this.triageReads.land(read)) this.set({ triageCount });
   }
 
   sayTriage(triageSaid: TriageSaid | null): void {

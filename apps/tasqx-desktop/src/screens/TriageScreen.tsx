@@ -159,7 +159,7 @@ export function TriageScreen() {
   const { state, store } = useStore();
   const live = useConnection().state.status === 'live';
   const sel = useSelection();
-  const read = useLiveRead<Inbox>(INBOX, '', 'triage', readInbox);
+  const read = useLiveRead<Inbox>(INBOX, '', 'triage', (client) => readInbox(client, store));
   // What was done last is not news any more on the way back here.
   useEffect(() => () => store.sayTriage(null), [store]);
 

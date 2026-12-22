@@ -4,6 +4,7 @@ import type { Project, ProjectListResult, Summary, TaskListResult } from './type
 import { doneFilter } from '../state/days';
 import { OPEN_STATUSES } from '../state/open';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
+import { groupCount } from '../state/summaryCards';
 
 /**
  * The baseline the connection loads before it goes live (DESIGN.md D160): eight
@@ -195,6 +196,7 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
       client.request<TaskListResult>('task.list', { filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] }),
       nextCompletion(client),
     ]);
+    const triage = store.triageReads.begin();
     // The report last: it may take minutes, and the daemon answers a connection in order.
     const [blocked, completed, working, report] = await Promise.all([
       total(BLOCKED_FILTER),
@@ -203,7 +205,9 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
       client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
     ]);
     const nextMoment = first([due.tasks[0]?.due, dated]) ?? null;
-    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed, working, nextMoment });
+    if (!store.isLatestRead('summary', seq)) return;
+    store.setSummary({ report, blocked, completed, working, nextMoment });
+    store.countTriage(triage, groupCount(report, 'triage'));
   } catch (err) {
     if (store.isLatestRead('summary', seq)) throw err;
   }
