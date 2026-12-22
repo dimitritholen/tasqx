@@ -345,8 +345,8 @@ jobs:
   # of them triaged and deliberately left; the note below says how many and
   # which, and docs/maintainers/mutation-testing.md carries the verdict on each. A job that
   # is red on its first run trains everyone to ignore it, and `cargo mutants`
-  # exits 3 whenever ANY mutant survives — including the ones no test could
-  # ever kill.
+  # exits non-zero whenever ANY mutant survives or times out — including the
+  # ones no test could ever kill.
   #
   # BEFORE THIS BECOMES A GATE — the figures below are a DATED READING OF ONE
   # SWEEP, and they must be RE-DERIVED from the newest run every time this
@@ -358,21 +358,18 @@ jobs:
   # one. The total moves whenever `.cargo/mutants.toml`'s scope or the code
   # under it changes, so a snapshot nobody re-reads decays without anybody
   # editing it: the same silently-green failure this job exists to find in the
-  # code, in the prose describing it. Re-derive from the summary line
-  # `cargo mutants` prints, or from the `mutants-report` artefact uploaded
-  # below, and say which run it came from. Paste that line VERBATIM, duration
-  # and all: the guards in tasqx-core's lib.rs read the counts off it and check
-  # it against the identical line in docs/maintainers/mutation-testing.md, and they match
-  # the shape the tool prints rather than a tidied-up version of it.
+  # code, in the prose describing it. Re-derive from the last line the
+  # `mutants-summary` job below prints, and say which run it came from; when that
+  # job says NOT A RESULT there is nothing to quote. Paste the line VERBATIM,
+  # duration and all: the guards in tasqx-core's lib.rs read the counts off it
+  # and check it against the identical line in docs/maintainers/mutation-testing.md.
+  # The duration is that of the slowest shard.
   #
-  # Last sweep: run 30811736799 on a2f767b (2026-08-03), which matched the
-  # scheduled run 30791446542 on ce3f284 that morning count for count — an
-  # identical total from two different commits being itself a
-  # finding, since it says `examine_globs` covered none of that day's merges
-  # (tasqx #50 weighs what to do about the scope).
+  # Last sweep: run 51167041466 on 801cea6 (2026-12-22), started by hand on the
+  # branch that split the sweep into shards (tasqx #282).
   #
-  #   203 mutants tested in 53m: 1 missed, 184 caught, 14 unviable, 4 timeouts
-  #   MISSED crates/tasqx-core/src/filter.rs `spacing_hint`: replace || with && — tasqx #48 (code removed in D210; the next sweep re-measures)
+  #   289 mutants tested in 27m on 10 shards: 1 missed, 272 caught, 16 unviable, 0 timeouts
+  #   MISSED crates/tasqx-core/src/filter/overdue.rs `overdue_at`: replace < with <= — tasqx #301
   #
   # The survivor is recorded by FUNCTION, not by the `file:line:col` cargo-
   # mutants prints, because `a_surviving_mutant_is_recorded_where_it_still_lives`
@@ -384,48 +381,31 @@ jobs:
   #      mutation-verified: the parenthesised-filter precedence inversion
   #      (filter/parser.rs `parse_and`) and the non-strict `due.before`/`due.after`
   #      boundary. Neither was found by review or by 299 passing tests.
-  #   2. DONE AGAIN, but not re-measured. The two equivalent mutants are still
-  #      suppressed via `exclude_re` in .cargo/mutants.toml, each with a
-  #      justification, so a survivor here still means something real rather
-  #      than known noise. `missed` was 1 in the sweep quoted above, and that
-  #      survivor is now killed: `spacing_hint` withholds its "did you mean"
-  #      advice from any token that opens a predicate of its own, no test paired
-  #      a value predicate with a following token that BOTH opens a predicate
-  #      and fails to parse, so the guard could weaken to `&&`, never suppress
-  #      anything again, and leave the whole suite green while
-  #      `project:Home @wroking` started advising a rewrite to
-  #      `project:"Home @wroking"`. tasqx #48 closed it with one test per
-  #      disjunct — `a_token_opening_a_value_predicate_is_never_hinted_as_a_split_value`
-  #      and `a_mistyped_at_keyword_is_never_hinted_as_a_split_value` — each
-  #      verified to redden under the `&&` mutation. The count above is left as
-  #      the run printed it, because nobody has re-swept since; what makes this
-  #      point DONE is the two tests, and only the next sweep can make the
-  #      number agree.
-  #   3. NOT DONE, and this is the whole remaining blocker. `cargo mutants`
-  #      exits 3 on TIMEOUTS as well as on survivors, and the parser's
-  #      `pos += 1` mutants time out by design (they make it loop forever).
-  #      Worse, WHICH of them time out varies run to run — three local sweeps
-  #      produced 5, 4 and 2 timeouts from identical code, because a mutant
-  #      that loses the race is scored caught instead. So the exit code is not
-  #      yet a stable signal.
+  #   2. NOT DONE: one survivor, a real gap, is tasqx #301. The two equivalent
+  #      mutants are suppressed via `exclude_re` in .cargo/mutants.toml, each
+  #      with a justification, so a survivor here means something real rather
+  #      than known noise.
+  #   3. NOT PROVEN. The parser's `pos += 1` mutants loop forever, and which of
+  #      them timed out used to vary from run to run on identical code. Under the
+  #      memory limit below they abort and are caught, and the sweep above has no
+  #      timeouts; one sweep does not show that it stays so.
   #
-  # Two honest ways forward, neither taken here: give the parser a provable
-  # termination bound so those mutants get caught rather than hanging, or
-  # accept the timeouts and gate on the parsed `missed` count from
-  # mutants.out/outcomes.json instead of on the exit code. Do NOT reach for a
-  # blanket `exclude_re` on `pos +=` — that would suppress a real property
+  # A gate would read `missed` from the summary, not an exit code. Do NOT reach
+  # for a blanket `exclude_re` on `pos +=` — that would suppress a real property
   # (loop termination rests entirely on monotonic cursor advance) to buy a
   # green tick.
+  #
   # Scheduled weekly + manually dispatchable rather than per-push: the sweep
   # rebuilds and reruns the suite once per mutant, which is hours of runner time.
   #
-  # In shards since tasqx #282. As one job it was cut off at 60 minutes every
-  # week from October on, and `continue-on-error` kept those runs green, so
-  # nobody saw that there was no report. Ten, because the log of run 50788549132
-  # has 75 of 289 mutants done in the 55 minutes after the baseline: some 90
-  # seconds each, two at a time, so three and a half hours in one job. To resize,
-  # read the shard durations with `gh run view <run> --json jobs`; the matrix and
-  # `SHARDS` below have to agree, which tasqx-cli's tests/mutation_sweep.rs holds.
+  # In shards since tasqx #282. As one job it hit its 60 minutes every week from
+  # October 19 on, and `continue-on-error` kept those runs from failing on it, so
+  # nobody saw that there was no report. A mutant takes about 90 seconds, two at a
+  # time (run 50788549132: 75 of 289 done in 55 minutes), so one job would need
+  # three and a half hours. Ten shards took 19 to 28 minutes each in the sweep
+  # above, 3 h 51 m of runner time together. To resize, read the durations with
+  # `gh run view <run> --json jobs`; the matrix and `SHARDS` below have to agree,
+  # which tasqx-cli's tests/mutation_sweep.rs holds.
   mutants:
     name: cargo-mutants ${{ matrix.shard }} (advisory)
     runs-on: ubuntu-latest
@@ -448,9 +428,9 @@ jobs:
       # pipeline free of another supply-chain dependency. --locked pins the
       # tool's own lockfile so a broken upstream release cannot turn this red.
       - run: cargo install cargo-mutants --locked
-      # Scope and cap_lints come from .cargo/mutants.toml, so this
-      # tests what a developer's run does. Round-robin, because neighbouring
-      # mutants cost about the same and the slow ones would share a shard.
+      # Scope and cap_lints come from .cargo/mutants.toml, so this tests what a
+      # developer's run does. Round-robin, because neighbouring mutants cost
+      # about the same and the slow ones would share a shard.
       #
       # The memory limit is for the parser mutants that loop forever: they grow a
       # list while they do, and the runner went down with them (runs 37299465291
