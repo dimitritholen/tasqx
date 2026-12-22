@@ -89,7 +89,8 @@ merges them. It removes the extra copy when it sends a new version. If nothing c
 nothing is sent, and the copy stays until a later sync sends something.
 
 The changes of another computer can arrive before the file that points to them. tasqx
-keeps them for at least a week, so the folder can hold more than the last few versions.
+keeps them until it has seen them unused on seven later days, so the folder can hold more
+than the last few versions.
 
 ## Cloudflare R2, step by step
 
