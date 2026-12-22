@@ -3,12 +3,33 @@
 
 use std::path::Path;
 
-use super::copies::named_by_others;
-use super::head::Version;
+use super::copies::{named_by_others, read_pointer, Pointer};
+use super::head::{is_there, Version};
 use super::{is_hash, write_atomic};
 
 /// How many snapshots survive a push: HEAD and the four before it.
 const KEEP: usize = 5;
+
+/// Whether a folder without a HEAD has a `history` that tasqx wrote, all of it
+/// or its start. An error when somebody else's file has that name, or may have:
+/// a push would write over it.
+pub(super) fn is_ours(root: &Path) -> Result<bool, String> {
+    let file = root.join("history");
+    if !is_there(&file) {
+        return Ok(false);
+    }
+    let bytes = std::fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    if String::from_utf8_lossy(&bytes).lines().any(is_hash)
+        || matches!(read_pointer(&file), Pointer::Arriving(_))
+    {
+        return Ok(true);
+    }
+    Err(format!(
+        "{} is not a file of tasqx, which keeps a file of its own under that name; move it to \
+         another folder, or set sync up in another folder",
+        file.display()
+    ))
+}
 
 /// After a push has moved HEAD from `before` to `head`: note it, and prune.
 ///
