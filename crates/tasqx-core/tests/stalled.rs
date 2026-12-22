@@ -10,7 +10,7 @@ mod reminder;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use common::{add, add_with, count, engine, mcp_call, ok, text_of};
+use common::{add, add_with, call, count, engine, mcp_call, ok, text_of};
 use jiff::SignedDuration;
 use serde_json::{json, Value};
 use tasqx_core::{Engine, McpServer, Scope};
@@ -387,5 +387,5 @@ fn a_list_row_says_who_else_started_the_clock() {
     let rows = list(&e, "@stalled");
     let of = |id: i64| rows.iter().find(|t| t["short_id"] == id).unwrap();
     assert_eq!(of(named)["started_by"], "agent-c");
-    assert!(of(nameless).get("started_by").is_none());
+    assert_eq!(of(nameless)["started_by"], "user");
 }

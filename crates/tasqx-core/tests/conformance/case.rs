@@ -66,7 +66,8 @@ pub(super) fn stalled_task(e: &Engine) {
         .expect("start");
     let long_ago = "2020-01-01T00:00:00Z";
     for sql in [
-        "UPDATE events SET ts = ?1",
+        "UPDATE events SET ts = ?1, \
+         payload = json_replace(payload, '$.interval_started', ?1)",
         "UPDATE tasks SET active_since = ?1",
     ] {
         e.conn().execute(sql, [long_ago]).expect("backdate");

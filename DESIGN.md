@@ -20796,15 +20796,33 @@ order, each with a sentence of its own:
 
 - **The reader's own**: its live claim, or no live claim and the clock it started.
   Finish, stop or go on. When the caller named its `actor`, the calls carry it.
-- **Nobody's**: no live claim, and somebody else started the clock. The line names
-  who, as `held_by` does under `resume: true` (D140), and says to confirm that the work
-  has stopped first. A start that named nobody is the shell's (D236), so it is the
-  terminal's own and nobody an agent can name.
+- **Nobody's**: no live claim, and the caller cannot be shown to have started the
+  clock. The line names who did, or says that there is no record of it, and says to
+  confirm that the work has stopped first. A start that named nobody is the shell's
+  (D236), so it is the terminal's own.
 - **Under somebody else's live claim**: named with its holder, "leave it to them". This
   most often means that a lease is renewed while a long job runs.
 
 An MCP connection that gave no `actor` gets a new name when it connects again, so its
 earlier clocks are then somebody else's. That asks once too often, never too little.
+
+**Who started a clock** is read from the `start` event of the running interval: the one
+whose `interval_started` is the task's `active_since`, compared as instants. An import
+inserts events in the order of its document, so the start inserted last can be another
+one. `latest_start` in `holder.rs` decides this for D236 as a whole, so `held_by`, claims,
+the auto-stop and `undo` read the same. Where no start matches (an import without
+history, an undone `stop`, which rebuilds the start to the second), those keep the start
+that was inserted last, or else the shell. The reminder is stricter: it shows nobody as
+the owner, not even the shell, and asks.
+
+**Advice can be acted on late.** A task can be stopped and started by somebody else after
+`tasqx_next` answered. So for an agent each task with an action shows its rev, and the
+action passes it as `expected_rev`: `task.stop` and `task.done` refuse a task that changed
+since. The words for a person have no rev; a person reads the list again.
+
+**A holder name in a command** is printed only when it begins with a letter or digit and
+has nothing but those and `. _ : @ / -`. Otherwise the line says `--holder <your name>`:
+quoting differs for each shell, and a wrong quote names another holder.
 
 **An archived project's tasks** are not in the reminder of `next`, as they are not in
 the working set (D215), unless the scope names the project. `@stalled` in a list shows
@@ -20814,8 +20832,8 @@ them, as every other word but `@working` does.
 tracked time stays as it is: only the person knows whether the clock ran for a
 reason, and `adjust` exists for when it did not. The daemon does nothing for it.
 
-**On the wire** `task.list` rows have `stalled_since`, with `started_by` where the
-clock names somebody and no claim does, and `task.next` has `stalled`, only when there
+**On the wire** `task.list` rows have `stalled_since`, with `started_by` where the log
+shows who started the clock (`user` for the shell) and no claim does, and `task.next` has `stalled`, only when there
 is something to say (D28). So a successful answer without such a task is the same
 bytes as before; the refusal of an unknown filter word is longer, because it names
 `@stalled`. Both can be named in `fields`, but the MCP tool list does not offer them,
@@ -20825,8 +20843,8 @@ when it needs it. The tool list is unchanged.
 **Cost.** One statement for the store, not one per task: `idx_tasks_status` finds the
 active tasks and `idx_events_entity_id` the events of each. It runs only for a
 list that can hold an active task, once in a call of `task.next`, and not at all when the
-setting is off. Naming the starter reads one more event for each stalled task that is
-shown without a claim.
+setting is off. Naming the starter reads the start events of each stalled task that is
+shown without a claim, the newest first, up to the one that matches.
 
 The setting is read from the file at each use, so a daemon or an MCP server that is
 already running follows a change. A daemon started by a version before this one knows
@@ -20845,7 +20863,7 @@ while.** It would throw away time that may be real. **Accepted cost:** work that
 leaves no event, such as a day of reading, is marked until somebody writes a note.
 **Accepted cost:** the desktop app does not show the mark yet.
 
-**Where:** `crates/tasqx-core/src/engine/task/stalled.rs`,
+**Where:** `crates/tasqx-core/src/engine/task/{stalled,holder}.rs`,
 `crates/tasqx-core/src/markdown/stalled.rs`,
 `crates/tasqx-core/src/filter/{predicate,parsed}.rs`,
 `crates/tasqx-cli/src/render/table/stalled.rs`,

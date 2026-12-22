@@ -70,6 +70,25 @@ fn next_says_it_in_text_in_json_and_beside_the_card() {
     assert_eq!(json["stalled"]["tasks"][0]["stalled_since"], START);
 }
 
+/// An import without history says nothing of who started the clock, so the
+/// terminal is not told to stop it.
+#[test]
+fn an_imported_clock_without_history_is_asked_about_first() {
+    let s = Store::new("no-history");
+    let mut doc = s.json(START, &["export"]);
+    doc.as_object_mut().expect("a document").remove("events");
+    let file = s.dir.join("bare.json");
+    std::fs::write(&file, doc.to_string()).expect("write");
+    let (dir, db) = common::scratch_store("stalled-no-history-copy");
+    let copy = Store { dir, db };
+    copy.at(START, &["import", &file.to_string_lossy()]);
+    for args in [&["list"][..], &["next"]] {
+        let out = copy.at(LATER, args);
+        assert!(out.contains("no record of who started it"), "{out}");
+        assert!(!out.contains("tasqx stop"), "{out}");
+    }
+}
+
 #[test]
 fn next_says_it_when_there_is_nothing_to_pick() {
     let s = Store::new("empty-pick");

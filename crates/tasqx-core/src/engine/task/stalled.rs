@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use jiff::SignedDuration;
 
-use super::holder::clock_named;
+use super::holder::shown_starter;
 use super::list::ReadScope;
 use super::list_window::{ListRow, ListScope};
 use super::*;
@@ -69,19 +69,19 @@ fn instant_at(row: &rusqlite::Row<'_>, i: usize) -> Option<Timestamp> {
 enum Standing {
     /// The caller's: its live claim, or no live claim and its clock.
     Own,
-    /// Nobody holds it, and somebody else started the clock.
+    /// Nobody holds it, and the caller cannot be shown to have started the clock.
     Loose,
     /// Under somebody else's live claim.
     Theirs,
 }
 
-/// [`Standing`] of a `task.list` row. The clock is read as D236 reads it: a
-/// start that named nobody is the shell's, and so is [`SHELL_HOLDER`]'s own.
+/// [`Standing`] of a `task.list` row. A row without `started_by` has a clock
+/// whose start is not in the log, and that is nobody's own.
 fn standing(row: &Value, caller: &str) -> Standing {
     match row["claimed_by"].as_str() {
         Some(who) if who == caller => Standing::Own,
         Some(_) => Standing::Theirs,
-        None if row["started_by"].as_str().unwrap_or(SHELL_HOLDER) == caller => Standing::Own,
+        None if row["started_by"] == caller => Standing::Own,
         None => Standing::Loose,
     }
 }
@@ -93,7 +93,8 @@ fn standing(row: &Value, caller: &str) -> Standing {
 ///
 /// `own` says whether the caller may settle the task. `claimed_by` is somebody
 /// ELSE's live claim. `started_by` is who started the clock, null when a claim
-/// says whose the task is or the start named nobody.
+/// says whose the task is or the log does not hold that start. `_rev` is the
+/// revision all of this was read at, for the call that settles the task.
 #[must_use]
 pub fn stalled_of(rows: &[Value], caller: &str) -> Option<Value> {
     let mut stalled: Vec<_> = rows
@@ -117,6 +118,7 @@ fn named_row((standing, _, _, row): &(Standing, Timestamp, Option<i64>, &Value))
         "short_id": row["short_id"], "title": row["title"],
         "stalled_since": row["stalled_since"], "own": *standing == Standing::Own,
         "claimed_by": claimed_by, "started_by": row["started_by"],
+        "_rev": row["_rev"],
     })
 }
 
@@ -196,8 +198,8 @@ impl Engine {
         Ok(())
     }
 
-    /// The `started_by` of a stalled row under no live claim, as `resume: true`
-    /// names a clock's owner (`held_by`, D140): `None` for any other row.
+    /// The `started_by` of a stalled row under no live claim ([`shown_starter`]):
+    /// `None` for any other row.
     pub(super) fn stalled_starter(
         &self,
         filter: &Filter,
@@ -207,7 +209,7 @@ impl Engine {
         if claim.is_some() || filter.stalled_since(id).is_none() {
             return Ok(None);
         }
-        clock_named(&self.conn, id)
+        shown_starter(&self.conn, id)
     }
 
     /// `task.next`'s `stalled`: the stalled tasks in the caller's scope, `None`
@@ -249,7 +251,7 @@ impl Engine {
         let (snapshot, _, claim) = row;
         let task = &snapshot.task;
         Ok(json!({
-            "short_id": task.short_id, "title": task.title,
+            "short_id": task.short_id, "title": task.title, "_rev": task.rev,
             "stalled_since": filter.stalled_since(&task.id),
             "claimed_by": claim.as_ref().map(|(by, _)| by),
             "started_by": self.stalled_starter(filter, row)?,

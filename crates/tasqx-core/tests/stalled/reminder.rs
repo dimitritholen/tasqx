@@ -9,6 +9,14 @@ fn reminder(server: &McpServer, args: Value) -> String {
     line.unwrap_or_default().to_string()
 }
 
+/// The rev a reminder shows for task `id`.
+fn rev_shown(line: &str, id: i64) -> i64 {
+    let about = line.split(&format!("#{id} ")).nth(1).expect("the task");
+    let rev = about.split("rev ").nth(1).expect("its rev");
+    let digits = rev.split(|c: char| !c.is_ascii_digit()).next();
+    digits.and_then(|d| d.parse().ok()).expect("a number")
+}
+
 #[test]
 fn next_names_three_at_most_and_puts_another_holders_tasks_last() {
     let clock = Clock::at(MONDAY);
@@ -32,7 +40,8 @@ fn next_names_three_at_most_and_puts_another_holders_tasks_last() {
     assert_eq!(
         *named[0],
         json!({ "short_id": own[0], "title": "first", "own": true,
-                "stalled_since": "2026-10-05T10:00:00Z", "claimed_by": null, "started_by": null })
+                "stalled_since": "2026-10-05T10:00:00Z", "claimed_by": null,
+                "started_by": "user", "_rev": 2 })
     );
     assert_eq!(named[2]["short_id"], own[2]);
 
@@ -67,7 +76,7 @@ fn the_tool_answer_names_the_task_and_the_calls_that_settle_it() {
         .find(|l| l.starts_with("No progress"))
         .unwrap_or_else(|| panic!("no line about it: {text}"));
     for word in [
-        &format!("#{id} quiet (3 days)"),
+        &format!("#{id} quiet (3 days, rev 2)"),
         "tasqx_complete_task",
         "tasqx_work",
         "tasqx_annotate_task",
@@ -123,9 +132,9 @@ fn a_clock_somebody_else_started_is_theirs_to_confirm_before_it_is_stopped() {
     let server = McpServer::new(&e, Scope::Write);
     let line = reminder(&server, json!({ "actor": "reviewer" }));
     for named in [
-        format!("#{unclaimed} unclaimed (3 days, started by owner-unclaimed)"),
-        format!("#{expired} expired (3 days, started by owner-expired)"),
-        format!("#{nameless} nameless (3 days, no record of who started it)"),
+        format!("#{unclaimed} unclaimed (3 days, rev 2, started by owner-unclaimed)"),
+        format!("#{expired} expired (3 days, rev 3, started by owner-expired)"),
+        format!("#{nameless} nameless (3 days, rev 2, started by user)"),
     ] {
         assert!(line.contains(&named), "{named}: {line}");
     }
@@ -151,18 +160,116 @@ fn advice_on_ones_own_claim_carries_the_actor_it_needs() {
 
     let server = McpServer::new(&e, Scope::Write);
     let line = reminder(&server, json!({ "actor": "reviewer" }));
-    let stop = "tasqx_work (action \"stop\", actor \"reviewer\")";
+    let stop = "tasqx_work (action \"stop\", expected_rev: the rev shown, actor \"reviewer\")";
     assert!(line.contains(stop), "{line}");
-    let done = "tasqx_complete_task (actor \"reviewer\")";
+    let done = "tasqx_complete_task (expected_rev: the rev shown, actor \"reviewer\")";
     assert!(line.contains(done), "{line}");
 
-    let literally = json!({ "ref": id.to_string(), "action": "stop", "actor": "reviewer" });
+    let literally = json!({ "ref": id.to_string(), "action": "stop", "actor": "reviewer",
+                            "expected_rev": rev_shown(&line, id) });
     let without = json!({ "ref": id.to_string(), "action": "stop" });
     let refused = mcp_call(&server, 2, "tasqx_work", without);
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     let stopped = mcp_call(&server, 3, "tasqx_work", literally);
     assert_ne!(stopped["result"]["isError"], true, "{stopped}");
     assert!(ids(&e, "status:active").is_empty());
+}
+
+/// The advice was read before somebody else restarted the clock. The rev it
+/// names lets the guard of `task.stop` and `task.done` refuse it.
+#[test]
+fn saved_advice_does_not_close_a_clock_that_was_restarted() {
+    let clock = Clock::at(MONDAY);
+    let e = engine();
+    let id = add(&e, "handed over");
+    start_as(&e, id, "alice");
+    clock.set(THURSDAY);
+    let server = McpServer::new(&e, Scope::Write);
+    let line = reminder(&server, json!({ "actor": "alice" }));
+    assert!(line.contains("expected_rev"), "{line}");
+    let rev = rev_shown(&line, id);
+
+    ok(&e, "task.stop", json!({ "ref": id, "actor": "alice" }));
+    clock.set("2026-10-08T10:00:00Z");
+    start_as(&e, id, "bob");
+    clock.set("2026-10-08T10:02:00Z");
+    let saved = json!({ "ref": id.to_string(), "actor": "alice", "expected_rev": rev });
+    let mut stop = saved.clone();
+    stop["action"] = json!("stop");
+    for (n, tool, args) in [(2, "tasqx_work", stop), (3, "tasqx_complete_task", saved)] {
+        let refused = mcp_call(&server, n, tool, args);
+        assert_eq!(refused["result"]["isError"], true, "{tool}: {refused}");
+    }
+    let row = &list(&e, "status:active")[0];
+    assert_eq!(row["active_since"], "2026-10-08T10:00:00Z");
+}
+
+/// A task alice started and stopped and bob started again, as an export.
+fn handed_over(clock: &Clock) -> Value {
+    let e = engine();
+    let id = add(&e, "imported");
+    start_as(&e, id, "alice");
+    clock.set("2026-10-05T10:00:00Z");
+    ok(&e, "task.stop", json!({ "ref": id, "actor": "alice" }));
+    clock.set("2026-10-05T11:00:00Z");
+    start_as(&e, id, "bob");
+    clock.set(THURSDAY);
+    ok(&e, "store.export", json!({}))
+}
+
+#[test]
+fn an_imported_clock_is_whoever_started_the_running_interval() {
+    let clock = Clock::at(MONDAY);
+    let mut doc = handed_over(&clock);
+    let events = doc["events"].as_array_mut().expect("the log");
+    events.reverse();
+    for ev in events.iter_mut().filter(|ev| ev["op"] == "start") {
+        if ev["payload"]["holder"] == "bob" {
+            ev["payload"]["interval_started"] = json!("2026-10-05T13:00:00+02:00");
+        }
+    }
+    let e = engine();
+    ok(&e, "store.import", doc);
+
+    let to_alice = next(&e, json!({ "actor": "alice", "resume": true }));
+    assert_eq!(to_alice["active"][0]["held_by"], "bob");
+    assert_eq!(to_alice["stalled"]["tasks"][0]["started_by"], "bob");
+    assert_eq!(to_alice["stalled"]["tasks"][0]["own"], false);
+    let to_bob = next(&e, json!({ "actor": "bob" }));
+    assert_eq!(to_bob["stalled"]["tasks"][0]["own"], true);
+    call(&e, "task.claim", json!({ "ref": 1, "actor": "alice" })).expect_err("bob's clock");
+    ok(&e, "task.claim", json!({ "ref": 1, "actor": "bob" }));
+}
+
+#[test]
+fn a_clock_whose_start_is_not_in_the_log_is_nobodys_to_stop() {
+    let clock = Clock::at(MONDAY);
+    let mut doc = handed_over(&clock);
+    let mut older = doc.clone();
+    doc.as_object_mut().expect("a document").remove("events");
+    // Only alice's interval, which is not the one that runs.
+    let first = |ev: &Value| ev["payload"]["holder"] != "bob";
+    older["events"]
+        .as_array_mut()
+        .expect("the log")
+        .retain(first);
+
+    for (doc, held_by) in [(doc, Value::Null), (older, json!("alice"))] {
+        let e = engine();
+        ok(&e, "store.import", doc);
+        for actor in ["user", "alice", "bob"] {
+            let answer = next(&e, json!({ "actor": actor, "resume": true }));
+            assert_eq!(answer["active"][0]["held_by"], held_by, "{actor}");
+            let named = &answer["stalled"]["tasks"][0];
+            assert_eq!(named["own"], false, "{actor}");
+            assert_eq!(named["started_by"], Value::Null, "{actor}");
+        }
+        assert!(list(&e, "@stalled")[0].get("started_by").is_none());
+        let server = McpServer::new(&e, Scope::Write);
+        let line = reminder(&server, json!({ "actor": "user" }));
+        assert!(line.contains("no record of who started it"), "{line}");
+        assert!(!line.contains("Finish with"), "{line}");
+    }
 }
 
 #[test]
@@ -192,6 +299,7 @@ fn each_kind_of_stalled_task_has_its_own_sentence() {
     about(0, mine, "inish with tasqx_complete_task", "confirm");
     about(1, loose, "confirm", "inish with");
     about(2, held, "claimed by agent-b", "tasqx_");
+    assert!(!sentences[2].contains("rev"), "{line}");
 }
 
 #[test]
