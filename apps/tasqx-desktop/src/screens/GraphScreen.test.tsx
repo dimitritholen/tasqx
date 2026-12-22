@@ -351,6 +351,18 @@ describe('GraphScreen', () => {
     expect(screen.getByLabelText('Tag')).toHaveValue('ui');
   });
 
+  it('says where the views went when a save finds the file damaged since it was read', async () => {
+    storage = new MemoryViewsStorage();
+    setViewsStorage(storage);
+    const it = await live(graphScript(), '#/graph?root=1');
+    await screen.findByRole('grid', { name: 'Graph nodes' });
+    storage.text = 'damaged since';
+    await it.user.type(screen.getByLabelText('View name'), 'Mine');
+    await it.user.click(screen.getByRole('button', { name: 'Save view' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('moved aside to graph-views.json.corrupt-1.bak');
+    expect(storage.quarantined).toEqual(['damaged since']);
+  });
+
   it('moves a corrupt views file aside and says so, then saves a view to a fresh one', async () => {
     storage = new MemoryViewsStorage('{"schema": 1, "views": [');
     setViewsStorage(storage);

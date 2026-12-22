@@ -2,7 +2,7 @@
 
 use std::fs::{File, TryLockError};
 use std::io::{Error, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -107,23 +107,36 @@ fn views_change_in(dir: &Path, put: &[Value], remove: &[Value]) -> std::io::Resu
     Ok(text)
 }
 
-/// Move an unreadable file aside as `graph-views.json.corrupt-<unix secs>.bak`,
-/// start an empty one and answer that name. The stamp keeps an earlier casualty
-/// from being overwritten; the `.bak` suffix is the one D160 names. `None` when
-/// the file no longer says `seen`: another window moved it, and what is there
-/// now may be good.
-fn views_quarantine_in(dir: &Path, seen: &str, stamp: u64) -> std::io::Result<Option<String>> {
+/// Take `graph-views.json.corrupt-<unix secs>.bak`, or with `-2`, `-3` before
+/// the `.bak` D160 names when an earlier casualty of that second has it. The
+/// file is created here, which only one process can do for one name.
+fn backup_in(dir: &Path, stamp: u64) -> std::io::Result<PathBuf> {
+    let mut suffix = String::new();
+    for next in 2_u32.. {
+        let path = dir.join(format!("{VIEWS_FILE}.corrupt-{stamp}{suffix}.bak"));
+        match File::options().write(true).create_new(true).open(&path) {
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => suffix = format!("-{next}"),
+            taken => return taken.map(|_| path),
+        }
+    }
+    Err(ErrorKind::AlreadyExists.into())
+}
+
+/// Move an unreadable file aside, start an empty one and answer where the old
+/// one is. `None` when the file no longer says `seen`: another window moved it,
+/// and what is there now may be good.
+fn views_quarantine_in(dir: &Path, seen: &str, stamp: u64) -> std::io::Result<Option<PathBuf>> {
     let _lock = lock_in(dir)?;
     if views_read_in(dir)?.as_deref() != Some(seen) {
         return Ok(None);
     }
-    let name = format!("{VIEWS_FILE}.corrupt-{stamp}.bak");
-    std::fs::rename(dir.join(VIEWS_FILE), dir.join(&name))?;
+    let backup = backup_in(dir, stamp)?;
+    std::fs::rename(dir.join(VIEWS_FILE), &backup)?;
     views_write_in(dir, &text_of(&json!({ "schema": 1, "views": [] })))?;
-    Ok(Some(name))
+    Ok(Some(backup))
 }
 
-fn app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
@@ -150,7 +163,9 @@ pub(crate) fn graph_views_quarantine(
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    views_quarantine_in(&app_data_dir(&app)?, &seen, stamp).map_err(|e| e.to_string())
+    views_quarantine_in(&app_data_dir(&app)?, &seen, stamp)
+        .map(|moved| moved.map(|path| path.display().to_string()))
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

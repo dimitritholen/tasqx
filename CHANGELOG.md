@@ -163,7 +163,9 @@ where the binaries, checksums and installers are.
   the open document stay as they are. While you move the graph or have something
   selected in it, a notice says that it has changed, with a button to show it.
 - **Two windows of the desktop app no longer lose each other's saved Graph
-  views** (D350). A save wrote the whole list as that window knew it.
+  views** (D350). A save wrote the whole list as that window knew it. A damaged
+  file of saved views never takes the place of an earlier backup any more, and a
+  save that finds one shows where the backup is.
 - **The burndown shows imported tasks as open until they were completed** (D339).
   A finished task that was imported without its history was open on no day, and
   looked like work that arrived and was done on one. The dashboard,
