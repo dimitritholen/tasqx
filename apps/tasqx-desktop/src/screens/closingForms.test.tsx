@@ -17,6 +17,7 @@ import {
   taskRow,
 } from '../test/scripted';
 import { MemoryViewsStorage, setViewsStorage } from '../state/graphViews';
+import type { ViewsChange } from '../state/graphViews';
 
 /** The forms outside the task pane keep what is typed after they were sent, as the pane does (D329, D336). */
 
@@ -215,9 +216,9 @@ it('a new thing is not saved because one like it was: each of its fields is name
 /** A views file whose writes the test answers. */
 class HeldStorage extends MemoryViewsStorage {
   readonly writes: { done: () => void; fail: () => void }[] = [];
-  override write(text: string): Promise<void> {
+  override change(change: ViewsChange): Promise<string> {
     return new Promise((resolve, reject) =>
-      this.writes.push({ done: () => resolve(void (this.text = text)), fail: () => reject(new Error('disk full')) }),
+      this.writes.push({ done: () => resolve(super.change(change)), fail: () => reject(new Error('disk full')) }),
     );
   }
 }

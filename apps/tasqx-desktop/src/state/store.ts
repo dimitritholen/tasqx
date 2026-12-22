@@ -3,14 +3,8 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from 're
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
 import type {
-  GraphEdgeRow,
-  GraphQueryResult,
   Link,
-  LinkAddResult,
-  LinkListResult,
   MemoryDoc,
-  MemoryListResult,
-  MemorySearchResult,
   Note,
   NoteListResult,
   NotePromoteResult,
@@ -20,19 +14,13 @@ import type {
   TaskListResult,
   TaskRow,
 } from '../api/types';
-import {
-  applyMemoryFilters,
-  MEMORY_PAGE,
-  rowFromHit,
-  rowFromListRow,
-  type MemoryFilters,
-  type MemoryResultRow,
-} from './memory';
+import type { MemoryFilters, MemoryResultRow } from './memory';
 import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
-import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } from './graph';
 import type { TaskDraft } from './edit';
 import { EditDrafts } from './editDrafts';
-import { MemoryTask, taskGet } from './memoryTask';
+import { readLinks, readMemory, refreshOpenItem } from './memoryRead';
+import { MemoryTask, taskGet, type MemoryTaskHost } from './memoryTask';
+import { OpenGraph, type GraphNews } from './openGraph';
 import { OpenTask } from './openTask';
 import { PaneFields, type FieldsState, type PaneHost } from './paneFields';
 import { afterSwitch, idle, idleMemoryDetail, initialState } from './initialState';
@@ -142,6 +130,8 @@ export interface DashboardState extends FieldsState {
   graph: Slice<GraphData | null>;
   /** The request `graph` answers — what an expansion and a reload repeat. */
   graphRequest: GraphRequest | null;
+  /** What was read again behind the drawing and waits for the reader. */
+  graphNews: GraphNews;
   graphSelection: GraphSelection;
   graphPins: GraphPins;
   /** A node to centre the camera on; `seq` makes a repeat focus a new request. */
@@ -177,21 +167,23 @@ export class DashboardStore {
    * A failed read was asked, so it is not asked again by itself. The Notes
    * list keeps its filters here for the same reason (#105).
    */
-  readonly asked: { page: string | null; sel: number | null; notes: NoteFilters | null } = {
+  readonly asked: { page: string | null; sel: number | null; notes: NoteFilters | null; memory: MemoryFilters | null } = {
     page: null,
     sel: null,
     notes: null,
+    memory: null,
   };
-  /** The same guard for `graph.query`: only the newest load or expansion lands. */
-  private graphSeq = 0;
   /** The same guard for `note.list`. */
   private notesSeq = 0;
   private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch), forget: () => this.forget() };
   /** What was typed in the task pane, and the write each of its fields has out. */
   readonly fields = new PaneFields(this.paneHost);
   readonly edits: EditDrafts = new EditDrafts(this.paneHost, this.fields, () => this.task);
+  private readonly memoryHost: MemoryTaskHost = { read: () => this.state, client: () => this.client, detail: (patch) => this.setSlice('memoryDetail', patch) };
   /** The task of the annotation open in Memory: its older notes and its writes. */
-  readonly memoryTask = new MemoryTask({ read: () => this.state, client: () => this.client, detail: (patch) => this.setSlice('memoryDetail', patch) });
+  readonly memoryTask = new MemoryTask(this.memoryHost);
+  /** The neighbourhood on the Graph screen. */
+  readonly graph = new OpenGraph({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
   /** The selected task: its reads and its writes. */
   readonly task: OpenTask = new OpenTask(
     { ...this.paneHost, client: () => this.client, patchRow: (row) => this.patchRow(row) },
@@ -204,8 +196,9 @@ export class DashboardStore {
     this.set(afterSwitch(this.state));
     this.reads.forget();
     this.task.forget();
-    Object.assign(this.asked, { page: null, sel: null, notes: null });
-    [this.memorySeq, this.graphSeq, this.notesSeq] = [this.memorySeq + 1, this.graphSeq + 1, this.notesSeq + 1];
+    this.graph.forget();
+    Object.assign(this.asked, { page: null, sel: null, notes: null, memory: null });
+    [this.memorySeq, this.notesSeq] = [this.memorySeq + 1, this.notesSeq + 1];
     for (const [key, seq] of this.readSeq) this.readSeq.set(key, seq + 1);
   }
 
@@ -307,63 +300,30 @@ export class DashboardStore {
   }
 
   /**
-   * The Memory Explorer's one read: `memory.search` when there is a query,
-   * `memory.list` (docs only) to browse. A response whose `memorySeq` has
-   * moved on is a superseded request — the screen already asked again — and
-   * is dropped rather than stomping the newer answer (D160's debounce rule).
+   * The Memory Explorer's one read. A response whose `memorySeq` has moved on
+   * is a superseded request — the screen already asked again — and is dropped
+   * rather than stomping the newer answer (D160's debounce rule). A `quiet` one
+   * is behind the screen: what is shown stays, and nothing says it is loading.
    */
-  async runMemoryQuery(filters: MemoryFilters): Promise<void> {
+  async runMemoryQuery(filters: MemoryFilters, quiet = false): Promise<void> {
     const seq = ++this.memorySeq;
-    const client = this.client;
-    if (client === null) {
-      this.fail('memoryResults', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
-      return;
-    }
-    this.startLoading('memoryResults');
+    this.asked.memory = filters;
+    if (!quiet) this.startLoading('memoryResults');
     try {
-      const query = filters.query.trim();
-      let rows: MemoryResultRow[];
-      let matched: string | null = null;
-      let storeEmpty = false;
-      if (query === '') {
-        if (filters.kind === 'annotation') {
-          // Annotations have no browser of their own: they surface only from
-          // a search hit, so there is nothing to list without a query.
-          rows = [];
-        } else {
-          const result = await client.request<MemoryListResult>('memory.list', {
-            limit: MEMORY_PAGE,
-            offset: 0,
-            ...(filters.project !== null ? { project: filters.project } : {}),
-            ...(filters.standing !== 'all' ? { standing: filters.standing === 'standing' } : {}),
-          });
-          rows = result.docs.map(rowFromListRow);
-          storeEmpty = result.total === 0 && filters.project === null && filters.standing === 'all';
-        }
-      } else {
-        const result = await client.request<MemorySearchResult>('memory.search', {
-          query,
-          limit: MEMORY_PAGE,
-          ...(filters.project !== null ? { project: filters.project } : {}),
-        });
-        rows = result.hits.map(rowFromHit);
-        matched = result.matched;
-      }
-      if (seq !== this.memorySeq) return;
-      this.setSlice('memoryResults', {
-        data: { rows: applyMemoryFilters(rows, filters), matched, storeEmpty, filters },
-        loading: false,
-        error: null,
-      });
+      const data = await readMemory(this.requireClient(), filters);
+      if (seq === this.memorySeq) this.setMemoryResults(data);
     } catch (err) {
-      if (seq !== this.memorySeq) return;
-      this.fail('memoryResults', err);
+      if (seq === this.memorySeq) this.fail('memoryResults', err);
     }
   }
 
-  /** Repeat the last query this slice ran with — what an edit's `onChanged` calls. */
-  reloadMemoryResults(): Promise<void> {
-    return this.runMemoryQuery(this.state.memoryResults.data.filters);
+  /** Repeat the last query asked for, behind the screen: after an edit and after an event. */
+  async reloadMemoryResults(): Promise<void> {
+    if (this.asked.memory !== null) await this.runMemoryQuery(this.asked.memory, true);
+  }
+
+  refreshOpenMemory(): Promise<void> {
+    return refreshOpenItem(this.memoryHost);
   }
 
   /** Read a memory doc whole, plus its explicit backlinks (best-effort). */
@@ -377,7 +337,7 @@ export class DashboardStore {
     this.startLoading('memoryDetail');
     try {
       const doc = await client.request<MemoryDoc>('memory.get', { id });
-      const links = await this.readLinks(client, `memory:${id}`);
+      const links = (await readLinks(client, `memory:${id}`)) ?? [];
       this.setSlice('memoryDetail', { data: { doc, task: null, links }, loading: false, error: null });
     } catch (err) {
       this.fail('memoryDetail', err);
@@ -395,7 +355,7 @@ export class DashboardStore {
     this.startLoading('memoryDetail');
     try {
       const task = await taskGet(client, taskRef);
-      const links = await this.readLinks(client, `annotation:${id}`);
+      const links = (await readLinks(client, `annotation:${id}`)) ?? [];
       this.setSlice('memoryDetail', { data: { doc: null, task, links }, loading: false, error: null });
     } catch (err) {
       this.memoryTask.failed(taskRef, err);
@@ -547,142 +507,10 @@ export class DashboardStore {
     await this.reloadNotes();
   }
 
-  /**
-   * Open a fresh neighbourhood: one `graph.query`, replacing what was loaded.
-   * Pins and selection belong to the old graph unless the caller keeps them.
-   */
-  async loadGraph(request: GraphRequest, keep: { pins?: GraphPins } = {}): Promise<void> {
-    const seq = ++this.graphSeq;
-    this.set({ graphRequest: request, graphSelection: null, graphPins: keep.pins ?? {} });
-    const client = this.client;
-    if (client === null) {
-      this.fail('graph', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
-      return;
-    }
-    this.startLoading('graph');
-    try {
-      const result = await client.request<GraphQueryResult>('graph.query', graphQueryParams(request));
-      if (seq !== this.graphSeq) return;
-      this.setSlice('graph', { data: graphDataOf(result), loading: false, error: null });
-    } catch (err) {
-      if (seq !== this.graphSeq) return;
-      this.fail('graph', err);
-    }
-  }
-
-  reloadGraph(): Promise<void> {
-    const request = this.state.graphRequest;
-    return request === null ? Promise.resolve() : this.loadGraph(request, { pins: this.state.graphPins });
-  }
-
-  /** Re-query one hop from a node, with the current request's filters, and merge. */
-  async expandGraphNode(id: string): Promise<void> {
-    const request = this.state.graphRequest;
-    const client = this.client;
-    if (request === null || client === null || this.state.graph.data === null) return;
-    const seq = ++this.graphSeq;
-    this.startLoading('graph');
-    try {
-      const result = await client.request<GraphQueryResult>(
-        'graph.query',
-        graphQueryParams({ ...request, root: id, select: null, depth: 1 }),
-      );
-      const current = this.state.graph.data;
-      if (seq !== this.graphSeq || current === null) return;
-      this.setSlice('graph', { data: mergeGraphData(current, result), loading: false, error: null });
-    } catch (err) {
-      if (seq !== this.graphSeq) return;
-      this.fail('graph', err);
-    }
-  }
-
-  selectGraph(selection: GraphSelection): void {
-    this.set({ graphSelection: selection });
-  }
-
-  focusGraphNode(id: string): void {
-    this.set({ graphSelection: { kind: 'node', id }, graphFocus: { id, seq: (this.state.graphFocus?.seq ?? 0) + 1 } });
-  }
-
-  /** Pin where the node stands now, or unpin. */
-  toggleGraphPin(id: string): void {
-    const pins = { ...this.state.graphPins };
-    if (id in pins) delete pins[id];
-    else pins[id] = null;
-    this.set({ graphPins: pins });
-  }
-
-  setGraphPins(pins: GraphPins): void {
-    this.set({ graphPins: pins });
-  }
-
-  /**
-   * Promote an inferred edge to an explicit link (D160): `link.add` with the
-   * `from` endpoint's last-read `_rev` as `expected_rev` where that endpoint
-   * has one (a task or a memory doc), read immediately before so a stale page
-   * cannot write over a concurrent change. The inferred edge is replaced by
-   * the structural one the server now stores. Throws the API's error as-is.
-   */
-  async promoteGraphEdge(edgeId: string, relation: string): Promise<LinkAddResult> {
-    const client = this.client;
-    const data = this.state.graph.data;
-    if (client === null || data === null) {
-      throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
-    }
-    const edge = data.edges.find((candidate) => candidate.id === edgeId);
-    if (edge === undefined || edge.kind !== 'inferred') {
-      throw new ApiError('bad_request', `desktop client: ${edgeId} is not an inferred edge on screen`);
-    }
-    const rev = await this.nodeRev(client, edge.from);
-    const link = await client.request<LinkAddResult>('link.add', {
-      from: edge.from,
-      to: edge.to,
-      relation,
-      ...(rev !== null && client.supportsParam('link.add', 'expected_rev') ? { expected_rev: rev } : {}),
-    });
-    const structural: GraphEdgeRow = {
-      id: `link:${link.id}`,
-      from: link.from,
-      to: link.to,
-      relation: link.relation,
-      kind: 'structural',
-      confidence: null,
-      source: 'links',
-    };
-    const current = this.state.graph.data;
-    if (current !== null) {
-      this.set({
-        graph: { ...this.state.graph, data: promoteInGraphData(current, edgeId, structural) },
-        graphSelection: { kind: 'edge', id: structural.id },
-      });
-    }
-    return link;
-  }
-
-  /** The `_rev` of a task or memory node, or null for a kind that carries none. */
-  private async nodeRev(client: ApiClient, nodeId: string): Promise<number | null> {
-    const [type, id] = splitNodeId(nodeId);
-    if (type === 'task') {
-      return (await client.request<TaskDetail>('task.get', { ref: id, annotations_limit: 1 }))._rev;
-    }
-    if (type === 'memory') return (await client.request<MemoryDoc>('memory.get', { id }))._rev;
-    return null;
-  }
-
   /** A task's short id from its uuid — what the Tasks screen's route selects by. */
   async taskShortId(uuid: string): Promise<number | null> {
     if (this.client === null) return null;
     return (await this.client.request<TaskDetail>('task.get', { ref: uuid, annotations_limit: 1 })).short_id;
-  }
-
-  /** A link's endpoints may not support it yet (D160); a failed read is just no backlinks. */
-  private async readLinks(client: ApiClient, ref: string): Promise<Link[]> {
-    try {
-      const result = await client.request<LinkListResult>('link.list', { ref, limit: 20 });
-      return result.links;
-    } catch {
-      return [];
-    }
   }
 
   private requireClient(): ApiClient {
@@ -698,12 +526,6 @@ export class DashboardStore {
     this.state = { ...this.state, ...patch };
     for (const listener of [...this.listeners]) listener();
   }
-}
-
-/** `task:<uuid>` → `['task', '<uuid>']`. */
-export function splitNodeId(nodeId: string): [string, string] {
-  const at = nodeId.indexOf(':');
-  return at < 0 ? ['', nodeId] : [nodeId.slice(0, at), nodeId.slice(at + 1)];
 }
 
 export function selectRow(state: DashboardState, shortId: number): TaskRow | undefined {

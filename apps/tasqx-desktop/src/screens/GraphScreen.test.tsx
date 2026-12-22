@@ -332,7 +332,7 @@ describe('GraphScreen', () => {
     await waitFor(() => expect(it.transport.countOf('graph.query')).toBe(1));
     await screen.findByRole('option', { name: 'Deep (tasqx)' });
 
-    fireEvent.change(screen.getByLabelText('View'), { target: { value: 'view:0' } });
+    fireEvent.change(screen.getByLabelText('View'), { target: { value: 'view:["tasqx","Deep"]' } });
     await waitFor(() => expect(it.transport.countOf('graph.query')).toBe(2));
     expect(it.transport.calls.filter((call) => call.method === 'graph.query')[1]?.params).toEqual({
       root: 2,

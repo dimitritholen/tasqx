@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 
 import type { Capabilities } from '../api/envelope';
-import { MemoryViewsStorage, setViewsStorage } from '../state/graphViews';
+import { emptyViews, MemoryViewsStorage, serializeViews, setViewsStorage } from '../state/graphViews';
+import type { ViewsChange } from '../state/graphViews';
 import { baselineScript, live } from '../test/harness';
 import type { Harness } from '../test/harness';
 import { nativeWindow, noNativeWindow, question } from '../test/closing';
@@ -54,8 +55,9 @@ describe('a graph view name whose file write failed', () => {
     let writes = 0;
     setViewsStorage({
       read: async () => null,
-      write: async () => {
+      change: async () => {
         if (++writes === 1) throw new Error('test disk refused the write');
+        return serializeViews(emptyViews());
       },
       quarantine: async () => '',
     });
@@ -169,8 +171,8 @@ describe('an inspector open on one store', () => {
 /** A views file whose writes the test answers. */
 class HeldStorage extends MemoryViewsStorage {
   readonly writes: (() => void)[] = [];
-  override write(text: string): Promise<void> {
-    return new Promise((resolve) => this.writes.push(() => resolve(void (this.text = text))));
+  override change(change: ViewsChange): Promise<string> {
+    return new Promise((resolve) => this.writes.push(() => resolve(super.change(change))));
   }
 }
 

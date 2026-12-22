@@ -23,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 directories = "6"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tauri = { version = "2", features = [] }
 
 # The named pipe is opened for overlapped I/O (task 38): on a synchronous

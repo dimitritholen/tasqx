@@ -9971,7 +9971,8 @@ source/confidence.  Saved graph views are presentation state, not shared data:
 atomically persist schema-1 JSON in `appDataDir()/graph-views.json`, keyed by
 project and view name, with root/focus, filters, edge settings, layout, pins and
 camera.  Export/import is JSON; a corrupt store is renamed `.bak`, replaced by
-an empty valid one, and reported as recoverable.
+an empty valid one, and reported as recoverable.  (D350: every window changes
+that file under one lock.)
 
 **Product surface.** The shell navigates Dashboard, Tasks, Projects, Memory,
 Graph, Reports and Settings, preserving selection in the route.  It follows
@@ -19363,7 +19364,8 @@ daemon answers a connection in order, and what waited behind a report of more th
 failed, so the app started again and never came online. The connection stays, since the next
 request may well be answered, and a late answer is dropped. A failure names the
 request it is of, since a set asks more than one. `STALE_AFTER` gains two kinds: `charts`, for what changes a
-task's status, project, dates or existence, and `activity`, for every event.
+task's status, project, dates or existence, and `activity`, for every event. (D350 adds
+`reports`, `memory` and `graph`.)
 
 **A tile opens exactly what it counted.** Open is backlog, pending and active, so a
 running task is open; triage stays outside it (D238). The Tasks entry in the sidebar
@@ -20199,7 +20201,7 @@ call refused must be refused.
   closing the pane puts it. A reconnect to the same store is no switch and keeps
   all of it as it was. Saves of graph views go to the views file one after the
   other, each made from the views the file holds when its turn comes, so a
-  later one never writes over an earlier one.
+  later one never writes over an earlier one, in another window neither (D350).
 - **Text for a task that is gone has nothing to go to.** Memory reads its task
   again after any change of a task, keeping the notes it has loaded, and a
   refusal or a read that says the task is not there counts too. Its composer then
@@ -20430,3 +20432,74 @@ connector, and it runs as before (task #232).
 `crates/tasqx-cli/src/sync/journal/record.rs`, `crates/tasqx-core/src/exec/owned.rs`;
 tests in `sync/journal/tests.rs`, `exec/owned.rs` and
 `crates/tasqx-cli/tests/sync/held.rs`.
+### D350 — Every desktop screen follows the daemon's events without moving what the reader does; the Graph is changed in place or says that it is behind; and the saved graph views are changed under one lock (tasks #159 and #246; extends D307 and D328, amends D160 and D336)
+
+**Which screens.** `STALE_AFTER` (D307) gains `reports`, for the counts on
+Projects and the report, `memory` and `graph`. `memory.*` and `link.*` are no
+longer events that change nothing. A screen reads again when an event makes its
+kind stale, with the pause and the longest wait of the task page, one read in
+flight and one more after it. A screen that is not shown reads nothing; opened
+again, it reads what it missed.
+
+**What the reader does stays.**
+
+- What was read last stays on screen while it is read again, while the
+  connection synchronizes, and when a read fails. Then its age stands by it, or
+  the failure with a way to try again.
+- The focus in a list belongs to a row, not to a place. When the row goes, the
+  focus goes to the row now in that place.
+- An open document that was removed elsewhere stays readable and says that it
+  is gone; what would act on it goes.
+- The Graph without a chosen root stays on the task it opened with, whichever
+  task leads the list since.
+
+**The Graph is not laid out again.** The neighbourhood is read again behind the
+drawing, what was expanded included. Then:
+
+- While the canvas is dragged, panned or zoomed, until half a second after, or
+  while a node or an edge is selected, the drawing stays and a notice over it
+  says "The graph has changed since it was drawn", with "Show the changes".
+  The newer data is there already, so that button reads nothing. A gesture that
+  ends with nothing selected shows it by itself.
+- Otherwise it is shown at once. A node that stays keeps its place, a new one
+  goes beside a neighbour where there is room, and the frame is not fitted again,
+  as that would shift and scale every node.
+- A change that is not in the picture gives no notice. When a node was last
+  modified is not counted as one: it changes with writes that show nowhere else.
+- Coming to the screen, `r`, and another root, filter or limit are asking for
+  what is new, so no selection holds that back.
+
+**Charts replace their data.** The Sky keeps its objects and holds those it had
+placed, so only what came in moves. It is laid out and fitted to the frame when
+the reader chooses another project or takes done tasks in, not when it is read
+again.
+
+**The views file.** More than one window stays possible, and they share
+`graph-views.json`. A window tells the host which views to put in and which to
+take out, never the whole list; the host reads the file, changes it and writes it
+under a lock on `graph-views.json.lock`. So a save or a delete touches its own
+view, and of a view changed in both windows the last save stays. A bad file is
+moved aside only while it still says what the window read, as another window may
+have replaced it. The file is schema 1 as before and an older version reads it.
+
+**Rejected: patching a screen from the event.** An event does not name all its
+write reached (D307). **Rejected: only marking a screen as behind.** Every
+screen would then ask for a click to say what the task list says by itself.
+**Rejected: one instance of the app.** Two stores or two screens side by side is
+a use, not a mistake. **Rejected: a lock on the views file itself**: it is
+replaced by a rename, which leaves the lock on the file that was.
+
+**Accepted cost.** A selected node holds newer data back for as long as it is
+selected. New nodes that keep arriving in place make a drawing less tidy than a
+fresh layout; another root, limit or depth gives one. A window of an older
+version takes no lock, so beside one of those the old loss is still possible.
+Two windows show each other's saved views only after one of them saves or opens
+the Graph again.
+
+**Where:** `apps/tasqx-desktop/src/api/changes.ts`,
+`src/state/{events,openGraph,graphSync,graphPlaces,graphViews,memoryRead,sky}.ts`,
+`src/screens/{useGraphFollow,useGraphViews,useMemoryQuery,useRowGrid,graphRenderer}.ts`,
+`src/screens/{GraphNews,GraphBody,SkyChart}.tsx`, `src-tauri/src/graph_views.rs`;
+tests in `src/screens/follow.test.tsx`,
+`src/state/{openGraph,graphViews,sky}.test.ts`, `e2e/follow.spec.ts` and
+`src-tauri/src/graph_views/tests.rs`.

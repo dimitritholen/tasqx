@@ -1,0 +1,155 @@
+import type { MutableRefObject } from 'react';
+import type Sigma from 'sigma';
+
+import type { GraphNodeType } from '../api/types';
+import type { EdgeAttrs, NodeAttrs } from '../state/graph';
+import type { GraphCanvasProps } from './GraphCanvas';
+
+/** What Sigma is told: its settings, its colours, and who hears of a click or a gesture. */
+
+export type Renderer = Sigma<NodeAttrs, EdgeAttrs>;
+
+/** The D160 colours the WebGL draw needs as values, read from the live theme. */
+export interface Palette {
+  text: string;
+  muted: string;
+  accent: string;
+  purple: string;
+  warning: string;
+  success: string;
+}
+
+export function readPalette(): Palette {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  return {
+    text: token('--color-text', '#E8ECF1'),
+    muted: token('--color-muted', '#98A2B3'),
+    accent: token('--color-accent', '#6AC4DC'),
+    purple: token('--color-purple', '#BF5AF2'),
+    warning: token('--color-warning', '#FFD60A'),
+    success: token('--color-success', '#32D74B'),
+  };
+}
+
+const NODE_COLOR: Record<GraphNodeType, keyof Palette> = { task: 'accent', memory: 'purple', annotation: 'warning', project: 'success' };
+
+/** Read on every frame, so a draw never closes over stale props or colours. */
+export interface Live {
+  props: MutableRefObject<GraphCanvasProps>;
+  palette: MutableRefObject<Palette>;
+}
+
+function nodeReducer({ props, palette }: Live) {
+  return (id: string, attrs: NodeAttrs) => {
+    const selected = props.current.selectedNode === id;
+    return {
+      ...attrs,
+      color: palette.current[NODE_COLOR[attrs.nodeType]],
+      highlighted: selected,
+      forceLabel: selected || attrs.fixed,
+      zIndex: selected ? 1 : 0,
+    };
+  };
+}
+
+function edgeReducer({ props, palette }: Live) {
+  return (id: string, attrs: EdgeAttrs) => {
+    const colors = palette.current;
+    const selected = props.current.selectedEdge === id;
+    return {
+      ...attrs,
+      label: attrs.label ?? undefined,
+      // Structural: the saturated accent, solid. Inferred: muted, dashed.
+      color: selected ? colors.text : attrs.kind === 'inferred' ? colors.muted : colors.accent,
+      size: selected ? attrs.size + 1 : attrs.size,
+      forceLabel: selected,
+    };
+  };
+}
+
+function listen(sigma: Renderer, { props }: Live): void {
+  sigma.on('clickNode', ({ node }) => props.current.onNode(node));
+  sigma.on('clickEdge', ({ edge }) => props.current.onEdge(edge));
+  sigma.on('doubleClickNode', (event) => {
+    event.preventSigmaDefault();
+    props.current.onExpand(event.node);
+  });
+  sigma.on('enterEdge', ({ edge }) => props.current.onHoverEdge(edge));
+  sigma.on('leaveEdge', () => props.current.onHoverEdge(null));
+  sigma.getCamera().on('updated', (state) => {
+    props.current.cameraRef.current = { ...state };
+  });
+}
+
+/** Sigma, imported when the first canvas mounts, or null when `wanted` says it is not needed any more. */
+export async function createRenderer(element: HTMLElement, live: Live, wanted: () => boolean): Promise<Renderer | null> {
+  const [{ default: SigmaClass }, { EdgeDashedProgram, EdgeLineProgram }] = await Promise.all([import('sigma'), import('./graphEdgeProgram')]);
+  if (!wanted()) return null;
+  const sigma = new SigmaClass<NodeAttrs, EdgeAttrs>(live.props.current.graph, element, {
+    renderEdgeLabels: true,
+    // The stage is sized by CSS; a collapsed layout must not throw.
+    allowInvalidContainer: true,
+    enableEdgeEvents: true,
+    defaultEdgeType: 'line',
+    edgeProgramClasses: { line: EdgeLineProgram, dashed: EdgeDashedProgram },
+    labelColor: { color: live.palette.current.text },
+    edgeLabelColor: { color: live.palette.current.muted },
+    nodeReducer: nodeReducer(live),
+    edgeReducer: edgeReducer(live),
+  });
+  listen(sigma, live);
+  return sigma;
+}
+
+/**
+ * Sigma fits its frame to the outermost nodes, so one node more would shift
+ * and scale all the others. What is drawn in place keeps the frame it had; one
+ * node alone has none to keep.
+ */
+export function holdFrame(sigma: Renderer, inPlace: boolean): void {
+  const frame = sigma.getCustomBBox() ?? sigma.getBBox();
+  const isWide = frame.x[1] > frame.x[0] || frame.y[1] > frame.y[0];
+  sigma.setCustomBBox(inPlace && isWide ? frame : null);
+}
+
+/** How long the canvas is still before a gesture is over: a wheel zoom is many small ones, and a double click two. */
+export const GESTURE_REST_MS = 500;
+
+/**
+ * Tell `onMoving` when the reader starts to drag, pan or zoom and when that has
+ * come to rest. The result stops watching, and ends a gesture that is going on.
+ */
+export function watchGestures(sigma: Renderer, element: HTMLElement, onMoving: (moving: boolean) => void): () => void {
+  let held = false;
+  let moving = false;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const tell = (now: boolean) => {
+    if (now !== moving) onMoving((moving = now));
+  };
+  const moved = () => {
+    clearTimeout(rest);
+    tell(true);
+    if (!held) rest = setTimeout(() => tell(false), GESTURE_REST_MS);
+  };
+  const press = () => {
+    held = true;
+    moved();
+  };
+  const release = () => {
+    if (!held) return;
+    held = false;
+    moved();
+  };
+  element.addEventListener('pointerdown', press);
+  // The pointer may be let go outside the canvas.
+  const releases = ['pointerup', 'pointercancel', 'blur'] as const;
+  for (const name of releases) window.addEventListener(name, release);
+  sigma.getCamera().on('updated', moved);
+  return () => {
+    element.removeEventListener('pointerdown', press);
+    for (const name of releases) window.removeEventListener(name, release);
+    clearTimeout(rest);
+    tell(false);
+  };
+}

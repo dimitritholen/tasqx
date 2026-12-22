@@ -65,6 +65,44 @@
   background: var(--color-elevated);
 }
 
+.graph-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+/* Takes no room, so nothing under it moves when it comes or goes, and stays in sight over a list that is scrolled. */
+.graph-news {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  margin-bottom: calc(-1 * var(--section-gap));
+}
+
+.graph-news-card {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius-panel);
+  background: var(--color-elevated);
+}
+
+/* Beside the pane, where that lies over the screen instead of next to it. */
+.app-shell:has(.inspector[data-overlay='true']) .graph-news-card {
+  right: auto;
+  left: var(--space-2);
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: max(160px, calc(100vw - 460px));
+}
+
 .graph-stage {
   display: flex;
   flex-direction: column;

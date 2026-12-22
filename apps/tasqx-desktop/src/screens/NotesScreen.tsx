@@ -7,7 +7,7 @@ import { DEFAULT_NOTE_FILTERS, noteHeadline } from '../state/notes';
 import type { NoteFilters } from '../state/notes';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
-import { MEMORY_DEBOUNCE_MS } from './MemoryScreen';
+import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
 import { useForm } from './paneWrites';
 import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';

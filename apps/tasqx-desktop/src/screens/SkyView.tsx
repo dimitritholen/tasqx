@@ -31,7 +31,7 @@ function skyColors(): SkyColors {
   };
 }
 
-export function SkyView({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number): void }) {
+export function SkyView({ tasks, view, onSelect }: { tasks: TaskRow[]; /** What the reader chose: the project, and whether done tasks are in. */ view: string; onSelect(shortId: number): void }) {
   const theme = useTheme();
   const data = useMemo(() => buildSky(tasks), [tasks]);
   // The tokens are read off the live document, so a theme change re-reads them.
@@ -73,7 +73,7 @@ export function SkyView({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortI
         {hasWebGL() && failed === null ? (
           <Suspense fallback={<Skeleton />}>
             <div className="sky-frame" role="img" aria-label={title}>
-              <SkyChart data={data} colors={colors} onSelect={onSelect} onFailed={setFailed} />
+              <SkyChart data={data} view={view} colors={colors} onSelect={onSelect} onFailed={setFailed} />
             </div>
           </Suspense>
         ) : (

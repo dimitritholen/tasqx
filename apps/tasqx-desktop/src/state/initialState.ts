@@ -31,6 +31,7 @@ export function initialState(): DashboardState {
     noteNotice: null,
     graph: idle<GraphData | null>(null),
     graphRequest: null,
+    graphNews: null,
     graphSelection: null,
     graphPins: {},
     graphFocus: null,

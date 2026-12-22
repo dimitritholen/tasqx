@@ -2,7 +2,8 @@ import ForceGraph3D from '3d-force-graph';
 import type { ForceGraph3DInstance } from '3d-force-graph';
 import { useEffect, useRef } from 'react';
 
-import type { SkyLink, SkyNode } from '../state/sky';
+import { carryOver } from '../state/sky';
+import type { Sky, SkyLink, SkyNode } from '../state/sky';
 
 /**
  * The 3D "Sky" star map (#741): projects are stars, tasks orbit them, open
@@ -21,13 +22,36 @@ export interface SkyColors {
   closed: string;
 }
 
+/** What the nodes and links of whatever it draws look like. */
+function paint(g: ForceGraph3DInstance, colors: SkyColors): ForceGraph3DInstance {
+  return g
+    .backgroundColor('rgba(0,0,0,0)')
+    .nodeLabel((n: object) => (n as SkyNode).name)
+    .nodeVal((n: object) => (n as SkyNode).val)
+    .nodeColor((n: object) => {
+      const task = (n as SkyNode).task;
+      return task ? (colors.status[task.status] ?? colors.orbit) : colors.star;
+    })
+    .linkVisibility(true)
+    .linkColor((l: object) => {
+      const link = l as unknown as SkyLink;
+      return link.kind === 'orbit' ? colors.orbit : link.open ? colors.open : colors.closed;
+    })
+    .linkOpacity(0.5)
+    .linkDirectionalParticles((l: object) => ((l as unknown as SkyLink).kind === 'dep' && (l as unknown as SkyLink).open ? 3 : 0))
+    .linkDirectionalParticleWidth(1.5);
+}
+
 export default function SkyChart({
   data,
+  view,
   colors,
   onSelect,
   onFailed,
 }: {
-  data: { nodes: SkyNode[]; links: SkyLink[] };
+  data: Sky;
+  /** What the reader chose to see. Another choice is laid out anew; the same one read again stays where it is (D350). */
+  view: string;
   colors: SkyColors;
   onSelect(shortId: number): void;
   onFailed(reason: string): void;
@@ -35,6 +59,8 @@ export default function SkyChart({
   const host = useRef<HTMLDivElement>(null);
   // The graph is built once per mount; data and colours reach it below.
   const graph = useRef<ForceGraph3DInstance | null>(null);
+  // `settled` once the layout came to rest, which is also when it is fitted to the frame: once per view.
+  const drawn = useRef<Sky & { view: string | null; settled: boolean }>({ nodes: [], links: [], view: null, settled: false });
   const handlers = useRef({ onSelect, onFailed });
   useEffect(() => {
     handlers.current = { onSelect, onFailed };
@@ -49,7 +75,10 @@ export default function SkyChart({
         const task = (node as SkyNode).task;
         if (task) handlers.current.onSelect(task.short_id);
       });
-      g.cooldownTime(4000).onEngineStop(() => g.zoomToFit(400, 40));
+      g.cooldownTime(4000).onEngineStop(() => {
+        if (!drawn.current.settled) g.zoomToFit(400, 40);
+        drawn.current.settled = true;
+      });
       graph.current = g;
     } catch (err) {
       handlers.current.onFailed(err instanceof Error ? err.message : String(err));
@@ -67,23 +96,12 @@ export default function SkyChart({
   useEffect(() => {
     const g = graph.current;
     if (!g) return;
-    g.backgroundColor('rgba(0,0,0,0)')
-      .nodeLabel((n: object) => (n as SkyNode).name)
-      .nodeVal((n: object) => (n as SkyNode).val)
-      .nodeColor((n: object) => {
-        const task = (n as SkyNode).task;
-        return task ? (colors.status[task.status] ?? colors.orbit) : colors.star;
-      })
-      .linkVisibility(true)
-      .linkColor((l: object) => {
-        const link = l as unknown as SkyLink;
-        return link.kind === 'orbit' ? colors.orbit : link.open ? colors.open : colors.closed;
-      })
-      .linkOpacity(0.5)
-      .linkDirectionalParticles((l: object) => ((l as unknown as SkyLink).kind === 'dep' && (l as unknown as SkyLink).open ? 3 : 0))
-      .linkDirectionalParticleWidth(1.5)
-      .graphData({ nodes: data.nodes.map((n: object) => ({ ...n })), links: data.links.map((l: object) => ({ ...l })) });
-  }, [data, colors]);
+    const before = drawn.current;
+    const settled = before.view === view && before.settled;
+    const now = carryOver(before.view === view ? before : { nodes: [], links: [] }, data, settled);
+    drawn.current = { ...now, view, settled };
+    paint(g, colors).graphData(now);
+  }, [data, view, colors]);
 
   return <div ref={host} className="sky-host" />;
 }

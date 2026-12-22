@@ -1,17 +1,20 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 
-import { createGraphModel, syncGraphModel } from '../state/graph';
+import { createGraphModel } from '../state/graph';
+import { syncGraphModel } from '../state/graphSync';
 import type { GraphCamera } from '../state/graphViews';
 import { graphEdge, graphNode, graphResult } from '../test/scripted';
 import { graphDataOf } from '../state/graph';
 import { GraphCanvas, hasWebGL } from './GraphCanvas';
+import { GESTURE_REST_MS } from './graphRenderer';
 
 /**
  * jsdom has no WebGL, so Sigma is replaced by a recorder: what is asserted is
  * the lifecycle GraphCanvas owns — one renderer on the screen's model, the
  * D160 edge programs, and `kill()` plus listener removal on unmount.
  */
+const AS_DRAWN = vi.hoisted(() => ({ x: [0, 1], y: [0, 1] }));
 const sigmas = vi.hoisted(() => [] as FakeSigma[]);
 
 interface FakeSigma {
@@ -21,6 +24,8 @@ interface FakeSigma {
   kill: ReturnType<typeof vi.fn>;
   removeAllListeners: ReturnType<typeof vi.fn>;
   cameraListeners: ReturnType<typeof vi.fn>;
+  cameraUpdated: (() => void)[];
+  frame: unknown;
 }
 
 vi.mock('sigma', () => ({
@@ -29,8 +34,10 @@ vi.mock('sigma', () => ({
     kill = vi.fn();
     removeAllListeners = vi.fn();
     cameraListeners = vi.fn();
+    cameraUpdated: (() => void)[] = [];
+    frame: unknown = null;
     private readonly camera = {
-      on: vi.fn(),
+      on: (_event: string, handler: () => void) => void this.cameraUpdated.push(handler),
       removeAllListeners: this.cameraListeners,
       animate: vi.fn(),
       setState: vi.fn(),
@@ -57,6 +64,18 @@ vi.mock('sigma', () => ({
       return { x: 0.5, y: 0.5 };
     }
 
+    getBBox() {
+      return AS_DRAWN;
+    }
+
+    getCustomBBox() {
+      return this.frame;
+    }
+
+    setCustomBBox(frame: unknown) {
+      this.frame = frame;
+    }
+
     refresh() {}
 
     setSetting() {}
@@ -77,6 +96,7 @@ function props() {
   );
   return {
     graph,
+    drawn: { inPlace: false },
     selectedNode: null,
     selectedEdge: null,
     focus: null,
@@ -87,6 +107,7 @@ function props() {
     onEdge: vi.fn(),
     onExpand: vi.fn(),
     onHoverEdge: vi.fn(),
+    onMoving: vi.fn(),
     onFailed: vi.fn(),
   };
 }
@@ -125,4 +146,46 @@ test('a renderer that finishes loading after unmount is never created', async ()
   view.unmount();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(sigmas).toHaveLength(0);
+});
+
+test('keeps its frame for what is drawn in place, and fits it again to another neighbourhood', async () => {
+  const p = props();
+  const view = render(<GraphCanvas {...p} />);
+  await waitFor(() => expect(sigmas).toHaveLength(1));
+  view.rerender(<GraphCanvas {...p} drawn={{ inPlace: true }} />);
+  expect(sigmas[0]!.frame).toEqual(AS_DRAWN);
+  view.rerender(<GraphCanvas {...p} drawn={{ inPlace: false }} />);
+  expect(sigmas[0]!.frame).toBeNull();
+});
+
+test('tells when the reader starts to move it and when it has come to rest', async () => {
+  const p = props();
+  const view = render(<GraphCanvas {...p} />);
+  await waitFor(() => expect(sigmas).toHaveLength(1));
+  await waitFor(() => expect(sigmas[0]!.cameraUpdated.length).toBeGreaterThan(1));
+  vi.useFakeTimers();
+  try {
+    const zoom = () => sigmas[0]!.cameraUpdated.forEach((handler) => handler());
+    zoom();
+    vi.advanceTimersByTime(GESTURE_REST_MS - 1);
+    zoom();
+    vi.advanceTimersByTime(GESTURE_REST_MS - 1);
+    expect(p.onMoving.mock.calls).toEqual([[true]]);
+    vi.advanceTimersByTime(1);
+    expect(p.onMoving.mock.calls).toEqual([[true], [false]]);
+
+    // A button held still is a gesture for as long as it is held.
+    fireEvent.pointerDown(view.getByTestId('graph-canvas'));
+    vi.advanceTimersByTime(GESTURE_REST_MS * 10);
+    expect(p.onMoving).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerUp(window);
+    vi.advanceTimersByTime(GESTURE_REST_MS);
+    expect(p.onMoving).toHaveBeenLastCalledWith(false);
+
+    zoom();
+    view.unmount();
+    expect(p.onMoving).toHaveBeenLastCalledWith(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
