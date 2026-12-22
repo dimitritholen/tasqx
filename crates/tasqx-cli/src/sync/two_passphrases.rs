@@ -16,6 +16,16 @@ pub(super) struct Tried {
     pub(super) opens: bool,
 }
 
+/// The way out, for any number of copies. It leaves the folder as it is: a
+/// file in it can name the last copy of a change.
+const STEPS: &str = "
+  1. Leave that folder as it is, and keep it until you see all your tasks on every computer.
+  2. On one computer, run `tasqx sync setup`. Press `p`, type the path of a new folder in your \
+     cloud folder, and choose a passphrase. Then run `tasqx sync`.
+  3. When your cloud app has finished, do the same on each other computer, with the same new \
+     folder and the same passphrase.
+  4. Run `tasqx sync` once more on every computer.";
+
 /// What to do when a passphrase opens some snapshots and not all, `None` when
 /// it opens all or none. `folder` is where `dir` keeps them. That connector
 /// checks the hash of each, so one that stays shut is whole and has another
@@ -25,34 +35,12 @@ pub(super) fn way_out(folder: &Path, tried: &[Tried]) -> Option<String> {
     if open.is_empty() || shut.is_empty() {
         return None;
     }
-    let names = |of: &[&Tried]| -> Vec<String> {
-        of.iter()
-            .flat_map(|t| pointers(folder, &t.version))
-            .collect()
-    };
-    let (open, shut) = (names(&open), names(&shut));
-    let is_head = |name: &String| name == "HEAD";
-    // The copies of the other passphrase than HEAD's, as far as is known.
-    let leaving = match shut.iter().any(is_head) {
-        true => &open,
-        false => &shut,
-    };
-    let what = format!(
-        "two computers were set up apart, each with a passphrase of its own, and both copies are \
-         there. This passphrase opens {}, and does not open {}",
-        list(&open),
-        list(&shut)
-    );
-    let leaving = list(leaving);
-    let folder = san(&folder.to_string_lossy());
+    let names = shut.iter().flat_map(|t| pointers(folder, &t.version));
     Some(format!(
-        "{what}. To put this right:\n  \
-         1. On the computer that made {leaving}, run `tasqx list`, and see that its tasks are \
-         there. If they are not, stop here.\n  \
-         2. Move {leaving} out of {folder}, to a folder of your own.\n  \
-         3. When your cloud app has finished, run `tasqx sync setup` on that computer, choose \
-         this folder, and type the passphrase of the copy that stayed.\n  \
-         4. Run `tasqx sync` on every computer."
+        "{} holds the copies of computers that were set up apart, each with a passphrase of its \
+         own. This passphrase does not open {}. To bring all tasks together:{STEPS}",
+        san(&folder.to_string_lossy()),
+        list(&names.collect::<Vec<_>>())
     ))
 }
 
@@ -98,28 +86,36 @@ mod tests {
         }
     }
 
-    /// Both computers are told to move the same file, and it is never HEAD.
     #[test]
-    fn the_conflict_copy_is_the_one_to_move_whichever_passphrase_is_tried() {
+    fn it_names_every_file_that_stays_shut_and_touches_none() {
         let root = scratch("two-passphrases");
-        std::fs::write(root.join("HEAD"), "aaaa\n").unwrap();
-        std::fs::write(root.join("HEAD-LAPTOP"), "bbbb\n").unwrap();
-        std::fs::write(root.join("history-LAPTOP"), "bbbb\n").unwrap();
-        for (head, opens, shut) in [
-            (true, "HEAD", "HEAD-LAPTOP"),
-            (false, "HEAD-LAPTOP", "HEAD"),
-        ] {
-            let both = [tried("aaaa", head), tried("bbbb", !head)];
-            let said = way_out(&root, &both).unwrap();
-            assert!(said.contains(&format!("opens \"{opens}\"")), "{said}");
-            assert!(said.contains(&format!("not open \"{shut}\"")), "{said}");
-            let moved = format!("Move \"HEAD-LAPTOP\" out of {}", root.display());
-            assert!(said.contains(&moved), "{said}");
-            assert!(!said.contains("elete"), "{said}");
-            let order = ["tasqx list", "Move", "tasqx sync setup", "`tasqx sync`"];
-            let at = order.map(|step| said.find(step).expect(step));
-            assert!(at.is_sorted(), "{said}");
+        for (name, version) in [("HEAD", "aaaa"), ("HEAD-B", "bbbb"), ("HEAD-C", "cccc")] {
+            std::fs::write(root.join(name), format!("{version}\n")).unwrap();
         }
+        std::fs::write(root.join("history-B"), "bbbb\n").unwrap();
+        let said = |opens: &str| {
+            let tried = ["aaaa", "bbbb", "cccc"].map(|v| tried(v, v == opens));
+            way_out(&root, &tried).unwrap()
+        };
+        for (opens, shut) in [
+            ("aaaa", "does not open \"HEAD-B\" and \"HEAD-C\". "),
+            ("bbbb", "does not open \"HEAD\" and \"HEAD-C\". "),
+        ] {
+            let said = said(opens);
+            assert!(said.contains(shut), "{said}");
+            assert!(said.contains(&root.display().to_string()), "{said}");
+            for never in ["elete", "Move", "that made"] {
+                assert!(!said.contains(never), "{never}: {said}");
+            }
+        }
+    }
+
+    /// One text for the command and the page.
+    #[test]
+    fn the_sync_page_gives_the_same_steps() {
+        let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let page = include_str!("../../../../docs/wiki/Syncing-Between-Machines.md");
+        assert!(one_line(page).contains(&one_line(STEPS)), "{STEPS}");
     }
 
     #[test]
@@ -130,6 +126,6 @@ mod tests {
         assert_eq!(said(false, false), None);
         assert_eq!(way_out(&root, &[]), None);
         // Its file went between the pull and this.
-        assert!(said(true, false).unwrap().contains("Move \"b\" out of"));
+        assert!(said(true, false).unwrap().contains("not open \"b\""));
     }
 }

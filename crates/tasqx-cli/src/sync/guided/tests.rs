@@ -287,6 +287,26 @@ fn r2_and_a_typed_path_stay_possible_and_no_folder_says_so() {
     assert_eq!(got.unwrap(), Place::Folder(root.join("tasqx-sync")));
 }
 
+/// The way out of a folder with more than one passphrase (D354).
+#[test]
+fn a_new_folder_beside_the_copy_in_the_same_cloud_folder_can_be_typed_and_then_joined() {
+    let root = scratch("guided-second");
+    plant(&root.join("tasqx-sync"));
+    let folders = [CloudFolder {
+        name: "Dropbox",
+        path: root.clone(),
+    }];
+    let new = root.join("tasqx-new");
+    let choose = || vec![press('p'), Does::TypePath(new.clone()), ENTER];
+    let (got, said) = place(&folders, choose());
+    assert_eq!(got.unwrap(), Place::Folder(new.clone()));
+    assert!(said.contains("tasqx will keep the shared copy"), "{said}");
+    plant(&new);
+    let (got, said) = place(&folders, choose());
+    assert_eq!(got.unwrap(), Place::Folder(new.clone()));
+    assert!(said.contains("There is a tasqx copy in this"), "{said}");
+}
+
 #[test]
 fn a_path_that_is_empty_or_not_whole_asks_again() {
     let folders = [cloud("Dropbox", "/box")];

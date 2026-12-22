@@ -11,7 +11,7 @@ use crate::theme::Ctx;
 
 use super::answers::{refuse_passphrase_in_set, ADVISED_PASSPHRASE_CHARS};
 use super::asking::{Answers, Asking};
-use super::connector::{remote_error_without, without_secrets};
+use super::connector::{remote_error_without, secrets_it_sees, without_secrets};
 use super::guided::Dialogue;
 use super::journal::Journal;
 use super::lock::SyncLock;
@@ -98,8 +98,8 @@ fn parse_set(set: &[String]) -> Result<remote::Values, ApiError> {
     Ok(given)
 }
 
-/// [`Setup::write`] of `config edit`'s `c` (connect) form, which looks at
-/// nothing first.
+/// [`Setup::write`] of `config edit`'s `c` (connect) form, which showed nothing
+/// to compare with.
 pub(crate) fn apply_setup(
     store: &Path,
     name: &str,
@@ -116,7 +116,7 @@ pub(crate) fn apply_setup(
         values: &given,
         passphrase: &passphrase,
     }
-    .write(&mut || Ok(true))
+    .write(&|| Ok(()))
 }
 
 /// The write behind `sync setup`: validate through the connector, then
@@ -146,19 +146,15 @@ pub(super) struct Setup<'a> {
 }
 
 impl Setup<'_> {
-    /// `look` runs once the locks are held and before the first change. Nothing
-    /// is written when it answers `false`.
-    pub(super) fn write(
-        &self,
-        look: &mut dyn FnMut() -> Result<bool, ApiError>,
-    ) -> Result<(), ApiError> {
+    /// `may` runs once the locks are held and before the first change. Nothing
+    /// is written when it refuses. A sync waits 5 seconds for these locks, so it
+    /// asks nobody and reads no remote.
+    pub(super) fn write(&self, may: &dyn Fn() -> Result<(), ApiError>) -> Result<(), ApiError> {
         const REFUSED: &str = "nothing was set up";
         let _store_lock = SyncLock::store(self.store, REFUSED)?;
         let _connector_lock = SyncLock::connector(self.store, self.name, REFUSED)?;
-        match look()? {
-            true => self.write_locked(),
-            false => Ok(()),
-        }
+        may()?;
+        self.write_locked()
     }
 
     fn write_locked(&self) -> Result<(), ApiError> {
@@ -188,25 +184,25 @@ impl Setup<'_> {
     }
 }
 
-/// `configure`, with what the connector says cleaned of the secrets in
-/// `given`: a refusal is `bad_request`.
+/// `configure`, with what the connector says cleaned of the secrets it sees: a
+/// refusal is `bad_request`.
 pub(super) fn configure(
     connector: &Connector,
     name: &str,
     secret: &[String],
     given: &remote::Values,
 ) -> Result<(), ApiError> {
-    let secrets: Vec<&str> = secret
-        .iter()
-        .filter_map(|key| given.get(key).map(String::as_str))
-        .collect();
+    let secrets = secrets_it_sees(secret, given, &|name| std::env::var(name).ok());
     let configured = connector
         .configure(given)
         .map_err(|e| remote_error_without(e, &secrets))?;
     match configured {
         remote::Configured::Rejected(error) => Err(ApiError::bad_request(format!(
             "{name} refused these settings: {}",
-            without_secrets(&error, &secrets)
+            without_secrets(
+                &error,
+                &secrets.iter().map(String::as_str).collect::<Vec<_>>()
+            )
         ))),
         remote::Configured::Ok => Ok(()),
     }

@@ -33,17 +33,22 @@ impl Asking<'_> {
         Ok(now)
     }
 
-    /// Save these answers. The questions take a while, so with the locks of the
-    /// setup held it looks once more: at the copy, and at the connection whose
-    /// place this takes. A copy that changed so that the passphrase does not
-    /// open it any more has it asked for again, without the locks.
+    /// Save these answers. The questions take a while, so it looks at the copy
+    /// once more right before that. One that changed so that the passphrase does
+    /// not open it any more has it asked for again. The look can take minutes,
+    /// and a sync of this store goes on meanwhile: the locks of the setup are
+    /// held only to compare the connection whose place this takes, and to write.
     pub(in crate::sync) fn save(
         &self,
         dialogue: &mut Dialogue,
         answers: &mut Answers,
     ) -> Result<(), ApiError> {
         loop {
-            let mut found = Found::TheSame;
+            let found = self.look_again(dialogue, answers)?;
+            if let Found::Shut(copy) = found {
+                self.ask_again(dialogue, answers, &copy)?;
+                continue;
+            }
             let secret = answers.remote.secret_keys();
             let setup = Setup {
                 store: self.store,
@@ -53,32 +58,29 @@ impl Asking<'_> {
                 values: &answers.values,
                 passphrase: &answers.agreed.passphrase,
             };
-            setup.write(&mut || {
-                found = self.look_again(dialogue, answers)?;
-                Ok(!matches!(found, Found::Shut(_)))
-            })?;
-            match found {
-                Found::Shut(copy) => self.ask_again(dialogue, answers, &copy)?,
-                Found::Opens if answers.agreed.became == Became::New => {
-                    answers.agreed.became = Became::Joined;
-                    return Ok(());
-                }
-                _ => return Ok(()),
+            setup.write(&|| self.still_replaces(answers))?;
+            if matches!(found, Found::Opens) && answers.agreed.became == Became::New {
+                answers.agreed.became = Became::Joined;
             }
+            return Ok(());
+        }
+    }
+
+    /// That this store still has the connection that was shown as the one these
+    /// answers take the place of.
+    fn still_replaces(&self, answers: &Answers) -> Result<(), ApiError> {
+        match &answers.shown {
+            Some(shown) if Connection::of(self.store)? != *shown => Err(ApiError::new(
+                ErrorCode::Conflict,
+                "sync: another setup changed where this store syncs, while this one asked. \
+                 Nothing was changed. Run it again to see where the store syncs now",
+                None,
+            )),
+            _ => Ok(()),
         }
     }
 
     fn look_again(&self, dialogue: &mut Dialogue, answers: &Answers) -> Result<Found, ApiError> {
-        if let Some(shown) = &answers.shown {
-            if Connection::of(self.store)? != *shown {
-                return Err(ApiError::new(
-                    ErrorCode::Conflict,
-                    "sync: another setup changed where this store syncs, while this one asked. \
-                     Nothing was changed. Run it again to see where the store syncs now",
-                    None,
-                ));
-            }
-        }
         if answers.agreed.seen == Seen::NotLooked {
             return Ok(Found::TheSame);
         }

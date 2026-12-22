@@ -46,14 +46,32 @@ pub(super) fn remote_error(e: remote::Error) -> ApiError {
 }
 
 /// `remote_error` of a connector that was given `secrets`, without them.
-pub(super) fn remote_error_without(e: remote::Error, secrets: &[&str]) -> ApiError {
+pub(super) fn remote_error_without(e: remote::Error, secrets: &[String]) -> ApiError {
     // From the error itself: `remote_error` takes the control characters out,
     // and a secret has to be looked for before that too.
-    let message = without_secrets(&format!("sync: {e}"), secrets);
+    let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
+    let message = without_secrets(&format!("sync: {e}"), &secrets);
     ApiError {
         message,
         ..remote_error(e)
     }
+}
+
+/// Where `tasqx-remote-r2` reads its secret instead of in the keyring (D199).
+pub(super) const R2_SECRET_ENV: &str = "TASQX_R2_SECRET_ACCESS_KEY";
+
+/// The secrets that a connector can repeat: those among `values`, whose keys
+/// are `secret`, and the one that it inherits from the environment, also when
+/// the field for it is left empty. tasqx takes its own out of what a connector
+/// inherits.
+pub(super) fn secrets_it_sees(
+    secret: &[String],
+    values: &remote::Values,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let given = secret.iter().filter_map(|key| values.get(key).cloned());
+    let all = given.chain(env(R2_SECRET_ENV));
+    all.filter(|s| !s.trim().is_empty()).collect()
 }
 
 /// What the text of a connector is given in place of a secret.

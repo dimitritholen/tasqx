@@ -7,6 +7,8 @@ mod fake_s3;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use fake_s3::FakeS3;
 use tasqx_core::remote::Connector;
@@ -21,17 +23,19 @@ fn world(tag: &str) -> (World, FakeS3) {
     (world, FakeS3::start())
 }
 
-/// A run on a machine that has the R2 secret in its environment.
-fn run(m: &Machine, s3: &FakeS3, args: &[&str], more: &[(&str, &str)]) -> Ran {
-    let out = m
-        .cmd(args)
-        .env("TASQX_R2_ENDPOINT", s3.endpoint())
+fn cmd(m: &Machine, s3: &FakeS3, args: &[&str]) -> Command {
+    let mut cmd = m.cmd(args);
+    cmd.env("TASQX_R2_ENDPOINT", s3.endpoint())
         .env("NO_PROXY", "127.0.0.1")
         .env("TASQX_R2_SECRET_ACCESS_KEY", fake_s3::SECRET)
-        .env("TASQX_SYNC_SECRET_ACCESS_KEY", fake_s3::SECRET)
-        .envs(more.iter().copied())
-        .output()
-        .expect("run tasqx");
+        .env("TASQX_SYNC_SECRET_ACCESS_KEY", fake_s3::SECRET);
+    cmd
+}
+
+/// A run on a machine that has the R2 secret in its environment.
+fn run(m: &Machine, s3: &FakeS3, args: &[&str], more: &[(&str, &str)]) -> Ran {
+    let out = cmd(m, s3, args).envs(more.iter().copied()).output();
+    let out = out.expect("run tasqx");
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     (
         out.status.code().unwrap_or(-1),
@@ -65,7 +69,7 @@ fn first<'w>(world: &'w World, s3: &FakeS3) -> (Machine<'w>, String) {
 }
 
 /// Every file of a machine, for "nothing was changed" to be a real claim.
-fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(crate) fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
@@ -185,6 +189,42 @@ fn a_wrong_passphrase_or_secret_changes_nothing_here_or_in_the_bucket() {
     assert_eq!(files(&b.dir), before);
     assert!(s3.seen().iter().filter(|r| r.method == "PUT").count() == 1);
     assert_eq!(join(&[]).0, 0, "the same code still joins");
+}
+
+/// Reading a remote can take minutes, and what syncs now is still whole then.
+#[test]
+fn a_sync_to_the_old_folder_works_while_the_second_look_waits() {
+    let (world, s3) = world("join-slow");
+    let (_, code) = first(&world, &s3);
+    let before = s3.seen().len();
+    ok(&world.machine("c"), &s3, &["sync", "join", &code]);
+    // Two in each look, and the one in which the save checks the credentials.
+    let asked = s3.seen().len() - before;
+    assert_eq!(asked, 5);
+
+    let b = world.machine("b");
+    b.set_up();
+    b.ok(&["init", "home"]);
+    b.ok(&["add", "from b"]);
+    s3.hold_after(2);
+    let mut join = cmd(&b, &s3, &["sync", "join", &code]);
+    let join = join.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut join = join.spawn().unwrap();
+    let began = Instant::now();
+    while !s3.is_holding() {
+        assert!(join.try_wait().unwrap().is_none(), "it took no second look");
+        assert!(began.elapsed() < Duration::from_secs(60), "no second look");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (exit, _, err) = b.run(&["sync"]);
+    s3.release();
+    let joined = join.wait_with_output().unwrap();
+    assert_eq!(exit, 0, "{err}");
+    assert!(world.remote().join("HEAD").exists(), "it synced elsewhere");
+    let err = String::from_utf8_lossy(&joined.stderr);
+    assert!(joined.status.success(), "{err}");
+    ok(&b, &s3, &["sync"]);
+    assert!(b.export().to_string().contains("from a"));
 }
 
 #[test]
