@@ -36,6 +36,8 @@
 .session .ln { --n: 0; --t: 0ms; }
 .session .ln::before { color: var(--ta); }
 .session .copy { min-height: 1.6rem; margin: 0 0 0 0.5rem; }
+/* Copying works once it has played; until then the button keeps its room unseen. */
+.session.play .copy { visibility: hidden; }
 .session .term .out { padding: 0.15rem 0 0; }
 .session li > p { margin: 0.45rem 0 0; padding: 0.1rem 0 0.1rem 0.85rem; border-left: 2px solid var(--accbg);
   color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
