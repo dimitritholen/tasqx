@@ -4,7 +4,7 @@ Each row is the row `tasqx list` prints. j/k or the arrows move, enter opens the
 
 `s` is the only key with a side effect, and it has one: this verb starts the task it selects. Leaving without starting one exits 0 — a browser you close is not a failed run — while a filter that matches no task exits 4, having started nothing either way. Under `--json` the body's `started` says whether this call actually opened a timer: false when you left, and false on a task that was already running, which `start` answers idempotently.
 
-It needs a real terminal on BOTH stdin and stdout, so it refuses in a pipe rather than writing escape codes into it (exit 2, D26).
+It needs a real terminal on BOTH stdin and stdout, so it refuses in a pipe rather than writing escape codes into it (exit 2).
 
 Usage: tasqx pick [OPTIONS] [FILTER]...
 
@@ -16,7 +16,7 @@ Arguments:
 
 Options:
       --holder <ID>
-          Choose as this holder: a task anyone else has claimed is not offered, and `s` starts as this holder (D236). Default `user`, the shell
+          Choose as this holder: a task anyone else has claimed is not offered, and `s` starts as this holder. Default `user`, the shell
 
       --json
           Print the raw JSON API result instead of the human table
@@ -44,6 +44,6 @@ NOTE  Each row is the row `tasqx list` prints: the running and blocked rail, the
       `j`/`k` or the arrows move, `g`/`G` jump to the ends. Enter opens the task under its own row; there `j`/`k`/space/`b` scroll and `esc` or `q` puts the list back as it was. `s` starts the task under the cursor, from the list or while you read it — the one key on this screen with a side effect, and the same single-active rule `tasqx start` follows. `q` leaves.
       `/` opens the search on the header line: a fuzzy SUBSEQUENCE match over id, title, project and tags, so `wac` finds `Write API conformance tests`, and a term found whole ranks above the same letters scattered. Whitespace splits it into terms that must all match. Every letter is a letter there; up/down or ctrl-p/ctrl-n move, ctrl-u clears, ctrl-w deletes a word, and Enter or `esc` goes back to the list with the filter kept. `esc` in the list clears the filter, and only then leaves.
       Leaving without starting a task exits 0: `pick` is a browser, and a browser you close is not a failed run — `tasqx pick && …`, a prompt indicator and any script that opens it to look all survive `q`. A filter that matches no task still exits 4, and so does an empty working set: that is a request `pick` could not serve, not a session you ended.
-      It needs a real terminal on stdin AND stdout, so `tasqx pick | …` and `$(tasqx pick)` refuse with exit 2 rather than writing escape codes into your pipe (D26). Non-interactively, `tasqx next` answers the same question and `tasqx start <ref>` acts on it.
+      It needs a real terminal on stdin AND stdout, so `tasqx pick | …` and `$(tasqx pick)` refuse with exit 2 rather than writing escape codes into your pipe. Non-interactively, `tasqx next` answers the same question and `tasqx start <ref>` acts on it.
 
 See also: next · list · start · agenda        Full manual: tasqx manual

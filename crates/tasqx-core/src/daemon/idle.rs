@@ -20,7 +20,7 @@ pub(super) fn record_idle_retirement(
     logger: &dyn Logger,
 ) {
     let body = format!(
-        "# tasqx wrote this when the daemon below left on its idle timeout (DESIGN.md D74).\n\
+        "# tasqx wrote this when the daemon below left on its idle timeout.\n\
          # The next command that fails to reach it reports the retirement and deletes this file.\n\
          socket {socket}\n\
          store {}\n\

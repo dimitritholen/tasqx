@@ -49,7 +49,7 @@ pub(crate) struct Docs {
 #[command(after_help = crate::docs::cmddoc::after_help("about"))]
 pub(crate) struct About {
     /// Print the third-party notices instead: the attribution and licence
-    /// texts of the embedding model compiled into this binary (D196).
+    /// texts of the embedding model compiled into this binary.
     #[arg(long)]
     pub(crate) notices: bool,
 }

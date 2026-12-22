@@ -167,7 +167,7 @@ fn store_import_reports_every_duplicate_source_once_in_first_seen_order() {
     assert_eq!(
         err.message,
         "store.import names the same source more than once: docs/a.md, docs/b.md, \
-         docs/c.md — a source names one doc (D174), so send each file once",
+         docs/c.md — a source names one doc, so send each file once",
         "each duplicated source names once, in first-seen order"
     );
 }

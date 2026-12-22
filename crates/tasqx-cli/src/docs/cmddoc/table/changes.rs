@@ -26,19 +26,18 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             ex_norun(
                 "tasqx done 1 --tool claude-code --model claude-opus-5 \
                  --input-tokens 4200 --output-tokens 900",
-                "self-report the turn's spend — the primary measurement channel (D50)",
+                "self-report the turn's spend — the primary measurement channel",
             ),
         ],
         notes: &[
             "A task whose dependencies are still open is refused, naming them. \
              --force completes it anyway; the override lands on the done event and \
-             `tasqx report --outcomes` counts it under FORCED (D150). Cancelling a \
+             `tasqx report --outcomes` counts it under FORCED. Cancelling a \
              blocked task needs no flag.",
             "The correlation flags carry the same meaning as on `start`, and are \
              recorded per occurrence: a task can start and finish many times, and \
              attribution pairs the two events of one interval.",
-            "--tool/--model and the four *-tokens flags are the self-report channel \
-             (D50/D65): any present token count records a measurement, attributed to \
+            "--tool/--model and the four *-tokens flags are the self-report channel: any present token count records a measurement, attributed to \
              --tool (or --client if --tool is omitted). --tool/--model alone, with no \
              count, still land on the completion event. Skip all of them and the \
              JSON response carries a tokens_hint explaining what was not recorded, \
@@ -54,7 +53,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         summary: "Cancel a task.",
         usage: "tasqx cancel <ref> [--holder ID] [--force-claim]",
         examples: &[
-            ex_norun("tasqx cancel 1", "a cancelled dependency releases its dependents (D11)"),
+            ex_norun("tasqx cancel 1", "a cancelled dependency releases its dependents"),
             ex_norun("tasqx delete 1", "same thing — tasqx has no hard delete; reverse it with `reopen`"),
         ],
         notes: &[
@@ -83,7 +82,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         usage: "tasqx triage",
         examples: &[ex_norun_plain("tasqx triage")],
         notes: &[
-            "Each row names the tool that filed it — the `client` an MCP add records — and the task it was found on (`--discovered-from`, a `derived_from` link). Settle each with `accept`, `decline` or `duplicate` (D238). `tasqx list status:triage` is the same set as a table.",
+            "Each row names the tool that filed it — the `client` an MCP add records — and the task it was found on (`--discovered-from`, a `derived_from` link). Settle each with `accept`, `decline` or `duplicate`. `tasqx list status:triage` is the same set as a table.",
         ],
         see_also: &["accept", "decline", "duplicate", "add"],
         topic: Topic::Capturing,
@@ -96,7 +95,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         usage: "tasqx accept <ref>",
         examples: &[ex_norun_plain("tasqx accept 12")],
         notes: &[
-            "A future `wait` or `scheduled` still holds it in backlog. `tasqx undo` puts it back in triage. A task not in triage exits 5 (D238).",
+            "A future `wait` or `scheduled` still holds it in backlog. `tasqx undo` puts it back in triage. A task not in triage exits 5.",
         ],
         see_also: &["triage", "decline", "duplicate"],
         topic: Topic::Capturing,
@@ -112,7 +111,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             "the reason is kept as a note on the task",
         )],
         notes: &[
-            "`tasqx undo` puts it back in triage; the reason note stays. A task not in triage exits 5 (D238).",
+            "`tasqx undo` puts it back in triage; the reason note stays. A task not in triage exits 5.",
         ],
         see_also: &["triage", "accept", "duplicate"],
         topic: Topic::Capturing,
@@ -128,7 +127,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             "cancels 12, moves its notes and dependents to 7 and links the two",
         )],
         notes: &[
-            "The proposal is cancelled, its notes move to the original (as `annotate --move` would) and a `duplicates` link joins the two. `tasqx undo` does not take it back: the newest event is the link, which it refuses by name (D238).",
+            "The proposal is cancelled, its notes move to the original (as `annotate --move` would) and a `duplicates` link joins the two. `tasqx undo` does not take it back: the newest event is the link, which it refuses by name.",
         ],
         see_also: &["triage", "accept", "decline"],
         topic: Topic::Capturing,
@@ -148,12 +147,12 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         ],
         notes: &[
             "It takes no ref, and that is the design: only the NEWEST event can be reversed exactly, because nothing has happened since to have read or overwritten what the inverse puts back.",
-            "Twelve operations are undoable — `done`, `cancel`, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust` and `accept` (D238). Every other one exits 5 naming itself and the verb that does take it back (`start` -> `tasqx stop`, `archive` -> `tasqx unarchive`).",
+            "Twelve operations are undoable — `done`, `cancel`, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust` and `accept`. Every other one exits 5 naming itself and the verb that does take it back (`start` -> `tasqx stop`, `archive` -> `tasqx unarchive`).",
             "Undoing a `done` puts the task back in the status it left, takes a running interval back off the total, and reopens the criteria the completion proved. A recurring task's next instance is removed with it when nothing has touched that instance; if it was touched, or the completion recorded a token measurement, undo refuses and says which. Undoing a `cancel` restores the status it left. Undoing a `modify` puts back every field it changed, and the answer lists them; a `modify` or `tag` recorded by an older tasqx did not note what it replaced, so undo refuses those and says so.",
             "Undo APPENDS: the event it reverses stays in the log and a new `undo` event lands behind it, so `tasqx chart` and the audit trail read `X happened, then it was undone`.",
             "There is no redo, so `tasqx undo` twice in a row exits 5: the second one would find the first undo as the newest event and the pair would toggle forever.",
             "It reverses the newest RECORDED event, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the previous change. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.",
-            "A single event outside the undoable twelve permanently blocks undo for everything BEFORE it, not just for itself: the newest event on an active store is often `add` or `start`, and once one of those lands, an annotation from ten seconds earlier can never be reached (#228.2). This is a same-breath affordance — undo the thing you just did — not an undo stack.",
+            "A single event outside the undoable twelve permanently blocks undo for everything BEFORE it, not just for itself: the newest event on an active store is often `add` or `start`, and once one of those lands, an annotation from ten seconds earlier can never be reached. This is a same-breath affordance — undo the thing you just did — not an undo stack.",
         ],
         see_also: &["untag", "undep", "reopen", "chart", "history"],
         topic: Topic::Capturing,
@@ -184,21 +183,21 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         examples: &[ex_norun_plain("tasqx annotate 1 Called the plumber, waiting on a quote")],
         notes: &[
             "A long or multi-line note: `tasqx annotate <ref> -` reads the whole of stdin, \
-             verbatim (D206); so does a bare `tasqx annotate <ref>` when stdin is a pipe. On a \
+             verbatim; so does a bare `tasqx annotate <ref>` when stdin is a pipe. On a \
              terminal a bare `annotate <ref>` opens `$VISUAL` or `$EDITOR` (else `vi`); an empty \
              or unchanged file stores nothing. Empty stdin is refused. A note that is just `-` \
              can no longer be written as an argument. `--edit` takes the same forms, the editor \
              pre-filled with the note's current text.",
             "A note is named by its full id, a unique prefix of 8+ characters, or the `[n]` \
-             position `tasqx show` prints beside it, oldest first (D211). A prefix shared by \
+             position `tasqx show` prints beside it, oldest first. A prefix shared by \
              two notes exits 5 and lists them; notes written within about a minute share \
              their first eight characters, so the position is the short way.",
             "Wrote something you shouldn't have? `tasqx unannotate <ref> <annotation>` \
              scrubs it — there is no other way back.",
             "Put it on the wrong task? `--move <annotation> --to <task>` sends the note \
-             there with its id, text and timestamp (D211), and `tasqx undo` puts it back.",
+             there with its id, text and timestamp, and `tasqx undo` puts it back.",
             "Wrote something wrong? `--edit <annotation>` replaces that note's text in \
-             place (D165): its id, timestamp and position stay, so a corrected first note \
+             place: its id, timestamp and position stay, so a corrected first note \
              is still the card's Description, and `tasqx undo` puts the old text back.",
         ],
         see_also: &["show", "modify", "unannotate"],
@@ -214,7 +213,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             "tasqx unannotate 1 018f2f7e-...",
         )],
         notes: &[
-            "A HARD delete (D113): the text is overwritten in the store, not merely hidden — \
+            "A HARD delete: the text is overwritten in the store, not merely hidden — \
              use it to take back a secret, a customer name, or a wrong root cause pasted into \
              a note by mistake. This also redacts the original `annotate` event's own body, \
              so `tasqx chart` (`event.list`) and `tasqx export` stop showing it too — not \

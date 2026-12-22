@@ -1,4 +1,4 @@
-Record token spend on a task after the fact (maps to token.add), e.g. a count that arrived after the task was completed. Stored as a self-report at medium confidence (D50, D167). Give --total alone when only one number is known, or the split counts — never both
+Record token spend on a task after the fact (maps to token.add), e.g. a count that arrived after the task was completed. Stored as a self-report at medium confidence. Give --total alone when only one number is known, or the split counts — never both
 
 Usage: tasqx tokens add [OPTIONS] <--total <N>|--in <N>|--out <N>|--cache-read <N>|--cache-creation <N>> <REF>
 
@@ -7,7 +7,7 @@ Arguments:
 
 Options:
       --json                Print the raw JSON API result instead of the human table
-      --total <N>           One unsplit count, kept apart from the four buckets (D167)
+      --total <N>           One unsplit count, kept apart from the four buckets
       --in <N>              Input tokens
       --theme <THEME>       Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
       --out <N>             Output tokens

@@ -297,6 +297,9 @@ where the binaries, checksums and installers are.
   that works in bash and in PowerShell.
 - **`tasqx dashboard -h` names the panels `--panels` takes**: tasks, projects,
   burndown and tokens. It listed eight, five of them from an older screen.
+- **The help and the messages no longer show internal decision numbers.** Every
+  `tasqx <command> -h` and every refusal could end in `(D236)` or `DESIGN.md`,
+  which say nothing outside the project.
 
 ## 0.17.0
 

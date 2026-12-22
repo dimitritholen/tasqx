@@ -15,7 +15,7 @@ pub(super) const WORKING: &[CmdDoc] = &[
             "Full detail: tags, annotations, dependencies, blocked state, `_rev`.",
             "`--card` prints a fixed 72-column box-drawn card meant to be pasted into a \
              document (a chat, a PR); `--ascii` draws its borders with `+ - |`. The default \
-             screen is unchanged (D146).",
+             screen is unchanged.",
         ],
         see_also: &["modify", "why", "annotate"],
         topic: Topic::Capturing,
@@ -28,8 +28,8 @@ pub(super) const WORKING: &[CmdDoc] = &[
         usage: "tasqx why <ref> [--card [--ascii]]",
         examples: &[ex("tasqx why 1"), ex("tasqx why 1 --card")],
         notes: &[
-            "Explains the urgency score component by component (DESIGN D1).",
-            "`--card` prints the fixed 72-column box-drawn card (D146) first, with the \
+            "Explains the urgency score component by component.",
+            "`--card` prints the fixed 72-column box-drawn card first, with the \
              arithmetic underneath instead of the plain text header; `--ascii` draws the \
              card's borders with `+ - |`.",
         ],
@@ -86,7 +86,7 @@ pub(super) const WORKING: &[CmdDoc] = &[
             ex_norun("tasqx claim 12 --holder builder-2 --lease 2h", "renew it for two hours"),
         ],
         notes: &[
-            "A claim is a lease (D236): 30m unless `--lease` names another length, at most 24h. Claiming again as the same holder renews it. Without `--holder` the shell holds it as `user`; over MCP the holder is the connection. `tasqx start --holder` starts a task claimed under a named holder, the timer itself staying the shell's; `next`, `list` and `pick` take `--holder` to see that holder's claims as yours.",
+            "A claim is a lease: 30m unless `--lease` names another length, at most 24h. Claiming again as the same holder renews it. Without `--holder` the shell holds it as `user`; over MCP the holder is the connection. `tasqx start --holder` starts a task claimed under a named holder, the timer itself staying the shell's; `next`, `list` and `pick` take `--holder` to see that holder's claims as yours.",
             "While the lease is live, a claim or `start` by anyone else exits 5 naming the holder and the expiry, and the task leaves their `next`, `pick` and `list --holder`. `tasqx list @claimed` lists every live claim.",
             "Nothing sweeps an expired lease: it is read against the clock, so once it runs out anyone can claim the task, and that claim is logged as a takeover. `done` and `cancel` end a claim; `tasqx release` gives one up.",
         ],
@@ -104,7 +104,7 @@ pub(super) const WORKING: &[CmdDoc] = &[
             "builder-2 is done with #12 without finishing it",
         )],
         notes: &[
-            "Only the holder releases (D236): a task with no claim, or another holder's, exits 5. Completing or cancelling a task ends its claim without this.",
+            "Only the holder releases: a task with no claim, or another holder's, exits 5. Completing or cancelling a task ends its claim without this.",
             "`--force-claim` releases a claim someone else holds — one left by an agent that crashed or reconnected under a new id — and the log records it as forced, under your holder.",
         ],
         see_also: &["claim"],

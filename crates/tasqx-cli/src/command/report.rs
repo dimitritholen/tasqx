@@ -41,23 +41,23 @@ pub(crate) struct Report {
     )]
     pub(crate) out: Option<String>,
     /// Count cancelled tasks too. By default a report excludes cancelled
-    /// tasks, unless the filter itself names a status (DESIGN D24).
+    /// tasks, unless the filter itself names a status.
     ///
-    /// With `--html` it puts cancelled tasks in the page's search index
-    /// (D212); the outcomes section counts cancellations either way, and
-    /// the band, standup, grid and chart keep D24's exclusion.
+    /// With `--html` it puts cancelled tasks in the page's search index; the
+    /// outcomes section counts cancellations either way, and the band, standup,
+    /// grid and chart still leave them out.
     #[arg(long)]
     pub(crate) all: bool,
     /// Window `tracked_total`/the token buckets to work done or spend
     /// measured at or after this instant, instead of each task's lifetime
-    /// total — same date grammar as `--due` (D97).
+    /// total — same date grammar as `--due`.
     ///
     /// A different axis from `completed.after:` in the filter DSL above:
     /// that selects tasks by completion date, this bounds WHEN the tracked
     /// time or token measurement itself landed, regardless of whether or
     /// when its task completed.
     ///
-    /// With `--html` the pair is the page's period instead (D212): the
+    /// With `--html` the pair is the page's period instead: the
     /// band, the grid and the outcomes count what happened in it, against
     /// the same span before it. Default: the 7 days ending today.
     ///
@@ -70,14 +70,14 @@ pub(crate) struct Report {
     #[arg(long, value_name = "WHEN", allow_hyphen_values = true)]
     pub(crate) until: Option<String>,
     /// Show the four token buckets (cache read/write, in, out) as their
-    /// own columns instead of the single largest-bucket cell (#212,
-    /// D48a) — comma-separated, from the same vocabulary
+    /// own columns instead of the single largest-bucket cell —
+    /// comma-separated, from the same vocabulary
     /// `report.summary`'s `metrics` param accepts. Naming a non-token
     /// metric here is accepted but has no effect: COUNT/EST/OVERDUE/
     /// TRACKED already always show, and this flag only changes the
     /// TOKENS display.
     ///
-    /// Refused alongside `--html` (D212): the page has no columns to
+    /// Refused alongside `--html`: the page has no columns to
     /// choose, and a flag it accepted and ignored is the silent no-op
     /// `--out` above is guarded against.
     #[arg(
@@ -87,7 +87,7 @@ pub(crate) struct Report {
         conflicts_with = "html"
     )]
     pub(crate) metrics: Option<Vec<String>>,
-    /// Report outcomes instead of counts (D137): rework, estimate
+    /// Report outcomes instead of counts: rework, estimate
     /// calibration, cost, silent completions and abandoned work, over the
     /// tasks that CLOSED.
     ///
@@ -95,15 +95,15 @@ pub(crate) struct Report {
     /// because a reader asking "how is this going" reaches for `report`
     /// either way — the same shape `--html` already has.
     ///
-    /// With `--html` it names a section the page always carries (D212),
+    /// With `--html` it names a section the page always carries,
     /// so it is accepted and changes nothing there. Rejected alongside
-    /// `--all`: that is D24's cancelled-work escape hatch, which
+    /// `--all`: that one asks for cancelled work, which
     /// `report.outcomes` has no use for — there a cancellation is a
     /// measured outcome, not noise.
     #[arg(long, conflicts_with_all = ["all", "metrics"])]
     pub(crate) outcomes: bool,
     /// Embed annotation bodies in the HTML page (newest three per task),
-    /// behind a toggle. Off by default (D212): the page is a file meant
+    /// behind a toggle. Off by default: the page is a file meant
     /// to be shared, and bodies are where client detail lives.
     #[arg(long, requires = "html")]
     pub(crate) with_notes: bool,
@@ -123,7 +123,7 @@ pub(crate) enum ChartKind {
     /// Tasks added vs done per ISO week (from the events table).
     Throughput {
         /// Filter DSL, e.g. "project:work" (default: the whole store). Same
-        /// grammar `list`/`report`/`agenda` take (#663/D173): only the
+        /// grammar `list`/`report`/`agenda` take: only the
         /// scoped tasks' events move a bar.
         // ponytail: this positional sits one `#[command(subcommand)]` level
         // below `Cli`, and `argv::prepass`'s dash-escaping only ever walks the
@@ -156,7 +156,7 @@ pub(crate) enum ChartKind {
     },
     /// Remaining open tasks over the last N days (reconstructed backwards
     /// from each task's current status, not read forwards off the events
-    /// table — D59/D60).
+    /// table).
     Burndown {
         /// Filter DSL, e.g. "project:work" (default: the whole store) — see
         /// `throughput`'s.

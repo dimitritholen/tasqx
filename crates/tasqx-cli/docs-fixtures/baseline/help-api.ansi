@@ -14,6 +14,6 @@ EXAMPLES
   tasqx api <<< '{"tasqx":"1","id":"1","method":"task.list","params":{}}'    # call any method
 
 NOTE  The stdio one-shot transport; the envelope key is `"tasqx":"1"`.
-      --socket is refused here rather than honoured (DESIGN.md D73): `api` runs against an in-process engine, never a daemon. --theme is likewise never read — there is nothing here to render.
+      --socket is refused here rather than honoured: `api` runs against an in-process engine, never a daemon. --theme is likewise never read — there is nothing here to render.
 
 See also: mcp · daemon · export        Full manual: tasqx manual

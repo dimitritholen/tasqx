@@ -88,12 +88,12 @@ pub(super) const READING: &[CmdDoc] = &[
              so nobody has to guess search terms.",
             "Half the memory page (rounded up) is reserved for knowledge docs, so a ruling is \
              never buried under a sibling task's own notes; annotations fill whatever slots \
-             docs leave (D147).",
+             docs leave.",
             "Memory is scoped to the task's project and does not widen when that finds \
              nothing: `tasqx memory search` is the wider read.",
             "`--card` prints a fixed 72-column box-drawn card meant to be pasted into a \
              document (a chat, a PR); `--ascii` draws its borders with `+ - |`. The default \
-             screen is unchanged (D146).",
+             screen is unchanged.",
         ],
         see_also: &["show", "next", "memory"],
         topic: Topic::Capturing,
@@ -132,14 +132,14 @@ pub(super) const READING: &[CmdDoc] = &[
              `--metrics` naming a tokens_* bucket shows all four as their own columns instead, \
              same as `--html` and `--json`.",
             "`--since`/`--until` window `tracked_total` and the token buckets by WHEN the \
-             time or spend happened (D97) — a different axis from `completed.after:`/\
+             time or spend happened — a different axis from `completed.after:`/\
              `completed.before:` in the filter, which selects tasks by completion date. \
              With `--html` they set the page's period instead (default: the 7 days ending today).",
             "`--html` leads with what changed in the period, then a standup, a per-project grid that \
-             scopes the page, a net-flow chart, outcomes and a search over every task in scope (D212). \
+             scopes the page, a net-flow chart, outcomes and a search over every task in scope. \
              Annotation bodies stay out of the file unless you pass `--with-notes`; `--all` adds \
              cancelled tasks to its search; `--metrics` is refused with it.",
-            "--socket is refused with `--html` (DESIGN.md D73): the HTML page renders from a direct local read of the store, never through a daemon.",
+            "--socket is refused with `--html`: the HTML page renders from a direct local read of the store, never through a daemon.",
         ],
         see_also: &["chart", "list", "why"],
         topic: Topic::Reports,
@@ -157,8 +157,8 @@ pub(super) const READING: &[CmdDoc] = &[
             ex("tasqx chart burndown project:work"),
         ],
         notes: &[
-            "--socket is refused here rather than honoured (DESIGN.md D73): charts render from a direct local read of the store, never through a daemon.",
-            "Each subcommand takes the same filter DSL `list`/`report`/`agenda` do (DESIGN.md D173), e.g. `tasqx chart burndown project:work` — only that project's tasks and events count. Omit it for the whole store, the same default as before.",
+            "--socket is refused here rather than honoured: charts render from a direct local read of the store, never through a daemon.",
+            "Each subcommand takes the same filter DSL `list`/`report`/`agenda` do, e.g. `tasqx chart burndown project:work` — only that project's tasks and events count. Omit it for the whole store, the same default as before.",
             "`--project work` is shorthand for the `project:work` filter term above, kept for scripts already spelling it that way. The filter term is the more general form — it composes with a second predicate, which `--project` alone cannot.",
         ],
         see_also: &["report"],

@@ -25,7 +25,7 @@ pub(crate) fn refuse_source_held_elsewhere(
         None => Ok(()),
         Some(other) => Err(ApiError::conflict(format!(
             "source {source:?} already belongs to memory doc {other}: a source names one \
-             doc (D174) — update {other} instead, or give {id} another source"
+             doc — update {other} instead, or give {id} another source"
         ))),
     }
 }
@@ -61,13 +61,13 @@ pub(super) fn refuse_replace_from_another_file(
         Ok(false) => Ok(()),
         Err(e) => Err(ApiError::bad_request(format!(
             "source {source:?} already belongs to memory doc {id}, read from {stored}, and \
-             that file cannot be checked ({e}); this import read {incoming} (D203) — nothing \
+             that file cannot be checked ({e}); this import read {incoming} — nothing \
              was imported, so the stored doc is not overwritten"
         ))),
         Ok(true) if same_repository(stored, incoming) => Ok(()),
         Ok(true) => Err(ApiError::conflict(format!(
             "source {source:?} already belongs to memory doc {id}, read from {stored}; \
-             this import read {incoming}, a different file under the same key (D203) — \
+             this import read {incoming}, a different file under the same key — \
              nothing was imported. Rename one checkout's directory, or `tasqx memory rm \
              {id}` if the stored doc is obsolete"
         ))),
@@ -101,7 +101,7 @@ pub(super) fn refuse_repeated_sources(docs: &[Value]) -> Result<(), ApiError> {
     if !twice.is_empty() {
         return Err(ApiError::bad_request(format!(
             "memory.import names the same source more than once: {} — a source \
-             names one doc (D174), so send each file once",
+             names one doc, so send each file once",
             twice.join(", ")
         )));
     }

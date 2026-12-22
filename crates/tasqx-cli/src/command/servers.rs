@@ -68,24 +68,24 @@ pub(crate) enum McpAction {
     #[command(
         after_help = "NOTE  --socket and --theme are listed above because they are \
         global flags, but neither is honoured here: `mcp serve` hosts MCP over stdio against \
-        an in-process engine, so --socket is refused (DESIGN.md D73) and --theme is never \
+        an in-process engine, so --socket is refused and --theme is never \
         read (this server never renders).\n"
     )]
     Serve {
         /// Operator-selected capability scope for this stdio process.
         #[arg(long, default_value = "read", value_parser = ["read", "write"])]
         scope: String,
-        /// Also list the one-verb tools of earlier releases (D291). They answer
+        /// Also list the one-verb tools of earlier releases. They answer
         /// either way; listed, each description names its replacement.
         #[arg(long)]
         legacy_tools: bool,
         /// Which tools `tools/list` names: `full`, or `core`, the ten a work
-        /// session uses. Every tool stays callable under either (D291).
+        /// session uses. Every tool stays callable under either.
         #[arg(long, default_value = "full", value_parser = ["full", "core"])]
         tools: String,
     },
     /// Print the `instructions` string `mcp serve` would send on `initialize` from
-    /// this directory, then one counts line (D253). Refreshes no docs and changes no data:
+    /// this directory, then one counts line. Refreshes no docs and changes no data:
     /// under --scope write the freshness sweep is a dry run (opening the store
     /// migrates it, like any tasqx command), so docs are shown as stored, before
     /// that pending refresh.
@@ -94,8 +94,8 @@ pub(crate) enum McpAction {
         #[arg(long, default_value = "read", value_parser = ["read", "write"])]
         scope: String,
     },
-    /// Smoke-test, offline, this server against what is known of each AI client
-    /// (D331): the schema keywords it rejects or changes, the size of the tool list,
+    /// Smoke-test, offline, this server against what is known of each AI client:
+    /// the schema keywords it rejects or changes, the size of the tool list,
     /// whether `instructions` are expected to reach the model, and one task taken
     /// from add to complete over stdio. The values of schema keywords are not
     /// validated. Works on a temporary store: yours, your config and your daemon are

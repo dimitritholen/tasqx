@@ -109,7 +109,7 @@ fn inert_socket(cli: &Cli) -> Option<ApiError> {
         _ => return None,
     };
     Some(ApiError::bad_request(format!(
-        "--socket is not honoured here: {why} (DESIGN.md D73). Drop \
+        "--socket is not honoured here: {why}. Drop \
          the flag to work on the local store; the plain CLI verbs are \
          the ones that route through a daemon."
     )))

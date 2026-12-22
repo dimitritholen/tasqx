@@ -146,8 +146,8 @@ fn ambient_socket_note_fires_when_a_live_daemon_goes_unrouted() {
         "name the daemon's own store when it can be asked: {note}"
     );
     assert!(
-        note.contains("D73"),
-        "point at the decision that makes this ambient rather than refused: {note}"
+        note.contains("never routes through it"),
+        "say why the daemon was not used: {note}"
     );
 }
 

@@ -63,7 +63,7 @@ impl ImportState {
                 return Err(ApiError::conflict(format!(
                     "store.import: source {s:?} is held by doc {kept_id} (project \
                      {a}) and carried by doc {did} (project {b}) — two different \
-                     files sharing one legacy key, which D183 will not fold. Give \
+                     files sharing one legacy key, which are not folded into one. Give \
                      the stored one its own key and import again: {remedy}"
                 )));
             }

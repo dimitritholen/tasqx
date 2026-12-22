@@ -1,6 +1,6 @@
 Put an archived project back into rotation (maps to project.unarchive).
 
-D215: the mirror of `archive`. The project's tasks never left; this puts the project back among the ones `use`, `add` and `next` take. A project that is not archived is a `conflict` (exit 5). It does not re-point the default project an archive may have cleared; `tasqx use` does.
+The mirror of `archive`. The project's tasks never left; this puts the project back among the ones `use`, `add` and `next` take. A project that is not archived is a `conflict` (exit 5). It does not re-point the default project an archive may have cleared; `tasqx use` does.
 
 Usage: tasqx unarchive [OPTIONS] <PROJECT>
 

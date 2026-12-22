@@ -30,10 +30,10 @@ pub(crate) struct Decline {
     /// Why it was declined; stored as a note on the task.
     #[arg(long)]
     pub(crate) reason: Option<String>,
-    /// The claim holder acting, for a task claimed with `claim --holder` (D236).
+    /// The claim holder acting, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Act although another holder has a live claim on it (D236).
+    /// Act although another holder has a live claim on it.
     #[arg(long)]
     pub(crate) force_claim: bool,
 }
@@ -49,10 +49,10 @@ pub(crate) struct Duplicate {
     /// The task it repeats.
     #[arg(long, value_name = "ID", add = crate::complete::candidates::task_ids())]
     pub(crate) of: String,
-    /// The claim holder acting, for a task claimed with `claim --holder` (D236).
+    /// The claim holder acting, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,
-    /// Act although another holder has a live claim on it (D236).
+    /// Act although another holder has a live claim on it.
     #[arg(long)]
     pub(crate) force_claim: bool,
 }

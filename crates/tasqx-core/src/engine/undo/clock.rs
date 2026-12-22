@@ -98,8 +98,8 @@ pub(super) fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(
         let (id, n) = row?;
         if crate::engine::task::clock_owner(tx, &id)? == owner {
             return Err(ApiError::conflict(format!(
-                "#{n} is running on {owner}'s clock, and one holder runs one task at a time \
-                 (D6, per holder since D236), so #{} cannot be put back to active. Nothing was \
+                "#{n} is running on {owner}'s clock, and one holder runs one task at a time, \
+                 so #{} cannot be put back to active. Nothing was \
                  changed; `tasqx stop {n}` first.",
                 task.short_id
             )));

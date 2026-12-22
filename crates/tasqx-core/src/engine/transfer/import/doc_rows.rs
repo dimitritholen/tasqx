@@ -78,7 +78,7 @@ impl ImportState {
             if !twice.is_empty() {
                 return Err(ApiError::bad_request(format!(
                     "store.import names the same source more than once: {} — a source \
-                     names one doc (D174), so send each file once",
+                     names one doc, so send each file once",
                     twice.join(", ")
                 )));
             }

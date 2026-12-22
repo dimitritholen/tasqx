@@ -98,7 +98,7 @@ impl Engine {
             out["tokens_hint"] = json!(if already_self_reported {
                 "a self-report already covers this task; log-parse attribution still runs \
                  and takes over at higher confidence if it locates the transcript that \
-                 measured this task (D188) — nothing further is needed here"
+                 measured this task — nothing further is needed here"
                     .to_string()
             } else if recorded.is_empty() {
                 "no token counts were self-reported; log-parse attribution is \

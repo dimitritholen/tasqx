@@ -13,6 +13,6 @@ Options:
 EXAMPLES
   tasqx triage
 
-NOTE  Each row names the tool that filed it — the `client` an MCP add records — and the task it was found on (`--discovered-from`, a `derived_from` link). Settle each with `accept`, `decline` or `duplicate` (D238). `tasqx list status:triage` is the same set as a table.
+NOTE  Each row names the tool that filed it — the `client` an MCP add records — and the task it was found on (`--discovered-from`, a `derived_from` link). Settle each with `accept`, `decline` or `duplicate`. `tasqx list status:triage` is the same set as a table.
 
 See also: accept · decline · duplicate · add        Full manual: tasqx manual

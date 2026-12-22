@@ -46,7 +46,7 @@ pub(super) fn write_document(
 pub fn store_home_message(s: &Setting) -> String {
     format!(
         "{} lives in the store, not config.toml — set it with `tasqx use <project>`, \
-         which validates the name against this store (D21)",
+         which validates the name against this store",
         s.key
     )
 }

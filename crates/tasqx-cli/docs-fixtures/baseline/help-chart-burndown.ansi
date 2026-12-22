@@ -1,4 +1,4 @@
-Remaining open tasks over the last N days (reconstructed backwards from each task's current status, not read forwards off the events table — D59/D60)
+Remaining open tasks over the last N days (reconstructed backwards from each task's current status, not read forwards off the events table)
 
 Usage: tasqx chart burndown [OPTIONS] [FILTER]...
 

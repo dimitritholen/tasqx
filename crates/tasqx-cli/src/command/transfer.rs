@@ -12,7 +12,7 @@ pub(crate) struct Export {
     #[arg(add = crate::complete::candidates::filter_words())]
     pub(crate) filter: Vec<String>,
     /// Widen a filtered export's docs/projects to ones that carry no
-    /// project (D171). Refused on an unfiltered export — there is
+    /// project. Refused on an unfiltered export — there is
     /// nothing to widen from.
     #[arg(long)]
     pub(crate) include_unscoped: bool,
@@ -37,14 +37,14 @@ pub(crate) struct Import {
     // types one character.
     #[arg(value_hint = ValueHint::FilePath)]
     pub(crate) file: String,
-    /// Run the import and roll it back (D184): report every renumbering,
+    /// Run the import and roll it back: report every renumbering,
     /// merge and refusal against this store without writing anything.
     #[arg(long)]
     pub(crate) dry_run: bool,
-    /// Merge a task this store already holds instead of replacing it
-    /// (D185): union its notes, checks, tags and edges, take each field
+    /// Merge a task this store already holds instead of replacing it:
+    /// union its notes, checks, tags and edges, take each field
     /// from the side whose event last wrote it, and count tracked time
-    /// from both stores' histories together (D189).
+    /// from both stores' histories together.
     #[arg(long)]
     pub(crate) merge: bool,
 }
@@ -74,7 +74,7 @@ pub(crate) enum SyncAction {
     /// answers, and record it beside this store once it accepts them.
     ///
     /// Also sets the sync passphrase every snapshot is encrypted with before
-    /// the connector sees it (D202): asked twice at a prompt that does not
+    /// the connector sees it: asked twice at a prompt that does not
     /// echo, or read from `TASQX_SYNC_PASSPHRASE`, never from `--set`. Every
     /// machine syncing with the remote needs the same one; it is kept in
     /// `<store>.sync.key` beside the store, readable by you alone.

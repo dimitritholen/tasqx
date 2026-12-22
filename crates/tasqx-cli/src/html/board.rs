@@ -283,7 +283,7 @@ document.addEventListener("keydown",e=>{
 const verbs={"task.start":"Started","task.stop":"Stopped","task.done":"Done","task.reopen":"Reopened","task.cancel":"Cancelled"};
 const iso=d=>String(d||"").replace(/^P(T)?/,"").toLowerCase();
 function plan(from,to){
- if(from==="triage"||to==="triage")return{no:"A proposal is settled with tasqx accept, decline or duplicate (D238)."};
+ if(from==="triage"||to==="triage")return{no:"A proposal is settled with tasqx accept, decline or duplicate."};
  if(to==="blocked")return{no:"Blocked comes from dependencies; it is not a drop target."};
  if(to==="active")return{m:"task.start"};
  if(to==="done")return{m:"task.done"};

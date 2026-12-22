@@ -69,7 +69,7 @@ pub(super) fn claim_close_guard(
             return Err(ApiError::conflict(format!(
                 "#{} is claimed by {by} until {until}; act as that holder (`actor`, or --holder \
                  on the CLI), or force_claim:true (--force-claim) to override it — the event \
-                 records whose claim it overrode (D236)",
+                 records whose claim it overrode",
                 task.short_id
             )))
         }
@@ -139,7 +139,7 @@ pub(super) fn write_claim(
 pub(super) fn claimed_elsewhere(short_id: i64, holder: &str, expires: &str) -> ApiError {
     ApiError::conflict(format!(
         "#{short_id} is claimed by {holder} until {expires}; wait for the lease to expire or \
-         ask its holder to release it (D236)"
+         ask its holder to release it"
     ))
 }
 

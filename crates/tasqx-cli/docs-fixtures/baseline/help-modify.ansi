@@ -1,6 +1,6 @@
 Change a task (maps to task.modify). Takes the same inline sugar and natural-language dates as `add`; clear a field with `--clear <field>`.
 
-Setting and clearing are deliberately different shapes (DESIGN.md §12-D13): a value is `due:friday` / `--due friday`, and removal is only ever `--clear due`. There is no magic empty value — `--due ""` is a bad date, not an erasure, so a shell that expands a variable to nothing can never silently wipe a field it meant to set.
+Setting and clearing are deliberately different shapes: a value is `due:friday` / `--due friday`, and removal is only ever `--clear due`. There is no magic empty value — `--due ""` is a bad date, not an erasure, so a shell that expands a variable to nothing can never silently wipe a field it meant to set.
 
 Usage: tasqx modify [OPTIONS] <REF> [REST]...
 
@@ -68,10 +68,10 @@ Options:
           Optimistic concurrency: fail with `conflict` (exit 5) unless the task is still at this rev, so a concurrent edit is reported instead of clobbered. `tasqx show <ref> --json` reports the current `_rev`, and every successful modify prints the new one
 
       --holder <ID>
-          Act as this claim holder, for a task claimed with `claim --holder` (D236)
+          Act as this claim holder, for a task claimed with `claim --holder`
 
       --force-claim
-          Override another holder's live claim; the event records whose (D236)
+          Override another holder's live claim; the event records whose
 
   -h, --help
           Print help (see a summary with '-h')

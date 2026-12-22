@@ -100,7 +100,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "duplicate",
         "Marking a duplicate cancelled the proposal, moved its notes and its dependents to the \
-         original and linked the two in one step (D238). `tasqx reopen <ref>` brings its status \
+         original and linked the two in one step. `tasqx reopen <ref>` brings its status \
          back to triage, but the notes, the dependents and the `duplicates` link stay on the \
          original: `tasqx annotate <original> --move <note> --to <ref>` moves a note back, \
          `tasqx undep <dependent> <original>` and `tasqx dep <dependent> <ref>` re-point a \
@@ -109,33 +109,33 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "add",
-        "A task cannot be un-created without stranding the short_id D4 promises never to \
-         recycle; `tasqx cancel <ref>` retires it instead.",
+        "A task cannot be un-created without stranding its number, which is never \
+         given out again; `tasqx cancel <ref>` retires it instead.",
     ),
     (
         "start",
-        "Starting auto-stops whatever else was running (D6) as its own trailing events; \
+        "Starting auto-stops whatever else was running as its own trailing events; \
          `tasqx stop <ref>` closes the interval you just opened.",
     ),
     (
         "claim",
-        "A claim is a lease another agent may already have read and stepped around (D236); \
+        "A claim is a lease another agent may already have read and stepped around; \
          `tasqx release <ref> --holder <holder>` gives it up.",
     ),
     (
         "renew",
-        "A renewal records the new expiry, not the one it replaced (D236); `tasqx release \
+        "A renewal records the new expiry, not the one it replaced; `tasqx release \
          <ref> --holder <holder>` gives the claim up, or `tasqx claim <ref> --holder <holder> \
          --lease <duration>` sets another length.",
     ),
     (
         "release",
-        "The lease may already have been taken by somebody else since (D236); `tasqx claim \
+        "The lease may already have been taken by somebody else since; `tasqx claim \
          <ref> --holder <holder>` takes it again if it is still free.",
     ),
     (
         "takeover",
-        "The previous holder's lease had expired and is not put back (D236); `tasqx release \
+        "The previous holder's lease had expired and is not put back; `tasqx release \
          <ref> --holder <holder>` gives the claim up.",
     ),
     (
@@ -160,7 +160,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "tag.normalize",
-        "The D172 migration folding a legacy tag into its normalized form may have merged two \
+        "The migration folding a legacy tag into its normalized form may have merged two \
          tags irreversibly; `tasqx tag <ref> <tag>` and `tasqx untag <ref> <tag>` set the tags to \
          whatever they should be.",
     ),
@@ -188,12 +188,12 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
         "tokens.attributed",
         "Same as `token.add`: a measurement is evidence of spend, not an edit to undo; \
          `tasqx tokens recompute` is the sanctioned way to redo attribution over stored \
-         windows (D50).",
+         windows.",
     ),
     (
         "git.ref",
         "A `git.ref` event is bookkeeping of what a PR event reported, and undo steps over it to \
-         the change before (D239); the transition it caused (`start`, `done`, a note) is its own \
+         the change before; the transition it caused (`start`, `done`, a note) is its own \
          event and undoes on its own.",
     ),
     (
@@ -213,8 +213,8 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "use",
-        "Putting the old default project back is itself a `use`, which must re-check D22's \
-         archived-project rule the previous name may now trip; `tasqx use <previous>` makes \
+        "Putting the old default project back is itself a `use`, which is refused \
+         when that project has been archived since; `tasqx use <previous>` makes \
          that project the default again.",
     ),
     (
@@ -235,7 +235,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "memory.add",
-        "The doc a `memory.import`/`refresh` (#789) replaced is already gone by the time this \
+        "The doc a `memory.import`/`refresh` replaced is already gone by the time this \
          event is written; `tasqx memory rm <id>` removes the doc you name.",
     ),
     (
@@ -251,23 +251,23 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "note.add",
-        "A note is not a task and undo walks the task log (D241); `tasqx note <id> rm` \
+        "A note is not a task and undo walks the task log; `tasqx note <id> rm` \
          deletes it.",
     ),
     (
         "note.update",
         "The event records the note's NEW project, status and rev, never the body it \
-         replaced (D241); `tasqx note <id> edit <text>` puts an old text back, and \
+         replaced; `tasqx note <id> edit <text>` puts an old text back, and \
          `tasqx note <id> archive` or `tasqx note <id> unarchive` an old status.",
     ),
     (
         "note.remove",
         "The event records the note's id and project, not its text, so there is nothing to \
-         put back (D241); `tasqx note <text>` files it again.",
+         put back; `tasqx note <text>` files it again.",
     ),
     (
         "note.promote",
-        "Promotion is final (D241): it wrote a task or a memory doc and archived the note as \
+        "Promotion is final: it wrote a task or a memory doc and archived the note as \
          its record. If it is unwanted, `tasqx cancel <task>` drops the task or \
          `tasqx memory rm <doc>` the doc, and `tasqx note <text>` captures the idea again.",
     ),
@@ -278,7 +278,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "link.add",
-        "An `add` is idempotent (D160), so the event cannot tell an edge this call created from \
+        "An `add` is idempotent, so the event cannot tell an edge this call created from \
          one already there; `echo '{\"tasqx\":\"1\",\
          \"method\":\"link.remove\",\"params\":{\"id\":\"<id>\"}}' | tasqx api` deletes the edge.",
     ),
@@ -291,7 +291,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     ),
     (
         "annotation.remove",
-        "D113: the body is overwritten in the same statement that records the removal, so \
+        "The body is overwritten in the same statement that records the removal, so \
          nothing is left in the row to restore; `tasqx annotate <ref> <text>` writes a fresh \
          note.",
     ),

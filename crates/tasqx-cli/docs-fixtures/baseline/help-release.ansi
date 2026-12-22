@@ -1,6 +1,6 @@
 Give a claim up (maps to task.release).
 
-D236: only the holder releases. `done` and `cancel` release it too.
+Only the holder releases. `done` and `cancel` release it too.
 
 Usage: tasqx release [OPTIONS] <REF>
 
@@ -36,7 +36,7 @@ Options:
 EXAMPLES
   tasqx release 12 --holder builder-2    # builder-2 is done with #12 without finishing it
 
-NOTE  Only the holder releases (D236): a task with no claim, or another holder's, exits 5. Completing or cancelling a task ends its claim without this.
+NOTE  Only the holder releases: a task with no claim, or another holder's, exits 5. Completing or cancelling a task ends its claim without this.
       `--force-claim` releases a claim someone else holds — one left by an agent that crashed or reconnected under a new id — and the log records it as forced, under your holder.
 
 See also: claim        Full manual: tasqx manual

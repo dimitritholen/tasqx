@@ -158,8 +158,7 @@ pub(crate) fn run_html_report(
     let params = report_params(&args, opts.all, since, until, now_ts())?;
     if params["group_by"] != "project" {
         return Err(ApiError::bad_request(format!(
-            "the HTML report is grouped by project, which is what scopes the page \
-             (D212); drop {:?}, or use the terminal `tasqx report` for that axis",
+            "the HTML report is grouped by project, which is what scopes the page; drop {:?}, or use the terminal `tasqx report` for that axis",
             params["group_by"].as_str().unwrap_or_default()
         )));
     }
