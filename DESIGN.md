@@ -20177,8 +20177,10 @@ call refused must be refused.
   `core.capabilities.store_id`: a random UUID version 4, so it does not tell
   when the store was made, written into the store the first time it is opened
   for writing, and not carried by an export, so a store imported from another,
-  or one in memory, is still a store of its own. A copy of the file keeps the
-  id, so a store is its id and its file (`store`) together, and a draft is
+  or one in memory, is still a store of its own. An open that finds the store
+  busy or read-only does not wait and does not fail for the id (D269): the store
+  has none until an open that can write it (task #272). A copy of the file keeps
+  the id, so a store is its id and its file (`store`) together, and a draft is
   given back only where both are known and the same. The screens show
   only what was typed for the store open now, the pane and the task form
   included; `state/draftOwner.ts` is the one place drafts change hands. What was

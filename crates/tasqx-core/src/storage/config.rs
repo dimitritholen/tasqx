@@ -1,6 +1,8 @@
 //! The `config` table: string settings, and the repair of a stale default project.
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use std::time::Duration;
+
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Transaction};
 
 use crate::error::ApiError;
 
@@ -49,15 +51,32 @@ pub(crate) const STORE_ID_KEY: &str = "store_id";
 /// Give the store its identity if it has none yet. It reads first, so a store
 /// that has one opens without writing (#12). Two openers that race both try;
 /// the first id stays.
+///
+/// Most opens only read, and a read neither waits for a writer nor needs a
+/// writable file (D269). So a store that is busy or read-only is left without
+/// an id, at once, and the next open that can write gives it one.
 pub(super) fn ensure_store_id(conn: &Connection) -> Result<(), ApiError> {
     if get_config(conn, STORE_ID_KEY)?.is_some() {
         return Ok(());
     }
-    conn.execute(
+    let wait: i64 = conn.pragma_query_value(None, "busy_timeout", |r| r.get(0))?;
+    conn.busy_timeout(Duration::ZERO)?;
+    let written = conn.execute(
         "INSERT OR IGNORE INTO config (key, value) VALUES (?1, ?2)",
         params![STORE_ID_KEY, uuid::Uuid::new_v4().to_string()],
-    )?;
-    Ok(())
+    );
+    conn.busy_timeout(Duration::from_millis(wait.max(0).unsigned_abs()))?;
+    match written {
+        Err(e) if !busy_or_read_only(&e) => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+fn busy_or_read_only(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::ReadOnly)
+    )
 }
 
 /// Read a string setting from the `config` table (None if unset).
