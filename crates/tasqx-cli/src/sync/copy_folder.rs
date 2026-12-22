@@ -40,6 +40,9 @@ pub(super) struct Patience {
     pause: Duration,
     /// Waiting longer than this is said.
     quiet: Duration,
+    /// How much longer than `limit` to wait for the looking thread's own
+    /// reason, before the read itself is what took too long.
+    grace: Duration,
     /// Reading a file that is only online downloads it, which can take long,
     /// or fail while the cloud client is not running.
     read: fn(&Path) -> io::Result<Vec<u8>>,
@@ -50,6 +53,7 @@ impl Patience {
         limit: Duration::from_secs(60),
         pause: Duration::from_millis(500),
         quiet: Duration::from_secs(1),
+        grace: Duration::from_secs(1),
         read: read_small,
     };
 }
@@ -114,7 +118,7 @@ pub(super) fn settle(
     // A little longer than the thread's own limit, so its reason comes first.
     for (limit, last) in [
         (patience.quiet, false),
-        (patience.limit + 2 * patience.pause, true),
+        (patience.limit + patience.grace, true),
     ] {
         let mut done = |moment: Duration| match told.recv_timeout(moment) {
             Ok(held) => {

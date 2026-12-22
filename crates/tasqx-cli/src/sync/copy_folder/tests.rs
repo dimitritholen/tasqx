@@ -1,17 +1,32 @@
 use super::super::tests::scratch;
 use super::*;
 use folders::{Holds, FOLDERS};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "../../../../tasqx-remote-dir/tests/conformance/folders.rs"]
 mod folders;
 
 const VERSION: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n";
 
+/// Longer than a busy machine keeps a thread waiting. No test waits this long
+/// unless it fails.
+const AGES: Duration = Duration::from_secs(60);
+
+/// Gives up on a copy soon, with the looking thread's own reason, and never
+/// says that it waits.
 const QUICK: Patience = Patience {
     limit: Duration::from_millis(80),
     pause: Duration::from_millis(5),
-    quiet: Duration::from_millis(20),
+    quiet: AGES,
+    grace: AGES,
     read: |path| std::fs::read(path),
+};
+
+/// Says soon that it waits, and does not give up.
+const STEADY: Patience = Patience {
+    limit: AGES,
+    quiet: Duration::from_millis(20),
+    ..QUICK
 };
 
 /// Somebody who waits: whether that was said, and what happens then.
@@ -59,6 +74,16 @@ fn settled(root: &Path, patience: Patience) -> (Held, bool) {
     (held, person.said)
 }
 
+/// Stops waiting for `root` once the wait is said. An answer that comes before
+/// that is the panic.
+fn stopped_once_said(root: &Path) -> Stopped {
+    let mut person = Waits {
+        stops: true,
+        ..Waits::default()
+    };
+    settle(root, STEADY, &mut person).unwrap_err()
+}
+
 /// What a folder with these files holds, and whether the wait was said.
 fn held(tag: &str, files: &[(&str, &str)], patience: Patience) -> (Held, bool) {
     let root = scratch(tag);
@@ -100,9 +125,12 @@ fn a_copy_is_told_from_the_files_of_something_else() {
 #[test]
 fn a_copy_that_is_not_all_here_is_neither_absent_nor_empty() {
     for sign in ["snapshots", ".HEAD.icloud"] {
-        let (held, said) = held(&format!("copy-part-{sign}"), &[(sign, "x")], QUICK);
+        let root = scratch(&format!("copy-part-{sign}"));
+        put(&root, &[(sign, "x")]);
+        let held = settled(&root, QUICK).0;
         assert!(matches!(held, Held::Arriving(_)), "{sign}: {held:?}");
-        assert!(said, "{sign}: the wait was not said");
+        let stopped = stopped_once_said(&root);
+        assert!(matches!(stopped, Stopped::Cancelled(_)), "{stopped:?}");
     }
 }
 
@@ -110,7 +138,7 @@ fn a_copy_that_is_not_all_here_is_neither_absent_nor_empty() {
 #[test]
 fn a_head_whose_snapshot_is_missing_is_waited_for_and_named() {
     let files = [("HEAD", VERSION), ("history", VERSION)];
-    let (Held::Arriving(why), true) = held("copy-no-blob", &files, QUICK) else {
+    let Held::Arriving(why) = held("copy-no-blob", &files, QUICK).0 else {
         panic!("taken for a whole copy");
     };
     assert!(
@@ -144,18 +172,10 @@ fn a_folder_is_read_as_the_shared_table_says() {
 fn the_wait_ends_as_soon_as_the_person_stops_it() {
     let root = scratch("copy-stopped");
     std::fs::write(root.join(".HEAD.icloud"), "x").unwrap();
-    let patience = Patience {
-        limit: Duration::from_secs(20),
-        ..QUICK
-    };
-    let mut person = Waits {
-        stops: true,
-        ..Waits::default()
-    };
     let began = Instant::now();
-    let stopped = settle(&root, patience, &mut person).unwrap_err();
+    let stopped = stopped_once_said(&root);
     assert!(matches!(stopped, Stopped::Cancelled(_)), "{stopped:?}");
-    assert!(began.elapsed() < Duration::from_secs(5));
+    assert!(began.elapsed() < STEADY.limit);
 }
 
 #[test]
@@ -169,40 +189,55 @@ fn a_file_that_is_only_online_is_waited_for_and_then_named() {
         panic!("a HEAD that cannot be read was taken for something else");
     };
     assert!(why.contains("provider is not running"), "{why}");
+}
 
-    // A download that never ends does not keep setup.
+/// A setup that waited for the read would find the whole copy.
+#[test]
+fn a_download_that_never_ends_does_not_keep_setup() {
     let stuck = Patience {
+        limit: QUICK.limit,
+        grace: Duration::ZERO,
         read: |path| {
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(AGES);
             std::fs::read(path)
         },
-        ..QUICK
+        ..STEADY
     };
-    let began = Instant::now();
-    let (held_, said) = held("copy-stuck", &files, stuck);
-    assert!(matches!(held_, Held::Arriving(_)) && said, "{held_:?}");
-    assert!(began.elapsed() < Duration::from_secs(3));
+    let (held, said) = held_whole("copy-stuck", &[("HEAD", VERSION)], stuck);
+    let Held::Arriving(why) = held else {
+        panic!("setup waited for the download: {held:?}");
+    };
+    assert!(why.contains("reading it took more than"), "{why}");
+    assert!(said, "the wait was not said");
+}
 
-    // One that ends within the limit is a copy.
+#[test]
+fn a_download_that_ends_during_the_wait_is_a_copy() {
+    static SAID: AtomicBool = AtomicBool::new(false);
     let slow = Patience {
-        limit: Duration::from_secs(5),
         read: |path| {
-            std::thread::sleep(Duration::from_millis(60));
+            while !SAID.load(Ordering::SeqCst) {
+                std::thread::sleep(QUICK.pause);
+            }
             std::fs::read(path)
         },
-        ..QUICK
+        ..STEADY
     };
-    assert_eq!(held_whole("copy-slow", &files, slow), (Held::Copy, true));
+    let root = scratch("copy-slow");
+    put(&root, &[("HEAD", VERSION)]);
+    snapshot(&root);
+    let mut person = Waits {
+        then: Some(&|| SAID.store(true, Ordering::SeqCst)),
+        ..Waits::default()
+    };
+    assert_eq!(settle(&root, slow, &mut person).unwrap(), Held::Copy);
+    assert!(person.said, "the wait was not said");
 }
 
 #[test]
 fn a_copy_that_arrives_during_the_wait_is_found() {
     let root = scratch("copy-arrives");
     std::fs::write(root.join("history"), VERSION).unwrap();
-    let patience = Patience {
-        limit: Duration::from_secs(5),
-        ..QUICK
-    };
     let head = root.join("HEAD");
     let arrive = || {
         snapshot(&root);
@@ -212,7 +247,7 @@ fn a_copy_that_arrives_during_the_wait_is_found() {
         then: Some(&arrive),
         ..Waits::default()
     };
-    assert_eq!(settle(&root, patience, &mut person).unwrap(), Held::Copy);
+    assert_eq!(settle(&root, STEADY, &mut person).unwrap(), Held::Copy);
 }
 
 #[test]
