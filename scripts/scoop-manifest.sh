@@ -19,6 +19,9 @@
 # Needs `gh` and an authenticated session, because it reads the release's assets.
 set -euo pipefail
 
+# shellcheck source=scripts/release-checksum.sh
+. "$(dirname "${BASH_SOURCE[0]}")/release-checksum.sh"
+
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
     echo "usage: $0 <tag>   e.g. $0 v0.5.1" >&2
@@ -45,9 +48,7 @@ trap 'rm -rf "$work"' EXIT
 gh release download "$TAG" --repo "$REPO" --dir "$work" \
     --pattern "${WINDOWS}.sha256"
 
-# The published `.sha256` files are `<sum>  <filename>` — the shasum format, so
-# the sum is the first field.
-HASH="$(awk '{print $1; exit}' "${work}/${WINDOWS}.sha256")"
+HASH="$(checksum_for "$work" "$WINDOWS")"
 
 cat <<EOF
 {

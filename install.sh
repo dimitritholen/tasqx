@@ -358,7 +358,7 @@ fetch_and_verify() {
 
     # The published file is shasum's format — `<sum>  <filename>`, two spaces,
     # written by release.yml:159 — so the sum is field 1.
-    # scripts/brew-formula.sh:45-52 reads the same files the same way.
+    # scripts/release-checksum.sh reads the same files.
     expected_sum="$(awk '{print $1; exit}' "$sums_path" </dev/null)"
     if [ -z "$expected_sum" ]; then
         err "the checksum published at ${archive_url}.sha256 is empty." \
