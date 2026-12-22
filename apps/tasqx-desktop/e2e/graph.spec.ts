@@ -80,3 +80,35 @@ test('Find on graph focuses a node on screen', async ({ page }) => {
   await find.press('Enter');
   await expect(page.getByText('Focused "Graph blocker".')).toBeVisible();
 });
+
+/** The top of the graph's box, and that of the drawing in it. */
+async function tops(page: Page): Promise<{ box: number; drawing: number }> {
+  const box = page.getByTestId('graph-canvas');
+  const [outer, inner] = [await box.boundingBox(), await box.locator('canvas').first().boundingBox()];
+  return { box: Math.round(outer!.y), drawing: Math.round(inner!.y) };
+}
+
+for (const size of [{ width: 1280, height: 800 }, { width: 640, height: 480 }]) {
+  test(`the drawing scrolls with its box, and the node in it can be clicked, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    // One node with nothing linked to it is drawn in the middle.
+    const { id } = world.app.json<{ id: string }>('memory', 'add', `Alone at ${size.width}`, 'Linked to nothing');
+    await world.app.open(page, `#/graph?root=memory:${id}`);
+    test.skip(!(await page.getByRole('button', { name: 'List view' }).isEnabled()), 'no WebGL in this browser');
+    const box = page.getByTestId('graph-canvas');
+    await expect(box.locator('canvas').first()).toBeAttached();
+    const before = await tops(page);
+    // Beside the box: over it the wheel zooms.
+    await page.getByRole('main').hover({ position: { x: 5, y: 150 } });
+    await page.mouse.wheel(0, 200);
+    await expect.poll(async () => (await tops(page)).box).toBe(before.box - 200);
+    const { box: top, drawing } = await tops(page);
+    // The border is between them.
+    expect(Math.abs(drawing - top)).toBeLessThanOrEqual(1);
+
+    await box.scrollIntoViewIfNeeded();
+    const at = (await box.boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(inspector(page).getByRole('heading', { level: 2, name: `Alone at ${size.width}` })).toBeVisible();
+  });
+}

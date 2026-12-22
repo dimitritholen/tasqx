@@ -40,6 +40,8 @@ where the binaries, checksums and installers are.
 - **A shared folder whose file `HEAD` is missing is no longer taken for an empty
   one** and written over (D352). A file named `history` that is not tasqx's is
   not written over either: setup and sync stop and ask you to move it.
+- **Desktop: the drawing on Graph scrolls with its box** (#255). It stayed
+  behind, ran over the keys at the bottom, and was out of reach in a small window.
 
 ## 0.18.0
 
