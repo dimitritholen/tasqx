@@ -42,9 +42,10 @@ function ArchiveAsk({ project, counts, ask }: ProjectRowProps) {
   const { name } = project;
   const count = counts.counted(name);
   const subject = archiveSubject(project, count);
-  async function archive(): Promise<string> {
+  async function archive(): Promise<string | null> {
     await counts.check(project, subject);
-    return archivedLine(await writeProject<Archived>(client, store, 'project.archive', { name }));
+    const { answer, holds } = await writeProject<Archived>(client, store, 'project.archive', { name });
+    return holds((now) => now.archived) ? archivedLine(answer) : null;
   }
   return (
     <PaneAsk
@@ -96,13 +97,15 @@ function useTurns({ project: { id, name }, ask }: ProjectRowProps) {
   const use = useWrite(id, 'use');
   const unarchive = useWrite(id, 'unarchive');
   const error: ApiError | null = use.error ?? unarchive.error;
-  return {
-    use,
-    unarchive,
-    error,
-    onUse: async () => ask.say(usedLine(await writeProject<Used>(client, store, 'project.use', { name }))),
-    onUnarchive: async () => ask.say(unarchivedLine(await writeProject<Unarchived>(client, store, 'project.unarchive', { name }))),
-  };
+  async function onUse(): Promise<void> {
+    const { answer, holds } = await writeProject<Used>(client, store, 'project.use', { name });
+    if (holds((now) => now.default)) ask.say(usedLine(answer));
+  }
+  async function onUnarchive(): Promise<void> {
+    const { answer, holds } = await writeProject<Unarchived>(client, store, 'project.unarchive', { name });
+    if (holds((now) => !now.archived)) ask.say(unarchivedLine(answer));
+  }
+  return { use, unarchive, error, onUse, onUnarchive };
 }
 
 function Actions({ project, ask, turns }: Pick<ProjectRowProps, 'project' | 'ask'> & { turns: ReturnType<typeof useTurns> }) {

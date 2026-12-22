@@ -88,8 +88,10 @@ describe('a new project', () => {
 
   it('keeps what is typed while the one before it is on its way', async () => {
     const answer = held({ id: 'x', name: 'gamma', default: false, current_default: 'alpha' });
-    const it = await onProjects(three(), { 'project.create': answer.reply });
+    const daemon = three();
+    const it = await onProjects(daemon, { 'project.create': answer.reply });
     await form(it, 'gamma{Enter}');
+    daemon.projects = [...daemon.projects, project('gamma')];
     await it.user.clear(screen.getByLabelText('Name'));
     await it.user.type(screen.getByLabelText('Name'), 'delta');
     await answer.release();
@@ -282,6 +284,52 @@ describe('the open tasks of a project', () => {
     act(() => it.store.fields.onStore({ connection: 'another' } as never, PROJECT_CAPABILITIES));
     await answer.release();
     expect(sentTo(it, 'project.archive')).toEqual([]);
+  });
+});
+
+describe('an answer that something newer overtook', () => {
+  it('does not say that a project is the default when another one is by now', async () => {
+    const daemon = three();
+    daemon.projects = [...daemon.projects, project('gamma')];
+    const answer = held({ name: 'beta', default: true, previous: 'alpha' });
+    const it = await onProjects(daemon, { 'project.use': answer.reply });
+    await it.user.click(button('Set default to beta'));
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'gamma' }));
+    await elsewhere(it, 'use');
+    await answer.release();
+    await waitFor(() => expect(button('Set default to beta')).not.toHaveAttribute('aria-busy'));
+    expect(row('gamma')).toHaveTextContent('default');
+    expect(screen.queryByText(/now the default/)).toBeNull();
+  });
+
+  it('does not say that a project is archived when it is back, and lets the question go', async () => {
+    const answer = held({ name: 'alpha', archived: true, default_cleared: true, open_tasks: 3, open_overdue: 1 });
+    // The daemon has it in rotation: it was archived and put back before the answer came.
+    const it = await onProjects(three(), { 'project.archive': answer.reply });
+    await it.user.click(button('Archive alpha'));
+    await confirm(it, 'alpha');
+    await waitFor(() => expect(sentTo(it, 'project.archive')).toHaveLength(1));
+    await answer.release();
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Archive alpha' })).toBeNull());
+    expect(row('alpha')).toBeInTheDocument();
+    expect(screen.queryByText(/alpha archived/)).toBeNull();
+  });
+
+  it('does not say that a project is unarchived when it is archived again', async () => {
+    const answer = held({ name: 'old', archived: false, open_tasks: 2 });
+    const it = await onProjects(three(), { 'project.unarchive': answer.reply });
+    await it.user.click(showArchived());
+    await it.user.click(button('Unarchive old'));
+    await answer.release();
+    await waitFor(() => expect(button('Unarchive old')).not.toHaveAttribute('aria-busy'));
+    expect(screen.queryByText(/old unarchived/)).toBeNull();
+  });
+
+  it('is said all the same when the list cannot be read after it', async () => {
+    const it = await onProjects(three());
+    it.transport.script['project.list'] = fails('internal', 'no');
+    await it.user.click(button('Set default to beta'));
+    expect(await screen.findByText('beta now the default, was alpha.')).toBeInTheDocument();
   });
 });
 
