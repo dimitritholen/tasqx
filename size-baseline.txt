@@ -348,7 +348,6 @@ crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_claimed_ref
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_done
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	6	run_start
 crates/tasqx-cli/src/verbs/memory.rs	lines	172	run_memory
-crates/tasqx-cli/src/verbs/memory_files.rs	lines	74	memory_docs_from_path
 crates/tasqx-cli/src/verbs/memory_import.rs	lines	63	run_memory_import
 crates/tasqx-cli/src/verbs/memory_superseded.rs	lines	46	superseded_report
 crates/tasqx-cli/src/verbs/memory_verify.rs	lines	57	run_memory_refresh

@@ -17,7 +17,6 @@ mod lifecycle;
 mod links;
 mod list;
 mod memory;
-mod memory_files;
 mod memory_import;
 mod memory_superseded;
 mod memory_verify;
@@ -44,8 +43,6 @@ pub(crate) use lifecycle::{
 pub(crate) use links::{run_dep, run_tag};
 pub(crate) use list::{run_agenda, run_list, ListArgs};
 pub(crate) use memory::run_memory;
-#[cfg(test)]
-pub(crate) use memory_files::memory_docs_from_path;
 pub(crate) use modify::{run_modify, ModifyArgs};
 pub(crate) use note::{run_note, run_notes};
 pub(crate) use project::run_init;

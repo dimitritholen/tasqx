@@ -1,10 +1,10 @@
 //! `tasqx memory import`: send the files under a path to the store.
 
 use serde_json::{json, Value};
+use tasqx_core::memory_doc::memory_docs_from_path;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::memory_files::memory_docs_from_path;
 use crate::verbs::memory_superseded::{find_superseded_sources, superseded_report};
 use crate::{render, CmdOutcome};
 

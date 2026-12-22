@@ -1,16 +1,13 @@
 //! Which files `memory import` picks up.
 
-use crate::verbs::memory_docs_from_path;
+use super::memory_docs_from_path;
 
 /// The `*.md` filter is case-insensitive: README.MD is a markdown file on
 /// every platform, and skipping it silently on the OS whose filesystems
-/// are case-insensitive was the exact wrong place to be strict. BOM
-/// stripping and frontmatter/title handling are `tasqx_core::memory_doc`'s
-/// own tests (#787) — this only covers the directory walk still done
-/// here.
+/// are case-insensitive was the exact wrong place to be strict.
 #[test]
 fn memory_import_reads_upper_case_md() {
-    let dir = std::env::temp_dir().join(format!("tasqx-memimp-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("tasqx-memimp-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("lower.md"), "# Lower doc\n\nbody").unwrap();

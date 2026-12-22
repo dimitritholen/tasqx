@@ -1,4 +1,6 @@
-use tasqx_core::memory_doc::import_source;
+//! How `import_source` keys a file.
+
+use super::import_source;
 
 /// A private directory per test, same formula `config/tests.rs`
 /// uses: named per test so cargo's parallel threads cannot share
@@ -93,7 +95,7 @@ fn import_source_keys_an_unreadable_worktree_under_its_own_name() {
 // fallback reads the process-global current directory, and mutating it
 // inside this test binary could break any other test reading a relative
 // path while it holds. `memory_import_source_outside_a_git_tree_is_relative_to_cwd`
-// in `tests/regressions/memory_import_source.rs` proves the same case through a subprocess,
+// in tasqx-cli's `tests/regressions/memory_import_source.rs` proves the same case through a subprocess,
 // which owns its cwd exclusively.
 
 /// The THIRD branch — neither a git work tree nor under the cwd — is

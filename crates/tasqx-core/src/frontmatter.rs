@@ -6,8 +6,8 @@
 //! instead is narrower and easier to keep true — find the fence (or don't),
 //! and never lose a line of it.
 //!
-//! [`block`] is the one fence-finder: `memory.import`'s CLI-side cut
-//! (`crates/tasqx-cli/src/verbs/memory_files.rs`), the D121 memory browser's body renderer
+//! [`block`] is the one fence-finder: `memory.import`'s cut
+//! (`crates/tasqx-core/src/memory_doc.rs`), the D121 memory browser's body renderer
 //! (`crates/tasqx-cli/src/tui/memory/body.rs`), and `render::doc_summary`'s
 //! description lookup all call it (or [`split`], built on it) instead of
 //! each scanning for `---\n...\n---\n` by hand — one parser, not four.
