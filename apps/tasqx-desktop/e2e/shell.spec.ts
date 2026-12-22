@@ -1,9 +1,11 @@
+import { cutAtTheFloor } from './cutAtTheFloor';
 import { expect, test, scratchApp } from './harness';
 
 /** The shell: every screen is reachable, the palette and the keys drive it. */
 
 const world = scratchApp((seed) => {
   seed.cli('add', 'Shell seed task');
+  seed.cli('start', '1');
 });
 
 const SCREENS = [
@@ -66,4 +68,22 @@ test('the pane starts closed and toggles from the toolbar (D307)', async ({ page
 test('an unknown route lands on the dashboard', async ({ page }) => {
   await world.app.open(page, '#/no-such-screen');
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+});
+
+test('at the 640x480 floor every rail icon and shown key is whole, also with a task running', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  for (const screen of SCREENS) {
+    await world.app.open(page, screen.hash);
+    await expect(page.getByRole('region', { name: 'Running, 1' })).toBeVisible();
+    expect(await page.evaluate(cutAtTheFloor), screen.nav).toEqual({ cut: [], scrolls: 0 });
+  }
+});
+
+test('a rail beside an open pane is whole on a low window too, where the running clock shows', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 480 });
+  await world.app.open(page, '#/tasks?sel=1');
+  await page.getByRole('button', { name: 'Show inspector' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-rail', 'true');
+  await expect(page.getByRole('region', { name: 'Running, 1' })).toBeVisible();
+  expect(await page.evaluate(cutAtTheFloor)).toEqual({ cut: [], scrolls: 0 });
 });
