@@ -1,7 +1,8 @@
 //! `memory.refresh`: read changed origin files again.
 
 use super::doc_write::{upsert_doc, DocWrite};
-use super::origin_probe::{OriginDoc, OriginFile};
+use super::origin_probe::{probe_origin, OriginDoc, OriginFile, OriginProbe, ReadAgain};
+use super::source_identity::docs_under_source;
 use super::*;
 
 /// Every doc that names an origin file, or only the one called `id`, in the
@@ -43,18 +44,153 @@ fn no_origin(conn: &Connection, id: &str) -> Result<ApiError, ApiError> {
     })
 }
 
-/// Refuse a refresh whose docs are no longer the ones it read the files of.
-fn refuse_if_moved(probed: &[OriginDoc], held: &[OriginDoc]) -> Result<(), ApiError> {
-    let revs = |docs: &[OriginDoc]| -> Vec<(String, i64)> {
-        docs.iter().map(|d| (d.id.clone(), d.rev)).collect()
-    };
-    if revs(probed) == revs(held) {
-        return Ok(());
+/// The docs a refresh is about, before anybody looked at their files.
+pub(crate) struct Refresh {
+    docs: Vec<OriginDoc>,
+    /// The one doc that was asked for.
+    id: Option<String>,
+    dry_run: bool,
+}
+
+/// A [`Refresh`] and what each of its files says now.
+pub(crate) struct ProbedRefresh {
+    refresh: Refresh,
+    probes: Vec<OriginProbe>,
+}
+
+impl Refresh {
+    /// Look at every file. No store is needed for it, so none may be held
+    /// (D370): a file on a share that is away can take any time.
+    pub(crate) fn probe(self) -> ProbedRefresh {
+        let probes = self.docs.iter().map(probe_origin).collect();
+        ProbedRefresh {
+            refresh: self,
+            probes,
+        }
     }
-    Err(ApiError::conflict(
-        "a doc with an origin file changed while memory.refresh was reading the files \
-         — nothing was refreshed; run the refresh again",
-    ))
+}
+
+/// The transaction a refresh is written in, and what it did so far.
+struct Landing<'a> {
+    tx: &'a Transaction<'a>,
+    ts: &'a str,
+    dry_run: bool,
+    done: Done,
+}
+
+/// The rows of the answer.
+#[derive(Default)]
+struct Done {
+    checked: i64,
+    unchanged: i64,
+    refreshed: Vec<Value>,
+    missing: Vec<Value>,
+    failed: Vec<Value>,
+    rekeyed: Vec<Value>,
+    rekey_blocked: Vec<Value>,
+}
+
+impl Landing<'_> {
+    /// Write what `probe` found for `d`, which is still as it was.
+    fn land_found(&mut self, d: &OriginDoc, probe: &OriginProbe) -> Result<(), ApiError> {
+        match &probe.file {
+            OriginFile::Missing => self.done.missing.push(d.named()),
+            OriginFile::Blank => self
+                .done
+                .failed
+                .push(d.not_taken(crate::memory_doc::NO_TEXT)),
+            OriginFile::Unchanged => {
+                self.done.unchanged += 1;
+                let to = self.new_key(d, probe)?;
+                if to.is_some() && !self.dry_run {
+                    rekey(self.tx, self.ts, d, to)?;
+                }
+            }
+            OriginFile::Changed(file) => {
+                let source = self.new_key(d, probe)?.or(d.source.as_deref());
+                if !self.dry_run {
+                    self.write_found(d, file, source)?;
+                }
+                self.done
+                    .refreshed
+                    .push(json!({ "id": d.id, "source": d.source }));
+            }
+        }
+        Ok(())
+    }
+
+    /// Report `now`, the doc that `was` became while its file was looked at.
+    /// Nothing is written: what is stored is newer than what was read for it.
+    fn pass_over(&mut self, now: &OriginDoc, was: &OriginDoc, probe: &OriginProbe) {
+        if probe.is_in(now, was) {
+            self.done.unchanged += 1;
+        } else {
+            self.done.failed.push(now.changed_meanwhile());
+        }
+    }
+
+    /// D257: a legacy bare source is re-keyed to what `import_source` gives
+    /// the file now, content changed or not, unless another doc has that key.
+    fn new_key<'p>(
+        &mut self,
+        d: &OriginDoc,
+        probe: &'p OriginProbe,
+    ) -> Result<Option<&'p str>, ApiError> {
+        let Some(to) = probe.rekey.as_deref() else {
+            return Ok(None);
+        };
+        let mut row = json!({ "id": d.id, "from": d.source, "to": to });
+        let holder = docs_under_source(self.tx, "id", to, |r| r.get::<_, String>(0))?
+            .into_iter()
+            .find(|holder| *holder != d.id);
+        if let Some(holder) = holder {
+            row["held_by"] = json!(holder);
+            self.done.rekey_blocked.push(row);
+            return Ok(None);
+        }
+        self.done.rekeyed.push(row);
+        Ok(Some(to))
+    }
+
+    fn write_found(
+        &self,
+        d: &OriginDoc,
+        file: &ReadAgain,
+        source: Option<&str>,
+    ) -> Result<(), ApiError> {
+        upsert_doc(
+            self.tx,
+            self.ts,
+            &DocWrite {
+                id: &d.id,
+                rev: d.rev + 1,
+                title: &file.title,
+                body: &file.body,
+                source,
+                // No opinion: the doc keeps the scope it has.
+                project: None,
+                origin_path: Some(&d.origin_path),
+                origin_mtime: file.origin_mtime,
+                origin_size: file.origin_size,
+                via: "memory.refresh",
+                replaced: true,
+            },
+        )
+    }
+}
+
+impl Done {
+    fn answer(self) -> Value {
+        json!({
+            "checked": self.checked,
+            "refreshed": self.refreshed,
+            "missing": self.missing,
+            "failed": self.failed,
+            "unchanged": self.unchanged,
+            "rekeyed": self.rekeyed,
+            "rekey_blocked": self.rekey_blocked,
+        })
+    }
 }
 
 /// Give `d` the D203 key, its text left as it is (D257).
@@ -103,117 +239,57 @@ impl Engine {
     /// A file with no text in it does not empty its doc: it is reported under
     /// `failed` with the reason, and the doc keeps its title and body (D357).
     ///
-    /// Every file is read before the write transaction opens, so a hung
-    /// `open()` holds no write lock. Inside it the docs are read again: if any
-    /// doc's `rev` moved, or a doc gained or lost its origin, the whole
-    /// refresh is refused with `conflict` and nothing is written.
+    /// Every file is looked at with the store free, between a read of the docs
+    /// and the write transaction (D370). In that transaction the docs are read
+    /// again. One that changed meanwhile is not written over: it is listed
+    /// under `failed`, or counted as `unchanged` when it has the file's text
+    /// already. One that is gone, or has no file any more, is left out.
     pub fn memory_refresh(&self, p: &Value) -> Result<Value, ApiError> {
+        self.land_refresh(&self.refresh_docs(p)?.probe())
+    }
+
+    /// The docs a `memory.refresh` call is about.
+    pub(crate) fn refresh_docs(&self, p: &Value) -> Result<Refresh, ApiError> {
         let dry_run = opt_bool(p, "dry_run")?.unwrap_or(false);
-        let ts = now();
         let id = opt_str_nonempty(p, "id")?;
         let docs = origin_docs(&self.conn, id.as_deref())?;
         if let (Some(id), true) = (&id, docs.is_empty()) {
             return Err(no_origin(&self.conn, id)?);
         }
-        let probes = docs
-            .iter()
-            .map(|d| self.probe_origin(d))
-            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Refresh { docs, id, dry_run })
+    }
 
+    /// Store what a refresh found in its files.
+    pub(crate) fn land_refresh(&self, probed: &ProbedRefresh) -> Result<Value, ApiError> {
+        let ts = now();
+        let ProbedRefresh { refresh, probes } = probed;
         let tx = self.begin_mutation()?;
-        refuse_if_moved(&docs, &origin_docs(&tx, id.as_deref())?)?;
-
-        let checked = docs.len();
-        let mut refreshed = Vec::new();
-        let mut missing = Vec::new();
-        let mut failed = Vec::new();
-        let mut unchanged = 0i64;
-        let mut rekeyed = Vec::new();
-        let mut rekey_blocked = Vec::new();
-        for (d, probe) in docs.iter().zip(probes) {
-            // D257: a legacy bare source is re-keyed to what `import_source`
-            // gives the file now, content changed or not.
-            let mut source = d.source.clone();
-            let mut rekey_pending = false;
-            // Reported only once the file proves readable below: an unreadable
-            // one lands under `missing` and nothing is written.
-            let mut rekey_note: Option<(bool, Value)> = None;
-            if let Some(to) = probe.rekey {
-                let held = super::source_identity::docs_under_source(&tx, "id", &to, |r| {
-                    r.get::<_, String>(0)
-                })?
-                .into_iter()
-                .find(|h| *h != d.id);
-                match held {
-                    Some(h) => {
-                        rekey_note = Some((
-                            false,
-                            json!({ "id": d.id, "from": d.source, "to": to, "held_by": h }),
-                        ));
-                    }
-                    None => {
-                        rekey_note =
-                            Some((true, json!({ "id": d.id, "from": d.source, "to": to })));
-                        source = Some(to);
-                        rekey_pending = true;
-                    }
-                }
-            }
-            if matches!(probe.file, OriginFile::Unchanged | OriginFile::Changed(_)) {
-                match rekey_note {
-                    Some((true, v)) => rekeyed.push(v),
-                    Some((false, v)) => rekey_blocked.push(v),
-                    None => {}
-                }
-            }
-            match probe.file {
-                OriginFile::Missing => missing.push(d.named()),
-                OriginFile::Blank => {
-                    let mut row = d.named();
-                    row["reason"] = json!(crate::memory_doc::NO_TEXT);
-                    failed.push(row);
-                }
-                OriginFile::Unchanged => {
-                    unchanged += 1;
-                    if rekey_pending && !dry_run {
-                        rekey(&tx, &ts, d, source.as_deref())?;
-                    }
-                }
-                OriginFile::Changed(file) => {
-                    if !dry_run {
-                        upsert_doc(
-                            &tx,
-                            &ts,
-                            &DocWrite {
-                                id: &d.id,
-                                rev: d.rev + 1,
-                                title: &file.title,
-                                body: &file.body,
-                                source: source.as_deref(),
-                                // No opinion: the doc keeps the scope it has.
-                                project: None,
-                                origin_path: Some(&d.origin_path),
-                                origin_mtime: file.origin_mtime,
-                                origin_size: file.origin_size,
-                                via: "memory.refresh",
-                                replaced: true,
-                            },
-                        )?;
-                    }
-                    refreshed.push(json!({ "id": d.id, "source": d.source }));
-                }
+        let held: HashMap<String, OriginDoc> = origin_docs(&tx, refresh.id.as_deref())?
+            .into_iter()
+            .map(|d| (d.id.clone(), d))
+            .collect();
+        if let (Some(id), true) = (&refresh.id, held.is_empty()) {
+            return Err(no_origin(&tx, id)?);
+        }
+        let mut landing = Landing {
+            tx: &tx,
+            ts: &ts,
+            dry_run: refresh.dry_run,
+            done: Done::default(),
+        };
+        for (was, probe) in refresh.docs.iter().zip(probes) {
+            let Some(now) = held.get(&was.id) else {
+                continue;
+            };
+            landing.done.checked += 1;
+            if was == now {
+                landing.land_found(was, probe)?;
+            } else {
+                landing.pass_over(now, was, probe);
             }
         }
+        let done = landing.done;
         tx.commit()?;
-
-        Ok(json!({
-            "checked": checked,
-            "refreshed": refreshed,
-            "missing": missing,
-            "failed": failed,
-            "unchanged": unchanged,
-            "rekeyed": rekeyed,
-            "rekey_blocked": rekey_blocked,
-        }))
+        Ok(done.answer())
     }
 }

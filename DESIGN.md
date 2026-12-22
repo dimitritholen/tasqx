@@ -21053,10 +21053,8 @@ always did.
   the engine during a call. For this method it checks the params and reads the
   files first and takes the lock after, so a slow or large folder holds up no
   other client. The write is one transaction, all or nothing, as it was. That
-  goes for the files of the import and no others. Under the lock, an import still
-  looks at the file a stored doc came from when that doc has the same source and
-  another file (D203), and `memory.refresh` looks at and reads the file of every
-  doc it checks. Both are older than this ruling; task #296 has them.
+  goes for the files of the import and no others. (**Amended by D370**: the files
+  that stored docs came from are looked at without the lock too.)
 - **A limit for `path` only:** 2,000 files and 64 MiB, refused with the limit in
   the words. The folder is listed up to one file over the limit, and each file is
   read up to one byte over what is left, so neither a full folder nor a file that
@@ -21243,3 +21241,41 @@ for a filter and the ends of the days, which is a ruling of its own.
 **Where:** `crates/tasqx-core/src/engine/{replay,event_log}.rs` and
 `crates/tasqx-core/src/dispatch.rs`; `crates/tasqx-cli/src/chart/members.rs`; in `apps/tasqx-desktop`
 `src/state/{history,panels,due}.ts` and `src/screens/UrgencyMeter.tsx`.
+### D370 — No file that a stored doc came from is looked at under the engine lock; a doc that changed meanwhile is not written over (task #296; amends D203 and D357)
+
+**Problem.** `memory.refresh` looked at the origin of every doc, and `memory.import`
+at the stored origin of a doc it was about to replace from another file (D203),
+while the daemon's engine lock was held. The import held SQLite's write lock as
+well. One origin on a share that is away so held up every client.
+
+**Decision.** The store is taken for the reads, let go of for the files, and taken
+again for the write. What the write rests on is compared in its own transaction.
+
+- **A refresh** reads its docs, looks at their files, then reads the docs again.
+  One whose revision, text, source or origin is another by then is not written: it
+  is listed in `failed` with the reason, and the others are refreshed. The text is
+  compared itself, because `store.import` puts a doc back with the revision of the
+  export, and that can be the one it had. When it
+  already has the text of the file, because another refresh was first, it counts
+  as unchanged. A doc that was removed is left out and does not come back.
+- **An import** that needs to know about a stored file writes nothing, names the
+  files, and starts again once they were looked at. An import that needs no such
+  file takes the store once, as before. When a doc it would replace has changed
+  since the first attempt, or a new doc has the source, all of it is refused with
+  `conflict`. A doc that already has the text of the import is no such case.
+- **An answer about a file belongs to the two paths it was given for.** A doc that
+  got another origin meanwhile has no answer, and that file is looked at in turn.
+  So D203 holds: a replace from another file that still exists is a conflict.
+
+**Why the refresh is no longer all or nothing.** It was refused as a whole when any
+doc had changed. With the lock let go of, other clients write while a slow file is
+waited for, and one edit would undo the refresh of every other doc. Each doc has a
+file of its own, so they do not depend on each other. An import stays one batch.
+
+**Accepted limits.** A stored file that appears or goes between the look and the
+write is not seen; no lock of tasqx ever covered the file system. There is no time
+limit on a look: a file system that never answers keeps that one request waiting,
+and its own client only.
+
+**Where:** `crates/tasqx-core/src/engine/memory/{refresh,origin_probe,import,replace_guard}.rs`
+and `src/dispatch/envelope.rs`.

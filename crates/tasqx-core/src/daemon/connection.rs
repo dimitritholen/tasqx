@@ -122,7 +122,7 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     continue;
                 }
                 // Lock ONLY around dispatch; never across the socket write, nor
-                // while an import reads the files it was named (D357). A
+                // while a file of a memory doc is waited for (D357, D370). A
                 // panic inside dispatch is caught and turned into a per-client
                 // `internal` error — it must never take down the daemon (and the
                 // poison-recovering lock keeps a mid-panic guard drop from

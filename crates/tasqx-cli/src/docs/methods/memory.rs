@@ -78,7 +78,8 @@ pub(super) const MEMORY: &[Row] = &[
          the fast filter and the bytes are the truth, so a <code>touch</code> counts as \
          <code>unchanged</code>, which counts content: a legacy source re-keyed to its D203 key is listed under <code>rekeyed</code> and still bumps <code>rev</code>. A doc whose file cannot be read is listed under \
          <code>missing</code> and left exactly as it is — nothing is ever deleted. \
-         A file without text is listed under <code>failed</code> and its doc keeps its title and body (D357). \
+         A file without text is listed under <code>failed</code> and its doc keeps its title and body (D357), \
+         and so is a doc that changed while the files were read: it is not written over (D370). \
          <code>dry_run</code> reports the same answer and writes nothing.",
     ),
     (

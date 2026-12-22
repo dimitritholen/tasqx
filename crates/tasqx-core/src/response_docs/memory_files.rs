@@ -70,7 +70,7 @@ pub const R_MEMORY_REFRESH: &[FieldDoc] = &[
     f(
         "failed",
         "array",
-        "Always present. The docs whose file could be read and has nothing to give them: one without text, as an editor or a sync tool can leave it for a moment. They keep the title and body they had (D357).",
+        "Always present. The docs that did not get the text of their file: it has none, as an editor or a sync tool can leave it for a moment (D357), or the doc changed while the files were read, and what is stored is newer (D370). They keep the title and body they have.",
     ),
     f(
         "unchanged",
@@ -134,7 +134,7 @@ pub const FAILED_DOC_ROW: &[FieldDoc] = &[
     f(
         "reason",
         "string",
-        "Why its text was not taken, in words: `it has no text`.",
+        "Why its text was not taken, in words: `it has no text`, or `the document changed while the files were read`.",
     ),
 ];
 

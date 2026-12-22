@@ -1,5 +1,7 @@
 //! Fixtures the tests of more than one daemon module use.
 
+mod slow_origins;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;

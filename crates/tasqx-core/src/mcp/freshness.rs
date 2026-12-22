@@ -88,6 +88,15 @@ fn missing_here(result: &Value) -> usize {
     })
 }
 
+/// How many files had no text, and how many docs changed while the files were
+/// read (D370).
+fn not_taken(result: &Value) -> (usize, usize) {
+    let failed = result["failed"].as_array().map_or(&[][..], Vec::as_slice);
+    let empty = |doc: &&Value| doc["reason"] == crate::memory_doc::NO_TEXT;
+    let empties = failed.iter().filter(empty).count();
+    (empties, failed.len() - empties)
+}
+
 /// The freshness line (D180) a `memory.refresh` outcome makes; an error is
 /// logged and makes none. `dry_run` says whether the sweep was one, which the
 /// line's wording follows.
@@ -104,8 +113,8 @@ pub fn refresh_line(
     };
     let refreshed = result["refreshed"].as_array().map_or(0, Vec::len);
     let missing = missing_here(&result);
-    let failed = result["failed"].as_array().map_or(0, Vec::len);
-    if refreshed == 0 && missing == 0 && failed == 0 {
+    let (empty, overtaken) = not_taken(&result);
+    if refreshed == 0 && missing == 0 && empty + overtaken == 0 {
         return None;
     }
     let mut parts = Vec::new();
@@ -122,10 +131,15 @@ pub fn refresh_line(
             "{missing} source file(s) missing (tasqx memory import --refresh lists them)"
         ));
     }
-    if failed > 0 {
+    if empty > 0 {
         parts.push(format!(
-            "{failed} source file(s) without text, their docs kept as they were (tasqx memory \
+            "{empty} source file(s) without text, their docs kept as they were (tasqx memory \
              import --refresh lists them)"
+        ));
+    }
+    if overtaken > 0 {
+        parts.push(format!(
+            "{overtaken} doc(s) changed during the refresh and were left as they are"
         ));
     }
     Some(format!("memory: {}.", parts.join(", ")))

@@ -21,12 +21,12 @@ pub(super) fn after_lexical_rank() {
 
 thread_local! {
     /// Whether the connection was outside any transaction each time
-    /// `origin_changed` went to a file, while a test is watching.
+    /// `check_page_files` went to a file, while a test is watching.
     static ORIGIN_READS: std::cell::RefCell<Option<Vec<bool>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// `origin_changed`'s call: note whether `conn` held a transaction.
+/// `check_page_files`'s call: note whether `conn` held a transaction.
 pub(super) fn origin_read(conn: &rusqlite::Connection) {
     ORIGIN_READS.with(|r| {
         if let Some(reads) = r.borrow_mut().as_mut() {
