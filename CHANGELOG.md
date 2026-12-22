@@ -49,6 +49,10 @@ where the binaries, checksums and installers are.
   not written over either: setup and sync stop and ask you to move it.
 - **Desktop: the drawing on Graph scrolls with its box** (#255). It stayed
   behind, ran over the keys at the bottom, and was out of reach in a small window.
+- **Desktop: on Graph the wheel scrolls, and `Ctrl` with the wheel zooms**
+  (#284). Every turn of the wheel over the drawing zoomed it, also when you only
+  scrolled past. A pinch on a touchpad still zooms, and on a Mac so does `⌘` with
+  the wheel. The keys at the bottom say it.
 - **Desktop: a project's task count does not go back to an older one** after an
   archive that was refused (#281).
 - **Desktop: the triage count in the sidebar does not go back for a moment** when

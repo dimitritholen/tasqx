@@ -189,3 +189,35 @@ test('tells when the reader starts to move it and when it has come to rest', asy
     vi.useRealTimers();
   }
 });
+
+describe('the wheel over the canvas', () => {
+  /** Turn the wheel over what Sigma draws on: whether the web view still acts on it, and whether Sigma hears it. */
+  async function turn(init: WheelEventInit): Promise<{ page: boolean; sigma: boolean }> {
+    const view = render(<GraphCanvas {...props()} />);
+    const canvas = view.getByTestId('graph-canvas').appendChild(document.createElement('canvas'));
+    const heard = vi.fn();
+    canvas.addEventListener('wheel', heard);
+    // Before Sigma is loaded, so the page does not zoom in that time either.
+    const page = fireEvent.wheel(canvas, { deltaY: 100, ...init });
+    await waitFor(() => expect(sigmas).toHaveLength(1));
+    return { page, sigma: heard.mock.calls.length > 0 };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('scrolls the page without a modifier', async () => {
+    expect(await turn({})).toEqual({ page: true, sigma: false });
+  });
+
+  test('zooms the drawing with Ctrl, and not the page', async () => {
+    expect(await turn({ ctrlKey: true })).toEqual({ page: false, sigma: true });
+  });
+
+  test.each([
+    ['MacIntel', { page: false, sigma: true }],
+    ['Win32', { page: true, sigma: false }],
+  ])('with the Meta key zooms on a Mac only: %s', async (platform, expected) => {
+    vi.stubGlobal('navigator', { platform, userAgent: '' });
+    expect(await turn({ metaKey: true })).toEqual(expected);
+  });
+});

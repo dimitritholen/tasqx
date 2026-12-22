@@ -251,6 +251,8 @@ export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
     ];
   }
   return [
+    // Ctrl on a Mac too, where ⌘ does the same.
+    ...(screen === 'graph' ? [{ keys: 'Ctrl wheel', label: 'zoom' }] : []),
     { keys: 'mod+k', label: 'search' },
     { keys: 'r', label: 'refresh' },
     { keys: '?', label: 'keys' },
