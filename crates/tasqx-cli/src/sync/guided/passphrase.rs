@@ -90,6 +90,15 @@ impl Dialogue<'_> {
     /// What is left to do once a new copy is set up.
     pub(in crate::sync) fn is_set_up(&mut self) {
         self.heading("A new sync passphrase is set");
-        self.prose("tasqx does not show it again.");
+        self.prose(
+            "tasqx does not show it again. Run `tasqx sync` on this computer now. Set up your \
+             other computers once that copy has arrived there, and type this same passphrase.",
+        );
+    }
+
+    /// Another computer was first, so its passphrase is the one.
+    pub(in crate::sync) fn a_copy_came_in(&mut self) {
+        self.heading("The copy of another computer has just arrived");
+        self.prose("It has a passphrase already, so the new one is not used.");
     }
 }
