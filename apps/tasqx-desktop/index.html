@@ -1,9 +1,18 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="system">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tasqx</title>
+    <script>
+      // The chosen theme, before anything is painted: the app starts too late for that (#304). src/shell/theme.ts has the key.
+      try {
+        const theme = localStorage.getItem('tasqx.desktop.theme');
+        if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+      } catch {
+        // Without storage it follows the system, as the app does.
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

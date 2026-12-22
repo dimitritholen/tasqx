@@ -86,6 +86,8 @@ where the binaries, checksums and installers are.
 - **Offline, a task or a memory result that was not read yet says so** (#299), and
   loads by itself once tasqx is back. The pane showed a skeleton for as long as the
   daemon was away, or an error that asked you to try again.
+- **The desktop app no longer starts dark in the light theme** (#304). The window
+  was dark for a moment, and then faded to light.
 - **Desktop: "Show older" and "Load more" keep what they loaded** (#270). When a
   change elsewhere made the app read again and that read failed, the older notes of
   a task or the next page of Notes were dropped, without an error for the task.
