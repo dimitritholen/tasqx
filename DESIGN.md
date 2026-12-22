@@ -20472,6 +20472,10 @@ brings that page too. A read that fails overtakes nothing.
   goes to the list, or to the screen when a message takes the list's place. This
   holds for every list that is read again: also Recent activity, Projects,
   Reports, Notes, the charts and the Memory pane.
+- A yes to a question goes out only while that question is open and still says
+  what the yes was to, checked in the step that sends the write, also a second
+  time after a refusal. Closing it during a read that comes before the write
+  sends nothing.
 - A question that is asked in place and changes under the reader brings itself
   into view, and the focus to its harmless answer, only while the focus is in
   it. A reader who went on to another field stays there.
