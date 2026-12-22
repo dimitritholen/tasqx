@@ -193,7 +193,7 @@ fn memory_refresh_never_looks_at_a_doc_with_no_origin() {
     assert_eq!(
         out,
         json!({ "checked": 0, "refreshed": [], "missing": [], "unchanged": 0,
-                "rekeyed": [], "rekey_blocked": [] }),
+                "failed": [], "rekeyed": [], "rekey_blocked": [] }),
         "a store of hand-written docs has nothing to refresh: {out}"
     );
 }
@@ -432,4 +432,44 @@ fn memory_refresh_of_a_doc_without_a_file_or_an_unknown_one_says_so() {
     )
     .unwrap_err();
     assert_eq!(none.code, ErrorCode::NotFound);
+}
+
+/// D357: an editor or a sync tool leaves a file empty for a moment. That is no
+/// text to replace a doc with: the doc keeps its own, and the file is named.
+#[test]
+fn a_file_without_text_does_not_empty_its_doc() {
+    for text in ["", " \n\t\n", "---\ntitle: gone\n---\n\n"] {
+        let e = engine();
+        let files = OriginFixture::new("blank");
+        let (kept, edited) = (
+            files.write("a.md", "# A\n\nkept"),
+            files.write("b.md", "# B"),
+        );
+        let docs = json!([files.doc(&kept), files.doc(&edited)]);
+        let done = call(&e, "memory.import", json!({ "docs": docs })).expect("import");
+        let id = done["docs"][0]["id"].as_str().unwrap().to_string();
+        let before = doc_state(&e, &id);
+        std::fs::write(&kept, text).unwrap();
+        std::fs::write(&edited, "# B, edited").unwrap();
+
+        for call_params in [json!({ "id": id }), json!({ "dry_run": true }), json!({})] {
+            let out = call(&e, "memory.refresh", call_params).expect("refresh");
+            let failed = &out["failed"];
+            assert_eq!(failed.as_array().map(Vec::len), Some(1), "{text:?}: {out}");
+            assert_eq!(failed[0]["id"], json!(id));
+            let named = failed[0]["origin_path"].as_str().unwrap();
+            assert!(named.ends_with("a.md"), "{named}");
+            assert_eq!(failed[0]["reason"], "it has no text");
+            assert_eq!(
+                (&out["missing"], &out["unchanged"]),
+                (&json!([]), &json!(0))
+            );
+            assert_eq!(doc_state(&e, &id), before, "{text:?} replaced the doc");
+        }
+        let other = doc_state(&e, done["docs"][1]["id"].as_str().unwrap());
+        assert_eq!(
+            other[1], "# B, edited",
+            "the files beside it are still read"
+        );
+    }
 }

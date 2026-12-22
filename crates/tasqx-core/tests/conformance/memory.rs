@@ -218,6 +218,14 @@ const MISSING_DOC_ROW: &[Field] = &[
     req("origin_path", Ty::Str),
 ];
 
+/// D357: one doc whose origin file was read and not taken.
+const FAILED_DOC_ROW: &[Field] = &[
+    req("id", Ty::Str),
+    nul("source", Ty::Str),
+    req("origin_path", Ty::Str),
+    req("reason", Ty::Str),
+];
+
 /// D332: the packed standing rulings.
 const R_MEMORY_RULINGS: Shape = &[&[
     nul("project", Ty::Str),
@@ -233,6 +241,8 @@ const R_MEMORY_REFRESH: Shape = &[&[
     req("checked", Ty::Int),
     req_of("refreshed", Ty::Array, &[REFRESHED_DOC_ROW]),
     req_of("missing", Ty::Array, &[MISSING_DOC_ROW]),
+    // D357: additive, always present.
+    req_of("failed", Ty::Array, &[FAILED_DOC_ROW]),
     req("unchanged", Ty::Int),
     req("rekeyed", Ty::Array),
     req("rekey_blocked", Ty::Array),
@@ -375,7 +385,7 @@ pub(super) const CASES: &[Case] = &[
     ),
     case(
         "memory.refresh",
-        "one doc whose file was edited, one whose file is gone, one untouched",
+        "one doc whose file was edited, one gone, one emptied, one untouched",
         |e| {
             // A dir per CALL, not per process: several tests walk
             // `cases()` and they run on parallel threads, so one setup
@@ -396,6 +406,7 @@ pub(super) const CASES: &[Case] = &[
             };
             let edited = write("edited.md", "# edited\n\nbefore");
             let doomed = write("doomed.md", "# doomed\n\nstill here");
+            let emptied = write("emptied.md", "# emptied\n\nstill here");
             let steady = write("steady.md", "# steady\n\nunchanged");
             // No `origin_mtime`/`origin_size`, so every doc takes the byte
             // compare rather than the metadata fast filter — the arm that
@@ -412,11 +423,13 @@ pub(super) const CASES: &[Case] = &[
             e.memory_import(&json!({ "docs": [
                 doc("edited", "# edited\n\nbefore", &edited),
                 doc("doomed", "# doomed\n\nstill here", &doomed),
+                doc("emptied", "# emptied\n\nstill here", &emptied),
                 doc("steady", "# steady\n\nunchanged", &steady),
             ]}))
-            .expect("import three docs off real files");
+            .expect("import four docs off real files");
             std::fs::write(&edited, "# edited\n\nafter").expect("edit one");
             std::fs::remove_file(&doomed).expect("delete one");
+            std::fs::write(&emptied, "").expect("empty one");
             json!({})
         },
         R_MEMORY_REFRESH,

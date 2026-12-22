@@ -326,6 +326,21 @@ fn the_freshness_line_counts_only_missing_files_whose_folder_exists() {
     assert_eq!(all["missing"].as_array().map(Vec::len), Some(2));
 }
 
+/// D357: a session that starts while a file is empty keeps the doc, and says so.
+#[test]
+fn the_freshness_line_counts_a_file_that_lost_its_text() {
+    let engine = engine();
+    let dir = temp_workdir("refresh-blank");
+    let id = import_origin_doc(&engine, &dir, "a.md", "kept");
+    std::fs::write(dir.join("a.md"), "").expect("empty it");
+    let line = McpServer::new(&engine, Scope::Write)
+        .memory_refresh_line()
+        .expect("a line");
+    assert!(line.contains("1 source file(s) without text"), "{line}");
+    let doc = engine.memory_get(&json!({ "id": id })).expect("the doc");
+    assert_eq!(doc["body"], "kept");
+}
+
 /// #4219 (D255): only foreign-path misses leave no line; with a refreshed
 /// doc the line carries the refreshed part alone.
 #[test]

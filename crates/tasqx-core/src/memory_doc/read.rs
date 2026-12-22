@@ -25,9 +25,67 @@ use crate::ApiError;
 /// entry, not a cut. Frontmatter is cut; nothing there is prose meant to be
 /// read.
 pub fn read_doc(path: &Path) -> Result<(String, String), ApiError> {
-    let body = std::fs::read_to_string(path)
+    let text = std::fs::read_to_string(path)
         .map_err(|e| ApiError::bad_request(format!("cannot read {}: {e}", path.display())))?;
-    let body = body.strip_prefix('\u{FEFF}').unwrap_or(&body);
+    Ok(doc_of(path, &text))
+}
+
+/// Why [`read_doc_within`] has no doc to give.
+pub(crate) enum NotRead {
+    /// The file holds more bytes than there was room for.
+    TooLarge,
+    /// The file cannot be a doc, and why.
+    Unfit(String),
+}
+
+/// [`read_doc`] of a regular file, which takes no more than `left` bytes off
+/// the disk whatever size the file system gives, and takes them off `left`
+/// (D357). A file with no text in it is no doc.
+pub(crate) fn read_doc_within(path: &Path, left: &mut u64) -> Result<(String, String), NotRead> {
+    use std::io::Read;
+    let unfit = |e: std::io::Error| NotRead::Unfit(in_plain_words(&e));
+    let file = std::fs::File::open(path).map_err(unfit)?;
+    if !file.metadata().map_err(unfit)?.is_file() {
+        return Err(NotRead::Unfit("it is not a regular file".into()));
+    }
+    let mut bytes = Vec::new();
+    file.take(left.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(unfit)?;
+    *left = left
+        .checked_sub(bytes.len() as u64)
+        .ok_or(NotRead::TooLarge)?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| unfit(std::io::ErrorKind::InvalidData.into()))?;
+    let (title, body) = doc_of(path, &text);
+    if is_blank(&body) {
+        return Err(NotRead::Unfit(NO_TEXT.into()));
+    }
+    Ok((title, body))
+}
+
+/// The reason given for a file that would leave a doc with nothing in it.
+pub(crate) const NO_TEXT: &str = "it has no text";
+
+/// Whether a doc's body, as [`read_doc`] gives it, says nothing.
+pub(crate) fn is_blank(body: &str) -> bool {
+    body.trim().is_empty()
+}
+
+/// Why a file could not be read, for someone who picked it in a dialog.
+pub(crate) fn in_plain_words(e: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::InvalidData => "it is not text in UTF-8".into(),
+        ErrorKind::PermissionDenied => "tasqx has no access to it".into(),
+        ErrorKind::NotFound => "it was not found".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// The `(title, body)` of the file at `path` that holds `text`.
+fn doc_of(path: &Path, text: &str) -> (String, String) {
+    let body = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let (frontmatter, body) = match crate::frontmatter::block(body) {
         Some((fm, rest)) => (Some(fm), rest),
         None => (None, body),
@@ -45,7 +103,7 @@ pub fn read_doc(path: &Path) -> Result<(String, String), ApiError> {
                 .unwrap_or("untitled")
                 .to_string()
         });
-    Ok((title, body.to_string()))
+    (title, body.to_string())
 }
 
 /// `meta`'s modification time in whole seconds since the unix epoch, or

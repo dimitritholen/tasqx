@@ -20925,24 +20925,43 @@ always did.
 - **The files are read before the store is taken.** The daemon holds one lock for
   the engine during a call. For this method it checks the params and reads the
   files first and takes the lock after, so a slow or large folder holds up no
-  other client. The write is one transaction, all or nothing, as it was.
+  other client. The write is one transaction, all or nothing, as it was. That
+  goes for the files of the import and no others. Under the lock, an import still
+  looks at the file a stored doc came from when that doc has the same source and
+  another file (D203), and `memory.refresh` looks at and reads the file of every
+  doc it checks. Both are older than this ruling; task #296 has them.
 - **A limit for `path` only:** 2,000 files and 64 MiB, refused with the limit in
-  the words. The CLI, which sends `docs`, has no limit of its own.
-- **Names, never content.** When files cannot be imported, the refusal names all
-  of them, and `error.data.failed` lists each with the reason. No text out of a
-  file is in an error or in the answer.
+  the words. The folder is listed up to one file over the limit, and each file is
+  read up to one byte over what is left, so neither a full folder nor a file that
+  grows meanwhile takes more. The CLI, which sends `docs`, has no limit of its own.
+- **No text of a file in an error.** When files cannot be imported, the refusal
+  names all of them, and `error.data.failed` lists each with the reason in plain
+  words. The answer of an import has the titles, as it always had: its caller can
+  read the docs right after.
 - **Local callers only.** The daemon's socket is local. `memory.import` has no MCP
   tool, no MCP tool takes a `path`, and the board's list of methods does not have
   it. Tests hold all of these.
 
-**One difference with the CLI.** Outside a git repository the CLI keys a file on
-its path from the current directory. The daemon's directory is not the caller's,
-so `path` keys such a file on its whole path. A folder outside git that was
-imported with the CLI from the directory above it, and is imported in the desktop
-app later, gives a second doc for each file.
+**A file outside git that the CLI imported before stays one doc.** The CLI keys
+such a file on its path from the current directory. The daemon's directory is not
+the caller's, so `path` keys it on its whole path. When no doc has that key and
+exactly one stored doc came from the same file, by its `origin_path` in one
+spelling (D340), `path` updates or skips that doc, and the doc keeps its key. With
+two such docs there is no telling which is meant, and the file gets a doc of its
+own. The other way round is as it was: the CLI looks at the key alone, so it makes
+a second doc of a file that was first imported by `path`.
 
-**`memory.refresh` takes an `id`,** and then looks at that one doc. Importing its
-file again would not do for this: under the other key above it makes a second doc.
+**`memory.refresh` takes an `id`,** and then looks at that one doc.
+
+**A file without text does not empty its doc.** `memory.refresh` wrote whatever
+the file held, so a file that an editor or a sync tool had left empty for a moment
+took the text of the doc with it, and that text is kept nowhere else. A file that
+is blank once its frontmatter is off is now not taken: the doc keeps its title and
+body, and the answer lists it under `failed` with `{id, source, origin_path,
+reason}`, a key that is always present. This holds for one doc and for all, so it
+changes `tasqx memory import --refresh`, which names the file, counts it and still
+exits 0, and the sweep at the start of a session, whose line counts it. An import
+refuses such a file already.
 
 **An edit of a doc that came from a file** stays until that file changes or is
 imported again; then the doc takes the title and the text of the file. That was
@@ -20953,5 +20972,6 @@ host, `pick_folder`, opens the system's dialog and answers the path that was
 chosen, or nothing. It uses `rfd`, the library under Tauri's own dialog plugin;
 the plugin would give the page save and open dialogs and a permission to manage.
 In a browser there is no dialog, and the path is typed. The form that edits a doc
-holds to the revision its reader read, as D353 has it for a proposal. For stale
+holds to the revision its reader read, as D353 has it for a proposal, and shows the
+stored doc whole above the button that says it was read. For stale
 references the reader names the checkout: no project says where its repository is.

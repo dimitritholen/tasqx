@@ -55,7 +55,7 @@ pub const R_MEMORY_REFRESH: &[FieldDoc] = &[
     f(
         "checked",
         "integer",
-        "How many docs named an origin file and were examined. `refreshed`, `missing` and `unchanged` account for all of them.",
+        "How many docs named an origin file and were examined. `refreshed`, `missing`, `failed` and `unchanged` account for all of them.",
     ),
     f(
         "refreshed",
@@ -66,6 +66,11 @@ pub const R_MEMORY_REFRESH: &[FieldDoc] = &[
         "missing",
         "array",
         "The docs whose file could not be read — gone, renamed, or on a volume that is not mounted. Reported, never removed.",
+    ),
+    f(
+        "failed",
+        "array",
+        "Always present. The docs whose file could be read and has nothing to give them: one without text, as an editor or a sync tool can leave it for a moment. They keep the title and body they had (D357).",
     ),
     f(
         "unchanged",
@@ -113,6 +118,26 @@ pub const MISSING_DOC_ROW: &[FieldDoc] = &[
     ),
 ];
 
+/// One doc whose origin file a refresh read and did not take.
+pub const FAILED_DOC_ROW: &[FieldDoc] = &[
+    f(
+        "id",
+        "string",
+        "The doc, still stored with the text it already had.",
+    ),
+    n("source", "string", "The source it is keyed on, or null."),
+    f(
+        "origin_path",
+        "string",
+        "The file, as the import recorded it (D180).",
+    ),
+    f(
+        "reason",
+        "string",
+        "Why its text was not taken, in words: `it has no text`.",
+    ),
+];
+
 /// The shape of each method documented here.
 pub(super) const SHAPES: &[MethodShape] = &[
     (
@@ -129,6 +154,7 @@ pub(super) const SHAPES: &[MethodShape] = &[
             ("result", R_MEMORY_REFRESH),
             ("result.refreshed[]", REFRESHED_DOC_ROW),
             ("result.missing[]", MISSING_DOC_ROW),
+            ("result.failed[]", FAILED_DOC_ROW),
         ],
     ),
 ];

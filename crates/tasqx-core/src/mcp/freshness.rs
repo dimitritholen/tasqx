@@ -73,6 +73,21 @@ fn refresh_line_of(engine: &Engine, dry_run: bool) -> Option<String> {
     )
 }
 
+/// How many of the missing files are gone from a folder that exists here. A
+/// doc whose origin folder is absent came from another machine (D201, D255).
+fn missing_here(result: &Value) -> usize {
+    result["missing"].as_array().map_or(0, |docs| {
+        docs.iter()
+            .filter(|d| {
+                d["origin_path"]
+                    .as_str()
+                    .and_then(|p| std::path::Path::new(p).parent())
+                    .is_some_and(std::path::Path::is_dir)
+            })
+            .count()
+    })
+}
+
 /// The freshness line (D180) a `memory.refresh` outcome makes; an error is
 /// logged and makes none. `dry_run` says whether the sweep was one, which the
 /// line's wording follows.
@@ -88,19 +103,9 @@ pub fn refresh_line(
         }
     };
     let refreshed = result["refreshed"].as_array().map_or(0, Vec::len);
-    // D255: a doc whose origin folder is absent here came from another
-    // machine (D201); only a file gone from a folder that exists counts.
-    let missing = result["missing"].as_array().map_or(0, |docs| {
-        docs.iter()
-            .filter(|d| {
-                d["origin_path"]
-                    .as_str()
-                    .and_then(|p| std::path::Path::new(p).parent())
-                    .is_some_and(std::path::Path::is_dir)
-            })
-            .count()
-    });
-    if refreshed == 0 && missing == 0 {
+    let missing = missing_here(&result);
+    let failed = result["failed"].as_array().map_or(0, Vec::len);
+    if refreshed == 0 && missing == 0 && failed == 0 {
         return None;
     }
     let mut parts = Vec::new();
@@ -115,6 +120,12 @@ pub fn refresh_line(
     if missing > 0 {
         parts.push(format!(
             "{missing} source file(s) missing (tasqx memory import --refresh lists them)"
+        ));
+    }
+    if failed > 0 {
+        parts.push(format!(
+            "{failed} source file(s) without text, their docs kept as they were (tasqx memory \
+             import --refresh lists them)"
         ));
     }
     Some(format!("memory: {}.", parts.join(", ")))
