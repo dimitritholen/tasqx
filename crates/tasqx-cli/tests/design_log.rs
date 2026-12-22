@@ -224,6 +224,45 @@ fn the_d_number_check_sees_a_duplicate_and_a_step_back() {
     );
 }
 
+// --- the changelog ----------------------------------------------------------
+
+/// What an `Unreleased` section says twice: a `###` heading, or the bold title
+/// a bullet opens with, which is what `union` makes of two edits to one entry.
+fn unreleased_repeats(changelog: &str) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    changelog
+        .lines()
+        .skip_while(|l| l.trim_end() != "## Unreleased")
+        .skip(1)
+        .take_while(|l| !l.starts_with("## "))
+        .filter_map(|l| match l.strip_prefix("- **") {
+            Some(title) => title.split("**").next(),
+            None => l.strip_prefix("### "),
+        })
+        .filter(|name| !seen.insert(*name))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_unreleased_changelog_says_nothing_twice() {
+    let repeats = unreleased_repeats(&read(&root().join("CHANGELOG.md")));
+    assert!(
+        repeats.is_empty(),
+        "CHANGELOG.md, Unreleased: these headings or entries are there twice, \
+         so merge them into one:\n{}",
+        repeats.join("\n")
+    );
+}
+
+#[test]
+fn the_changelog_check_sees_a_second_heading_and_a_second_entry() {
+    let planted = "# Changelog\n## Unreleased\n### Changed\n- **One** (D1). A\n\
+                   ### Fixed\n- **Two**\n- **Two** (D2). B\n### Changed\n- three\n\
+                   ## 0.1.0\n### Changed\n- **One**\n";
+    assert_eq!(unreleased_repeats(planted), ["Two", "Changed"]);
+}
+
 // --- the union driver -------------------------------------------------------
 
 /// Runs git in `dir` with no global or system config, so a developer's hooks,
