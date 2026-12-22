@@ -147,7 +147,7 @@ fn an_empty_remote_is_pushed_to_with_no_expected_version() {
     let mut be = store(&dir, "a");
     add(&mut be, "Water the plants");
     let fake = Fake::new(Vec::new());
-    let done = run_loop(&mut be, &fake, &dir, &key()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     assert!(done.pushed);
     assert_eq!(done.attempts, 1);
     assert_eq!(*fake.pushes.borrow(), vec![None]);
@@ -180,15 +180,19 @@ fn a_removed_doc_s_dropped_events_do_not_keep_two_stores_pushing() {
     );
 
     let fake = Fake::new(Vec::new());
-    run_loop(&mut a, &fake, &dir, &key()).unwrap();
+    run_loop(&mut a, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     // B merges A's snapshot first, so both share one project row.
-    run_loop(&mut b, &fake, &dir, &key()).unwrap();
+    run_loop(&mut b, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     assert_eq!(dropped(&mut b), json!(0), "B never saw the doc's add");
     add(&mut b, "From b");
     let mut pushes = Vec::new();
     for _ in 0..3 {
         for be in [&mut a, &mut b] {
-            pushes.push(run_loop(be, &fake, &dir, &key()).unwrap().pushed);
+            pushes.push(
+                run_loop(be, &fake, &dir, &key(), &mut Tally::default())
+                    .unwrap()
+                    .pushed,
+            );
         }
     }
     // One round to converge; the last round must push nothing.
@@ -205,14 +209,15 @@ fn every_snapshot_is_merged_and_the_push_expects_the_first() {
         ("head".into(), snapshot_of(&["From head"])),
         ("copy".into(), snapshot_of(&["From a conflict copy"])),
     ]);
-    let done = run_loop(&mut be, &fake, &dir, &key()).unwrap();
+    let mut tally = Tally::default();
+    run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap();
     assert_eq!(
         titles(&mut be),
         ["From a conflict copy", "From head", "Local"]
     );
     assert_eq!(*fake.pushes.borrow(), vec![Some("head".to_string())]);
-    assert_eq!(done.tally.snapshots, 2);
-    assert_eq!(done.tally.tasks_new, 2);
+    assert_eq!(tally.snapshots, 2);
+    assert_eq!(tally.tasks_new, 2);
 }
 
 #[test]
@@ -224,7 +229,7 @@ fn a_remote_that_already_holds_this_store_is_not_pushed_to() {
     // Sealed afresh: another salt and nonce than any seal of this store
     // would draw, so only the OPENED documents can compare equal.
     let fake = Fake::new(vec![("head".into(), sealed(&mine))]);
-    let done = run_loop(&mut be, &fake, &dir, &key()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     assert!(!done.pushed);
     assert_eq!(done.version, "head");
     assert!(fake.pushes.borrow().is_empty());
@@ -243,7 +248,7 @@ fn a_conflict_starts_over_from_the_pull_and_merges_what_raced_in() {
             *snaps = vec![("raced".into(), bytes)];
         }
     }));
-    let done = run_loop(&mut be, &fake, &dir, &key()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     assert!(done.pushed);
     assert_eq!(done.attempts, 2);
     assert_eq!(
@@ -269,7 +274,7 @@ fn a_remote_that_keeps_moving_fails_after_three_attempts_and_keeps_the_merges() 
         let bytes = snaps[0].1.clone();
         *snaps = vec![(format!("moved{n}"), bytes)];
     }));
-    let err = run_loop(&mut be, &fake, &dir, &key()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Conflict, "{err}");
     assert!(err.message.contains("run `tasqx sync` again"), "{err}");
     assert_eq!(fake.pushes.borrow().len(), MAX_ATTEMPTS as usize);
@@ -284,8 +289,14 @@ fn a_push_that_fails_records_nothing_and_keeps_only_the_merge() {
     add(&mut be, "Local");
     let mut fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
     fake.fail_push = true;
-    let err = run_loop(&mut be, &fake, &dir, &key()).unwrap_err();
+    let mut tally = Tally::default();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Internal, "{err}");
+    // Merged and kept, so what it renumbered is known to the caller.
+    let moved = &tally.renumbered[0];
+    assert_eq!(tally.renumbered.len(), 1, "{moved}");
+    assert_eq!((&moved["from"], &moved["to"]), (&json!(1), &json!(2)));
+    assert_eq!(moved["title"], "Theirs");
     assert!(err.message.contains("the link dropped"), "{err}");
     assert_eq!(titles(&mut be), ["Local", "Theirs"]);
     assert!(!state_path(&db).exists(), "no sync recorded");
@@ -296,6 +307,43 @@ fn a_push_that_fails_records_nothing_and_keeps_only_the_merge() {
     );
 }
 
+/// The merge stays when the push after it fails, so the next sync has nothing
+/// to say of it: the failed one says where the new numbers can be read.
+#[test]
+fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
+    let dir = scratch("failed-renumbered");
+    let mut be = store(&dir, "a");
+    add(&mut be, "Local");
+    let db = dir.join("a.db");
+    let before = State {
+        connector: "fake".into(),
+        version: None,
+        synced_at: None,
+        renumbered: None,
+    };
+    let mut fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
+    fake.fail_push = true;
+    let mut sync = |fake: &Fake, before: State| {
+        let mut tally = Tally::default();
+        let ended = run_loop(&mut be, fake, &dir, &key(), &mut tally);
+        record(&db, before, ended, tally)
+    };
+    let err = sync(&fake, before).unwrap_err();
+    assert!(err.message.contains("the link dropped"), "{err}");
+    let says = "gave 1 task another number here: `tasqx sync --status` names them";
+    assert!(err.message.contains(says), "{err}");
+    let kept = read_state(&state_path(&db)).unwrap().unwrap();
+    let last = kept.renumbered.clone().expect("recorded");
+    assert_eq!(last.tasks[0]["title"], "Theirs");
+    assert_eq!(kept.synced_at, None, "it is no sync");
+
+    fake.fail_push = false;
+    let after = sync(&fake, kept).unwrap();
+    assert_eq!(after.get("renumbered"), None, "known by now: {after}");
+    let state = read_state(&state_path(&db)).unwrap().unwrap();
+    assert_eq!(state.renumbered, Some(last), "still the last one");
+}
+
 #[test]
 fn working_directories_are_gone_after_a_sync() {
     let dir = scratch("clean");
@@ -304,7 +352,7 @@ fn working_directories_are_gone_after_a_sync() {
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
-    run_loop(&mut be, &fake, &work, &key()).unwrap();
+    run_loop(&mut be, &fake, &work, &key(), &mut Tally::default()).unwrap();
     assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
 }
 
@@ -313,7 +361,7 @@ fn a_snapshot_that_is_not_an_export_is_refused_by_version() {
     let dir = scratch("junk");
     let mut be = store(&dir, "a");
     let fake = Fake::new(vec![("v9".into(), sealed(b"{\"nope\": 1}"))]);
-    let err = run_loop(&mut be, &fake, &dir, &key()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
     assert!(err.message.contains("v9"), "{err}");
     assert!(fake.pushes.borrow().is_empty());
 }
@@ -324,7 +372,7 @@ fn what_is_pushed_is_sealed_and_holds_no_plaintext() {
     let mut be = store(&dir, "a");
     add(&mut be, "Renew the passport");
     let fake = Fake::new(Vec::new());
-    run_loop(&mut be, &fake, &dir, &key()).unwrap();
+    run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
     let blob = fake.snapshots.borrow()[0].1.clone();
     assert!(
         !blob.windows(8).any(|w| w == b"passport"),
@@ -346,7 +394,7 @@ fn refused_before_any_merge(tag: &str, bad: Vec<u8>) -> ApiError {
         ("good".into(), snapshot_of(&["Theirs"])),
         ("bad".into(), bad),
     ]);
-    let err = run_loop(&mut be, &fake, &dir, &key()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::BadRequest, "{err}");
     assert!(err.message.contains("bad"), "names the version: {err}");
     assert!(err.message.contains("nothing"), "{err}");

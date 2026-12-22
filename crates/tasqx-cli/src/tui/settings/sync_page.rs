@@ -4,7 +4,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::screen::{words, Listing, Look};
+use super::listing::{words, Listing, Look};
 use super::sync::{SyncField, SyncForm, SyncInfo};
 use crate::columns;
 use crate::render;

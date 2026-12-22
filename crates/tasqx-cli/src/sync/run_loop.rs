@@ -1,5 +1,6 @@
 //! The loop of pull, merge, export and push, and its attempts.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -64,12 +65,16 @@ impl Drop for WorkDir {
     }
 }
 
-/// What the merges of one sync reported, summed over every attempt.
+/// What the merges of one sync reported, summed over every attempt. The caller
+/// holds it, because the merges stay when the sync fails after them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Tally {
     pub(super) snapshots: u64,
     pub(super) tasks_new: u64,
     pub(super) tasks_updated: u64,
+    /// Each task that got another number here: `{id, from, to}` as
+    /// `store.import` answers it (D177), and its `title` from the export.
+    pub(super) renumbered: Vec<Value>,
 }
 
 impl Tally {
@@ -96,6 +101,31 @@ impl Tally {
                         .is_some_and(|d| d != 0)
             })
             .count() as u64;
+        let moved = result.get("renumbered").and_then(Value::as_array);
+        self.renumbered.extend(moved.into_iter().flatten().cloned());
+    }
+
+    /// Give each renumbered task its title from `export`, this store after the
+    /// merges. One that is not in it was folded into an older copy of itself
+    /// (D191), so no task has that number and it is not named.
+    fn name_renumbered(&mut self, export: &Value) {
+        if self.renumbered.is_empty() {
+            return;
+        }
+        let tasks = export.get("tasks").and_then(Value::as_array);
+        let titles: HashMap<&str, &Value> = tasks
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some((t.get("id")?.as_str()?, t.get("title")?)))
+            .collect();
+        self.renumbered.retain_mut(|moved| {
+            let id = moved.get("id").and_then(Value::as_str);
+            let title = id.and_then(|id| titles.get(id));
+            if let Some(&title) = title {
+                moved["title"] = title.clone();
+            }
+            title.is_some()
+        });
     }
 }
 
@@ -105,7 +135,6 @@ pub(super) struct Synced {
     pub(super) version: String,
     pub(super) pushed: bool,
     pub(super) attempts: u32,
-    pub(super) tally: Tally,
 }
 
 /// The loop: pull, merge every snapshot, export, push; again on conflict.
@@ -116,8 +145,8 @@ pub(super) fn run_loop(
     remote: &dyn Remote,
     work_root: &Path,
     key: &SyncKey,
+    tally: &mut Tally,
 ) -> Result<Synced, ApiError> {
-    let mut tally = Tally::default();
     for attempt in 1..=MAX_ATTEMPTS {
         let work = WorkDir::new(work_root, attempt)?;
         let pulled = pull_snapshots(remote, &work.0, key)?;
@@ -126,6 +155,7 @@ pub(super) fn run_loop(
             tally.add(&result);
         }
         let (doc, export) = export(be, &work.0)?;
+        tally.name_renumbered(&export);
         let head = pulled.first().map(|p| p.version.clone());
         if let [only] = pulled.as_slice() {
             if same_store(&only.doc, &export) {
@@ -133,7 +163,6 @@ pub(super) fn run_loop(
                     version: only.version.clone(),
                     pushed: false,
                     attempts: attempt,
-                    tally,
                 });
             }
         }
@@ -143,7 +172,6 @@ pub(super) fn run_loop(
                     version,
                     pushed: true,
                     attempts: attempt,
-                    tally,
                 })
             }
             PushOutcome::Conflict => continue,

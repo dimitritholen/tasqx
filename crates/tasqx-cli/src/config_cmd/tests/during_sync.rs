@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::config_cmd::sync_section::disconnect_sync;
+use crate::config_cmd::sync_section::{disconnect_sync, submit_sync_setup, sync_now};
 use crate::config_cmd::tests::{sync_tui_scratch, ONE_SYNC};
 use crate::sync;
 use crate::theme::{self, Ctx};
@@ -142,4 +142,32 @@ fn a_setup_of_another_store_beside_a_running_sync_is_refused() {
     );
     assert_eq!(std::fs::read(&config).unwrap(), before);
     syncing.release();
+}
+
+/// Task #220: `s` over two stores that each made a task 1 hands the screen
+/// the renumbered one in `tasqx sync`'s own words, apart from the footer line.
+#[test]
+fn sync_now_hands_over_the_words_for_each_renumbered_task() {
+    let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dir) = sync_tui_scratch("renumbered") else {
+        return;
+    };
+    let ctx = Ctx::new(theme::load("nord", None), theme::Caps::PLAIN);
+    let remote = dir.join("remote").to_string_lossy().into_owned();
+    let sync_one = |name: &str| {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        let mut be = backend(&dir.join(name).join("tasks.db"));
+        be.call("project.create", &json!({"name": "home"})).unwrap();
+        be.call("task.add", &json!({ "title": name })).unwrap();
+        let values = [("path".to_string(), remote.clone())].into();
+        submit_sync_setup(&mut be, "dir", values, &[], "correct horse".into()).expect("set up");
+        sync_now(&mut be, &ctx).expect("sync now")
+    };
+    assert_eq!(sync_one("theirs").1, Vec::<String>::new());
+    let (said, moved) = sync_one("ours");
+    assert!(said.starts_with("synced   1 new task"), "{said}");
+    assert_eq!(
+        moved,
+        ["renumbered: #1 is taken here, so task \"theirs\" is now #2"]
+    );
 }

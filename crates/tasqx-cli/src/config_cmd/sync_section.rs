@@ -94,10 +94,13 @@ pub(super) fn describe_connector(
 /// `s` (sync now): the first line `tasqx sync` prints, rendered without
 /// color. The line lands in a ratatui span, which draws an SGR escape as
 /// literal text (`[1msynced[0m`), so the terminal's caps must not reach it.
-pub(super) fn sync_now_line(be: &mut Backend, ctx: &Ctx) -> Result<String, ApiError> {
+/// Then the words for each task the sync gave another number, all of them: the
+/// screen scrolls.
+pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<(String, Vec<String>), ApiError> {
     let plain = Ctx::new(ctx.theme.clone(), Caps::PLAIN).with_cols(ctx.cols);
-    let (_json, text) = sync::run(be, &plain)?;
-    Ok(text.lines().next().unwrap_or("synced").to_string())
+    let (result, text) = sync::run(be, &plain)?;
+    let first = text.lines().next().unwrap_or("synced").to_string();
+    Ok((first, render::renumbered_words(&result)))
 }
 
 /// The form's submit: the SAME write `tasqx sync setup` performs

@@ -11,24 +11,27 @@
 //! the caller can reload the theme every frame and the user sees a theme before
 //! committing to it. A config file can never do that.
 
-use std::collections::BTreeMap;
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{self, Choices, Home, Kind, Setting};
 use crate::tui::help;
 
+mod action;
 mod keys;
 mod list_page;
+mod listing;
+mod renumbered;
 mod screen;
 mod sync;
 mod sync_page;
 
+pub use action::Action;
 pub use screen::render;
 pub use sync::{SyncForm, SyncInfo};
 
 use list_page::{set_with, shown_value};
-use sync::{Question, TYPED};
+use renumbered::Moved;
+use sync::Question;
 
 /// One editable line: a registry entry plus what it currently resolves to.
 ///
@@ -68,68 +71,8 @@ pub enum Mode {
     /// `<store>.sync.key`. The question says what goes, what stays and that
     /// the remote is not touched ([`confirm_body`]).
     SyncConfirmDisconnect,
-}
-
-/// An intent for the caller to carry out. `App` never writes anything itself.
-#[derive(Clone, PartialEq, Eq)]
-pub enum Action {
-    /// Persist `value` for `key` through `config::write_value`, then report the
-    /// re-resolved result back via [`App::refresh`].
-    Save {
-        key: &'static str,
-        value: String,
-    },
-    Quit,
-    /// `c`: list the `tasqx-remote-*` connectors on PATH.
-    SyncListConnectors,
-    /// A name chosen from that list: ask it to `describe` itself.
-    SyncDescribe {
-        name: String,
-    },
-    /// The form's last field, submitted: the SAME write `tasqx sync setup`
-    /// performs (`sync::apply_setup`), never a second implementation of it.
-    SyncSubmit {
-        name: String,
-        values: BTreeMap<String, String>,
-        /// The keys of the fields the form took as secrets.
-        secret: Vec<String>,
-        passphrase: String,
-    },
-    /// `s`: run the same `tasqx sync` the command runs.
-    SyncNow,
-    /// `d`: read what is there to remove, then ask
-    /// ([`App::ask_disconnect`]).
-    SyncAsk,
-    /// The disconnect confirm's `y`: remove `<store>.sync.json` and
-    /// `<store>.sync.key`. The remote is untouched.
-    SyncDisconnect,
-}
-
-impl std::fmt::Debug for Action {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Action::Save { key, value } => f
-                .debug_struct("Save")
-                .field("key", key)
-                .field("value", value)
-                .finish(),
-            Action::Quit => f.write_str("Quit"),
-            Action::SyncListConnectors => f.write_str("SyncListConnectors"),
-            Action::SyncDescribe { name } => {
-                f.debug_struct("SyncDescribe").field("name", name).finish()
-            }
-            Action::SyncSubmit { name, values, .. } => f
-                .debug_struct("SyncSubmit")
-                .field("name", name)
-                .field("keys", &values.keys())
-                .field("values", &TYPED)
-                .field("passphrase", &TYPED)
-                .finish(),
-            Action::SyncNow => f.write_str("SyncNow"),
-            Action::SyncAsk => f.write_str("SyncAsk"),
-            Action::SyncDisconnect => f.write_str("SyncDisconnect"),
-        }
-    }
+    /// A sync gave tasks another number: which ones, until they are closed.
+    SyncRenumbered(Moved),
 }
 
 /// Whether Ctrl or Alt is down, which makes a key another key than its letter.
@@ -301,7 +244,7 @@ impl App {
         if key.code == KeyCode::Char('?')
             && matches!(
                 self.mode,
-                Mode::Browse | Mode::Pick { .. } | Mode::SyncPick { .. }
+                Mode::Browse | Mode::Pick { .. } | Mode::SyncPick { .. } | Mode::SyncRenumbered(_)
             )
         {
             self.help.open();
@@ -321,6 +264,7 @@ impl App {
             Mode::SyncPick { .. } => self.on_key_sync_pick(key.code),
             Mode::SyncForm(_) => self.on_key_sync_form(key),
             Mode::SyncConfirmDisconnect => self.on_key_sync_confirm(key),
+            Mode::SyncRenumbered(_) => self.on_key_renumbered(key.code),
         }
     }
 

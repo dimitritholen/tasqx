@@ -2,8 +2,12 @@
 //! from (D302).
 
 use super::{App, Mode};
-use crate::tui::help::{self, Section};
+use crate::tui::help;
 use crate::tui::{Hint, Key};
+
+mod sections;
+
+pub(super) use sections::HELP;
 
 /// The keys the strip names: those that do something in the mode, and in the
 /// state sync is in, on screen.
@@ -24,6 +28,8 @@ pub(super) fn keys_for(app: &App) -> &'static [Key] {
         Mode::SyncForm(_) => FORM_KEYS,
         Mode::SyncConfirmDisconnect if app.question.is_read() => CONFIRM_KEYS,
         Mode::SyncConfirmDisconnect => CONFIRM_UNREAD_KEYS,
+        Mode::SyncRenumbered(moved) if moved.scrolls() => RENUMBERED_KEYS,
+        Mode::SyncRenumbered(_) => RENUMBERED_WHOLE_KEYS,
     }
 }
 
@@ -319,52 +325,34 @@ const CONFIRM_UNREAD_KEYS: &[Key] = &[
     LEAVE_NOW,
 ];
 
-/// What `?` shows on the settings screen (D302).
-pub(super) const HELP: help::Help = help::Help {
-    screen: "settings",
-    sections: &[
-        Section {
-            title: "In the list",
-            keys: BROWSE_KEYS,
-            only: &[],
-        },
-        Section {
-            title: "In a list of values",
-            keys: PICK_KEYS,
-            only: &[],
-        },
-        Section {
-            title: "Choosing a connector",
-            keys: SYNC_PICK_KEYS,
-            only: &[],
-        },
-        Section {
-            title: "In the connector form",
-            keys: FORM_KEYS,
-            only: &[],
-        },
-        Section {
-            title: "Disconnecting",
-            keys: CONFIRM_KEYS,
-            only: &[],
-        },
-    ],
-    notes: &[
-        (
-            "enter",
-            "flips a yes/no setting and saves it; on a setting with a fixed set \
-             of values it opens the list, where enter saves. A dimmed row has no \
-             editor here, and says how to set it when it is selected.",
-        ),
-        (
-            "sync",
-            "the SYNC line says how sync stands. c connects, s syncs now, d \
-             disconnects after asking; disconnecting never touches the remote. \
-             In a window too small for the whole question, j reads on, and y \
-             answers once its end was shown.",
-        ),
-    ],
+const RENUMBERED_CLOSE: Key = Key {
+    keys: "q / esc / enter",
+    help: "back to the settings",
+    footer: Some(Hint {
+        keys: "esc",
+        word: "back",
+        rank: 0,
+    }),
 };
+
+/// The list of tasks a sync gave another number, longer than the window.
+const RENUMBERED_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k / down / up",
+        help: "read on through the renumbered tasks",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "read on",
+            rank: 0,
+        }),
+    },
+    help::HELP_KEY,
+    RENUMBERED_CLOSE,
+    LEAVE_NOW,
+];
+
+/// [`RENUMBERED_KEYS`] when the window shows all of it.
+const RENUMBERED_WHOLE_KEYS: &[Key] = &[help::HELP_KEY, RENUMBERED_CLOSE, LEAVE_NOW];
 
 #[cfg(test)]
 mod tests;

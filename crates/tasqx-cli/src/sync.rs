@@ -12,7 +12,8 @@
 //!
 //! The store's remote is its own: `sync setup` records the connector's name
 //! in `<store>.sync.json` beside the store, where each sync then records the
-//! version and time it left the remote at. Nothing about sync is in
+//! version and time it left the remote at, and the tasks the last renumbering
+//! gave another number ([`renumbered`]). Nothing about sync is in
 //! `config.toml`, so two stores on one machine can sync to two remotes.
 //!
 //! One attempt:
@@ -43,7 +44,9 @@
 //! directory, since that file is what `store.import` reads. The passphrase is
 //! `<store>.sync.key` beside the store, 0600, never in `<store>.sync.json`.
 
-use serde_json::json;
+use std::path::Path;
+
+use serde_json::{json, Value};
 use tasqx_core::remote::{self, Limits};
 use tasqx_core::ApiError;
 
@@ -55,6 +58,7 @@ mod connector;
 mod journal;
 mod lock;
 mod prompt;
+mod renumbered;
 mod run_loop;
 mod seal;
 mod setup;
@@ -68,7 +72,8 @@ pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
-use run_loop::run_loop;
+use renumbered::{after_failure, Renumbered};
+use run_loop::{run_loop, Synced, Tally};
 use seal::SyncKey;
 use state::{write_state, State};
 
@@ -80,9 +85,8 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
     let _lock = SyncLock::store(&store, "nothing was synced")?;
-    let Some(name) = read_state(&state_path(&store))?.map(|s| s.connector) else {
-        return Err(not_set_up());
-    };
+    let before = read_state(&state_path(&store))?.ok_or_else(not_set_up)?;
+    let name = before.connector.clone();
     let _connector = SyncLock::connector(&store, &name, "nothing was synced")?;
     let Some(passphrase) = read_key(&key_path(&store))? else {
         return Err(ApiError::bad_request(format!(
@@ -96,29 +100,52 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
-    // A snapshot's version is the connector's word, and an error can name it.
-    let synced = run_loop(be, &connector, &std::env::temp_dir(), &key).map_err(|e| {
-        let message = crate::render::san(&e.message);
-        ApiError { message, ..e }
-    })?;
-    let state = State {
-        connector: name,
-        version: Some(synced.version),
-        synced_at: Some(crate::clock::now().to_string()),
+    let mut tally = Tally::default();
+    let ended = run_loop(be, &connector, &std::env::temp_dir(), &key, &mut tally);
+    let result = record(&store, before, ended, tally)?;
+    let text = crate::render::synced(ctx, &result);
+    Ok((result, text))
+}
+
+/// Record in the store's state how a sync ended, and answer it. `before` is
+/// the state it began with.
+fn record(
+    store: &Path,
+    before: State,
+    ended: Result<Synced, ApiError>,
+    tally: Tally,
+) -> Result<Value, ApiError> {
+    let synced = match ended {
+        Ok(synced) => synced,
+        Err(e) => return Err(after_failure(store, before, tally.renumbered, e)),
     };
-    write_state(&state_path(&store), &state)?;
-    let result = json!({
+    let state = State {
+        connector: before.connector,
+        version: Some(synced.version.clone()),
+        synced_at: Some(crate::clock::now().to_string()),
+        renumbered: Renumbered::now(tally.renumbered.clone()).or(before.renumbered),
+    };
+    write_state(&state_path(store), &state)?;
+    Ok(answer(&state, &synced, &tally))
+}
+
+/// What a sync that ended well answers. `renumbered` is there only when this
+/// sync gave a task another number.
+fn answer(state: &State, synced: &Synced, tally: &Tally) -> Value {
+    let mut result = json!({
         "connector": state.connector,
         "version": state.version.as_deref().map(crate::render::san),
         "pushed": synced.pushed,
         "attempts": synced.attempts,
-        "snapshots_merged": synced.tally.snapshots,
-        "tasks_new": synced.tally.tasks_new,
-        "tasks_updated": synced.tally.tasks_updated,
+        "snapshots_merged": tally.snapshots,
+        "tasks_new": tally.tasks_new,
+        "tasks_updated": tally.tasks_updated,
         "synced_at": state.synced_at,
     });
-    let text = crate::render::synced(ctx, &result);
-    Ok((result, text))
+    if !tally.renumbered.is_empty() {
+        result["renumbered"] = json!(tally.renumbered);
+    }
+    result
 }
 
 pub(crate) fn not_set_up() -> ApiError {
@@ -133,7 +160,7 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
     let state = read_state(&state_path(&store))?;
     let encrypted = state.is_some() && read_key(&key_path(&store))?.is_some();
-    let result = json!({
+    let mut result = json!({
         "set_up": state.is_some(),
         "encrypted": encrypted,
         "connector": state.as_ref().map(|s| s.connector.clone()),
@@ -143,6 +170,8 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
             .map(crate::render::san),
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
     });
+    let last = state.as_ref().and_then(|s| s.renumbered.as_ref());
+    Renumbered::put(last, &mut result);
     let text = crate::render::sync_status(ctx, &result, crate::clock::now());
     Ok((result, text))
 }

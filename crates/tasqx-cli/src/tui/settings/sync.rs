@@ -466,15 +466,6 @@ impl App {
         }
     }
 
-    /// `tasqx sync` ran and something happened either way: the Sync section
-    /// is refreshed from what actually landed, and the one-line result sits
-    /// in the same footer status every other action on this screen reports
-    /// through.
-    pub fn sync_now_done(&mut self, info: SyncInfo, one_line: String) {
-        self.sync = info;
-        self.say(one_line);
-    }
-
     /// `tasqx sync` itself failed: the Sync section is untouched (nothing
     /// landed), and the failure is the status.
     pub fn sync_now_failed(&mut self, message: String) {

@@ -275,6 +275,7 @@ fn s_asks_for_a_sync_only_once_set_up() {
             ..SyncInfo::default()
         },
         "synced, pushed abcd1234".to_string(),
+        Vec::new(),
     );
     assert_eq!(a.status, "synced, pushed abcd1234");
     assert_eq!(a.sync.version.as_deref(), Some("abcd1234"));

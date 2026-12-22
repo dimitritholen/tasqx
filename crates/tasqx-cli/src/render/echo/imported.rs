@@ -6,6 +6,7 @@ use tasqx_core::markdown::dur_compact;
 use crate::render::echo::card::outcome;
 use crate::render::echo::fact::{attach, Fact};
 use crate::render::echo::project::{note_line, record};
+use crate::render::echo::renumbered::renumbered_notes;
 use crate::render::{plural_tasks, s, san};
 use crate::theme::Ctx;
 
@@ -67,26 +68,8 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             "the document carried no `docs` section, so no memory docs were restored",
         ));
     }
-    // D177: one line per task whose number this store was already using. A
-    // renumbering is a write the caller did not ask for, so it is named, with
-    // both numbers and the id the task kept — the id is what every branch name,
-    // annotation and dependency still points at.
-    for moved in result
-        .get("renumbered")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        out.push_str(&note_line(
-            ctx,
-            &format!(
-                "renumbered: #{} is taken here, so task {} is now #{}",
-                moved.get("from").and_then(Value::as_i64).unwrap_or(0),
-                s(moved, "id"),
-                moved.get("to").and_then(Value::as_i64).unwrap_or(0),
-            ),
-        ));
-    }
+    // D177: one line per task whose number this store was already using.
+    out.push_str(&renumbered_notes(ctx, result));
     // D183: one line per memory doc that landed on a row this store already
     // held under the same `source`. Named for the renumbering's reason — the
     // payload's id is gone afterwards, and which copy's text survived is the
