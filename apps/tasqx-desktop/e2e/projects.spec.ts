@@ -152,3 +152,45 @@ test('a name typed while the project before it is being made is kept, also over 
   await expect(row(page, 'slow.one')).toBeVisible();
   await expect(page.getByLabel('Name')).toHaveValue('typed.since');
 });
+
+for (const length of [48, 90]) {
+  test(`a name of ${length} characters without a break leaves room for the rest of its row at 800 x 600`, async ({ page }) => {
+    const name = 'customerretentionresearchfollowuprecommendations'.repeat(2).slice(0, length);
+    world.app.cli('init', name, '--desc', 'What we learned from the customers who left');
+    await page.setViewportSize({ width: 800, height: 600 });
+    await world.app.open(page, '#/projects');
+    const item = page.locator('.project-item').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(item).toContainText('0 open');
+    await expect(item.getByText(name, { exact: true })).toHaveAttribute('title', name);
+    const parts = ['.project-name', '.project-description', '.project-counts', '.project-acts'];
+    const boxes = await Promise.all(parts.map(async (part) => ({ part, ...(await item.locator(part).boundingBox())! })));
+    const frame = (await page.locator('.project-list').boundingBox())!;
+    for (const [at, box] of boxes.entries()) {
+      expect(box.width, box.part).toBeGreaterThan(60);
+      expect(box.x + box.width, box.part).toBeLessThanOrEqual(frame.x + frame.width + 1);
+      for (const other of boxes.slice(at + 1)) {
+        const apart = box.x + box.width <= other.x + 1 || other.x + other.width <= box.x + 1 || box.y + box.height <= other.y + 1 || other.y + other.height <= box.y + 1;
+        expect(apart, `${box.part} and ${other.part} overlap`).toBe(true);
+      }
+    }
+    // On two lines, and the name on the first.
+    expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y + boxes[0]!.height - 1);
+  });
+}
+
+test('a line that says a long name without a break stays in the screen', async ({ page }) => {
+  const name = 'followuprecommendations'.repeat(4).slice(0, 90);
+  world.app.cli('init', name);
+  await page.setViewportSize({ width: 800, height: 600 });
+  await world.app.open(page, '#/projects');
+  const cut = (selector: string) => page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+  await press(page, `Set default to ${name}`).click();
+  await expect(said(page)).toContainText('now the default');
+  expect(await cut('.project-said')).toBeLessThanOrEqual(0);
+  await press(page, 'New project').click();
+  await page.getByLabel('Name').fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Name')).toHaveAccessibleDescription(`project already exists: ${name}`);
+  expect(await cut('form.new-task')).toBeLessThanOrEqual(0);
+  world.app.cli('use', 'alpha');
+});

@@ -146,7 +146,9 @@ export function ProjectRow(props: ProjectRowProps) {
   return (
     <li className="project-item" data-item>
       <button type="button" className="project-row" onClick={() => navigate({ screen: 'tasks', query: { filter: projectFilter(project.name) } })}>
-        <span className="project-name">{project.name}</span>
+        <span className="project-name" title={project.name}>
+          {project.name}
+        </span>
         {project.description !== null && <span className="project-description muted">{project.description}</span>}
         {count !== undefined && (
           <span className="project-counts muted mono">

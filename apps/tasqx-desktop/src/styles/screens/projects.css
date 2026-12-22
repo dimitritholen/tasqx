@@ -17,6 +17,11 @@
   background: var(--bg-canvas);
 }
 
+/* Both can say a name that has no break in it. */
+:is(.project-said, .new-task) {
+  overflow-wrap: anywhere;
+}
+
 /* Empty it takes no room, and stays there for a screen reader to hear what comes in it. */
 .project-said:empty {
   display: block;
@@ -76,14 +81,44 @@
   background: var(--color-border);
 }
 
+/* A name can be long and without a break: it is cut before anything beside it is. */
 .project-name {
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .project-description {
-  flex: 1;
+  flex: 1 0 12em;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.project-row > :not(.project-name, .project-description) {
+  flex: none;
+}
+
+/* The name has the first line, what there is to say of it the second. */
+@container (max-width: 640px) {
+  .project-row {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    padding-block: var(--space-1);
+  }
+
+  .project-name {
+    flex: 0 0 100%;
+  }
+
+  .project-description {
+    flex: 1 1 0;
+  }
+
+  .project-counts {
+    margin-left: 0;
+  }
 }
