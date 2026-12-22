@@ -973,6 +973,22 @@ talks to a running <a href="#wiki-the-daemon">daemon</a>.</p>
 <tr><td>Settings</td><td>The theme, the update check, and the connection to the daemon</td></tr>
 </tbody></table>
 <p>Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.</p>
+<h2 id="wiki-desktop-app--triage">Triage</h2>
+<p>Triage is the inbox of what agents propose. It lists the proposals oldest first,
+each with the tool that filed it and the task it was found on. A proposal is not
+in your working list until you accept it. Select one to read it in the task pane,
+then decide:</p>
+<table class="grid"><thead><tr><th>Key</th><th>Decision</th><th>What happens</th></tr></thead><tbody>
+<tr><td><code>y</code></td><td data-label="Decision">Accept</td><td>It becomes an open task</td></tr>
+<tr><td><code>x</code></td><td data-label="Decision">Decline</td><td>It is cancelled. You can give a reason, which is kept as an annotation</td></tr>
+<tr><td><code>u</code></td><td data-label="Decision">Duplicate</td><td>You pick the task it repeats, by number or by words of its title. The proposal is cancelled and its annotations move to that task</td></tr>
+</tbody></table>
+<p>After a decision the next proposal is selected, so you can go through the list
+with one key for each. Press <code>j</code> to start. When somebody else handled a proposal
+first, for example in a terminal, the pane says what was decided. A proposal that
+is open on another screen has the same three buttons.</p>
+<p><code>tasqx add --triage</code> files a proposal. With <code>mcp.add_status = triage</code> every task
+an agent adds over MCP lands here.</p>
 <p>Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
 it is, and a notice offers the newer one.</p>
