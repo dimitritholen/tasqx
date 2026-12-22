@@ -195,7 +195,7 @@ describe('a write', () => {
     expect(await native.close()).toBe(false);
     expect(listed('Got no answer, so it may already be saved')).toEqual([`a change to ${ON}`]);
     await it.user.click(asked().getByRole('button', { name: 'Stay' }));
-    await it.user.click(button('I have checked what was sent to /tmp/scripted/tasks.db'));
+    await it.user.click(button('I have checked what was sent'));
     expect(await native.close()).toBe(true);
   });
 });

@@ -2,7 +2,6 @@ import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
-import { sentTo } from '../state/draftOwner';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
@@ -43,17 +42,16 @@ export function changedMeanwhile(same: boolean | null): string {
  * stands beside whatever is open, and nothing that opens or closes hides it.
  */
 export function Unanswered({ task }: { task: string }) {
-  const { state, store } = useStore();
+  const { store } = useStore();
   // Only a store that is connected can be checked (D336).
   const live = useConnection().state.status === 'live';
   if (!useUnanswered(task)) return null;
-  const to = sentTo(state.ownerLabel);
   return (
     <div className="edit-notice pane-unanswered" role="alert">
-      <p>{`A change you ${to} got no answer, so it may already be saved. Check before you try again.`}</p>
+      <p>{`A change you sent got no answer, so it may already be saved. Check before you try again.`}</p>
       {live ? (
         <div className="edit-buttons">
-          <Button size="sm" aria-label={`I have checked what was ${to}`} onClick={() => store.fields.checked(task)}>
+          <Button size="sm" aria-label="I have checked what was sent" onClick={() => store.fields.checked(task)}>
             I have checked
           </Button>
         </div>

@@ -64,7 +64,16 @@ const EMPTY: Typed = { paneText: {}, forms: {}, drafts: {}, paneWrites: {}, unan
 const isEmpty = (typed: Typed) => Object.values(typedOf(typed)).every((kept) => Object.keys(kept).length === 0);
 
 /** What a write to the store a label names is said to have been sent to: `sent to <its file>`. */
-export const sentTo = (label: string): string => (label.startsWith('for ') ? `sent to ${label.slice(4)}` : `sent ${label}`);
+export function sentTo(label: string): string {
+  const store = storeOf(label);
+  return store === null ? `sent ${label}` : `sent to ${store}`;
+}
+
+/** The store a label names, in full; null for what was kept before any store answered. */
+export const storeOf = (label: string): string | null => (label.startsWith('for ') ? label.slice(4) : null);
+
+/** A store's file by its folder and name, as most are called `tasks.db`; anything that is no longer path as it is. */
+export const shortStore = (store: string): string => /[^\\/]+[\\/][^\\/]+$/.exec(store)?.[0] ?? store;
 
 /** All that is kept for a store, by the names in `Typed`. */
 const typedOf = ({ paneText, forms, drafts, paneWrites, unanswered }: Typed): Typed => ({ paneText, forms, drafts, paneWrites, unanswered });

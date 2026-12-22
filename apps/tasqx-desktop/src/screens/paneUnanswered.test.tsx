@@ -9,7 +9,7 @@ import { fails, graphEdge, graphNode, graphResult, taskDetail } from '../test/sc
 const LOST = fails('transport_unavailable', 'socket closed');
 const DIFFERS = 'This changed while you were editing. What is stored now differs from what is in this form.';
 const SAME = 'This changed while you were editing. What is stored now is the same as what is in this form.';
-const OPEN = 'A change you sent to /tmp/scripted/tasks.db got no answer, so it may already be saved. Check before you try again.';
+const OPEN = 'A change you sent got no answer, so it may already be saved. Check before you try again.';
 
 const inPane = () => within(pane());
 const alerts = () => inPane().queryAllByRole('alert').map((alert) => alert.textContent);
@@ -56,7 +56,7 @@ async function typedOver(it: Harness): Promise<void> {
   await retype(it, inPane().getByLabelText('Title'), 'Later title');
 }
 
-const CHECKED = 'I have checked what was sent to /tmp/scripted/tasks.db';
+const CHECKED = 'I have checked what was sent';
 
 async function haveChecked(it: Harness): Promise<void> {
   await it.user.click(button(CHECKED));

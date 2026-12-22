@@ -22,6 +22,6 @@ it('asks for a write that got no answer until the reader has checked', async () 
   const it = await open(daemon({ 'task.done': fails('transport_unavailable', 'socket closed') }).script);
   await it.user.click(button('Done'));
   expect(leavingAsks()).toBe(true);
-  await it.user.click(button('I have checked what was sent to /tmp/scripted/tasks.db'));
+  await it.user.click(button('I have checked what was sent'));
   expect(leavingAsks()).toBe(false);
 });
