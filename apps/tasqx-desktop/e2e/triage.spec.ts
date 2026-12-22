@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, inspector, scratchApp, test } from './harness';
+import { expect, hold, inspector, scratchApp, test } from './harness';
 import type { ScratchApp } from './harness';
 
 /** The triage inbox (#110) on a real daemon: what agents filed, decided on by a person. */
@@ -104,6 +104,25 @@ test('a proposal that was handled in a terminal says so, and the next one is a p
   await expect(row(page, 'Taken elsewhere')).toHaveCount(0);
   await inspector(page).getByRole('button', { name: 'Next proposal' }).click();
   await shows(page, 'Still open');
+});
+
+test('an annotation edited while an acceptance is on its way refuses it, and the next press is about the new text', async ({ page }) => {
+  const id = propose(world.app, 'Read before you accept');
+  world.app.cli('annotate', id, 'Proceed as intended');
+  await world.app.open(page, '#/triage');
+  await row(page, 'Read before you accept').click();
+  await expect(inspector(page).getByText('Proceed as intended')).toBeVisible();
+  const held = await hold(page, 'task.triage');
+  await page.keyboard.press('y');
+  await expect.poll(() => held.count).toBe(1);
+  world.app.cli('annotate', id, '--edit', '1', 'Stop, decision changed');
+  held.release();
+  await expect(inspector(page).getByText(/It changed while you were reading, so nothing was decided/)).toBeVisible();
+  await expect(inspector(page).getByText('Stop, decision changed')).toBeVisible();
+  expect(held.count).toBe(1);
+  expect(task(world.app, id).status).toBe('triage');
+  await page.keyboard.press('y');
+  await said(page, `Accepted #${id}.`);
 });
 
 test('at 800x600 ten proposals go by with one key each, and nothing is cut sideways', async ({ page }) => {
