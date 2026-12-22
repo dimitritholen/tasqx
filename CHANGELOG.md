@@ -6,12 +6,34 @@ where the binaries, checksums and installers are.
 
 ## Unreleased
 
+### Upgrading
+
+- **Put this version on every computer that syncs through OneDrive** (D352).
+  0.18.0 and older do not know the second copy that OneDrive makes when two
+  computers sync at once, and can delete the changes in it from the folder.
+
 ### Added
 
 - **The desktop app manages projects** (#106): add one, set the default, archive
   and unarchive, on the Projects screen. Before you archive, it says how many
   open tasks are left in the project and whether it is your default. **Show
   archived** lists the archived ones.
+- **`tasqx sync setup` finds your cloud folder** (D352): it lists the OneDrive,
+  Dropbox and iCloud Drive folders on this computer, and one key picks one.
+  tasqx makes its own folder in it and shows the path first. For a new copy it
+  proposes a passphrase of six random words, which you can replace, and which your
+  terminal does not keep. Typing a path, R2, and `sync setup dir --set path=...`
+  in a script work as before.
+
+### Fixed
+
+- **Changes of two computers that synced to OneDrive at once are both kept**
+  (D352). OneDrive then makes a second copy of the shared file, which sync did
+  not know: the changes in it did not arrive, and a later sync could delete them
+  from the folder.
+- **A shared folder whose file `HEAD` is missing is no longer taken for an empty
+  one** and written over (D352). A file named `history` that is not tasqx's is
+  not written over either: setup and sync stop and ask you to move it.
 
 ## 0.18.0
 
@@ -83,12 +105,6 @@ two sections before you upgrade.
   [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/Desktop-App.md#get-the-installer)
   says which file to take and how to go past the warning. The app needs the tasqx
   CLI with `tasqx daemon` running.
-- **`tasqx sync setup` finds your cloud folder** (D352): it lists the OneDrive,
-  Dropbox and iCloud Drive folders on this computer, and one key picks one.
-  tasqx makes its own folder in it and shows the path first. For a new copy it
-  proposes a passphrase of six random words, which you can replace, and which your
-  terminal does not keep. Typing a path,
-  R2, and `sync setup dir --set path=...` in a script work as before.
 - **`tasqx sync` names every task that got another number on this machine**
   (D349): the old number, the title and the new number, as `import --merge`
   does. `sync --status` keeps the last ones, `--json` lists them all, and
@@ -304,23 +320,6 @@ two sections before you upgrade.
 - **A sync connector no longer goes on after tasqx was killed**, on Windows and
   Linux (D337, D351). When Windows does not let tasqx hold on to a connector, the
   sync stops with an error.
-- **A sync, a setup and a disconnect of one store no longer run at once**
-  (D337). A disconnect during a sync in another window could leave the store
-  looking connected without its passphrase; now the second one waits up to 5
-  seconds and then stops with nothing changed. A setup that fails, or is
-  stopped halfway, leaves the connection you had working: the next sync puts
-  it back. Setting up on another folder or bucket no longer keeps the old one's
-  last sync.
-- **Changes of two computers that synced to OneDrive at once are both kept**
-  (D352). OneDrive then makes a second copy of the shared file, which sync did
-  not know: the changes in it did not arrive, and a later sync could delete them
-  from the folder. A shared folder whose file `HEAD` is missing is no longer
-  taken for an empty one and written over.
-- **A setup stopped halfway no longer undoes another store's setup** (D351). Two
-  stores in one directory share their connector's settings, and the next sync of
-  the first put its old ones back over a setup the second had finished since. On
-  Windows, a connector that could go on running after tasqx was killed is now
-  stopped with an error.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The
