@@ -44,7 +44,7 @@
 //!
 //! **The lock** is a file created with `create_new`, so exactly one process on
 //! a filesystem that honours exclusive creation gets it. A crashed push leaves
-//! it behind; one older than [`LOCK_STALE`] is taken to belong to a dead
+//! it behind; one older than [`lock::STALE`] is taken to belong to a dead
 //! process and removed. That outlives tasqx's default 120-second connector
 //! timeout, after which the push that took it has been killed anyway. Across
 //! machines behind a sync client no lock is exclusive — the client, not this
@@ -55,7 +55,6 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -64,11 +63,13 @@ use sha2::{Digest, Sha256};
 mod copies;
 mod head;
 mod history;
+mod lock;
 mod pull;
 
 use copies::supersede;
 use head::{read_version, Version};
 use history::tidy;
+use lock::Lock;
 use pull::pull;
 
 const PROTOCOL: u64 = 1;
@@ -78,12 +79,6 @@ const STATE_DIR_ENV: &str = "TASQX_REMOTE_STATE_DIR";
 
 /// In the state dir: what the last pull handed back, for push to supersede.
 const PULLED: &str = "pulled.json";
-
-/// A lock older than this belongs to a push that died holding it.
-const LOCK_STALE: Duration = Duration::from_secs(150);
-
-/// How long a push waits for another one's lock before giving up.
-const LOCK_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
@@ -403,58 +398,6 @@ fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> 
         let _ = std::fs::remove_file(&tmp);
         format!("cannot write {}: {e}", path.display())
     })
-}
-
-/// The push lock; removed when dropped.
-struct Lock(PathBuf);
-
-impl Lock {
-    fn acquire(root: &Path) -> Result<Self, String> {
-        let path = root.join("lock");
-        let started = Instant::now();
-        loop {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(mut f) => {
-                    let _ = writeln!(f, "{}", std::process::id());
-                    return Ok(Self(path));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if is_stale(&path) {
-                        let _ = std::fs::remove_file(&path);
-                        continue;
-                    }
-                    if started.elapsed() >= LOCK_WAIT {
-                        return Err(format!(
-                            "another push holds {}; try again shortly",
-                            path.display()
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(format!("cannot create {}: {e}", path.display())),
-            }
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// Whether the lock at `path` is older than [`LOCK_STALE`]. A lock that
-/// vanished while we looked is not stale: the next attempt will just take it.
-fn is_stale(path: &Path) -> bool {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age > LOCK_STALE)
 }
 
 #[cfg(test)]
