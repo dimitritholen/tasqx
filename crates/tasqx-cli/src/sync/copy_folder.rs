@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use tasqx_core::ApiError;
 
+use reading::look;
+
 /// What tasqx calls the folder it makes inside a cloud folder.
 pub(super) const OWN_FOLDER: &str = "tasqx-sync";
 
@@ -26,6 +28,8 @@ pub(super) enum Held {
     Arriving(String),
     /// Something that is not a tasqx copy.
     Other,
+    /// A file that is not tasqx's has the name of one that tasqx writes.
+    Taken(PathBuf),
 }
 
 /// How long to wait for a copy that is still arriving, and how a file is read.
@@ -136,55 +140,6 @@ pub(super) fn settle(
 
 type ReadFile = fn(&Path) -> io::Result<Vec<u8>>;
 
-/// What `root` holds now.
-fn look(root: &Path, read: ReadFile) -> Result<Held, String> {
-    let names = names_in(root)?;
-    let has = |name: &str| names.iter().any(|n| n == name);
-    if has("HEAD") {
-        return Ok(match read(&root.join("HEAD")) {
-            Ok(bytes) if bytes.is_empty() => Held::Arriving("its file HEAD is empty".into()),
-            Ok(bytes) => match version_in(&bytes) {
-                Some(version) => named_by(root, "HEAD", version),
-                None => Held::Other,
-            },
-            Err(e) => Held::Arriving(format!("its file HEAD cannot be read: {e}")),
-        });
-    }
-    // As the connector does: a second copy of HEAD stands in for one that is
-    // gone, but not for one that is on its way.
-    if !has(".HEAD.icloud") {
-        for name in names.iter().filter(|n| is_second_head(n)) {
-            let bytes = read(&root.join(name)).unwrap_or_default();
-            if let Some(version) = version_in(&bytes) {
-                return Ok(named_by(root, name, version));
-            }
-        }
-    }
-    let history = || match read(&root.join("history")) {
-        Ok(bytes) => version_in(&bytes).is_some(),
-        Err(_) => true,
-    };
-    let part = names.iter().any(|n| is_part_of_a_copy(n)) || (has("history") && history());
-    Ok(if part {
-        Held::Arriving("its file HEAD is not there".into())
-    } else if names.is_empty() {
-        Held::Nothing
-    } else {
-        Held::Other
-    })
-}
-
-/// A copy, once the snapshot that `file` names is here too.
-fn named_by(root: &Path, file: &str, version: &str) -> Held {
-    if root.join("snapshots").join(version).is_file() {
-        Held::Copy
-    } else {
-        Held::Arriving(format!(
-            "the snapshot that its file {file} names is not there"
-        ))
-    }
-}
-
 /// Whether `root` holds files of something else, by their names alone.
 pub(super) fn is_in_use(root: &Path) -> bool {
     names_in(root).is_ok_and(|names| {
@@ -227,27 +182,10 @@ fn names_in(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Whether `name` alone shows a tasqx copy: its folder of snapshots, iCloud's
-/// placeholder for HEAD or `history`, or a second copy of HEAD whose name only
-/// a cloud client gives.
+/// Whether `name` alone shows a tasqx copy: its folder of snapshots, or iCloud's
+/// placeholder for HEAD or `history`.
 fn is_part_of_a_copy(name: &str) -> bool {
     matches!(name, "snapshots" | ".HEAD.icloud" | ".history.icloud")
-        || name.starts_with("HEAD (")
-        || name.starts_with("HEAD.sync-conflict-")
-}
-
-/// Whether `name` may be a cloud client's second copy of HEAD. What it holds
-/// has to tell: OneDrive's `HEAD-<computer>` can be anybody's file.
-fn is_second_head(name: &str) -> bool {
-    ["HEAD (", "HEAD.sync-conflict-", "HEAD ", "HEAD-"]
-        .iter()
-        .any(|start| name.starts_with(start))
-}
-
-/// The version on the first line: a SHA-256 in hex.
-fn version_in(bytes: &[u8]) -> Option<&str> {
-    let line = std::str::from_utf8(bytes).ok()?.lines().next()?.trim();
-    (line.len() == 64 && line.bytes().all(|b| b.is_ascii_hexdigit())).then_some(line)
 }
 
 /// A folder that setup made. It goes again when setup ends without
@@ -286,5 +224,6 @@ pub(super) fn make_writable(root: &Path) -> Result<Made, String> {
     Ok(made)
 }
 
+mod reading;
 #[cfg(test)]
 mod tests;

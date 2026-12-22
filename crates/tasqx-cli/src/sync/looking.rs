@@ -29,6 +29,7 @@ pub(super) fn prepare(dialogue: &mut Dialogue, folder: &Path) -> Result<(String,
     let refused = match held(dialogue, folder)? {
         Held::Nothing | Held::Copy => return Ok((path.to_string(), make_writable(folder)?)),
         Held::Arriving(why) => not_here(folder, &why),
+        Held::Taken(file) => taken(&file),
         Held::Other => format!(
             "{} holds other files. Choose a folder that tasqx can have for itself.",
             folder.display()
@@ -41,12 +42,24 @@ pub(super) fn held(dialogue: &mut Dialogue, folder: &Path) -> Result<Held, Stopp
     settle(folder, Patience::DEFAULT, dialogue)
 }
 
+/// A copy that is not all here. The way out deletes nothing: not every computer
+/// has every task, and this may be the last copy of some.
 pub(super) fn not_here(folder: &Path, why: &str) -> String {
     format!(
         "{} holds a tasqx copy that is not completely on this computer yet: {why}. Nothing was \
          changed. See that your cloud app runs and is signed in, let it finish, and try again. If \
-         it has finished and this stays, empty the folder and run `tasqx sync` on the computers \
-         that are set up already: each has its own complete copy of the tasks.",
+         that does not help, keep this folder as it is, and run `tasqx sync` on the computer with \
+         the newest tasks. If that does not help either, set sync up in a new folder, and keep \
+         this one until every computer is in order.",
         folder.display()
+    )
+}
+
+/// The first push would write over `file`.
+pub(super) fn taken(file: &Path) -> String {
+    format!(
+        "{} is not a file of tasqx, which keeps a file of its own under that name. Move it to \
+         another folder, or choose another folder for the copy.",
+        file.display()
     )
 }

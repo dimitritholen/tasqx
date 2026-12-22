@@ -64,6 +64,31 @@ fn preparing_leaves_a_copy_as_it_is_and_refuses_the_files_of_something_else() {
     assert!(refused.contains("holds other files"), "{refused}");
 }
 
+/// It would be written over by the first push, and the folder may be the last
+/// copy of some tasks.
+#[test]
+fn a_folder_that_will_not_do_gets_a_way_out_that_deletes_nothing() {
+    let refused = |root: &Path| {
+        let guided = with(vec![], |_, d| prepare(d, root).unwrap_err()).0;
+        let Stopped::Refused(guided) = guided else {
+            panic!("{guided:?}");
+        };
+        [guided, before("dir", root).unwrap_err().to_string()]
+    };
+    let root = scratch("asking-history");
+    let file = root.join("history");
+    std::fs::write(&file, "ls -la").unwrap();
+    for why in refused(&root) {
+        assert!(why.contains(&file.display().to_string()), "{why}");
+        assert!(why.contains("Move it"), "{why}");
+    }
+    let why = not_here(&root, "its file HEAD is not there");
+    assert!(why.contains("keep this folder as it is"), "{why}");
+    assert!(why.contains("the newest tasks"), "{why}");
+    assert!(why.contains("in a new folder"), "{why}");
+    assert!(!why.contains("empty the folder"), "{why}");
+}
+
 /// A script that sets the variable is asked nothing, and an empty one is
 /// refused before anything is asked.
 #[test]
