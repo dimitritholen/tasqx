@@ -252,6 +252,27 @@ describe('Graph', () => {
     expect(notice()).toBeNull();
   });
 
+  it('Escape leaves a field, then closes the pane, then clears the selection, and that shows what waited (task #256)', async () => {
+    const it = await graph();
+    await waitFor(() => expect(nodes().getByText('Before')).toBeInTheDocument());
+    await it.user.click(nodes().getByText('Before'));
+    it.transport.script['graph.query'] = drawn('After', true);
+    await burst(it);
+    await it.user.click(screen.getByLabelText('Find on graph'));
+    const pane = () => screen.queryByRole('complementary', { name: 'Inspector' });
+    const selected = () => it.store.getState().graphSelection;
+    await it.user.keyboard('{Escape}');
+    expect(pane()).toBeInTheDocument();
+    await it.user.keyboard('{Escape}');
+    expect(pane()).toBeNull();
+    expect(selected()).toEqual({ kind: 'node', id: T2 });
+    expect(notice()).toBeInTheDocument();
+    await it.user.keyboard('{Escape}');
+    expect(selected()).toBeNull();
+    expect(notice()).toBeNull();
+    expect(nodes().getByText('After')).toBeInTheDocument();
+  });
+
   it('says nothing after a change that is not in the picture', async () => {
     const it = await graph();
     await waitFor(() => expect(nodes().getByText('Before')).toBeInTheDocument());

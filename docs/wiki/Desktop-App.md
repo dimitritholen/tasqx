@@ -71,6 +71,10 @@ Drag the drawing to move it. Hold `Ctrl` and turn the wheel to zoom in or out at
 the pointer, or pinch on a touchpad. On a Mac `⌘` works too. Without `Ctrl` the
 wheel scrolls the page.
 
+Click a node or a link to read it on the right. To select nothing again, click an
+empty part of the drawing, or press `Esc` until the pane and then the selection
+are gone. The graph then shows what changed meanwhile.
+
 ## Projects
 
 Click a project to see its tasks. **New project** adds one, with a name and, if
@@ -146,7 +150,7 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
 | `r` | Load again. When offline, try to connect now |
-| `Esc` | Close the dialog, leave the text field, close the pane, then clear the filter. One at a time |
+| `Esc` | Close the dialog, leave the text field, close the pane, then clear the filter, or on Graph the selection. One at a time |
 
 In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
 `d` marks it done. A letter does nothing while you type in a text field.

@@ -20502,6 +20502,9 @@ drawing, what was expanded included. Then:
   says "The graph has changed since it was drawn", with "Show the changes".
   The newer data is there already, so that button reads nothing. A gesture that
   ends with nothing selected shows it by itself.
+- A click on the empty canvas clears the selection, and so does Esc after what
+  is before it in D307: an open field, then the pane. What waited is then shown
+  (task #256). A drag that ends on the empty canvas is no click, however quick.
 - Otherwise it is shown at once. A node that stays keeps its place, a new one
   goes beside a neighbour where there is room, and the frame is not fitted again,
   as that would shift and scale every node.

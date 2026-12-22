@@ -105,6 +105,7 @@ function props() {
     theme: 'dark',
     onNode: vi.fn(),
     onEdge: vi.fn(),
+    onStage: vi.fn(),
     onExpand: vi.fn(),
     onHoverEdge: vi.fn(),
     onMoving: vi.fn(),
@@ -139,6 +140,20 @@ test('draws the screen’s model with a dashed program for inferred edges, and k
   expect(sigma.removeAllListeners).toHaveBeenCalled();
   expect(sigma.cameraListeners).toHaveBeenCalled();
   expect(sigma.kill).toHaveBeenCalledTimes(1);
+});
+
+test.each<[string, string, { x: number; y: number }, boolean]>([
+  ['a click', 'downStage', { x: 12, y: 11 }, true],
+  ['a short drag that Sigma still calls a click', 'downStage', { x: 60, y: 10 }, false],
+  ['a drag from a node', 'downNode', { x: 10, y: 60 }, false],
+])('%s on the empty canvas: only a click is told', async (_what, down, up, told) => {
+  const p = props();
+  render(<GraphCanvas {...p} />);
+  await waitFor(() => expect(sigmas).toHaveLength(1));
+  const { handlers } = sigmas[0]!;
+  handlers.get(down)?.({ event: { x: 10, y: 10 } });
+  handlers.get('clickStage')?.({ event: up });
+  expect(p.onStage).toHaveBeenCalledTimes(told ? 1 : 0);
 });
 
 test('a renderer that finishes loading after unmount is never created', async () => {
