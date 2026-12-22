@@ -4,6 +4,8 @@
 use std::io::Write;
 use std::process::exit;
 
+use serde_json::Value;
+
 thread_local! {
     /// Lines a verb wants on stderr AFTER its stdout rendering: see
     /// [`note_after_output`].
@@ -34,6 +36,36 @@ thread_local! {
 /// is still the one the shell sees.
 pub(crate) fn exit_after_output(code: i32) {
     EXIT_AFTER.with(|c| c.set(code));
+}
+
+/// `value` as every command prints JSON: indented, and safe in a terminal.
+pub(crate) fn json_pretty(value: &Value) -> String {
+    controls_escaped(serde_json::to_string_pretty(value).unwrap_or_default())
+}
+
+/// [`json_pretty`] on one line.
+pub(crate) fn json_line(value: &Value) -> String {
+    controls_escaped(value.to_string())
+}
+
+/// JSON text with U+007F and U+0080 to U+009F as `\u` escapes. A terminal can
+/// take them for commands (U+009B opens one as `ESC [` does), and JSON makes a
+/// writer escape only what is below U+0020. In JSON text they stand inside a
+/// string and nowhere else, so replacing them where they stand is the escape.
+fn controls_escaped(json: String) -> String {
+    let raw = |c: char| ('\u{7f}'..='\u{9f}').contains(&c);
+    if !json.contains(raw) {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        if raw(c) {
+            out.push_str(&format!("\\u{:04x}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Write a finished rendering to stdout, tolerating a reader that stops early.

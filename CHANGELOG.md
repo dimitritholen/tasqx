@@ -157,6 +157,10 @@ where the binaries, checksums and installers are.
 - **The descriptions of the MCP tools no longer carry decision numbers** such as
   (D136) (D367). An agent could not look them up, and Codex and Gemini read the whole
   list on every prompt.
+- **`--json` no longer prints control characters from your own text raw** (#258).
+  A title with U+007F or U+0080 to U+009F in it could give your terminal commands.
+  They are now `\u` escapes, in `tasqx api` and `tasqx export` too, and the JSON
+  reads back as the same text.
 
 ## 0.18.0
 

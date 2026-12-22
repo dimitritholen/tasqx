@@ -72,7 +72,7 @@ crates/tasqx-cli/src/docs/manual/topic_page.rs	lines	53	table
 crates/tasqx-cli/src/docs/manual/topic_source.rs	lines	53	topic_source
 crates/tasqx-cli/src/docs/open.rs	file	398
 crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
-crates/tasqx-cli/src/entry.rs	lines	54	run
+crates/tasqx-cli/src/entry.rs	lines	48	run
 crates/tasqx-cli/src/html/band.rs	lines	61	impl<'a> Page<'a>::band
 crates/tasqx-cli/src/html/band.rs	lines	66	impl<'a> Page<'a>::lede
 crates/tasqx-cli/src/html/board.rs	file	819
@@ -340,7 +340,7 @@ crates/tasqx-cli/src/verbs/add.rs	lines	54	run_add
 crates/tasqx-cli/src/verbs/annotate.rs	args	6	run_annotate
 crates/tasqx-cli/src/verbs/chart.rs	lines	67	run_chart
 crates/tasqx-cli/src/verbs/check.rs	lines	50	run_check
-crates/tasqx-cli/src/verbs/export.rs	lines	87	run_export
+crates/tasqx-cli/src/verbs/export.rs	lines	84	run_export
 crates/tasqx-cli/src/verbs/history.rs	nesting	4	run_history
 crates/tasqx-cli/src/verbs/import.rs	lines	42	run_import
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_claimed_ref

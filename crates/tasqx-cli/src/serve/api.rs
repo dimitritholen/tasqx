@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tasqx_core::handle_envelope;
 
 use crate::backend::{api_error_from_env, open_engine};
-use crate::emit;
+use crate::output::{emit, json_line};
 use crate::stdin_text;
 
 use super::ambient_socket::note_ambient_socket_if_unused;
@@ -47,7 +47,7 @@ pub(crate) fn run_api() {
             "tasqx": "1", "ok": false,
             "error": { "code": "bad_request", "message": "could not read stdin" }
         });
-        emit(&format!("{env}\n"));
+        emit(&format!("{}\n", json_line(&env)));
         exit(2);
     };
 
@@ -56,7 +56,7 @@ pub(crate) fn run_api() {
         Err(e) => {
             let id = tasqx_core::dispatch::peek_envelope_id(&input);
             let env = tasqx_core::dispatch::error_envelope(id, &e);
-            emit(&format!("{env}\n"));
+            emit(&format!("{}\n", json_line(&env)));
             exit(e.exit_code());
         }
     };
@@ -76,10 +76,7 @@ pub(crate) fn run_api() {
     } else {
         api_error_from_env(&response).exit_code()
     };
-    emit(&format!(
-        "{}\n",
-        serde_json::to_string(&response).unwrap_or_default()
-    ));
+    emit(&format!("{}\n", json_line(&response)));
     exit(code);
 }
 
