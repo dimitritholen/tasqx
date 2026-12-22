@@ -1,7 +1,7 @@
 import { waitFor, within } from '@testing-library/react';
 
 import { fails } from '../test/scripted';
-import { button, changed, daemon, DETAIL, EPOCH, open, pane } from '../test/pane';
+import { button, changed, composer, daemon, DETAIL, EPOCH, open, pane } from '../test/pane';
 import type { Harness } from '../test/harness';
 
 async function askToCancel(it: Harness): Promise<HTMLElement> {
@@ -67,5 +67,39 @@ describe('cancelling from the task pane (#109)', () => {
     changed(it, 'done');
     expect(await within(pane()).findByText('#2 is done already; it was not cancelled from here.')).toBeInTheDocument();
     expect(within(pane()).queryByRole('group', { name: 'Cancel #2' })).toBeNull();
+  });
+});
+
+describe('a question that changes while the reader is somewhere else', () => {
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = scrolled;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  /** The question asked, the focus put where `go` puts it, and then the task changed by somebody else. */
+  async function changedAfter(go: (it: Harness) => Promise<void>): Promise<void> {
+    const { script, server } = daemon();
+    const it = await open(script);
+    const ask = await askToCancel(it);
+    await go(it);
+    scrolled.mockClear();
+    server.task = { ...DETAIL, title: 'Ship the pricing page and the API', _rev: 8 };
+    changed(it);
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('It changed while you were reading.');
+  }
+
+  it('moves neither the focus nor the scroll', async () => {
+    await changedAfter((it) => it.user.type(composer(), 'half a'));
+    expect(composer()).toHaveFocus();
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('gives the harmless answer the focus where the reader was in the question', async () => {
+    await changedAfter(async () => button('Cancel task').focus());
+    expect(button('Keep it open')).toHaveFocus();
+    expect(scrolled).toHaveBeenCalled();
   });
 });

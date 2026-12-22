@@ -113,11 +113,16 @@ export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'K
   const changed = read !== subject;
   const { busy, error, run } = ask.write;
   const question = ask.question!;
+  const asked = useRef(false);
   // The harmless answer has the focus, and gets it back when the question
-  // changes. The question comes into view with it; if both do not fit, the answer does.
+  // changes under a reader who is still in it; one who went on to something
+  // else stays there. The question comes into view with it; if both do not fit, the answer does.
   useEffect(() => {
+    const group = keep.current?.closest('.pane-ask');
+    if (asked.current && group?.contains(document.activeElement) !== true) return;
+    asked.current = true;
     keep.current?.focus({ preventScroll: true });
-    keep.current?.closest('.pane-ask')?.scrollIntoView?.({ block: 'nearest' });
+    group?.scrollIntoView?.({ block: 'nearest' });
     keep.current?.scrollIntoView?.({ block: 'nearest' });
   }, [changed]);
 
