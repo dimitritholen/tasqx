@@ -68,6 +68,9 @@ where the binaries, checksums and installers are.
   `·` in the name of who claimed a task, a `—` in the title of what blocks it and a
   `•` in a memory doc's preview became a `-`. The dashboard and `pick` also no
   longer go back to an old place in an open task when a refresh changed its text.
+- **`tasqx import FILE` reads a file that starts with a UTF-8 byte order mark**
+  (#267), which Windows PowerShell 5.1 writes. `tasqx mcp serve` takes one in front
+  of its first line too.
 
 ## 0.18.0
 
