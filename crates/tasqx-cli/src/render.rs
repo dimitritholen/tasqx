@@ -7,6 +7,7 @@
 //! when piped (script-safe). Unicode rules degrade to ASCII on the same signal.
 
 use serde_json::Value;
+use tasqx_core::engine::turns_text;
 
 use crate::theme::Ctx;
 
@@ -57,25 +58,26 @@ pub use why::*;
 /// as a single, different value rather than the two the field actually held —
 /// actively misleading, not merely cosmetic (audit #229 item 11). Every other
 /// control byte (escape, bell, backspace, C1) has no legitimate content
-/// reading and is still dropped outright.
+/// reading and is still dropped outright, and so is a mark that turns the
+/// direction of text ([`turns_text`]), which would reorder the line around it.
 pub fn san(s: &str) -> String {
     s.chars()
         .map(|c| if c == '\t' || c == '\n' { ' ' } else { c })
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !turns_text(*c))
         .collect()
 }
 
 /// Same guard as [`san`], for text that is legitimately more than one line — a
 /// stored memory doc's body, not a title or a snippet. `\n` survives alongside
 /// `\t`; every other control byte (escape, bell, backspace, carriage return,
-/// C1) is still dropped, so paragraph breaks and list items reach the screen
+/// C1) and every mark that turns text is still dropped, so paragraph breaks and list items reach the screen
 /// without opening the escape-injection door `san` closes (#195: `memory show`
 /// ran a whole markdown doc through `san` and every newline in it vanished,
 /// even though `memory show --json` and D71's "stored verbatim" promise both
 /// carried them).
 pub fn san_multiline(s: &str) -> String {
     s.chars()
-        .filter(|&c| c == '\t' || c == '\n' || !c.is_control())
+        .filter(|&c| c == '\t' || c == '\n' || !(c.is_control() || turns_text(c)))
         .collect()
 }
 
@@ -319,79 +321,4 @@ pub(crate) mod test_support {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The CLI and core are separately deployable — `tasqx` talks to a daemon it
-    /// did not necessarily ship with — so a status string this binary cannot
-    /// parse can genuinely arrive on the wire. The old `!matches!(status, "done"
-    /// | "cancelled")` called such a status open purely as a side effect of not
-    /// recognising it; now it is a stated rule, and this test is what stops
-    /// someone "tidying" the fallback to `false`. Flip the `map_or` default and
-    /// an unknown status disappears from open counts, the overdue list and the
-    /// tag roll-up at once — three wrong numbers, no error.
-    #[test]
-    fn an_unknown_wire_status_is_treated_as_open() {
-        for unknown in ["", "snoozed", "DONE", "canceled", "archived"] {
-            assert!(
-                status_is_open(unknown),
-                "{unknown:?} should fall back to open"
-            );
-        }
-        // ...while the statuses core actually defines still answer for themselves.
-        for s in tasqx_core::types::Status::ALL {
-            assert_eq!(status_is_open(s.as_str()), s.is_open(), "{s:?}");
-        }
-    }
-
-    #[test]
-    fn san_strips_control_and_escape_bytes() {
-        // A title carrying a screen-clear + OSC title-set + cursor move: every
-        // control byte is removed (tab replaced with a space — see
-        // `san_replaces_tab_with_a_space_instead_of_deleting_it` — everything
-        // else dropped outright), printable text survives.
-        let malicious = "\x1b[2Jpwned\x1b]0;evil\x07\x08 ok\ttab";
-        let clean = san(malicious);
-        assert!(!clean.contains('\x1b'), "escape byte leaked: {clean:?}");
-        assert!(!clean.contains('\x07') && !clean.contains('\x08'));
-        assert!(!clean.contains('\t'), "a raw tab expands in any terminal and shifts every column to its right on that row — the misalignment D51 exists to end (D19/#234 item 10)");
-        assert_eq!(
-            clean, "[2Jpwned]0;evil ok tab",
-            "printable kept, tab replaced with a visible space (#229 item 11)"
-        );
-    }
-
-    /// #229 item 11: a newline in a single-line field (title, source,
-    /// snippet) was deleted by `san` rather than replaced, so `"line1\nline2"`
-    /// rendered as one welded word `"line1line2"` — actively misleading in
-    /// both `list` and `show`. A newline becomes a visible space instead,
-    /// same treatment as tab, while `san_multiline` (paragraph text) is left
-    /// untouched — it keeps real newlines on purpose.
-    #[test]
-    fn san_replaces_newline_with_a_space_instead_of_deleting_it() {
-        assert_eq!(
-            san("line1\nline2"),
-            "line1 line2",
-            "a deleted newline welds two lines into one misleading word (#229 item 11)"
-        );
-    }
-
-    /// `san_multiline` is `san` minus the newline drop: a stored doc's
-    /// paragraph breaks and list items survive, while a bare escape byte
-    /// smuggled inside the same body still does not (#195).
-    #[test]
-    fn san_multiline_keeps_newlines_and_still_strips_escape_bytes() {
-        let doc = "# Runbook\n\nDeploys go\x1bthrough\n\n- step one\n- step two\ttabbed";
-        let clean = san_multiline(doc);
-        assert_eq!(
-            clean, "# Runbook\n\nDeploys gothrough\n\n- step one\n- step two\ttabbed",
-            "newlines and tabs kept, the lone escape byte dropped"
-        );
-        assert!(!clean.contains('\x1b'), "escape byte leaked: {clean:?}");
-        assert_eq!(
-            clean.matches('\n').count(),
-            doc.matches('\n').count(),
-            "every newline in the source must survive: {clean:?}"
-        );
-    }
-}
+mod tests;

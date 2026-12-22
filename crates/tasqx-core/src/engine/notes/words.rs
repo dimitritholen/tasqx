@@ -38,8 +38,10 @@ pub fn note_first_words(body: &str) -> String {
 }
 
 /// A mark that changes the direction of the text after it. It is no control
-/// character to `char`, and one in a note would turn the words around it.
-fn turns_text(c: char) -> bool {
+/// character to `char`, and one in stored text would turn the words around it.
+/// The one definition: every place that makes stored text safe to show asks this
+/// too. Right-to-left letters are no such mark.
+pub fn turns_text(c: char) -> bool {
     matches!(
         c,
         '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'

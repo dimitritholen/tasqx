@@ -94,7 +94,7 @@ crates/tasqx-cli/src/html/tests.rs	file	809
 crates/tasqx-cli/src/html/tests.rs	lines	109	fixture
 crates/tasqx-cli/src/html/tests.rs	lines	41	next_ranks_by_the_exported_urgency_and_keeps_the_reason
 crates/tasqx-cli/src/html/tests.rs	args	7	impl Fx::task
-crates/tasqx-cli/src/render.rs	file	397
+crates/tasqx-cli/src/render.rs	file	324
 crates/tasqx-cli/src/render/agenda.rs	file	562
 crates/tasqx-cli/src/render/agenda.rs	lines	62	agenda_select
 crates/tasqx-cli/src/render/agenda.rs	lines	78	agenda_text

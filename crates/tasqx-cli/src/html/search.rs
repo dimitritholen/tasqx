@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use serde_json::{json, Value};
+use tasqx_core::engine::turns_text;
 use tasqx_core::markdown::dur_compact;
 
 use crate::html::page::Page;
@@ -137,10 +138,10 @@ impl<'a> Page<'a> {
     }
 }
 
-/// Control bytes out of text bound for the JSON index — `esc`'s rule, for a
+/// Control bytes and the marks that turn text out of text bound for the JSON index — `esc`'s rule, for a
 /// string that is serialized rather than escaped.
 fn clean(s: &str) -> String {
     s.chars()
-        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || turns_text(c)))
         .collect()
 }

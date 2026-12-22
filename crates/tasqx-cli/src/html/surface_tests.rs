@@ -79,3 +79,17 @@ fn the_page_the_chart_and_the_dashboard_agree_on_an_imported_store() {
     assert_eq!(series, chart, "the dashboard");
     assert_eq!(dashboard.burndown.scope, [0, 2, 2, 2, 2, 2, 2]);
 }
+
+/// #290: a title with a mark that turns the direction of text arrives without
+/// it, in the page's own text and in the index its search reads.
+#[test]
+fn the_page_holds_no_mark_that_turns_text() {
+    let now = crate::clock::now();
+    let engine = Engine::open_in_memory().unwrap();
+    let add = json!({ "title": "pay \u{202e}the\u{2069} bill" });
+    engine.task_add(&add).unwrap();
+    let th = theme::builtin("nord").unwrap();
+    let doc = generate_at(&engine, &th, &json!({}), Options::default(), now).unwrap();
+    assert!(doc.contains("pay the bill"));
+    assert!(!doc.contains(['\u{202e}', '\u{2069}']));
+}
