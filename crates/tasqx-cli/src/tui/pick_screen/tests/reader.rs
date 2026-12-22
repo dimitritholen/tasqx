@@ -1,6 +1,6 @@
 //! The task `enter` opens in `pick`: under its own row, and `s` on it.
 
-use ratatui::crossterm::event::KeyCode::{Enter, Esc};
+use ratatui::crossterm::event::KeyCode::{self, Enter, Esc};
 use serde_json::json;
 
 use super::super::{open_pick, pick_loop, Chosen};
@@ -119,4 +119,34 @@ fn a_resize_keeps_the_reader_at_the_end_of_the_text() {
     app.observe(41, 12);
     let text = super::text_of(&app, 41, 12);
     assert!(end(&text), "{text}");
+}
+
+/// Task #233: each resize placed the reader from where the last one had
+/// rounded them to, so eight round trips took line 9 to line 1.
+#[test]
+fn resizing_back_and_forth_never_moves_the_reader() {
+    for keys in ["", "jjj", "jjjjjjjj", "G", "Gk"] {
+        let mut be = harbor();
+        let mut app = open(&mut be);
+        drive(
+            &mut be,
+            &mut app,
+            search("departure boards").key(NOW, Enter),
+        );
+        app.observe(120, 24);
+        for c in keys.chars() {
+            app.on_key(KeyCode::Char(c).into());
+        }
+        let before = super::text_of(&app, 120, 24);
+        let six = call(&mut be, "task.get", json!({ "ref": 6 }));
+        let id = six["id"].as_str().unwrap();
+        for trip in 1..=8 {
+            app.observe(56, 16);
+            // Reading the same text again is not the reader moving either.
+            app.set_detail(id, Ok(six.clone()));
+            app.observe(120, 24);
+            let now = super::text_of(&app, 120, 24);
+            assert_eq!(now, before, "{keys:?}, round trip {trip}");
+        }
+    }
 }

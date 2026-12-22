@@ -19980,8 +19980,11 @@ scroll. Both are one reader now (`tui::reader`), drawn in the list.
   keeps the reader on their line. A resize, or a refresh that makes the text
   longer or shorter, keeps their share of it, and the end while they were at
   the end: a line number names another place once the text wraps again. The
-  place is where the frame put the reader, so an offset past a text that
-  shrank does not come back when it grows.
+  share is always taken from the line the reader last scrolled to, never from
+  the line the last resize rounded to, so resizing back and forth ends where it
+  began (task #233). A text that a refresh changed starts it anew from where
+  the frame put the reader, so an offset past a text that shrank does not come
+  back when it grows.
 
 **Differs from the approved capture** (`terminal-style.md`) in one place: the
 capture's first line has no estimate, because the row above it says it. The

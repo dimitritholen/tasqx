@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ratatui::crossterm::event::KeyCode::{Enter, Esc};
+use ratatui::crossterm::event::KeyCode::{self, Enter, Esc};
 use serde_json::json;
 
 use super::dashboard_session;
@@ -341,4 +341,54 @@ fn a_text_that_shrinks_and_grows_again_keeps_no_stale_place() {
     let text = text_of(&app);
     assert!(!text.contains(LAST_WORDS), "{text}");
     assert_eq!(app.detail_scroll(), 0, "{text}");
+}
+
+/// The screen redrawn at `w`x`h`, as a resize does.
+fn resize(app: &tui::dashboard::App, w: u16, h: u16) {
+    let ctx = plain();
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+    term.draw(|f| tui::dashboard::render(app, &ctx.theme, &ctx.caps, f))
+        .unwrap();
+}
+
+/// Task #233: each resize placed the reader from where the last one had
+/// rounded them to, so eight round trips took line 9 to line 1.
+#[test]
+fn resizing_back_and_forth_never_moves_the_reader() {
+    for keys in ["", "jjj", "jjjjjjjj", "G", "Gk"] {
+        let mut be = harbor();
+        let mut app = on_the_long_note(&mut be);
+        resize(&app, 120, 24);
+        for c in keys.chars() {
+            app.on_key(KeyCode::Char(c).into());
+        }
+        resize(&app, 120, 24);
+        let at = app.detail_scroll();
+        for trip in 1..=8 {
+            resize(&app, 56, 16);
+            resize(&app, 120, 24);
+            assert_eq!(app.detail_scroll(), at, "{keys:?}, round trip {trip}");
+        }
+    }
+}
+
+/// Task #233: a refresh between two resizes that brings the same text does not
+/// make the rounded line the reader's own.
+#[test]
+fn a_refresh_between_resizes_keeps_the_line_the_reader_chose() {
+    let mut be = harbor();
+    let mut app = on_the_long_note(&mut be);
+    resize(&app, 120, 24);
+    for _ in 0..8 {
+        app.on_key(KeyCode::Char('j').into());
+    }
+    let at = app.detail_scroll();
+    let six = call(&mut be, "task.get", json!({ "ref": 6 }));
+    for _ in 0..8 {
+        resize(&app, 56, 16);
+        app.reread(six.clone());
+        resize(&app, 56, 16);
+        resize(&app, 120, 24);
+    }
+    assert_eq!(app.detail_scroll(), at);
 }

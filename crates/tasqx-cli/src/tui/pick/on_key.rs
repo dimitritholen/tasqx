@@ -5,6 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use super::app::{Action, App};
 use crate::tui;
 use crate::tui::list::Mode;
+use crate::tui::reader::{goes_back, scroll_key, Origin};
 
 impl App {
     /// Fold one key into the state.
@@ -142,8 +143,16 @@ impl App {
         }
         // The task is read again the next time it opens, so a failed read is
         // retried and a text does not outlive the list around it.
-        if self.ls.detail_key(key, self.view(), self.max_scroll()) {
+        if goes_back(key.code) {
+            self.ls.mode = Mode::List;
             self.detail = None;
+            return None;
+        }
+        let laid = self.laid_out();
+        let max = laid.0.saturating_sub(laid.1);
+        if let Some(line) = scroll_key(key.code, self.ls.scroll, laid.1, max) {
+            self.ls.scroll = line;
+            self.origin = Origin { line, laid };
         }
         None
     }

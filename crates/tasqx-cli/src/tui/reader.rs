@@ -21,7 +21,7 @@ mod place;
 
 pub(crate) use card::{Card, Paper, Sheet};
 pub(crate) use keys::{goes_back, scroll_key};
-pub(crate) use place::{anchor, place, Place};
+pub(crate) use place::{place, Origin, Place};
 
 #[cfg(test)]
 mod tests;

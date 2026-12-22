@@ -11,7 +11,7 @@ use crate::theme::{Caps, Ctx, Theme};
 use crate::tui;
 use crate::tui::list::{KeyGate, ListState, Mode};
 use crate::tui::memo::Memo;
-use crate::tui::reader::Card;
+use crate::tui::reader::{Card, Origin};
 
 /// An intent for the caller to carry out. `App` performs nothing itself.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -48,6 +48,9 @@ pub struct App {
     pub(super) ls: ListState,
     /// The task the reader shows, once the caller has answered for it.
     pub(super) detail: Option<Card>,
+    /// Where the reader put themselves in it: what a resize places
+    /// `ls.scroll` from.
+    pub(super) origin: Origin,
     /// A sentence for the bottom row in place of the key bar, until the next
     /// key: why a key did nothing (`s` on a task that cannot start).
     pub(super) status: Option<String>,
@@ -102,6 +105,7 @@ impl App {
             cols,
             projects,
             detail: None,
+            origin: Origin::default(),
             status: None,
             theme: ctx.theme.clone(),
             caps: ctx.caps,
@@ -160,10 +164,8 @@ impl App {
     /// The terminal's size, re-read before every frame so paging and the
     /// reader's width and scroll limit follow a resize.
     pub fn observe(&mut self, width: u16, height: u16) {
-        let before = self.laid_out();
         self.ls.size = (width, height);
-        let now = self.laid_out();
-        self.ls.scroll = tui::reader::anchor(self.ls.scroll, before, now);
+        self.ls.scroll = self.origin.line_in(self.laid_out());
     }
 
     /// Start as `holder`, the chooser the rows were read for.
@@ -230,7 +232,14 @@ impl App {
         let before = self.laid_out_for(id);
         self.detail = Some(Card::new(id, task));
         let now = self.laid_out();
-        self.ls.scroll = tui::reader::anchor(self.ls.scroll, before, now);
+        if before != now {
+            let shown = Origin {
+                line: self.ls.scroll,
+                laid: before,
+            };
+            self.origin = shown.moved_to(now);
+            self.ls.scroll = self.origin.line;
+        }
     }
 
     /// The selected task turned out to be gone when the screen went to act on
