@@ -161,6 +161,15 @@ fn context(argv: &[String]) -> String {
     doc["v"].as_str().unwrap().to_string()
 }
 
+/// Whether `file` sits in `folder`, however either is spelled; `file` itself
+/// may be gone.
+fn in_folder(file: &str, folder: &Path) -> bool {
+    let parent = Path::new(file)
+        .parent()
+        .and_then(|p| std::fs::canonicalize(p).ok());
+    parent.is_some() && parent == std::fs::canonicalize(folder).ok()
+}
+
 fn pwned(dir: &Path) -> PathBuf {
     dir.join("pwned.txt")
 }
@@ -195,11 +204,7 @@ fn a_codex_shim_gets_the_context_a_codex_exe_gets_byte_for_byte() {
     let (out, shim) = s.work_at("npm");
     assert!(out.status.success(), "codex.cmd: {out:?}");
     let (exe, shim) = (exe.expect("codex.exe ran"), shim.expect("codex.cmd ran"));
-    assert!(
-        shim.2.starts_with(&s.temp().display().to_string()),
-        "{}",
-        shim.2
-    );
+    assert!(in_folder(&shim.2, &s.temp()), "{}", shim.2);
     let shim = (shim.0, shim.1);
     // Each read the very context `work` wrote for it, byte for byte.
     for (argv, written) in [&exe, &shim] {
@@ -230,7 +235,7 @@ fn a_brief_too_long_for_cmd_starts_codex_on_the_context_file() {
     assert!(out.status.success(), "codex.cmd: {out:?}");
     let (argv, written, at) = ran.expect("codex.cmd ran");
     assert!(written.len() > 30_000 && written.contains(&title) && written.contains(&note));
-    assert!(at.starts_with(&s.temp().display().to_string()), "{at}");
+    assert!(in_folder(&at, &s.temp()), "{at}");
     let told = context(&argv);
     assert!(told.starts_with("# tasqx work: task #1\n"), "{told}");
     assert!(told.contains("actor: \"work:codex:"), "{told}");

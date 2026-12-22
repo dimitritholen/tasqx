@@ -343,8 +343,13 @@ fn a_relative_temp_folder_reaches_the_agent_as_an_absolute_context_file() {
     assert!(out.status.success(), "{out:?}");
     let told = s.env_of("claude", "TASQX_WORK_CONTEXT");
     assert!(Path::new(&told).is_absolute(), "{told:?}");
-    assert!(
-        told.starts_with(&s.dir.join("temp").display().to_string()),
+    // The same folder, however it is spelled: on macOS the temp folder sits
+    // under /var, a link to /private/var, and the working directory the path
+    // was made absolute against reads /private/var.
+    let folder = Path::new(&told).parent().unwrap();
+    assert_eq!(
+        std::fs::canonicalize(folder).ok(),
+        std::fs::canonicalize(s.dir.join("temp")).ok(),
         "{told}"
     );
     let argv = s.read("claude.argv");
