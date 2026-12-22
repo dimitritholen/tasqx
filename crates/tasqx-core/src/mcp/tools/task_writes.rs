@@ -24,13 +24,13 @@ pub(in crate::mcp) const fn add_task() -> ToolSpec {
             created_rulings: true,
             ..Present::NONE
         },
+        // D238, D213, D237
         description: "Create a task. Returns short_id, urgency and status — `backlog` \
             while `scheduled` or `wait` is in the future, outside `@working`; `triage` for \
-            a proposal (D238) — plus the stored title, due, tags and resolved `scheduled`, \
+            a proposal — plus the stored title, due, tags and resolved `scheduled`, \
             to check a parsed date. CLI sugar in the title adds a `warnings` \
-            entry. `checks` and `depends_on` are created in the same transaction (D213) \
-            and echoed back, checks with ids. `similar`: up to three open look-alikes \
-            (D237).",
+            entry. `checks` and `depends_on` are created in the same transaction \
+            and echoed back, checks with ids. `similar`: up to three open look-alikes.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -68,18 +68,21 @@ pub(in crate::mcp) const fn add_task() -> ToolSpec {
                     "checks": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Acceptance criteria, created open with the task (D213)."
+                        // D213
+                        "description": "Acceptance criteria, created open with the task."
                     },
                     "depends_on": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Short_ids or UUIDs this task waits on (D213). An \
+                        // D213
+                        "description": "Short_ids or UUIDs this task waits on. An \
                             unknown one refuses the whole add."
                     },
                     "estimate": { "type": "string", "description": "Duration: \"4h\", \"90m\", \"1h30m\", \"2d\", \"1w\", or ISO-8601 \"PT4H\"." },
                     "recurrence": {
                         "type": "string",
-                        "description": "Recurrence rule (D2 subset): \"daily\", \"every 3 days\", \"every monday\", \"weekly on mon,wed\", \"monthly on day 15\", \"monthly on the last friday\"."
+                        // D2
+                        "description": "Recurrence rule: \"daily\", \"every 3 days\", \"every monday\", \"weekly on mon,wed\", \"monthly on day 15\", \"monthly on the last friday\"."
                     },
                     "remind": {
                         "type": "string",
@@ -87,7 +90,8 @@ pub(in crate::mcp) const fn add_task() -> ToolSpec {
                     },
                     "budget_tokens": {
                         "type": "integer",
-                        "description": "Token budget (D139): a size gauge over FRESH tokens — \
+                        // D139
+                        "description": "Token budget: a size gauge over FRESH tokens — \
                             input, output, cache creation, never cache reads. It STOPS \
                             NOTHING; a blown budget signals a task too big to hand over \
                             whole. `tasqx_get_task` reports `over` against it."
@@ -95,10 +99,12 @@ pub(in crate::mcp) const fn add_task() -> ToolSpec {
                     "status": {
                         "type": "string",
                         "enum": ["pending", "triage"],
-                        "description": "triage: a proposal, outside @working (D238)."
+                        // D238
+                        "description": "triage: a proposal, outside @working."
                     },
                     "discovered_from": { "type": "string" },
-                    "annotation": { "type": "string", "description": "The task's first note, in the same transaction (D291)." },
+                    // D291
+                    "annotation": { "type": "string", "description": "The task's first note, in the same transaction." },
                     "client": { "type": "string" }
                 },
                 "required": ["title"]
@@ -119,12 +125,13 @@ pub(in crate::mcp) const fn modify_task() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
+        // D75
         description: "Change fields on a task via a `set` map. Returns `{short_id, _rev, \
             set}`, where `set` echoes the RESOLVED value stored for each field named. \
             Optimistic concurrency is ON: when `expected_rev` is omitted this server pins \
             the task's current `_rev`, so a concurrent edit is a `conflict` naming both \
             revs rather than a silent overwrite, and there is no way to opt out. On \
-            `conflict`, re-read the task, re-apply, retry (D75).",
+            `conflict`, re-read the task, re-apply, retry.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -136,7 +143,8 @@ pub(in crate::mcp) const fn modify_task() -> ToolSpec {
                         "properties": modifiable_fields_schema()
                     },
                     "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the task's current `_rev` when omitted; pass it to pin a rev you read earlier. There is no last-writer-wins mode." },
-                    "actor": { "type": "string", "description": "Holder (D236)." },
+                    // D236
+                    "actor": { "type": "string", "description": "Claim holder." },
                     "force_claim": { "type": "boolean", "description": "Override another holder's claim." }
                 },
                 "required": ["ref", "set"]

@@ -15,7 +15,8 @@ pub(in crate::mcp) const fn list_projects() -> ToolSpec {
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
-        description: "List projects by name, paged like `tasqx_list_tasks` (D325). Excludes \
+        // D325
+        description: "List projects by name, paged like `tasqx_list_tasks`. Excludes \
             archived ones by default.",
         schema: LazyLock::new(|| {
             json!({
@@ -47,8 +48,9 @@ pub(in crate::mcp) const fn create_project() -> ToolSpec {
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D22
         description: "Create a project. Returns its id and name. It does NOT become the \
-            default project — MCP exposes no `project.use` (D22) — so pass `project` \
+            default project — MCP exposes no `project.use` — so pass `project` \
             explicitly on every `tasqx_add_task` that should land here.",
         schema: LazyLock::new(|| {
             json!({

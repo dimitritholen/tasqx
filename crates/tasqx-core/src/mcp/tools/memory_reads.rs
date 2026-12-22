@@ -28,15 +28,15 @@ pub(in crate::mcp) const fn search_memory() -> ToolSpec {
             strip_rank_at: Some("/hits"),
             ..Present::NONE
         },
+        // D196, D193, D180, D235
         description: "Search memory — imported docs and task annotations — by meaning and \
-            words, fused (D196); each hit's `via` says which matched. Words match by STEM; \
-            a hit with only some of them says `partial: true` and makes `relaxed: true` \
-            (D193). `matched` is the all-words expression, `matched_any` the any-word one. \
-            `mode: lexical` forces exact words; an id like `D41` is matched by words alone. \
+            words, fused; each hit's `via` says which matched. Words match by STEM; \
+            a hit with only some of them says `partial: true` and makes `relaxed: true`. \
+            `matched` is the all-words expression, `matched_any` the any-word one. \
+            `mode: lexical` forces exact words; an id is matched by words alone. \
             A hit is an excerpt: `tasqx_get_memory` reads a doc (a long one in slices), \
             `tasqx_get_task` an annotation. `hits` is sorted best-first (LOWER `rank` is better); `total` and \
-            `has_more` say what `limit` cut. A doc hit adds `stale` (D180) and \
-            `stale_refs` (D235).",
+            `has_more` say what `limit` cut. A doc hit adds `stale` and `stale_refs`.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -56,7 +56,8 @@ pub(in crate::mcp) const fn search_memory() -> ToolSpec {
                     "offset": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "Hits to skip; pass the previous `next_offset` (D292)."
+                        // D292
+                        "description": "Hits to skip; pass the previous `next_offset`."
                     },
                     "scope": {
                         "type": "string",
@@ -90,13 +91,15 @@ pub(in crate::mcp) const fn search_memory() -> ToolSpec {
                     },
                     "source_prefix": {
                         "type": "string",
-                        "description": "Docs whose source starts with this, literally (D240)."
+                        // D240
+                        "description": "Docs whose source starts with this, literally."
                     },
                     "include_rank": {
                         "type": "boolean",
+                        // D154
                         "description": "Add the fused `rank` and `score` to each hit. Default \
                              false. LOWER `rank` is better and `hits` is already sorted \
-                             best-first, so never use it as a threshold (D154)."
+                             best-first, so never use it as a threshold."
                     }
                 },
                 "required": ["query"]
@@ -114,10 +117,11 @@ pub(in crate::mcp) const fn list_memory() -> ToolSpec {
         idempotent: true,
         prep: Prep { list_page: Some(ListPage::Docs), ..Prep::NONE },
         present: Present { narrow_docs: true, ..Present::NONE },
+        // D154
         description: "Browse memory docs without a query, which `tasqx_search_memory` \
             needs. Newest-modified first, paged like `tasqx_list_tasks`. A row is `id`, `title`, `source` and `modified`, \
             enough to RECOGNISE a doc; `include_preview: true` adds the rest, and \
-            `tasqx_get_memory` reads one (D154).",
+            `tasqx_get_memory` reads one.",
         schema: LazyLock::new(|| json!({
             "type": "object",
             "properties": {
@@ -130,8 +134,9 @@ pub(in crate::mcp) const fn list_memory() -> ToolSpec {
                 },
                 "include_preview": {
                     "type": "boolean",
+                    // D154
                     "description": "Return the whole engine row (`project`, `created`, `_rev`, \
-                         `body_preview`, `body_truncated`), not four fields. Default false (D154)."
+                         `body_preview`, `body_truncated`), not four fields. Default false."
                 },
                 "offset": {
                     "type": "integer",
@@ -144,15 +149,18 @@ pub(in crate::mcp) const fn list_memory() -> ToolSpec {
                 },
                 "standing": {
                     "type": "boolean",
-                    "description": "true: only standing docs; false: only the rest (D156)."
+                    // D156
+                    "description": "true: only standing docs; false: only the rest."
                 },
                 "include_unscoped": {
                     "type": "boolean",
-                    "description": "Also docs with no project; needs `project` (D250)."
+                    // D250
+                    "description": "Also docs with no project; needs `project`."
                 },
                 "unscoped_only": {
                     "type": "boolean",
-                    "description": "Only docs with no project; excludes `project` (D250)."
+                    // D250
+                    "description": "Only docs with no project; excludes `project`."
                 }
             }
         })),
@@ -175,10 +183,11 @@ pub(in crate::mcp) const fn get_memory() -> ToolSpec {
             fit_body: true,
             ..Present::NONE
         },
+        // D305
         description: "Read one knowledge doc by the `id` a search hit carries — \
             `tasqx_search_memory` returns only an excerpt. A body over `max_body_bytes` \
             is cut and marked `body_truncated` with `body_bytes`; `next_body_offset` \
-            reads on (D305). An annotation id is refused, naming its task.",
+            reads on. An annotation id is refused, naming its task.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -187,8 +196,10 @@ pub(in crate::mcp) const fn get_memory() -> ToolSpec {
                         "type": "string",
                         "description": "The doc UUID, as a search hit or `tasqx_add_memory` prints it."
                     },
-                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Cap the body at this many bytes, never below one character. Over MCP the default is {ANNOTATION_BODY_CAP}, cut further to the response budget; the JSON API answers the whole body unless this or `body_offset` is given (D305).") },
-                    "body_offset": { "type": "integer", "minimum": 0, "description": "Start the body at this byte, stepped back to a character boundary: a cut's `next_body_offset` (D305)." }
+                    // D305
+                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Cap the body at this many bytes, never below one character. Over MCP the default is {ANNOTATION_BODY_CAP}, cut further to the response budget; the JSON API answers the whole body unless this or `body_offset` is given.") },
+                    // D305
+                    "body_offset": { "type": "integer", "minimum": 0, "description": "Start the body at this byte, stepped back to a character boundary: a cut's `next_body_offset`." }
                 },
                 "required": ["id"]
             })

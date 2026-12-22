@@ -5,8 +5,9 @@ use super::{act, action, Arg, Facade, Select, UNLISTED_REPLACE};
 
 pub(super) const MEMORY: Facade = Facade {
     name: "tasqx_memory",
+    // D156
     description: "Write memory. `add` records a doc, the ruling first and the why \
-        under it; `standing: true` is read by every session of its scope (D156). \
+        under it; `standing: true` is read by every session of its scope. \
         `update` edits one in place. Removing is `tasqx_remove`.",
     select: action(None),
     routes: &[
@@ -27,14 +28,14 @@ pub(super) const MEMORY: Facade = Facade {
             "project",
             "Project scope; never defaulted. On `update`, \"\" clears it.",
         ),
-        ("source", "Where it came from; one doc per source (D174)."),
-        (
-            "standing",
-            "A ruling every session of its scope reads (D156).",
-        ),
+        // D174
+        ("source", "Where it came from; one doc per source."),
+        // D156
+        ("standing", "A ruling every session of its scope reads."),
+        // D305
         (
             "replace_body",
-            "true: allow a body shorter than the stored one (D305).",
+            "true: allow a body shorter than the stored one.",
         ),
     ],
     extra: &[],
@@ -44,7 +45,8 @@ pub(super) const MEMORY: Facade = Facade {
 
 pub(super) const NOTE: Facade = Facade {
     name: "tasqx_note",
-    description: "Quick-capture notes (D241). `add` captures a body; `update` edits \
+    // D241
+    description: "Quick-capture notes. `add` captures a body; `update` edits \
         one (never write back a body a list cut); `promote` files it as a task or a \
         memory doc in one transaction and archives it. Reading is `tasqx_browse`; \
         removing is `tasqx_remove`.",
@@ -76,8 +78,9 @@ pub(super) const PROJECT: Facade = Facade {
 
 pub(super) const REMOVE: Facade = Facade {
     name: "tasqx_remove",
+    // D113
     description: "Delete one thing, permanently: a `memory` doc, a `note`, an \
-        `annotation` (its body is scrubbed, D113), a `check`, a `dependency` edge, or \
+        `annotation` (its body is scrubbed), a `check`, a `dependency` edge, or \
         `tag`s from a task. `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
     select: Select::Key {
         key: "object",

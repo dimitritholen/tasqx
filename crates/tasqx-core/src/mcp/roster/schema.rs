@@ -9,34 +9,41 @@ use super::{legacy, Arg, Facade, Route, Select, FACADES};
 
 /// Shorter descriptions every roster tool uses for these shared properties,
 /// unless its own `props` says otherwise. The contract is the same; the
-/// reasoning lives under the D-number (D155).
+/// reasoning lives under the D-number (D155), which only the comment names (D367).
 const COMMON: &[(&str, &str)] = &[
     ("session_id", "Your session id, for token attribution."),
     (
         "transcript_path",
         "Absolute path to your session transcript, likewise.",
     ),
+    // D151
     (
         "include_json",
-        "Also send the JSON block. Default false: read the view (D151).",
+        "Also send the JSON block. Default false: read the view.",
     ),
+    // D164
     (
         "view",
-        "\"card\": a box card for a person (D164). Default \"markdown\".",
+        "\"card\": a box card for a person. Default \"markdown\".",
     ),
+    // D154
     (
         "include_rank",
-        "Add each hit's `rank` (LOWER is better) and `score` (D154).",
+        "Add each hit's `rank` (LOWER is better) and `score`.",
     ),
+    // D250
     (
         "include_unscoped",
-        "Widen `project` to docs with no project (D250).",
+        "Widen `project` to docs with no project.",
     ),
-    ("actor", "Actor ID (D236). Defaults to this connection."),
-    ("force_claim", "Override another holder's claim (D236)."),
+    // D236
+    ("actor", "Actor ID. Defaults to this connection."),
+    // D236
+    ("force_claim", "Override another holder's claim."),
+    // D148
     (
         "max_body_bytes",
-        "Cap each body, default 16384; the store is never cut (D148).",
+        "Cap each body, default 16384; the store is never cut.",
     ),
     (
         "annotations_limit",

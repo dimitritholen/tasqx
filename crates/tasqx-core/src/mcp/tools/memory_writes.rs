@@ -16,22 +16,25 @@ pub(in crate::mcp) const fn add_memory() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D237
         description: "Store a knowledge document in memory: patterns, documentation, \
             decisions worth finding again. The body is stored verbatim (markdown fine) \
             and becomes searchable through tasqx_search_memory. `similar` lists up to \
-            three look-alike docs (D237).",
+            three look-alike docs.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
                 "properties": {
                     "title": { "type": "string" },
                     "body": { "type": "string", "description": "Stored verbatim; multi-line markdown is fine." },
-                    "source": { "type": "string", "description": "Where this came from: a path, URL, or ticket. One doc per source: one another doc holds is a `conflict` naming it (D174)." },
+                    // D174
+                    "source": { "type": "string", "description": "Where this came from: a path, URL, or ticket. One doc per source: one another doc holds is a `conflict` naming it." },
                     "project": { "type": "string", "description": "Optional project scope. Omit to leave the doc unscoped; it is never defaulted onto a current project." },
                     "standing": {
                         "type": "boolean",
+                        // D156
                         "description": "True marks a ruling that belongs in every session of \
-                            its scope until retracted; default false (D156)."
+                            its scope until retracted; default false."
                     }
                 },
                 "required": ["title", "body"]
@@ -53,12 +56,13 @@ pub(in crate::mcp) const fn update_memory() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
+        // D75
         description: "Correct a memory doc in place — title, body, source and/or project \
             — by id. Prefer it over a second `tasqx_add_memory`: a correction written as \
             a new doc leaves the stale one polluting search rankings, and \
             `tasqx_remove_memory` is permanent. Optimistic concurrency as on \
             `tasqx_modify_task`: an omitted `expected_rev` pins the current `rev`, so a \
-            concurrent edit is a `conflict` naming both (D75).",
+            concurrent edit is a `conflict` naming both.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -69,15 +73,18 @@ pub(in crate::mcp) const fn update_memory() -> ToolSpec {
                     },
                     "title": { "type": "string", "description": "New title. Omit to leave unchanged." },
                     "body": { "type": "string", "description": "New body, stored verbatim. Omit to leave unchanged." },
-                    "source": { "type": "string", "description": "New source. Omit to leave unchanged. One another doc holds is a `conflict` naming it (D174)." },
+                    // D174
+                    "source": { "type": "string", "description": "New source. Omit to leave unchanged. One another doc holds is a `conflict` naming it." },
                     "project": { "type": "string", "description": "Project scope; null clears it. Omit: unchanged." },
                     "standing": {
                         "type": "boolean",
+                        // D156
                         "description": "Set or clear the standing flag; omit to leave \
-                            unchanged (D156)."
+                            unchanged."
                     },
                     "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the doc's current `rev` when omitted; pass it to pin a rev you read earlier." },
-                    "replace_body": { "type": "boolean", "description": "true: replace the doc with a shorter body. Without it a shorter body is refused, as probably a slice read back (D305)." }
+                    // D305
+                    "replace_body": { "type": "boolean", "description": "true: replace the doc with a shorter body. Without it a shorter body is refused, as probably a slice read back." }
                 },
                 "required": ["id"]
             })

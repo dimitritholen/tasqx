@@ -18,8 +18,9 @@ pub(in crate::mcp) const fn add_check() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D138
         description: "Add an acceptance criterion to a task — one thing that must be true \
-            for it to count as done (D138). tasqx NEVER RUNS a check: it is a claim you \
+            for it to count as done. tasqx NEVER RUNS a check: it is a claim you \
             mark later with evidence, not a command.",
         schema: LazyLock::new(|| {
             json!({
