@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { MutableRefObject } from 'react';
 
 import type { GraphEdgeRow, GraphNodeRow } from '../api/types';
-import { useEscapeFallback } from '../shell/pane';
+import { showPane, useEscapeFallback } from '../shell/pane';
 import { useTheme } from '../shell/theme';
 import type { GraphData, GraphModel } from '../state/graph';
 import type { GraphCamera } from '../state/graphViews';
@@ -22,6 +22,16 @@ export interface Drawn {
 export interface CameraHold {
   to: { state: GraphCamera; seq: number } | null;
   now: MutableRefObject<GraphCamera | null>;
+}
+
+/** Choosing a node or a link is asking to read it, so the pane opens, also for the one that is selected already. */
+function useChoose() {
+  const { store } = useStore();
+  const choose = (kind: 'node' | 'edge') => (id: string) => {
+    store.graph.select({ kind, id });
+    showPane();
+  };
+  return { onNode: choose('node'), onEdge: choose('edge') };
 }
 
 function Truncated({ data, limit }: { data: GraphData; limit: number }) {
@@ -50,8 +60,7 @@ function Stage({ graph, drawn, camera, onFailed }: { graph: GraphModel; drawn: D
         camera={camera.to}
         cameraRef={camera.now}
         theme={theme}
-        onNode={(id) => store.graph.select({ kind: 'node', id })}
-        onEdge={(id) => store.graph.select({ kind: 'edge', id })}
+        {...useChoose()}
         onStage={() => store.graph.select(null)}
         onExpand={(id) => void store.graph.expand(id)}
         onHoverEdge={setHoverEdge}
@@ -68,7 +77,7 @@ function Stage({ graph, drawn, camera, onFailed }: { graph: GraphModel; drawn: D
 }
 
 function List({ data, drawn }: { data: GraphData; drawn: Drawn }) {
-  const { state, store } = useStore();
+  const { state } = useStore();
   const labels = useMemo(() => new Map(data.nodes.map((node) => [node.id, node.label])), [data]);
   return (
     <GraphList
@@ -77,8 +86,7 @@ function List({ data, drawn }: { data: GraphData; drawn: Drawn }) {
       labels={labels}
       pinned={new Set(Object.keys(state.graphPins))}
       selected={state.graphSelection}
-      onNode={(id) => store.graph.select({ kind: 'node', id })}
-      onEdge={(id) => store.graph.select({ kind: 'edge', id })}
+      {...useChoose()}
     />
   );
 }

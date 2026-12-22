@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 
 import type { Annotation, TaskDetail } from '../api/types';
 import { calendarDay } from '../state/due';
-import { guardOn } from '../state/openTask';
+import { guardOn } from '../state/guard';
 import type { Match } from '../state/paneFields';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';

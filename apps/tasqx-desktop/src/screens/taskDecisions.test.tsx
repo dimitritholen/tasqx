@@ -8,7 +8,9 @@ import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
 
 /** What another client does to a task while a decision on it is on its way, and which of that refuses it (D368, task #276). */
 
-const MOVED = 'expected_rev 7 but task is at rev 8';
+/** What the daemon says to a revision that is behind: advice for a terminal, which nothing here repeats (#306). */
+const MOVED = fails('conflict', 'expected_rev 7 but task is at rev 8: re-read with `tasqx show 2 --json` and retry with --expected-rev 8', { expected: 7, current: 8 });
+const TERMINAL = /conflict|\brev\b|expected|tasqx|--/;
 const CHECKED: TaskDetail = { ...DETAIL, claimed_by: null, checks: [check('c1', 'it loads')] };
 const RUNNING: TaskDetail = { ...CHECKED, status: 'active', active_since: EPOCH };
 const CLOSED: TaskDetail = { ...CHECKED, status: 'done' };
@@ -30,7 +32,7 @@ async function race(method: string, decide: (it: Harness) => Promise<void>, befo
   await decide(it);
   await waitFor(() => expect(wire.waiting()).toBe(1));
   server.task = { ...before, ...change, _rev: 8 };
-  await wire.release(fails('conflict', MOVED));
+  await wire.release(MOVED);
   return it;
 }
 
@@ -62,20 +64,22 @@ describe('Cancel', () => {
   });
 });
 
-const ACTIONS: [string, string, TaskDetail, Partial<TaskDetail>][] = [
-  ['task.done', 'Done', CHECKED, { status: 'cancelled' }],
-  ['task.start', 'Start #2', CHECKED, { status: 'done' }],
-  ['task.stop', 'Stop #2', RUNNING, { status: 'pending', active_since: null }],
-  ['task.reopen', 'Reopen', CLOSED, { status: 'cancelled' }],
+const ACTIONS: [string, string, change: [before: TaskDetail, after: Partial<TaskDetail>], said: [not: string, status: string]][] = [
+  ['task.done', 'Done', [CHECKED, { status: 'cancelled' }], ['Not marked done', 'it is cancelled already']],
+  ['task.start', 'Start #2', [CHECKED, { status: 'done' }], ['Not started', 'it is done already']],
+  ['task.stop', 'Stop #2', [RUNNING, { status: 'pending', active_since: null }], ['Not stopped', 'it is not running any more']],
+  ['task.reopen', 'Reopen', [CLOSED, { status: 'pending' }], ['Not reopened', 'it is open again']],
 ];
 
-describe.each(ACTIONS)('%s', (method, name, before, other) => {
-  it.each<[string, Partial<TaskDetail>]>([
-    ['the status', other],
-    ['the claim', { claimed_by: 'builder-2' }],
-  ])('is refused when %s changed meanwhile, and is not sent again', async (_what, change) => {
+describe.each(ACTIONS)('%s', (method, name, [before, other], [not, status]) => {
+  it.each<[string, Partial<TaskDetail>, string]>([
+    ['the status', other, `${status}.`],
+    ['the claim', { claimed_by: 'builder-2' }, 'builder-2 has claimed it.'],
+    ['both', { ...other, claimed_by: 'builder-2' }, `${status}, and builder-2 has claimed it.`],
+  ])('is refused when %s changed meanwhile, says so, and is not sent again', async (_what, change, why) => {
     const it = await race(method, press(name), before, change);
-    expect(await within(pane()).findByRole('alert')).toHaveTextContent(`conflict ${MOVED}`);
+    const alert = await within(pane()).findByRole('alert');
+    expect(alert.textContent).toBe(`${not}: ${why}`);
     expect(revs(it, method)).toEqual([7]);
   });
 
@@ -84,6 +88,34 @@ describe.each(ACTIONS)('%s', (method, name, before, other) => {
     await waitFor(() => expect(revs(it, method)).toEqual([7, 8]));
     expect(within(pane()).queryByRole('alert')).toBeNull();
   });
+});
+
+it.each<[string, Partial<TaskDetail>, Partial<TaskDetail>, string]>([
+  ['started', {}, { status: 'active', active_since: EPOCH }, 'it is running now'],
+  ['parked', {}, { status: 'backlog' }, 'its status is backlog now'],
+  ['let go of', { claimed_by: 'builder-1' }, {}, 'the claim of builder-1 has ended. Press it again if you still want to'],
+])('Done on a task that was %s meanwhile says that', async (_what, was, is, why) => {
+  await race('task.done', press('Done'), { ...CHECKED, ...was }, { claimed_by: null, ...is });
+  expect(await within(pane()).findByRole('alert')).toHaveTextContent(`Not marked done: ${why}.`);
+});
+
+it('says that it changed when what changed cannot be read', async () => {
+  const { script } = daemon({ 'task.done': MOVED });
+  const it = await open(script);
+  it.transport.script['task.get'] = fails('internal', 'disk I/O error');
+  await press('Done')(it);
+  const alert = await within(pane()).findByRole('alert');
+  expect(alert).toHaveTextContent('Not marked done: it changed since you saw it.');
+  expect(alert).not.toHaveTextContent(TERMINAL);
+});
+
+it.each([
+  ['another conflict', fails('conflict', '#2 is blocked by #4', { blocked_by: [4] })],
+  ['another error', fails('internal', 'disk I/O error')],
+])('%s keeps its code and message', async (_what, failure) => {
+  const it = await open(daemon({ 'task.done': failure }).script);
+  await press('Done')(it);
+  expect(await within(pane()).findByRole('alert')).toHaveTextContent(`${failure.code} ${failure.message}`);
 });
 
 describe('the mark of a check', () => {
@@ -96,7 +128,9 @@ describe('the mark of a check', () => {
 
   it('is refused when that check changed', async () => {
     const it = await race('check.set', mark, CHECKED, { checks: [check('c1', 'it loads', 'failed')] });
-    expect(await within(pane()).findByRole('alert')).toHaveTextContent(`conflict ${MOVED}`);
+    const alert = await within(pane()).findByRole('alert');
+    expect(alert).toHaveTextContent('It changed since you saw it. This is how it is now.');
+    expect(alert).not.toHaveTextContent(TERMINAL);
     expect(revs(it, 'check.set')).toEqual([7]);
   });
 });
@@ -109,29 +143,58 @@ describe('without the pane', () => {
     const { script } = daemon({
       'task.list': taskList([taskRow(ROW)]),
       'task.get': taskDetail({ ...ROW, claimed_by: 'builder-2', _rev: 8 }),
-      [method]: fails('conflict', MOVED),
+      [method]: MOVED,
     });
     const it = await live(script, '#/tasks');
     await decide(it);
     return it;
   }
 
-  it.each<[string, string, (it: Harness) => Promise<void>]>([
-    ['the running card', 'task.stop', ({ user }) => user.click(screen.getByRole('button', { name: 'Stop #1' }))],
-    ['a key on the row', 'task.done', async ({ user, store }) => {
+  it.each<[string, string, string, (it: Harness) => Promise<void>]>([
+    ['the running card', 'task.stop', 'Not stopped', ({ user }) => user.click(screen.getByRole('button', { name: 'Stop #1' }))],
+    ['a key on the row', 'task.done', 'Not marked done', async ({ user, store }) => {
       // Selected, and the row still as the list had it: no event came for the claim.
       act(() => store.setRoute({ sel: 1 }));
       document.querySelector<HTMLElement>('[data-short-id="1"]')!.focus();
       await user.keyboard('d');
     }],
-  ])('%s says on the screen what was refused, until it is dismissed', async (_what, method, decide) => {
+  ])('%s says on the screen what was refused, until it is dismissed', async (_what, method, not, decide) => {
     const it = await claimed(method, decide);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('a change to #1 “Write the guide”');
-    expect(alert).toHaveTextContent(`conflict ${MOVED}`);
+    expect(alert).toHaveTextContent(`${not}: builder-2 has claimed it.`);
+    expect(alert).not.toHaveTextContent(TERMINAL);
     expect(revs(it, method)).toEqual([7]);
     await it.user.click(within(alert).getByRole('button', { name: /^Dismiss/ }));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('beside a pane that has #2 and shows no refusal of a press on it', () => {
+  /** Stop #2 on the running card, with the pane as `look` leaves it; it was claimed meanwhile. */
+  async function stopBeside(look: (it: Harness) => Promise<void>): Promise<HTMLElement> {
+    const { script, server } = daemon({ 'task.list': taskList([taskRow({ short_id: 2, status: 'active', active_since: EPOCH })]), 'task.stop': MOVED });
+    server.task = RUNNING;
+    const it = await open(script);
+    await look(it);
+    server.task = { ...RUNNING, claimed_by: 'builder-2', _rev: 8 };
+    const card = screen.getAllByRole('button', { name: 'Stop #2' }).find((each) => !pane().contains(each))!;
+    await it.user.click(card);
+    return screen.findByText(/^Refused: a change to #2/);
+  }
+
+  it('while it is edited', async () => {
+    const said = await stopBeside(press('Edit'));
+    expect(said.closest('[role="alert"]')).toHaveTextContent('Not stopped: builder-2 has claimed it.');
+  });
+
+  it('while an annotation of it is open in Memory', async () => {
+    const said = await stopBeside(async ({ store }) => {
+      window.location.hash = '#/memory';
+      await screen.findByRole('heading', { level: 1, name: 'Memory' });
+      await act(async () => void (await store.selectMemoryAnnotation('n1', 2)));
+    });
+    expect(pane()).not.toContainElement(said);
   });
 });
 

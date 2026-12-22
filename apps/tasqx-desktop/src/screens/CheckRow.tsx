@@ -1,5 +1,5 @@
 import type { Check, TaskDetail } from '../api/types';
-import { guardOn } from '../state/openTask';
+import { guardOn } from '../state/guard';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { checkSeen, evidenceOf, MarkForm } from './MarkForm';

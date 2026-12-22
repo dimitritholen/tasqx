@@ -1,5 +1,5 @@
 import type { TaskDetail } from '../api/types';
-import { guardOn } from '../state/openTask';
+import { guardOn } from '../state/guard';
 import { useStore } from '../state/store';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';

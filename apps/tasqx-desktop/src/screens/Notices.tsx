@@ -22,6 +22,14 @@ function useTaskShown(): string | null {
   return ['tasks', 'triage', 'dashboard', 'charts'].includes(screen) && selected.error === null ? (selected.data?.id ?? null) : null;
 }
 
+/** The task whose pane says what was refused of a press on it: not while it is edited, nor where Memory shows an annotation of it. */
+function useActionsShown(): string | null {
+  const { state } = useStore();
+  const { screen } = useRoute();
+  const shown = useTaskShown();
+  return shown === null || screen === 'memory' || state.drafts[shown] !== undefined ? null : shown;
+}
+
 /** The writes that got no answer and that nothing else on screen says so of (D336). It ends as in the pane: by the reader. */
 function UnansweredNotice() {
   const { store } = useStore();
@@ -44,7 +52,7 @@ function UnansweredNotice() {
 /** What a key on a row or the running card asked for and did not get, where no pane shows it (D368). */
 function PressRefused() {
   const { store } = useStore();
-  const shown = useTaskShown();
+  const shown = useActionsShown();
   const refused = refusedPresses(store).filter(({ id }) => id !== shown);
   return refused.map(({ id, name, error }) => (
     <Refusal error={error} key={id}>

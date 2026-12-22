@@ -70,12 +70,17 @@ export function useFocusAfterSwitch(switches: number): void {
   }, [switches]);
 }
 
+/** Put the pane on screen for something chosen in it, also where that was chosen already and the pane then closed. */
+export function showPane(): void {
+  setLayout({ inspectorOpen: true });
+}
+
 /**
  * Follow a link to one task from another screen (a graph node, a memory hit,
  * a note's task): that is asking to read it, so it lands in the open pane. A
  * click in a list opens the row in place instead.
  */
 export function openTask(shortId: number): void {
-  setLayout({ inspectorOpen: true });
+  showPane();
   navigate({ screen: 'tasks', query: { sel: String(shortId) } });
 }

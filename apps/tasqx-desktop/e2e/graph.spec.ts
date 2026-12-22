@@ -184,6 +184,31 @@ test('a click on the empty canvas clears the selection and shows what waited, an
   await expect(node(page, 'Alone renamed')).toHaveAttribute('aria-selected', 'false');
 });
 
+test('a click on the selected node opens the pane that Esc closed', async ({ page }) => {
+  await openAlone(page, 'Alone and closed');
+  // The drawing itself, not its box: it keeps its width when the pane closes, and the node is in its middle.
+  const canvas = page.getByTestId('graph-canvas').locator('canvas').first();
+  const heading = inspector(page).getByRole('heading', { level: 2, name: 'Alone and closed' });
+  const click = async (): Promise<void> => {
+    await canvas.scrollIntoViewIfNeeded();
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await click();
+  await expect(heading).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector(page)).toBeHidden();
+  // A second click soon after is a double one.
+  await page.waitForTimeout(ZOOM_MS);
+  await click();
+  await expect(heading).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'List view' }).click();
+  await node(page, 'Alone and closed').click();
+  await expect(heading).toBeVisible();
+});
+
 test('a wheel turn that brings the drawing under the pointer does not zoom it', async ({ page }) => {
   await openAlone(page, 'Alone above');
   const before = await tops(page);

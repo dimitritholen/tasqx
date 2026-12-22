@@ -101,6 +101,11 @@ where the binaries, checksums and installers are.
 - **Desktop: "Show older" and "Load more" keep what they loaded** (#270). When a
   change elsewhere made the app read again and that read failed, the older notes of
   a task or the next page of Notes were dropped, without an error for the task.
+- **Desktop: when something is refused because the task changed, the app says what
+  changed** (D368, #306), such as `Not marked done: builder-2 has claimed it.` It
+  showed revision numbers and a `tasqx show` command. A refused Stop of the running
+  card is also shown while that task is being edited. And a click on the selected
+  node of the Graph opens the pane again after `Esc` closed it.
 - **Desktop: Done, Start, Stop, Reopen and Cancel do not land on a task that
   changed since you saw it** (D368, #276). When someone else claimed, finished or
   stopped it meanwhile, the app says so and changes nothing; Cancel also when the

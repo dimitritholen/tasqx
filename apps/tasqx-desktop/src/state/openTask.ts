@@ -3,6 +3,8 @@ import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { Annotation, TaskDetail, TaskRow } from '../api/types';
 import { oldest } from './annotations';
 import type { EditDrafts } from './editDrafts';
+import { ChangedError, guardOnStanding, isBehind } from './guard';
+import type { Guard } from './guard';
 import type { PaneFields, PaneHost } from './paneFields';
 import { idle, landed } from './slice';
 import type { DashboardState } from './store';
@@ -23,34 +25,6 @@ export const ANNOTATIONS_PAGE = 20;
 
 /** The key of what `press` sends, for its refusal. */
 export const ACTIONS = 'actions';
-
-/** What a write that destroys or replaces something was decided on. */
-export interface Guard {
-  /** The task whose revision the daemon compares. */
-  id: string;
-  rev: number;
-  /** Whether a newer copy still holds what the reader saw: then the write goes ahead on it. */
-  same: (now: TaskDetail) => boolean;
-  /** Throws when the reader has taken it back: asked right before each time it is sent. */
-  still?: () => void;
-}
-
-/** A guard on the part of `task` the reader was shown. */
-export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | undefined, still?: () => void): Guard {
-  const shown = seen(task);
-  return { id: task.id, rev: task._rev, same: (now) => shown !== undefined && seen(now) === shown, still };
-}
-
-/** A guard on all of `task`: whatever changed since it was read refuses the write, and only the reader sends it again (D353). */
-export const guardOnAll = (task: TaskDetail): Guard => ({ id: task.id, rev: task._rev, same: () => false });
-
-/**
- * A guard on how `row` stood where it was pressed: its status, and whose it is
- * (D368). Rows of a daemon that was asked without the claim say nothing of that.
- */
-function guardOnStanding({ id, _rev: rev, status, claimed_by: claim }: TaskRow): Guard {
-  return { id, rev, same: (now) => now.status === status && (claim === undefined || (now.claimed_by ?? null) === claim) };
-}
 
 /** What this needs of the store it is part of. */
 export interface TaskHost extends PaneHost {
@@ -254,7 +228,7 @@ export class OpenTask {
     let rev = guard?.rev ?? 0;
     if (guard !== undefined && !compared) {
       const now = await this.fields.comparing(id, () => this.refreshById(guard.id));
-      if (now._rev !== rev && !guard.same(now)) throw new ApiError('conflict', 'it changed since it was read');
+      if (now._rev !== rev && !guard.same(now)) throw new ChangedError(guard, now);
     }
     for (;;) {
       guard?.still?.();
@@ -274,7 +248,7 @@ export class OpenTask {
         const retry = compared && toApiError(err).code === 'conflict';
         const now = retry ? await this.reread(guard.id) : (void this.reread(guard?.id ?? id), null);
         if (guard !== undefined && guard.id !== id) void this.reread(id);
-        if (!retry || now === null || now._rev <= rev || !guard.same(now)) throw err;
+        if (!retry || now === null || now._rev <= rev || !guard.same(now)) throw retry && isBehind(toApiError(err)) ? new ChangedError(guard, now) : err;
         rev = now._rev;
       }
     }
@@ -283,7 +257,7 @@ export class OpenTask {
   /** Start, stop, done or reopen, on `row` as the pane, a list or the running card shows it: one of them at a time. */
   press(row: TaskRow, method: string): Promise<boolean> {
     const { id } = row;
-    return this.fields.submitOnce(id, ACTIONS, async () => void (await this.write(id, method, { ref: id }, guardOnStanding(row))));
+    return this.fields.submitOnce(id, ACTIONS, async () => void (await this.write(id, method, { ref: id }, guardOnStanding(row, method))));
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */

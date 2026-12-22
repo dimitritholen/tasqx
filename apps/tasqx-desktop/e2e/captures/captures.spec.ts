@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -12,11 +12,17 @@ import { expect, inspector, scratchApp, test, type Seeder } from '../harness';
  * real task ever shows. `npm run captures` from apps/tasqx-desktop writes them
  * to docs/wiki/img; take them again after a change to these screens. `npm run
  * e2e` runs this file too, so that it keeps working, and leaves the page's
- * pictures alone: its own go to the system's temporary folder.
+ * pictures alone: its own go to a new folder in the system's temporary one.
  */
 
-/** Where the pictures go: only the config of `npm run captures` names the folder of the page. */
-const imagesDir = (): string => (test.info().config.metadata['images'] as string | undefined) ?? join(tmpdir(), 'tasqx-desktop-captures');
+let ownDir: string | undefined;
+
+/**
+ * Where the pictures go: only the config of `npm run captures` names the folder
+ * of the page. Any other run makes one nobody can have put a link in before it.
+ */
+const imagesDir = (): string =>
+  (test.info().config.metadata['images'] as string | undefined) ?? (ownDir ??= mkdtempSync(join(tmpdir(), 'tasqx-desktop-captures-')));
 
 const world = scratchApp((seed) => {
   history(seed);

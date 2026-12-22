@@ -70,7 +70,7 @@ describe('checks in the task pane (#113)', () => {
     const { script, server } = daemon({
       'check.set': () => {
         server.task = checked([FAILED], { _rev: 8 });
-        return fails('conflict', 'expected_rev 7 but task is at rev 8');
+        return fails('conflict', 'expected_rev 7 but task is at rev 8', { expected: 7, current: 8 });
       },
     });
     server.task = checked([check('c1', 'the grid renders')]);
@@ -78,7 +78,7 @@ describe('checks in the task pane (#113)', () => {
     await it.user.click(button('Mark with evidence: the grid renders'));
     await it.user.keyboard('looked fine');
     await it.user.click(within(form()).getByRole('button', { name: 'Passed' }));
-    expect(await within(form()).findByRole('alert')).toHaveTextContent('conflict expected_rev 7 but task is at rev 8');
+    expect(await within(form()).findByRole('alert')).toHaveTextContent('It changed since you saw it. This is how it is now.');
     expect(evidence()).toHaveValue('looked fine');
     expect(within(pane()).getByText('blank at 640px')).toBeInTheDocument();
     expect(it.transport.countOf('check.set')).toBe(1);
