@@ -96,6 +96,18 @@ describe('a new project', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('closes on Escape, with the focus on its button, and has the text when it is opened again', async () => {
+    const it = await onProjects(three());
+    await form(it, 'half', 'a thought');
+    await it.user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(button('New project')).toHaveFocus();
+    await it.user.keyboard('{Enter}');
+    expect(screen.getByLabelText('Name')).toHaveValue('half');
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(screen.getByLabelText('Description')).toHaveValue('a thought');
+  });
+
   it('half typed is there again after another screen, and Cancel lets it go', async () => {
     const it = await onProjects(three());
     await form(it, 'half');
