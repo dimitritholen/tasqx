@@ -227,7 +227,7 @@ fn screen_fact(app: &App) -> String {
         Mode::SyncPick { .. } => "connect sync".to_string(),
         Mode::SyncForm(form) => format!("connect {}", form.connector),
         Mode::SyncConfirmDisconnect => "disconnect sync".to_string(),
-        Mode::SyncRenumbered(_) => "renumbered tasks".to_string(),
+        Mode::SyncRenumbered(_) => "changed numbers".to_string(),
     }
 }
 

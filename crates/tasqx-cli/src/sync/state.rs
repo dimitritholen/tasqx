@@ -57,7 +57,7 @@ pub(super) fn journal_path(store: &Path) -> PathBuf {
 
 /// This store's remote and its last successful sync. `sync setup` writes the
 /// connector with no version; a sync fills the other two in, and `renumbered`
-/// when it gave tasks another number, which stays until another sync does.
+/// when it changed numbers here, which stays until another sync does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct State {
     pub(crate) connector: String,
@@ -109,7 +109,7 @@ pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
         "synced_at": state.synced_at,
     });
     if let Some(last) = &state.renumbered {
-        last.put(&last.tasks, &mut body);
+        last.put(&mut body);
     }
     tasqx_core::atomic_file::write_atomic(path, format!("{body:#}\n").as_bytes(), None)
         .map_err(io_error(format!("cannot write {}", path.display())))
@@ -143,6 +143,7 @@ pub(super) fn write_key(path: &Path, passphrase: &str) -> Result<(), ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::changed::Changed;
     use super::super::tests::scratch;
     use super::*;
 
@@ -178,9 +179,10 @@ mod tests {
             connector: "dir".into(),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
-            renumbered: Some(Renumbered::now(vec![
-                json!({"id": "t", "from": 1, "to": 2}),
-            ])),
+            renumbered: Some(Renumbered::now(Changed::read(&json!({
+                "renumbered": [{"id": "t", "from": 1, "to": 2}],
+                "notes_renumbered": [{"id": "n", "from": 3, "to": 4}],
+            })))),
         };
         write_state(&path, &s).unwrap();
         assert_eq!(read_state(&path).unwrap(), Some(s));

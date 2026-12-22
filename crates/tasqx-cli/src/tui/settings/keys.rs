@@ -335,11 +335,11 @@ const RENUMBERED_CLOSE: Key = Key {
     }),
 };
 
-/// The list of tasks a sync gave another number, longer than the window.
+/// The list of numbers a sync changed, longer than the window.
 const RENUMBERED_KEYS: &[Key] = &[
     Key {
         keys: "j / k / down / up",
-        help: "read on through the renumbered tasks",
+        help: "read on through the changed numbers",
         footer: Some(Hint {
             keys: "j/k",
             word: "read on",

@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 use crate::held::{HeldSync, Hold};
 use crate::world::{Machine, World};
 
+mod notes;
+
 /// Two set-up machines with `n` tasks each, all numbered from 1, the first of
 /// them already on the remote.
 fn both_numbered_from_one<'w>(world: &'w World, n: usize) -> (Machine<'w>, Machine<'w>) {

@@ -94,7 +94,7 @@ pub(super) fn describe_connector(
 /// `s` (sync now): the first line `tasqx sync` prints, rendered without
 /// color. The line lands in a ratatui span, which draws an SGR escape as
 /// literal text (`[1msynced[0m`), so the terminal's caps must not reach it.
-/// Then the words for each task the sync gave another number, all of them: the
+/// Then the words for each number the sync changed, all of them: the
 /// screen scrolls. A sync that failed gives both as well, the first being what
 /// went wrong.
 pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<SyncSaid, SyncSaid> {
@@ -128,7 +128,7 @@ pub(super) fn why_first(message: &str, state: &std::path::Path) -> String {
     format!("cannot write the sync state: {}. {message}", &why[..end])
 }
 
-/// One line for the footer, and the words for each renumbered task.
+/// One line for the footer, and the words for each changed number.
 type SyncSaid = (String, Vec<String>);
 
 /// The form's submit: the SAME write `tasqx sync setup` performs

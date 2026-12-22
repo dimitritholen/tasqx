@@ -9,6 +9,10 @@
 use super::memory::{insert_new_doc, NewDoc};
 use super::*;
 use crate::storage::alloc_note_short_id;
+use words::note_title;
+
+mod words;
+pub use words::note_first_words;
 
 /// The statuses a note can hold.
 pub const NOTE_STATUSES: [&str; 2] = ["open", "archived"];
@@ -18,10 +22,6 @@ pub const NOTE_LIST_STATUSES: [&str; 3] = ["open", "archived", "all"];
 
 /// What `note.promote` can turn a note into.
 pub const NOTE_PROMOTE_TARGETS: [&str; 2] = ["task", "memory"];
-
-/// The longest title `note.promote` derives from a body, in characters,
-/// before the `…` that says it was cut.
-const NOTE_TITLE_CHARS: usize = 80;
 
 /// The stored columns, then the derived short id of the task `promoted_to`
 /// names, read in this store so a merge that renumbered it reads right.
@@ -110,26 +110,6 @@ fn note_lookup(conn: &Connection, r: &Value) -> Result<Value, ApiError> {
         }
     };
     found.ok_or_else(|| ApiError::not_found(format!("no note {r}"), Some(json!({ "id": r }))))
-}
-
-/// The title `note.promote` derives: the body's first non-blank line,
-/// trimmed, cut at the last word break inside [`NOTE_TITLE_CHARS`] (or at
-/// the limit when there is none in its second half) and marked with `…`.
-fn note_title(body: &str) -> String {
-    let line = body
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or_default();
-    if line.chars().count() <= NOTE_TITLE_CHARS {
-        return line.to_string();
-    }
-    let cut: String = line.chars().take(NOTE_TITLE_CHARS).collect();
-    let at = match cut.rfind(char::is_whitespace) {
-        Some(i) if cut[..i].chars().count() >= NOTE_TITLE_CHARS / 2 => i,
-        _ => cut.len(),
-    };
-    format!("{}…", cut[..at].trim_end())
 }
 
 /// A `conflict` when `expected_rev` names a revision the note is not at.
@@ -710,7 +690,7 @@ pub(super) fn import_notes(
                     None => {
                         let minted = alloc_note_short_id(tx)?;
                         if let Some(from) = short_id {
-                            renumbered.push(json!({ "id": nid, "from": from, "to": minted }));
+                            renumbered.push(words::renumbered(&nid, from, minted, &body));
                         }
                         minted
                     }
@@ -782,19 +762,6 @@ pub(super) fn delete_removed_notes(
 
 #[cfg(test)]
 mod tests {
-    use super::note_title;
-
-    #[test]
-    fn a_title_is_the_first_non_blank_line_cut_at_a_word() {
-        assert_eq!(note_title("\n  hello  \nworld"), "hello");
-        let long = format!("{} tail", "word ".repeat(20));
-        let t = note_title(&long);
-        assert!(t.ends_with("word…"), "{t}");
-        assert!(t.chars().count() <= 81, "{t}");
-        let unbroken = "x".repeat(100);
-        assert_eq!(note_title(&unbroken), format!("{}…", "x".repeat(80)));
-    }
-
     /// Review round 2, item 4: the promoted task's short id is a key lookup
     /// on `tasks.id`, never a scan of every task per note.
     #[test]

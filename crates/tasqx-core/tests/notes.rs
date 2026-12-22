@@ -495,7 +495,7 @@ fn an_import_renumbers_a_colliding_note_above_the_whole_payload() {
     let out = call(&b, "store.import", payload).unwrap();
     assert_eq!(
         out["notes_renumbered"],
-        json!([{ "id": first["id"], "from": 1, "to": 3 }]),
+        json!([{ "id": first["id"], "from": 1, "to": 3, "text": "a1" }]),
         "{out}"
     );
     assert_eq!(

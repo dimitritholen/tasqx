@@ -12,8 +12,8 @@
 //!
 //! The store's remote is its own: `sync setup` records the connector's name
 //! in `<store>.sync.json` beside the store, where each sync then records the
-//! version and time it left the remote at, and the tasks the last renumbering
-//! gave another number ([`renumbered`]). Nothing about sync is in
+//! version and time it left the remote at, and the numbers that the last sync to
+//! change any has changed here ([`renumbered`]). Nothing about sync is in
 //! `config.toml`, so two stores on one machine can sync to two remotes.
 //!
 //! One attempt:
@@ -54,6 +54,7 @@ use crate::theme::Ctx;
 
 mod answers;
 mod asking;
+mod changed;
 mod cloud_folders;
 mod connector;
 mod copy_folder;
@@ -80,7 +81,6 @@ pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
-use renumbered::named;
 use run_loop::{run_loop, Synced, Tally};
 use seal::SyncKey;
 
@@ -134,8 +134,8 @@ fn finish(
     }
 }
 
-/// What a sync that ended well answers. `renumbered` is there only when this
-/// sync gave a task another number.
+/// What a sync that ended well answers. `renumbered` and `notes_renumbered` are
+/// there only when this sync gave a task or a note another number.
 fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
     let state = &tally.renumbered.state;
     let mut result = json!({
@@ -148,10 +148,7 @@ fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
         "tasks_updated": tally.tasks_updated,
         "synced_at": state.synced_at,
     });
-    let moved = named(be, &tally.renumbered.tasks);
-    if !moved.is_empty() {
-        result["renumbered"] = json!(moved);
-    }
+    tally.renumbered.changed.named(be).put(&mut result);
     result
 }
 
@@ -178,7 +175,7 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
     });
     if let Some(last) = state.as_ref().and_then(|s| s.renumbered.as_ref()) {
-        last.put(&named(be, &last.tasks), &mut result);
+        last.named(be).put(&mut result);
     }
     let text = crate::render::sync_status(ctx, &result, crate::clock::now());
     Ok((result, text))

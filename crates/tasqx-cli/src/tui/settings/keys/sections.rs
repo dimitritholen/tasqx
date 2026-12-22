@@ -33,7 +33,7 @@ pub(in crate::tui::settings) const HELP: Help = Help {
             only: &[],
         },
         Section {
-            title: "After a sync that renumbered tasks",
+            title: "After a sync that changed numbers",
             keys: RENUMBERED_KEYS,
             only: &[],
         },

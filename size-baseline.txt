@@ -615,7 +615,7 @@ crates/tasqx-core/src/engine/memory/search_tests.rs	lines	54	a_reimport_between_
 crates/tasqx-core/src/engine/memory/session_rulings.rs	lines	104	impl Engine::session_rulings_with_refs
 crates/tasqx-core/src/engine/memory/update.rs	lines	118	impl Engine::memory_update
 crates/tasqx-core/src/engine/merge_removals.rs	file	387
-crates/tasqx-core/src/engine/notes.rs	file	821
+crates/tasqx-core/src/engine/notes.rs	file	788
 crates/tasqx-core/src/engine/notes.rs	lines	72	impl Engine::note_list
 crates/tasqx-core/src/engine/notes.rs	lines	93	impl Engine::note_promote
 crates/tasqx-core/src/engine/notes.rs	lines	59	impl Engine::note_update
