@@ -17,7 +17,7 @@ pub(crate) fn run_import(
         crate::stdin_text::read_all()
             .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read stdin: {e}")))?
     } else {
-        std::fs::read_to_string(&file)
+        crate::stdin_text::read_file(&file)
             .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read {file}: {e}")))?
     };
     let parsed: Value = serde_json::from_str(&raw)

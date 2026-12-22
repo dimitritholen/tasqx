@@ -31,6 +31,10 @@ pub(crate) fn mcp_stdio_loop(
     outgoing: impl Fn() -> Vec<Value>,
 ) {
     let mut line = Vec::new();
+    // PowerShell puts one UTF-8 byte order mark in front of what it pipes.
+    if matches!(reader.fill_buf(), Ok(b) if b.starts_with(b"\xEF\xBB\xBF")) {
+        reader.consume(3);
+    }
 
     loop {
         let resp = match read_capped_line(reader, &mut line, max_line) {
