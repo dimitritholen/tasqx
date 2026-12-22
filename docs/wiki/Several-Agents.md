@@ -34,6 +34,21 @@ In a script tasqx does not ask. Give both, or the command exits with 2.
 The command ends with the exit code of the agent. tasqx does not change the files in
 `~/.claude` or `~/.codex`.
 
+### When tasqx itself was ended
+
+If `tasqx work` is killed, or the computer goes down, step 3 does not happen: the clock
+goes on and the claim stays for the rest of its 24 hours. tasqx cannot do this for you
+later, because the agent may still be at work. When it is not, give the task back:
+
+```console
+tasqx stop 12 --force-claim
+tasqx release 12 --force-claim
+```
+
+The clock counted until you stopped it. To take the extra time off, use
+[`tasqx adjust`](Working-on-Tasks.md#tasqx-adjust). The next `tasqx work` removes the files the old one left in your temp folder, once the agent has
+ended too.
+
 ## tasqx hook
 
 You do not run this yourself. `tasqx work` gives it to the agent, so that tasqx knows

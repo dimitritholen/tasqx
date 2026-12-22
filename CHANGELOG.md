@@ -161,6 +161,11 @@ where the binaries, checksums and installers are.
   A title with U+007F or U+0080 to U+009F in it could give your terminal commands.
   They are now `\u` escapes, in `tasqx api` and `tasqx export` too, and the JSON
   reads back as the same text.
+- **`tasqx work` cleans up after one that was killed** (#253). Its brief and the
+  list of Codex sessions stayed in the temp folder. The next `tasqx work` removes
+  them, once the agent of that run has ended too. The claim and the clock stay:
+  [Several agents](docs/wiki/Several-Agents.md#when-tasqx-itself-was-ended) says
+  how to give the task back.
 
 ## 0.18.0
 

@@ -2626,6 +2626,15 @@ one you have. If you have both, it asks. To change it later:
 <p>In a script tasqx does not ask. Give both, or the command exits with 2.</p>
 <p>The command ends with the exit code of the agent. tasqx does not change the files in
 <code>~/.claude</code> or <code>~/.codex</code>.</p>
+<h3 id="wiki-several-agents--when-tasqx-itself-was-ended">When tasqx itself was ended</h3>
+<p>If <code>tasqx work</code> is killed, or the computer goes down, step 3 does not happen: the clock
+goes on and the claim stays for the rest of its 24 hours. tasqx cannot do this for you
+later, because the agent may still be at work. When it is not, give the task back:</p>
+<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx stop 12 <span class="nb">--force-claim</span></span>
+<span class="ln">tasqx release 12 <span class="nb">--force-claim</span></span></code></pre></div></div>
+<p>The clock counted until you stopped it. To take the extra time off, use
+<a href="#wiki-working-on-tasks--tasqx-adjust"><code>tasqx adjust</code></a>. The next <code>tasqx work</code> removes the files the old one left in your temp folder, once the agent has
+ended too.</p>
 <h2 id="wiki-several-agents--tasqx-hook"><span id="wiki-ai-agents-and-automation--tasqx-hook"></span>tasqx hook</h2>
 <p>You do not run this yourself. <code>tasqx work</code> gives it to the agent, so that tasqx knows
 which session worked on the task. That is needed to
