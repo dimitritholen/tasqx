@@ -144,6 +144,17 @@ fn a_backup_never_takes_the_place_of_an_earlier_one() {
 }
 
 #[test]
+fn a_backup_is_named_when_no_empty_file_can_be_written_after_it() {
+    let dir = Scratch::new("half-way");
+    // Where the new file is written first, so that write fails.
+    std::fs::create_dir_all(dir.0.join(format!("{VIEWS_FILE}.tmp"))).unwrap();
+    std::fs::write(dir.0.join(VIEWS_FILE), "bad").unwrap();
+    let backup = views_quarantine_in(&dir.0, "bad", 42).unwrap().unwrap();
+    assert_eq!(std::fs::read_to_string(backup).unwrap(), "bad");
+    assert_eq!(views_read_in(&dir.0).unwrap(), None);
+}
+
+#[test]
 fn windows_that_take_a_backup_name_at_once_each_get_their_own() {
     let dir = Scratch::new("names");
     std::fs::create_dir_all(&dir.0).unwrap();

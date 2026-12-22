@@ -151,30 +151,6 @@ export async function loadViews(storage: ViewsStorage): Promise<ViewsRead> {
   };
 }
 
-/** The reads and writes of one views file, one at a time: this window's last save is the one that stays. */
-const turns = new WeakMap<ViewsStorage, Promise<unknown>>();
-
-function inTurn<T>(storage: ViewsStorage, run: () => Promise<T>): Promise<T> {
-  const next = (turns.get(storage) ?? Promise.resolve()).then(run);
-  turns.set(storage, next.catch(() => undefined));
-  return next;
-}
-
-/** `loadViews`, after the writes before it: a screen built while one is out shows the list with it. */
-export function readViews(storage: ViewsStorage): Promise<ViewsRead> {
-  return inTurn(storage, () => loadViews(storage));
-}
-
-/** Change the views file, a bad one moved aside first, which the notice says. Resolves to what it holds then, other windows' views included. */
-export function changeViews(storage: ViewsStorage, change: ViewsChange): Promise<ViewsRead> {
-  return inTurn(storage, async () => {
-    const { notice } = await loadViews(storage);
-    const parsed = parseViews(await storage.change(change));
-    if (!parsed.ok) throw new Error(parsed.reason);
-    return { file: parsed.file, notice };
-  });
-}
-
 /** What an import of `text` changes, and what it says it did. A file that does not parse changes nothing. */
 export function importViews(text: string): { change: ViewsChange; notice: string } {
   const parsed = parseViews(text);

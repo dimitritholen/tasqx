@@ -123,7 +123,7 @@ fn backup_in(dir: &Path, stamp: u64) -> std::io::Result<PathBuf> {
 }
 
 /// Move an unreadable file aside, start an empty one and answer where the old
-/// one is. `None` when the file no longer says `seen`: another window moved it,
+/// one is, also when no empty one could be written: no file is no views too. `None` when the file no longer says `seen`: another window moved it,
 /// and what is there now may be good.
 fn views_quarantine_in(dir: &Path, seen: &str, stamp: u64) -> std::io::Result<Option<PathBuf>> {
     let _lock = lock_in(dir)?;
@@ -132,7 +132,9 @@ fn views_quarantine_in(dir: &Path, seen: &str, stamp: u64) -> std::io::Result<Op
     }
     let backup = backup_in(dir, stamp)?;
     std::fs::rename(dir.join(VIEWS_FILE), &backup)?;
-    views_write_in(dir, &text_of(&json!({ "schema": 1, "views": [] })))?;
+    // The old file is moved by now, and only this answer says where to. What
+    // keeps this from being written also fails the next save, which says so.
+    let _ = views_write_in(dir, &text_of(&json!({ "schema": 1, "views": [] })));
     Ok(Some(backup))
 }
 

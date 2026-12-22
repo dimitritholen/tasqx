@@ -20498,13 +20498,16 @@ again.
 
 **The views file.** More than one window stays possible, and they share
 `graph-views.json`. A window tells the host which views to put in and which to
-take out, never the whole list; the host reads the file, changes it and writes it
-under a lock on `graph-views.json.lock`. So a save or a delete touches its own
-view, and of a view changed in both windows the last save stays. A bad file is
-moved aside only while it still says what the window read, as another window may
-have replaced it. It gets a name that no other file has, `-2` after the time when
-two go in one second, so no backup takes the place of an earlier one. The window
-shows the path of the backup, also when it was a save that found the bad file.
+take out, never the whole list; the host reads the file, changes it and writes
+it under a lock on `graph-views.json.lock`. So a save or a delete touches its
+own view, and of a view changed in both windows the last save stays. A bad file
+is moved aside only while it still says what the window read, as another window
+may have replaced it. It gets a name that no other file has, `-2` after the time
+when two go in one second, so no backup takes the place of an earlier one. The
+window shows the path of the backup, also when it was a save that found the bad
+file, when the write after that fails, and when another screen was shown by
+then. It stays until the reader dismisses it, as nothing else says where the
+views went. The list offers what the file held when it was last read or written.
 The file is schema 1 as before and an older version reads it.
 
 **Rejected: patching a screen from the event.** An event does not name all its
@@ -20522,7 +20525,7 @@ Two windows show each other's saved views only after one of them saves or opens
 the Graph again.
 
 **Where:** `apps/tasqx-desktop/src/api/changes.ts`,
-`src/state/{events,readOrder,openMemory,openGraph,graphPicture,graphSync,graphPlaces,graphViews,sky}.ts`,
+`src/state/{events,readOrder,openMemory,openGraph,graphPicture,graphSync,graphPlaces,graphViews,savedViews,sky}.ts`,
 `src/ui/useListFocus.ts`, `src/screens/{useGraphFollow,useGraphViews,useMemoryQuery,useRowGrid,graphRenderer}.ts`,
 `src/screens/{GraphNews,GraphBody,SkyChart}.tsx`, `src-tauri/src/graph_views.rs`;
 tests in `src/screens/follow.test.tsx`,
