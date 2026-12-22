@@ -29,6 +29,14 @@ concurrency:
 # test leg and the captured screens — and every other job carries
 # `if: github.event_name != 'push'`. The weekly schedule still runs everything.
 
+# Every job in these workflows has a `timeout-minutes`: without one GitHub lets
+# it hang for six hours. The number is about three times the job's slowest
+# normal run, a cold cache included, and never under ten; only the mutation
+# sweep's is a cap on its cost. Read the durations again with
+# `gh run view <run> --json jobs`. A step that installs packages has its own,
+# above what scripts/apt-install.sh allows itself, so the script gets to say
+# what hung.
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -36,6 +44,7 @@ jobs:
   fmt:
     name: rustfmt
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -64,6 +73,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -164,6 +174,7 @@ jobs:
   shell-completion:
     name: zsh + fish activation lines (executed)
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
@@ -171,13 +182,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The two shells this job exists to prove. Strict: if either is missing
       # the job must go red, and `REQUIRE` below catches it a second time.
-      - run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: scripts/apt-install.sh zsh fish
+        timeout-minutes: 20
       # elvish separately and tolerantly. The script cannot drive it — its
       # completer lives in the `edit:` namespace, so there is nothing to invoke
       # from a non-interactive shell — and it is installed only so the log says
       # what elvish's real status is. Making it a hard prerequisite would let a
       # package that contributes one SKIP line redden the whole job.
-      - run: sudo apt-get install -y elvish || echo "elvish unavailable; the script will report it as not covered"
+      - run: APT_LIMIT=60 scripts/apt-install.sh elvish || echo "elvish unavailable; the script will report it as not covered"
+        timeout-minutes: 8
       - run: REQUIRE=zsh,fish scripts/shell-completion-smoke.sh
 
   # The guide's terminal screens are captured output, committed under
@@ -204,11 +217,13 @@ jobs:
   docs-fixtures:
     name: captured screens still match the binary
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: scripts/apt-install.sh tmux
+        timeout-minutes: 20
       - run: cargo build -p tasqx-cli
       # Red when a tool changes into one a known AI client rejects, or when a
       # task can no longer be finished over MCP (D331). A step here and not a
@@ -237,6 +252,7 @@ jobs:
   lint:
     name: clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -269,6 +285,7 @@ jobs:
   coverage:
     name: line + branch coverage (report only)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # Report only, so weekly with the mutation sweep rather than on every PR.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
@@ -312,6 +329,7 @@ jobs:
   supply-chain:
     name: advisories + licenses + sources
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
@@ -462,6 +480,7 @@ jobs:
   installers:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     if: github.event_name != 'push'
     strategy:
       fail-fast: false
@@ -505,13 +524,11 @@ jobs:
       - name: shellcheck install.sh and the release scripts
         if: runner.os == 'Linux'
         run: |
-          command -v shellcheck >/dev/null 2>&1 || {
-            sudo apt-get update && sudo apt-get install -y shellcheck
-          }
+          command -v shellcheck >/dev/null 2>&1 || scripts/apt-install.sh shellcheck
           shellcheck --version
           shellcheck install.sh scripts/installer-smoke.sh \
             scripts/desktop-installers.sh scripts/desktop-release-notes.sh \
-            scripts/desktop-setup-check.sh
+            scripts/desktop-setup-check.sh scripts/apt-install.sh
 
       # `Invoke-ScriptAnalyzer` writes its findings to the pipeline and exits 0
       # whatever it found, so the `if` below is the entire difference between a
@@ -732,6 +749,7 @@ jobs:
   machete:
     name: unused dependencies
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name != 'push'
     steps:
       - uses: actions/checkout@v4
@@ -752,6 +770,7 @@ jobs:
   pedantic-report:
     name: clippy pedantic + nursery + cargo (report only)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Report only, so weekly with the mutation sweep rather than on every PR.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     continue-on-error: true
@@ -780,6 +799,7 @@ jobs:
   bloat-report:
     name: binary bloat (report only)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Report only, so weekly with the mutation sweep rather than on every PR.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     continue-on-error: true

@@ -78,6 +78,7 @@ jobs:
   # passed its own filter, and a manual run means to build, so both say true.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -190,6 +191,7 @@ jobs:
     # vacuously: an unanswered question builds.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -231,12 +233,20 @@ jobs:
 
       # Tauri 2 on Linux links against WebKitGTK 4.1; the rest are what its
       # bundler and the appindicator/SVG paths need.
+      # The script comes from the workflow's own commit: a manual run can build
+      # an older tag that has none.
+      - if: env.DESKTOP == 'true' && matrix.os == 'ubuntu-latest'
+        uses: actions/checkout@v4
+        with:
+          path: .workflow
+          sparse-checkout: scripts/apt-install.sh
+          sparse-checkout-cone-mode: false
       - name: Install Linux dependencies
         if: env.DESKTOP == 'true' && matrix.os == 'ubuntu-latest'
+        timeout-minutes: 20
         working-directory: .
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          .workflow/scripts/apt-install.sh \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
@@ -274,8 +284,11 @@ jobs:
       # The e2e suite (e2e/, D304): the built app in Chromium, every spec file
       # against its own scratch daemon running the tasqx-cli debug build above.
       # No retries: a test that needs one is a flake.
+      # `--with-deps` is apt again on Linux, with the settings the script above
+      # left behind.
       - name: Install Playwright Chromium
         if: env.DESKTOP == 'true'
+        timeout-minutes: 25
         run: npx playwright install --with-deps chromium
       - name: e2e (Playwright)
         if: env.DESKTOP == 'true'

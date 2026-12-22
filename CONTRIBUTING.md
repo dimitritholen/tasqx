@@ -245,6 +245,10 @@ These checks are advisory, not blocking:
   `tools_list_matches_its_snapshot_byte_for_byte`; when the change is meant,
   re-bless with `TASQX_MCP_BLESS=1 cargo test -p tasqx-core --test mcp
   tools_list` and commit the fixture diff with it.
+- **A workflow job without `timeout-minutes` fails the test run**, and so does a
+  bare `apt-get` in a workflow: `scripts/apt-install.sh` is what stops a slow
+  mirror and tries it again. `crates/tasqx-cli/tests/workflow_limits.rs` holds
+  both.
 - **The MSRV is measured, not declared.** The floor in `Cargo.toml` was found by
   compiling on real toolchains. Re-measure it after any lockfile bump rather than
   reasoning about the number.
