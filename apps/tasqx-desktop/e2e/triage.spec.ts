@@ -175,3 +175,32 @@ test('a key held down to open the field of a decision types nothing in it', asyn
     await expect(field).toHaveValue('xu');
   }
 });
+
+test('the arrow keys go through every saved view of the picker on Tasks, and Triage there points to the inbox', async ({ page }) => {
+  // On a Mac the arrows open the menu of the system, which no test reaches.
+  test.skip(process.platform === 'darwin');
+  propose(world.app, 'In the plain table');
+  await world.app.open(page, '#/tasks');
+  const picker = page.getByRole('combobox', { name: 'Saved view' });
+  const link = page.getByRole('link', { name: 'triage inbox' });
+  await picker.focus();
+  for (const [key, views] of [
+    ['ArrowDown', ['today', 'blocked', 'triage', 'done-week']],
+    ['ArrowUp', ['triage', 'blocked', 'today', 'working']],
+  ] as const) {
+    for (const view of views) {
+      await page.keyboard.press(key);
+      await expect(picker).toHaveValue(view);
+      await expect(picker).toBeFocused();
+      await expect(page).toHaveURL(/#\/tasks/);
+      await expect(link).toHaveCount(view === 'triage' ? 1 : 0);
+    }
+  }
+  await picker.selectOption('triage');
+  await expect(page.getByRole('grid', { name: 'Tasks' }).getByText('In the plain table')).toBeVisible();
+  // It stays one line in a small window.
+  await page.setViewportSize({ width: 800, height: 600 });
+  expect((await link.locator('..').boundingBox())!.height).toBeLessThan(28);
+  await link.press('Enter');
+  await expect(row(page, 'In the plain table')).toBeVisible();
+});

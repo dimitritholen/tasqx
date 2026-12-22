@@ -20648,7 +20648,9 @@ protocol (D198) has no verb that asks what a remote holds.
 **Decision.** `#/triage` lists what `task.triage_list` answers, oldest first, with
 who filed it and the task it was found on. The Triage view in the sidebar, the
 tile on the dashboard and `g i` open it. It is not a tenth item in the sidebar: it
-is a saved view that has a screen of its own instead of a filter.
+is a saved view that has a screen of its own beside its filter. In the picker on
+Tasks it stays a filter, so the arrow keys go through every view, and a line over
+the table links to the inbox.
 
 The decisions are in the head of the task pane, in the place of the timer and
 Done, which the daemon refuses for a proposal. So a proposal is read whole where

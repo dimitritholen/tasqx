@@ -23,7 +23,7 @@ src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
 src/screens/TaskTable.tsx	file	387
 src/screens/TaskTable.tsx	lines	147	TaskTable
-src/screens/TasksScreen.tsx	file	406
+src/screens/TasksScreen.tsx	file	332
 src/screens/TasksScreen.tsx	lines	126	TasksScreen
 src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell

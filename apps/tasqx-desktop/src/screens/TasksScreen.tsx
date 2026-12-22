@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
-import type { ApiError } from '../api/envelope';
 import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
 import { useShortcuts } from '../shell/shortcuts';
@@ -9,13 +8,13 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { isPlainConjunction, NO_PREFILL, openView, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
+import { FILTER_INPUT_ID, FilterField } from './FilterField';
+import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
 import { NEW_TASK, NewTaskForm } from './NewTaskForm';
 import { TaskTable } from './TaskTable';
-import { SAVED_VIEWS, viewOf } from './views';
 
 /**
  * The backlog, filtered and ordered. Filter, sort, page and selection are the
@@ -44,79 +43,6 @@ const SORT_OPTIONS = SORT_KEYS.flatMap((key) => [
 export function pageLabel(offset: number, count: number, total: number): string {
   if (total === 0) return 'No tasks';
   return `${offset + 1}–${offset + count} of ${total}`;
-}
-
-/** Three terms of the filter DSL: the field's description, and its placeholder. */
-const FILTER_HINT = 'Examples: @working, project:tasqx, due.before:today';
-
-/** The one tab stop the `/` key and Esc's "leave the field" talk about. */
-export const FILTER_INPUT_ID = 'tasks-filter';
-
-/**
- * The filter as the user is spelling it, with the saved-view picker inside the
- * same field. Keyed on the route's filter by its caller, so arriving from a
- * card or the back button remounts it on the new term instead of leaving a
- * half-typed one behind.
- */
-function FilterField({ filter, error }: { filter: string; error?: ApiError }) {
-  const [draft, setDraft] = useState(filter);
-  const view = viewOf(filter);
-  const errorId = useId();
-  const hintId = useId();
-  return (
-    <div className="filter-group">
-      <div className="filter-field" data-invalid={error ? 'true' : undefined}>
-        <Icon name="filter" />
-        <select
-          className="view-picker"
-          aria-label="Saved view"
-          value={view?.id ?? 'custom'}
-          onChange={(event) => {
-            const next = SAVED_VIEWS.find((candidate) => candidate.id === event.target.value);
-            if (next !== undefined) openView(next);
-          }}
-        >
-          {view === undefined && <option value="custom">Custom</option>}
-          {SAVED_VIEWS.map((candidate) => (
-            <option key={candidate.id} value={candidate.id}>
-              {candidate.label}
-            </option>
-          ))}
-        </select>
-        <input
-          id={FILTER_INPUT_ID}
-          className="filter-input"
-          type="text"
-          aria-label="Filter"
-          aria-keyshortcuts="/"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${errorId} ${hintId}` : hintId}
-          placeholder="@working project:tasqx due.before:today"
-          value={draft}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            setFilter(draft.trim());
-          }}
-        />
-        <Kbd keys="/" />
-      </div>
-      <span className="sr-only" id={hintId}>
-        {FILTER_HINT}
-      </span>
-      {error && (
-        <p className="filter-error" id={errorId} role="alert">
-          <Icon name="alert" />
-          <span>
-            <span className="mono">task.list → {error.code}:</span> {error.message}
-          </span>
-        </p>
-      )}
-    </div>
-  );
 }
 
 function NoMatch({ filter, onNew }: { filter: string; onNew?: (prefill: Prefill) => void }) {
@@ -347,7 +273,7 @@ export function TasksScreen() {
   return (
     <div className="screen screen-wide tasks-screen">
       <div className="toolbar">
-        <FilterField key={target.filter} filter={target.filter} error={badFilter} />
+        <FilterField filter={target.filter} error={badFilter} />
         <label className="sort-field">
           <span className="sort-label">Sort</span>
           <select aria-label="Sort" value={target.sort[0] ?? ''} onChange={(event) => setSort(event.target.value)}>
