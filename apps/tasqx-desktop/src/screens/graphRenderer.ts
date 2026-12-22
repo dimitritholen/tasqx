@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type Sigma from 'sigma';
 
 import type { GraphNodeType } from '../api/types';
+import { isMac } from '../platform';
 import type { EdgeAttrs, NodeAttrs } from '../state/graph';
 import type { GraphCanvasProps } from './GraphCanvas';
 
@@ -80,6 +81,23 @@ function listen(sigma: Renderer, { props }: Live): void {
   sigma.getCamera().on('updated', (state) => {
     props.current.cameraRef.current = { ...state };
   });
+}
+
+/**
+ * Sigma zooms on every turn of the wheel. Here only Ctrl and the wheel do, as
+ * does a pinch on a touchpad, which arrives as that, and on a Mac ⌘ and the
+ * wheel. Any other turn is kept from Sigma, so it scrolls the page. The result
+ * stops listening.
+ */
+export function guardWheel(element: HTMLElement): () => void {
+  const onWheel = (event: WheelEvent) => {
+    // Without preventDefault the web view may zoom the whole page along.
+    if (event.ctrlKey || (isMac() && event.metaKey)) event.preventDefault();
+    else event.stopPropagation();
+  };
+  // Capture: Sigma listens on a canvas inside the element.
+  element.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  return () => element.removeEventListener('wheel', onWheel, { capture: true });
 }
 
 /** Sigma, imported when the first canvas mounts, or null when `wanted` says it is not needed any more. */

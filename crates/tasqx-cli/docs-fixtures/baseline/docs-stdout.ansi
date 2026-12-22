@@ -998,6 +998,10 @@ that an agent adds over MCP lands here too, unless the agent gives it a status.<
 <p>Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
 it is, and a notice offers the newer one.</p>
+<h2 id="wiki-desktop-app--graph">Graph</h2>
+<p>Drag the drawing to move it. Hold <code>Ctrl</code> and turn the wheel to zoom in or out at
+the pointer, or pinch on a touchpad. On a Mac <code>⌘</code> works too. Without <code>Ctrl</code> the
+wheel scrolls the page.</p>
 <h2 id="wiki-desktop-app--projects">Projects</h2>
 <p>Click a project to see its tasks. <strong>New project</strong> adds one, with a name and, if
 you want, a description. <strong>Set default</strong> makes a project the one that new tasks go

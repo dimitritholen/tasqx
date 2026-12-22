@@ -61,6 +61,12 @@ Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
 it is, and a notice offers the newer one.
 
+## Graph
+
+Drag the drawing to move it. Hold `Ctrl` and turn the wheel to zoom in or out at
+the pointer, or pinch on a touchpad. On a Mac `⌘` works too. Without `Ctrl` the
+wheel scrolls the page.
+
 ## Projects
 
 Click a project to see its tasks. **New project** adds one, with a name and, if

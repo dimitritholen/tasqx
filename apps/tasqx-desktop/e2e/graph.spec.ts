@@ -88,23 +88,62 @@ async function tops(page: Page): Promise<{ box: number; drawing: number }> {
   return { box: Math.round(outer!.y), drawing: Math.round(inner!.y) };
 }
 
+/** Longer than Sigma takes to zoom one step. */
+const ZOOM_MS = 500;
+
+/** Put the pointer in the part of the graph's box that is on screen, left of and above its middle. */
+async function hoverBox(page: Page): Promise<{ fromMiddle: number }> {
+  const at = (await page.getByTestId('graph-canvas').boundingBox())!;
+  const fromMiddle = 100;
+  await page.mouse.move(at.x + at.width / 2 - fromMiddle, at.y + 5);
+  return { fromMiddle };
+}
+
+/** Where the first painted pixels of the labels are in the drawing, which only a zoom or a pan changes. */
+async function labelAt(page: Page): Promise<{ left: number; top: number }> {
+  const canvas = page.getByTestId('graph-canvas').locator('canvas.sigma-labels');
+  const read = () =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const { width, height } = element;
+      const { data } = element.getContext('2d')!.getImageData(0, 0, width, height);
+      const at = { left: width, top: height };
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] === 0) continue;
+        const pixel = (i - 3) / 4;
+        at.left = Math.min(at.left, pixel % width);
+        at.top = Math.min(at.top, Math.floor(pixel / width));
+      }
+      return at.left === width ? null : at;
+    });
+  await expect.poll(read, 'a label is drawn').not.toBeNull();
+  return (await read())!;
+}
+
+/** Open the graph of one node with nothing linked to it, which is drawn in the middle. */
+async function openAlone(page: Page, title: string): Promise<void> {
+  const { id } = world.app.json<{ id: string }>('memory', 'add', title, 'Linked to nothing');
+  await world.app.open(page, `#/graph?root=memory:${id}`);
+  test.skip(!(await page.getByRole('button', { name: 'List view' }).isEnabled()), 'no WebGL in this browser');
+  await expect(page.getByTestId('graph-canvas').locator('canvas').first()).toBeAttached();
+}
+
 for (const size of [{ width: 1280, height: 800 }, { width: 640, height: 480 }]) {
   test(`the drawing scrolls with its box, and the node in it can be clicked, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
-    // One node with nothing linked to it is drawn in the middle.
-    const { id } = world.app.json<{ id: string }>('memory', 'add', `Alone at ${size.width}`, 'Linked to nothing');
-    await world.app.open(page, `#/graph?root=memory:${id}`);
-    test.skip(!(await page.getByRole('button', { name: 'List view' }).isEnabled()), 'no WebGL in this browser');
+    await openAlone(page, `Alone at ${size.width}`);
     const box = page.getByTestId('graph-canvas');
-    await expect(box.locator('canvas').first()).toBeAttached();
+    // In the small window the box starts below the fold.
+    await box.scrollIntoViewIfNeeded();
     const before = await tops(page);
-    // Beside the box: over it the wheel zooms.
-    await page.getByRole('main').hover({ position: { x: 5, y: 150 } });
-    await page.mouse.wheel(0, 200);
-    await expect.poll(async () => (await tops(page)).box).toBe(before.box - 200);
+    const label = await labelAt(page);
+    await hoverBox(page);
+    await page.mouse.wheel(0, -100);
+    await expect.poll(async () => (await tops(page)).box).toBe(before.box + 100);
     const { box: top, drawing } = await tops(page);
     // The border is between them.
     expect(Math.abs(drawing - top)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(ZOOM_MS);
+    expect(await labelAt(page), 'the wheel only scrolls').toEqual(label);
 
     await box.scrollIntoViewIfNeeded();
     const at = (await box.boundingBox())!;
@@ -112,3 +151,41 @@ for (const size of [{ width: 1280, height: 800 }, { width: 640, height: 480 }]) 
     await expect(inspector(page).getByRole('heading', { level: 2, name: `Alone at ${size.width}` })).toBeVisible();
   });
 }
+
+test('a wheel turn that brings the drawing under the pointer does not zoom it', async ({ page }) => {
+  await openAlone(page, 'Alone above');
+  const before = await tops(page);
+  const label = await labelAt(page);
+  const main = (await page.getByRole('main').boundingBox())!;
+  await page.mouse.move(main.x + main.width / 2, before.box - 50);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await tops(page)).box).toBe(before.box - 200);
+  await page.waitForTimeout(ZOOM_MS);
+  expect(await labelAt(page)).toEqual(label);
+});
+
+test('Ctrl and the wheel zoom the drawing around the pointer, and neither scroll nor zoom the page', async ({ page }) => {
+  await openAlone(page, 'Alone zoomed');
+  await expect(page.getByTestId('key-strip')).toContainText('Ctrl wheelzoom');
+  // Kept, as Sigma stops the event on its way up.
+  await page.evaluate(() => {
+    const seen: Event[] = [];
+    Object.assign(window, { seen });
+    window.addEventListener('wheel', (event) => seen.push(event), { capture: true, passive: true });
+  });
+  const pageZoom = () => page.evaluate(() => [window.devicePixelRatio, window.visualViewport!.scale, window.innerWidth]);
+  const [top, zoom, label] = [await tops(page), await pageZoom(), await labelAt(page)];
+  const { fromMiddle } = await hoverBox(page);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(ZOOM_MS);
+  await page.keyboard.up('Control');
+
+  // The node is right of the pointer, so it goes further right: by 0.7 of that distance, as one step is a factor 1.7.
+  const moved = (await labelAt(page)).left - label.left;
+  expect(Math.abs(moved - 0.7 * fromMiddle)).toBeLessThan(10);
+  expect(await tops(page)).toEqual(top);
+  expect(await pageZoom()).toEqual(zoom);
+  const prevented = await page.evaluate(() => (window as unknown as { seen: Event[] }).seen.map((event) => event.defaultPrevented));
+  expect(prevented).toEqual([true]);
+});
