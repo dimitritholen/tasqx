@@ -9,8 +9,8 @@ import { taskList, taskRow } from './scripted';
 
 export const PAGE = taskList([taskRow({ short_id: 1 }), taskRow({ short_id: 2 })], { total: 2 });
 
-/** Now in a test that calls `atNoon`: a fixed local noon, so the hour of the run changes no figure. */
-export const NOON = new Date(2026, 8, 21, 12).getTime();
+/** Now in a test that calls `atNoon`: a fixed local noon, so the hour of the run changes no figure. A second past it, as noon itself is midnight UTC twelve hours from there, which reads as a date without a time. */
+export const NOON = new Date(2026, 8, 21, 12, 0, 1).getTime();
 export const ago = (days: number) => new Date(NOON - days * 86_400_000).toISOString();
 
 /** Holds the clock at NOON in every test of the block; timers stay real, for the debounces the screens wait on. */
