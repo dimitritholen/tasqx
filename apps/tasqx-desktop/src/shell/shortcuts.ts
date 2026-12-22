@@ -44,6 +44,32 @@ function isTyping(target: EventTarget | null): boolean {
 const registered = new Set<{ bindings: Binding[] }>();
 let pending: { key: string; at: number } | null = null;
 
+/** The one-key command that is still held down, for all we know. */
+let down: string | null = null;
+
+/** The key that opened a field repeats into it while it is held: that is the same press, and nothing to type. */
+function holdBack(event: KeyboardEvent): void {
+  if (!event.repeat || event.key !== down) down = null;
+  else if (isTyping(event.target)) event.preventDefault();
+}
+
+function onKeyUp(event: KeyboardEvent): void {
+  if (event.key === down) down = null;
+}
+
+function listen(): void {
+  document.addEventListener('keydown', onKeyDown);
+  // Before a form in between keeps its keys to itself.
+  document.addEventListener('keydown', holdBack, true);
+  document.addEventListener('keyup', onKeyUp, true);
+}
+
+function unlisten(): void {
+  document.removeEventListener('keydown', onKeyDown);
+  document.removeEventListener('keydown', holdBack, true);
+  document.removeEventListener('keyup', onKeyUp, true);
+}
+
 function onKeyDown(event: KeyboardEvent): void {
   // An open modal owns the keyboard (D307): its own handlers take Esc, Tab and
   // whatever else it answers, and nothing behind it is reachable, not even
@@ -75,6 +101,7 @@ function onKeyDown(event: KeyboardEvent): void {
       for (const binding of bindings) {
         if (!usable(binding) || !matches(parse(binding.keys))) continue;
         event.preventDefault();
+        if (!held) down = event.key;
         binding.run(event);
         return;
       }
@@ -101,10 +128,10 @@ export function useShortcuts(bindings: Binding[]): void {
   useEffect(() => {
     const entry = { bindings };
     registered.add(entry);
-    if (registered.size === 1) document.addEventListener('keydown', onKeyDown);
+    if (registered.size === 1) listen();
     return () => {
       registered.delete(entry);
-      if (registered.size === 0) document.removeEventListener('keydown', onKeyDown);
+      if (registered.size === 0) unlisten();
     };
   }, [bindings]);
 }

@@ -121,3 +121,20 @@ test('at 800x600 ten proposals go by with one key each, and nothing is cut sidew
   await expect(page.getByText('No proposals to decide on')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('a key held down to open the field of a decision types nothing in it', async ({ page }) => {
+  propose(world.app, 'Hold the key');
+  await world.app.open(page, '#/triage');
+  await row(page, 'Hold the key').click();
+  await shows(page, 'Hold the key');
+  for (const [key, name] of [['x', 'Why not (optional)'], ['u', 'The task it repeats']] as const) {
+    const field = inspector(page).getByRole('textbox', { name });
+    await row(page, 'Hold the key').focus();
+    for (let press = 0; press < 4; press += 1) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    await page.keyboard.type('xu');
+    await expect(field).toHaveValue('xu');
+  }
+});
