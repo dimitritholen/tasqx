@@ -91,14 +91,21 @@ fails, its error says so, and the status names the tasks.
 If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.
 
-A sync, a setup and a `d` of one task file run one at a time. One that finds another
-running waits up to 5 seconds. Then it stops, changes nothing and exits with 5. Run it
-again when the other is done.
+On one computer, a sync, a setup and a disconnect (`d` in `config edit`) of one task
+file run one at a time. One that finds another running waits up to 5 seconds. It can
+wait 5 seconds more when another task file in the same folder syncs through the same
+connector. Then it stops and changes nothing. The commands exit with 5. The screen of
+`config edit` shows the error and stays open. Try again when the other is done.
 
-Run `tasqx sync setup` again with the same folder or bucket, and the last sync is kept.
-With another one, it starts as `never synced`. If a setup fails, the connection you
-had stays as it was. If a setup is stopped halfway, the next sync, setup or `d` puts
-the old connection back first.
+This uses file locks. If your task file is on a network drive, the drive may not pass
+the locks on to other computers. Then two computers can do this at the same moment.
+
+Run `tasqx sync setup` again with exactly the same settings, and the last sync is kept.
+With another folder or bucket, or another access key for the same bucket, it starts as
+`never synced`. That changes no tasks. If a setup fails, the connection you had stays
+as it was. If a setup is stopped halfway, the next sync, setup or `d` puts the old
+connection back first. An R2 secret that the setup already saved in the password store
+of your system is not put back: the new one stays there.
 
 `sync` runs once and stops. tasqx does not sync by itself. To do it on a schedule, see
 [below](#headless-machines-and-ci).
