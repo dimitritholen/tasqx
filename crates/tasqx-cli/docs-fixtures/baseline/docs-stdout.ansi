@@ -3138,7 +3138,7 @@ it, and no copies of its files: tasqx can merge such a copy and then remove it.<
 <p><strong>Use the same version of tasqx on all computers.</strong> 0.18.0 and older do not know the
 second copy that OneDrive makes <a href="#wiki-syncing-between-machines--when-two-computers-write-at-the-same-moment">when two computers write at the same
 moment</a>. They can delete the changes in it
-from the folder.</p>
+from the folder, and changes that your cloud app is still bringing.</p>
 <h3 id="wiki-syncing-between-machines--when-setup-does-not-find-or-take-your-folder">When setup does not find or take your folder</h3>
 <ul>
 <li><strong>Your folder is not in the list.</strong> tasqx looks where the cloud apps say their folder
@@ -3174,6 +3174,9 @@ on this computer only.</p>
 can make a second copy of the shared file. The next <code>tasqx sync</code> reads both copies and
 merges them. It removes the extra copy when it sends a new version. If nothing changed,
 nothing is sent, and the copy stays until a later sync sends something.</p>
+<p>The changes of another computer can arrive before the file that points to them. tasqx
+keeps them until it has seen them unused on seven later days, so the folder can hold more
+than the last few versions.</p>
 <h2 id="wiki-syncing-between-machines--cloudflare-r2--step-by-step">Cloudflare R2, step by step</h2>
 <p>Use this if you have no shared folder. The connector is <code>tasqx-remote-r2</code>.</p>
 <ol>

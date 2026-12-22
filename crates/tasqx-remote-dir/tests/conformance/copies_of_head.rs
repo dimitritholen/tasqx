@@ -152,7 +152,7 @@ fn a_push_that_is_refused_before_it_uploads_leaves_no_blob() {
 }
 
 /// What the upload wrote can be what another file names by now, and a folder
-/// that cannot be read does not say so. It goes when nothing names it for a week (D361).
+/// that cannot be read does not say so. It goes after seven days unnamed (D361).
 #[test]
 fn a_push_that_is_refused_after_its_upload_deletes_nothing() {
     for (label, moved) in [("late-conflict", true), ("late-unreadable", false)] {

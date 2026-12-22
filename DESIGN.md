@@ -12653,7 +12653,8 @@ second push with no pull in between, or another machine's push whose state dir p
 removes nothing.
 
 **Pruning** keeps every blob a present copy names, beside the last five in `history`.
-(D361: and one that nothing names, for a week, unless a push from this computer merged it.)
+(D361: and one that nothing names, until pushes on seven later days found it so or one from this
+computer merged it.)
 It prunes nothing, with a line on stderr, when it cannot list the folder or read any one copy as a
 hash: a copy it cannot read names a blob it cannot protect, and pruning on partial knowledge could
 delete the only record of another machine's push.
@@ -20612,7 +20613,8 @@ else set sync up in a new folder and keep the old one until every computer is in
 order. A file `history` without a version, where there is no HEAD, is somebody
 else's: setup, pull and push refuse with its path, because a push would write over
 it. A push that is refused deletes nothing. What it uploaded goes with the next
-prune, unless a file names it by then. (D361: after a week, not with the next prune.)
+prune, unless a file names it by then. (D361: after seven later
+days, not with the next prune.)
 (9) `HEAD-<computer>`, OneDrive's name for a conflict copy, joins those of D200
 (task #264), only when the file holds a version and the rest of its name is
 letters, digits, `-` and `_`. What is merged and later deleted stays narrow; what
@@ -20900,7 +20902,9 @@ than the margin brings snapshots that are older. **Rejected: to call a snapshot
 merged because it is in `history`.** The client can bring another computer's
 `history` with a HEAD that is not its own. **Accepted cost:** the folder shrinks
 later. What a push uploaded before it was refused, and what other computers put
-there and never cleaned up, stays for a week of syncing. **Accepted limit:** 0.18.0
+there and never cleaned up, stays for seven days with a push. A clock that is put
+back can count a day twice; to remember the highest day instead would stop the count
+for years after one jump ahead. **Accepted limit:** 0.18.0
 and older prune as before, so every computer needs this version.
 
 **Where:** `crates/tasqx-remote-dir/src/{unnamed,history}.rs`.
