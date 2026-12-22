@@ -1,0 +1,30 @@
+Join the R2 copy of another computer with its join code. Without a code, show the join code of this one.
+
+The code holds the settings that are not secret: the account ID, the bucket, the Access Key ID and the object key. It shows where it leads and asks first. Then you type the R2 secret and the passphrase of the copy, which are tried before anything is saved. Without a terminal, put them in `TASQX_SYNC_SECRET_ACCESS_KEY` and `TASQX_SYNC_PASSPHRASE`.
+
+Only an R2 setup has a code. For a folder, run `tasqx sync setup` and choose the folder that holds the copy.
+
+Usage: tasqx sync join [OPTIONS] [CODE]...
+
+Arguments:
+  [CODE]...
+          The code, as `tasqx sync join` on the other computer shows it. Capitals, dashes and spaces do not matter
+
+Options:
+      --json
+          Print the raw JSON API result instead of the human table
+
+      --theme <THEME>
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
+
+      --socket <SOCKET>
+          Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
+
+      --no-daemon
+          Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

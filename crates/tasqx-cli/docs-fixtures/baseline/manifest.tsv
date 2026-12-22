@@ -138,6 +138,7 @@ help-config-set	pipe	100	-	config set --help	-	-
 help-config-unset	pipe	100	-	config unset --help	-	-
 help-config-path	pipe	100	-	config path --help	-	-
 help-sync-setup	pipe	100	-	sync setup --help	-	-
+help-sync-join	pipe	100	-	sync join --help	-	-
 help-config-store	pipe	100	-	config store --help	-	-
 help-config-edit	pipe	100	-	config edit --help	-	-
 help-memory-add	pipe	100	-	memory add --help	-	-
