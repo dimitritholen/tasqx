@@ -86,7 +86,7 @@ pub(crate) fn docs_under_path(
     if bytes > limits.bytes {
         return Err(over_limit(path, bytes, "bytes", limits.bytes));
     }
-    Ok((every_doc(&winners)?, aliases))
+    Ok((every_doc(&winners, path, limits.bytes)?, aliases))
 }
 
 fn over_limit(path: &str, found: impl std::fmt::Display, unit: &str, limit: u64) -> ApiError {
@@ -96,14 +96,22 @@ fn over_limit(path: &str, found: impl std::fmt::Display, unit: &str, limit: u64)
     ))
 }
 
-/// Each of `files` as a doc, or one refusal naming all that cannot be.
-fn every_doc(files: &[Sourced]) -> Result<Vec<Value>, ApiError> {
+/// Each of `files` as a doc, or one refusal naming all that cannot be. The
+/// text is held to `limit` as well: a file can grow after it was measured.
+pub(crate) fn every_doc(files: &[Sourced], path: &str, limit: u64) -> Result<Vec<Value>, ApiError> {
     let mut docs = Vec::with_capacity(files.len());
+    let mut read = 0u64;
     let mut failed = Vec::new();
     for (file, source) in files {
         match file_doc(file, source) {
             Ok(doc) if is_blank(&doc["body"]) => failed.push((file, "it has no text".to_string())),
-            Ok(doc) => docs.push(doc),
+            Ok(doc) => {
+                read += doc["body"].as_str().map_or(0, |text| text.len() as u64);
+                if read > limit {
+                    return Err(over_limit(path, read, "bytes", limit));
+                }
+                docs.push(doc);
+            }
             Err(e) => failed.push((file, e.message)),
         }
     }

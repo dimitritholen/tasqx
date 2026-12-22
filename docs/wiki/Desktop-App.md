@@ -96,8 +96,8 @@ changed again, and **Refresh from its file** does that for the open document.
 
 **Stale references** finds the files and names in a document that are gone from
 its repository. Give the folder of the repository and press **Check**. It works for
-a document whose source or project has the name of that repository, and leaves out
-a path whose first folder is gone too.
+a document of that repository: the one its source starts with, or, when its source
+names none, its project. A path whose first folder is gone too is left out.
 
 ## The task pane
 

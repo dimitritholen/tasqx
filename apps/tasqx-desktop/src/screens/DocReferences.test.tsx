@@ -29,7 +29,7 @@ describe('the stale references of a memory doc', () => {
   it('are not said to be none without saying what can be checked', async () => {
     const { it } = await checking({ ...RUNBOOK, stale_refs: null });
     await it.user.type(folder(), 'C:/work/site{Enter}');
-    expect(await pane().findByText(/^No missing name was found/)).toHaveTextContent('That does not prove that all are there. Only a document whose source or project has the name of the repository is checked');
+    expect(await pane().findByText(/^No missing name was found/)).toHaveTextContent('That does not prove that all are there. Only a document of that repository is checked: the one its source names, or without one its project.');
   });
 
   it('are taken away once the doc is another', async () => {

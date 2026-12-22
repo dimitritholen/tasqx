@@ -1,7 +1,7 @@
 import { ApiError } from '../api/envelope';
 import { initialState } from './initialState';
 import { lostWrite } from './lostWrites';
-import { failedFiles, importCounts, plainPath, refreshCounts, whySkipped } from './memoryFiles';
+import { failedFiles, importCounts, plainPath, refreshCounts, refreshedOne, whySkipped } from './memoryFiles';
 
 describe('the words for docs and their files', () => {
   it('shows a path without the prefix Windows has for a long one', () => {
@@ -21,6 +21,13 @@ describe('the words for docs and their files', () => {
 
   it('speaks of files that are not found only when there are any', () => {
     expect(refreshCounts({ checked: 2, refreshed: [], missing: [], unchanged: 2, rekeyed: [], rekey_blocked: [] })).toBe('0 changed, 2 the same, of 2 from a file.');
+  });
+
+  it('says of one doc that its source changed, or why it did not', () => {
+    const same = { checked: 1, refreshed: [], missing: [], unchanged: 1, rekeyed: [], rekey_blocked: [] };
+    const move = [{ id: 'd1', from: '/notes/a.md', to: 'site/a.md' }];
+    expect(refreshedOne({ ...same, rekeyed: move })).toMatch(/^The file did not change.* Its source is site\/a.md now\.$/);
+    expect(refreshedOne({ ...same, rekey_blocked: move })).toMatch(/ Its source stays \/notes\/a.md, because another document has site\/a.md\.$/);
   });
 
   it('finds no failed files in an error that names none', () => {
