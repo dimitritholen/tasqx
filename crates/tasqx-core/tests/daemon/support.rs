@@ -145,6 +145,11 @@ pub(super) const SLOW_NOT_BROKEN: Duration = Duration::from_secs(20);
 /// (#1151). A response comes from the accept loop, which runs only after all
 /// of that setup.
 ///
+/// The request is `subscribe` because the daemon does nothing after its answer.
+/// After any other request the connection thread still reads the event log (the
+/// event pump), so a test that damaged the store right after this wait could get
+/// that failure instead of the background component's it was asserting on.
+///
 /// A daemon that closes the connection unanswered has already left `serve`:
 /// its setup is over either way, and why it left (an idle timeout shorter
 /// than a loaded machine's accept latency, or a failure) is `serve`'s return
@@ -153,7 +158,7 @@ fn wait_until_serving(sock: &str) {
     let deadline = std::time::Instant::now() + SLOW_NOT_BROKEN;
     while std::time::Instant::now() < deadline {
         if let Some(mut c) = daemon::try_connect(sock) {
-            match c.request("core.capabilities", &json!({})) {
+            match c.request("subscribe", &json!({})) {
                 Ok(_) => return,
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return,
                 Err(e) => panic!("daemon at {sock} accepted but did not answer: {e}"),
