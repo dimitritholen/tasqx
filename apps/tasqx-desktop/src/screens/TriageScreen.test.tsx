@@ -58,6 +58,14 @@ describe('the inbox', () => {
     await link(2);
   });
 
+  it('leaves out who filed a proposal and where it was found when nobody said', async () => {
+    await openInbox(new Desk(TITLES));
+    await screen.findByText('Cache the tokens');
+    const cells = (title: string) => within(row(title)).getAllByRole('gridcell').map(({ textContent }) => textContent);
+    expect(cells('Cache the tokens').slice(2, 4)).toEqual(['claude-code', '#4 Add a dark theme']);
+    expect(cells('Dark theme again').slice(2, 4)).toEqual(['', '']);
+  });
+
   it('goes through every proposal with one key each, the next one selected and focused', async () => {
     const it = await openInbox(new Desk(TITLES));
     await screen.findByText('Cache the tokens');

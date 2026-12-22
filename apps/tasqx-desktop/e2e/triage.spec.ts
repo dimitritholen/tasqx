@@ -122,6 +122,24 @@ test('at 800x600 ten proposals go by with one key each, and nothing is cut sidew
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('in a small window a row takes one line for what nobody said, and starts its second line at the left', async ({ page }) => {
+  proposeOverMcp(world.app, 'Tool and task');
+  propose(world.app, 'Task alone', '--discovered-from', '1');
+  propose(world.app, 'Neither of them');
+  await page.setViewportSize({ width: 800, height: 600 });
+  await world.app.open(page, '#/triage');
+  const box = async (title: string, part: 'title' | 'link') =>
+    (await (part === 'link' ? row(page, title).getByRole('link') : row(page, title).getByText(title)).boundingBox())!;
+  expect((await box('Task alone', 'link')).x).toBeCloseTo((await box('Task alone', 'title')).x, 0);
+  const tool = (await row(page, 'Tool and task').getByText('claude-code').boundingBox())!;
+  const gap = (await box('Tool and task', 'link')).x - (tool.x + tool.width);
+  expect(gap).toBeGreaterThanOrEqual(4);
+  expect(gap).toBeLessThanOrEqual(16);
+  const height = async (title: string) => (await row(page, title).boundingBox())!.height;
+  expect(await height('Neither of them')).toBeLessThan(await height('Task alone'));
+  await expect(row(page, 'Neither of them').getByRole('gridcell')).toHaveCount(5);
+});
+
 test('a key held down to open the field of a decision types nothing in it', async ({ page }) => {
   propose(world.app, 'Hold the key');
   await world.app.open(page, '#/triage');

@@ -36,10 +36,6 @@
   box-shadow: inset 4px 0 0 var(--text-on-selected);
 }
 
-.triage-row[aria-selected='true'] .muted {
-  color: var(--text-on-selected);
-}
-
 .triage-row:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 var(--focus-width) var(--focus-ring);
@@ -71,18 +67,18 @@
   text-underline-offset: 2px;
 }
 
-/* Beside the pane or in a small window a proposal takes two lines: its title, and who filed it on what under it. */
+/* Beside the pane or in a small window what is known of who filed it and where goes under the title. */
 @container (max-width: 680px) {
   .triage-row {
-    grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.4fr) 72px;
+    /* The link follows the tool, however long the name of that is. */
+    grid-template-columns: 36px fit-content(45%) minmax(0, 1fr) 72px;
     row-gap: 0;
-    min-height: 48px;
   }
 
-  /* Without the heading over it a dash says nothing to look at. */
-  .triage-by .muted,
-  .triage-origin .muted {
-    opacity: 0;
+  /* An empty cell is still a cell to a screen reader, and takes no room: with neither the row has one line. */
+  .triage-by:empty,
+  .triage-origin:empty {
+    position: absolute;
   }
 
   .triage-title {
@@ -103,6 +99,10 @@
   .triage-origin {
     grid-row: 2;
     grid-column: 3 / 5;
+  }
+
+  .triage-by:empty + .triage-origin {
+    grid-column: 2 / 5;
   }
 
   /* Out of sight, and still read out as the names of the cells. */
