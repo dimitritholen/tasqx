@@ -2,8 +2,10 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::super::prompt::cancelled;
+use super::super::secret_screen::{Size, View};
 use super::super::tests::scratch;
 use super::super::word_passphrase::WORDS;
+use super::passphrase::proposal;
 use super::*;
 use crate::render::width;
 use crate::theme::{default_theme, Caps};
@@ -54,11 +56,15 @@ impl Person for Script {
         }
     }
 
-    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError> {
+    fn key_on_a_page(
+        &mut self,
+        page: &dyn Fn(Size) -> View,
+        offered: &[Key],
+    ) -> Result<Option<Key>, ApiError> {
         if !self.has_pages {
             return Ok(None);
         }
-        self.pages.push_str(page);
+        self.pages.push_str(&page((56, 24)).text);
         self.key(offered).map(Some)
     }
 
@@ -227,6 +233,32 @@ fn a_new_copy_gets_a_proposal_that_only_its_own_page_shows() {
     assert_eq!(got.unwrap().0, "my own words");
     let proposed = person.pages.lines().nth(2).unwrap().trim();
     assert!(!person.said.contains(proposed), "{}", person.said);
+}
+
+/// Enter takes a page that is whole, so one that is has every word of it, and
+/// one that is not has none of the passphrase.
+#[test]
+fn a_window_shows_the_whole_page_or_none_of_the_words() {
+    let six = "pond amuser reclusive barricade fool zigzagged";
+    for size in (1..90).flat_map(|cols| (1..30).map(move |rows| (cols, rows))) {
+        let View { text, whole } = proposal(&plain(100), six, size);
+        let shown = words(&text);
+        let fits = text.trim_end().lines().count() <= size.1.into();
+        assert!(fits, "{size:?}: scrolls:\n{text}");
+        if whole {
+            for part in [six, "Write these six words down", "only now.", "Cancel"] {
+                assert!(shown.contains(part), "{size:?}: no {part:?}");
+            }
+            let wide = text.lines().map(width).max();
+            assert!(wide <= Some(size.0.into()), "{size:?}: cut:\n{text}");
+        } else {
+            assert!(!six.split(' ').any(|w| shown.contains(w)), "{size:?}");
+            assert!(size.1 < 5 || size.0 < 30 || shown.contains("Make this window larger"));
+        }
+    }
+    let whole = |size| proposal(&plain(100), six, size).whole;
+    assert!(whole((80, 24)) && whole((56, 10)) && whole((30, 24)));
+    assert!(!whole((56, 2)) && !whole((25, 2)) && !whole((56, 9)));
 }
 
 #[test]

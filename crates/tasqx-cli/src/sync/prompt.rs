@@ -9,7 +9,7 @@ use ratatui::crossterm::terminal;
 use tasqx_core::remote::Field;
 use tasqx_core::ApiError;
 
-use super::secret_screen::SecretScreen;
+use super::secret_screen::{has_a_page, SecretScreen, Size, View};
 use crate::theme::Caps;
 use crate::tui::discard_typed_input;
 use crate::tui::list::KeyGate;
@@ -29,8 +29,12 @@ pub(super) trait Person {
     fn key(&mut self, offered: &[Key]) -> Result<Key, ApiError>;
     /// The first of `offered` that is pressed while `page` is shown where the
     /// terminal does not keep it. `None`, with nothing shown, when it has no
-    /// such place.
-    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError>;
+    /// such place. Enter counts only while the whole page is in view.
+    fn key_on_a_page(
+        &mut self,
+        page: &dyn Fn(Size) -> View,
+        offered: &[Key],
+    ) -> Result<Option<Key>, ApiError>;
     /// Wait until `done`, which waits for a moment itself and then tells. Esc
     /// and Ctrl-C cancel setup.
     fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError>;
@@ -96,24 +100,29 @@ impl Person for AtTerminal {
         }
     }
 
-    fn key_on_a_page(&mut self, page: &str, offered: &[Key]) -> Result<Option<Key>, ApiError> {
-        if Caps::detect_stderr() == Caps::PLAIN {
+    fn key_on_a_page(
+        &mut self,
+        page: &dyn Fn(Size) -> View,
+        offered: &[Key],
+    ) -> Result<Option<Key>, ApiError> {
+        let term = std::env::var("TERM").ok();
+        if !has_a_page(term.as_deref(), cfg!(windows), Caps::detect_stderr()) {
             return Ok(None);
         }
         discard_typed_input();
         // Dropped in the other order: the normal screen is back before the
         // terminal takes Ctrl-C as a signal again.
         let _raw = Raw::enter()?;
-        let screen = SecretScreen::open(page.to_string()).map_err(failed)?;
+        let size = || terminal::size().map_err(failed);
+        let mut screen = SecretScreen::open(page, size()?).map_err(failed)?;
         loop {
-            match event::read().map_err(failed)? {
-                Event::Key(key) => {
-                    if let Some(answer) = self.answer(&key, offered)? {
-                        return Ok(Some(answer));
-                    }
+            let event = event::read().map_err(failed)?;
+            let whole = screen.was_whole(&event, size()?).map_err(failed)?;
+            if let Event::Key(key) = event {
+                let answer = self.answer(&key, offered)?;
+                if answer.is_some_and(|key| whole || key != Key::Enter) {
+                    return Ok(answer);
                 }
-                Event::Resize(..) => screen.draw().map_err(failed)?,
-                _ => {}
             }
         }
     }
