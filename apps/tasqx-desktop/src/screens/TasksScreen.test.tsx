@@ -222,6 +222,10 @@ describe('TasksScreen', () => {
     // The rows that last loaded stay, and say that is what they are (D307).
     expect(screen.getByText('Showing the last result that loaded, kept until the filter is fixed.')).toBeInTheDocument();
     expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    // Their total is not this filter's, so the bar over them names none.
+    const summary = document.querySelector('.topbar-summary');
+    expect(summary).toHaveTextContent('Custom view');
+    expect(summary).not.toHaveTextContent('312');
   });
 
   it('a filter naming an unknown project says so under the field, over labelled rows, after a refresh too (#145, D307)', async () => {

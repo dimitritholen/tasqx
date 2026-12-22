@@ -203,7 +203,7 @@ function Inspector({ screen }: { screen: Screen }) {
 /** The figures of a screen that has them, for the bar over it. */
 function screenSummary({ screen, query }: Route, state: DashboardState, cards: Cards): ReactNode {
   const { route, taskPage, tasks, summary } = state;
-  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} cards={cards} />;
+  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} failed={tasks.error !== null} cards={cards} />;
   if (screen === 'dashboard' && summary.data.report !== null) return <DashboardSummary cards={cards} />;
   return screen === 'charts' ? <ChartsSummary query={query} /> : undefined;
 }

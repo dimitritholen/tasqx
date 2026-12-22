@@ -158,11 +158,14 @@ export function TasksSummary({
   filter,
   total,
   loading,
+  failed,
   cards,
 }: {
   filter: string;
   total: number;
   loading: boolean;
+  /** The read failed: `total` is then none, or that of the list before it. */
+  failed: boolean;
   cards: Cards;
 }) {
   if (loading && total === 0) return <span>loading…</span>;
@@ -170,9 +173,11 @@ export function TasksSummary({
   return (
     <>
       <span>{view === undefined ? 'Custom view' : `${view.label} view`}</span>
-      <span>
-        {total} {total === 1 ? 'task' : 'tasks'}
-      </span>
+      {!failed && (
+        <span>
+          {total} {total === 1 ? 'task' : 'tasks'}
+        </span>
+      )}
       {cards.overdue > 0 && (
         <span className="summary-drop">
           <b>{cards.overdue} overdue</b>
