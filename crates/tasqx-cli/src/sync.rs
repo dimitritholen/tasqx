@@ -53,7 +53,11 @@ use crate::backend::Backend;
 use crate::theme::Ctx;
 
 mod answers;
+mod asking;
+mod cloud_folders;
 mod connector;
+mod copy_folder;
+mod guided;
 mod journal;
 mod lock;
 mod prompt;
@@ -65,7 +69,9 @@ mod snapshots;
 mod state;
 #[cfg(test)]
 mod tests;
+mod word_passphrase;
 
+pub(crate) use asking::refusal as setup_refusal;
 pub(crate) use connector::{connector_at, describe, short_version};
 pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, setup};
@@ -148,8 +154,8 @@ fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
 
 pub(crate) fn not_set_up() -> ApiError {
     ApiError::bad_request(
-        "sync is not set up: run `tasqx sync setup <connector>` to choose a remote \
-         (`tasqx sync setup dir` keeps it in a shared folder)",
+        "sync is not set up: run `tasqx sync setup` to choose a OneDrive, Dropbox or iCloud \
+         Drive folder, another folder or an R2 bucket",
     )
 }
 

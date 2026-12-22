@@ -70,17 +70,23 @@ pub(crate) struct Sync {
 
 #[derive(Subcommand)]
 pub(crate) enum SyncAction {
-    /// Choose the remote: ask the connector what it needs, hand it your
-    /// answers, and record it beside this store once it accepts them.
+    /// Choose the remote. Without a connector it offers the OneDrive, Dropbox
+    /// and iCloud Drive folders on this computer, another folder, or R2.
+    ///
+    /// With a connector it asks what that one needs and records it beside this
+    /// store once it accepts your answers.
     ///
     /// Also sets the sync passphrase every snapshot is encrypted with before
-    /// the connector sees it: asked twice at a prompt that does not
-    /// echo, or read from `TASQX_SYNC_PASSPHRASE`, never from `--set`. Every
-    /// machine syncing with the remote needs the same one; it is kept in
+    /// the connector sees it. For a new copy it proposes six random words,
+    /// which you can replace by your own. Your own is asked for twice at a
+    /// prompt that does not echo, or read from `TASQX_SYNC_PASSPHRASE`, never
+    /// from `--set`. Keep it: without it nobody can read the copy, and every
+    /// machine syncing with the remote needs the same one. It is kept in
     /// `<store>.sync.key` beside the store, readable by you alone.
     Setup {
         /// The connector's name: `dir` runs `tasqx-remote-dir` from PATH.
-        connector: String,
+        /// Required when stdin is not a terminal.
+        connector: Option<String>,
         /// Answer one of the connector's questions without being asked
         /// (`--set path=/mnt/share/tasqx`); repeat for more. Required for
         /// every question when stdin is not a terminal. A secret is refused

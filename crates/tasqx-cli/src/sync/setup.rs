@@ -7,20 +7,67 @@ use tasqx_core::remote::{self, Connector};
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::theme::Ctx;
+use crate::theme::{detect_stderr_cols, Caps, Ctx};
 
-use super::answers::{
-    collect_passphrase, collect_values, refuse_passphrase_in_set, Ask, AskTwice,
-    ADVISED_PASSPHRASE_CHARS,
-};
-use super::connector::{connector_at, describe, remote_error, without_secrets};
+use super::answers::{refuse_passphrase_in_set, ADVISED_PASSPHRASE_CHARS};
+use super::asking::{Answers, Asking};
+use super::connector::{remote_error, without_secrets};
 use super::journal::Journal;
 use super::lock::SyncLock;
-use super::prompt;
 use super::state::{key_path, read_state, state_path, store_path, write_key, write_state, State};
 
-/// `tasqx sync setup <connector> [--set key=value]…`.
-pub(crate) fn setup(be: &mut Backend, ctx: &Ctx, name: &str, set: &[String]) -> crate::CmdOutcome {
+/// `tasqx sync setup [<connector>] [--set key=value]…`. Without a connector it
+/// asks where the copy goes, and first offers the cloud folders on this
+/// computer (D352).
+pub(crate) fn setup(
+    be: &mut Backend,
+    ctx: &Ctx,
+    name: Option<&str>,
+    set: &[String],
+) -> crate::CmdOutcome {
+    let given = parse_set(set)?;
+    refuse_passphrase_in_set(&given)?;
+    let store = store_path(be)?;
+    let asking = Asking {
+        store: &store,
+        ctx: Ctx::new(ctx.theme.clone(), Caps::detect_stderr()).with_cols(detect_stderr_cols()),
+        env: &|k| std::env::var(k).ok(),
+    };
+    let answers = match name {
+        Some(name) => asking.about(name, given)?,
+        None => asking.guided()?,
+    };
+    if answers.passphrase.chars().count() < ADVISED_PASSPHRASE_CHARS {
+        eprintln!(
+            "tasqx: note: the sync passphrase is under {ADVISED_PASSPHRASE_CHARS} characters; \
+             whoever holds a snapshot can try passphrases against it offline, so a longer \
+             one (several words) is much harder to guess"
+        );
+    }
+    let Answers { remote, made, .. } = answers;
+    apply_setup(
+        &store,
+        &remote.name,
+        &remote.connector,
+        &remote.secret_keys(),
+        answers.values,
+        answers.passphrase,
+    )?;
+    if let Some(made) = made {
+        made.keep();
+    }
+    let result = json!({
+        "connector": remote.name,
+        "connector_version": remote.description.version,
+        "state": state_path(&store).to_string_lossy(),
+        "encrypted": true,
+    });
+    let text = crate::render::sync_set_up(ctx, &result);
+    Ok((result, text))
+}
+
+/// Each `KEY=VALUE` of `--set`.
+fn parse_set(set: &[String]) -> Result<remote::Values, ApiError> {
     let mut given = remote::Values::new();
     for pair in set {
         let Some((key, value)) = pair.split_once('=').filter(|(k, _)| !k.trim().is_empty()) else {
@@ -30,47 +77,7 @@ pub(crate) fn setup(be: &mut Backend, ctx: &Ctx, name: &str, set: &[String]) -> 
         };
         given.insert(key.trim().to_string(), value.to_string());
     }
-    let store = store_path(be)?;
-    let connector = connector_at(&store, name)?;
-    let description = describe(&connector)?;
-    let interactive = {
-        use std::io::IsTerminal;
-        std::io::stdin().is_terminal()
-    };
-    let ask = |f: &remote::Field| prompt::ask(f);
-    let env = |k: &str| std::env::var(k).ok();
-    refuse_passphrase_in_set(&given)?;
-    let given = collect_values(
-        name,
-        &description.fields,
-        given,
-        &env,
-        interactive.then_some(&ask as &Ask),
-    )?;
-    let ask_twice = prompt::passphrase;
-    let passphrase = collect_passphrase(&env, interactive.then_some(&ask_twice as &AskTwice))?;
-    if passphrase.chars().count() < ADVISED_PASSPHRASE_CHARS {
-        eprintln!(
-            "tasqx: note: the sync passphrase is under {ADVISED_PASSPHRASE_CHARS} characters; \
-             whoever holds a snapshot can try passphrases against it offline, so a longer \
-             one (several words) is much harder to guess"
-        );
-    }
-    let secret: Vec<String> = description
-        .fields
-        .into_iter()
-        .filter(|f| f.secret)
-        .map(|f| f.key)
-        .collect();
-    apply_setup(&store, name, &connector, &secret, given, passphrase)?;
-    let result = json!({
-        "connector": name,
-        "connector_version": description.version,
-        "state": state_path(&store).to_string_lossy(),
-        "encrypted": true,
-    });
-    let text = crate::render::sync_set_up(ctx, &result);
-    Ok((result, text))
+    Ok(given)
 }
 
 /// The write behind `sync setup`: validate through the connector, then

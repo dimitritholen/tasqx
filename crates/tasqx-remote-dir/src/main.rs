@@ -26,7 +26,8 @@
 //! **Pull** reads HEAD and hands back a copy of the blob it names. A blob that
 //! is missing, or whose bytes do not hash to its name, is a folder the sync
 //! client has not finished delivering; that is reported as retryable rather
-//! than read as an empty remote or a corrupt one.
+//! than read as an empty remote or a corrupt one. So is a HEAD that is not there
+//! while the folder shows that there was one ([`head`]).
 //!
 //! **Conflict copies** (D200). Across machines the sync client is the
 //! transport, and no lock is exclusive: two machines that push while apart
@@ -59,6 +60,10 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+
+mod head;
+
+use head::{not_synced, read_head};
 
 const PROTOCOL: u64 = 1;
 const EXIT_FAILED: i32 = 1;
@@ -286,32 +291,6 @@ fn is_hash(s: &str) -> bool {
 
 fn blob_path(root: &Path, hash: &str) -> PathBuf {
     root.join("snapshots").join(hash)
-}
-
-/// The version HEAD names, `None` for a remote nobody has pushed to.
-fn read_head(root: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(root.join("HEAD")) {
-        Ok(text) => {
-            let hash = text.trim();
-            if is_hash(hash) {
-                Ok(Some(hash.to_string()))
-            } else {
-                Err(format!(
-                    "{} does not hold a snapshot hash; is this folder a tasqx remote?",
-                    root.join("HEAD").display()
-                ))
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read HEAD in {}: {e}", root.display())),
-    }
-}
-
-fn not_synced(file: &str, hash: &str, what: &str) -> String {
-    format!(
-        "remote not fully synced yet: {file} names snapshot {hash}, which {what}; \
-         try again once the folder has finished syncing"
-    )
 }
 
 /// Whether `name`, a file in the remote's root, is a sync client's conflict

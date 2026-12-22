@@ -23,13 +23,13 @@ fn secret_env(key: &str) -> String {
 }
 
 /// Where `sync setup` reads the sync passphrase off a terminal.
-const PASSPHRASE_ENV: &str = "TASQX_SYNC_PASSPHRASE";
+pub(super) const PASSPHRASE_ENV: &str = "TASQX_SYNC_PASSPHRASE";
 
 /// Under this many characters `sync setup` warns, and still takes it.
 pub(super) const ADVISED_PASSPHRASE_CHARS: usize = 12;
 
 /// How the passphrase is asked for on the terminal: twice, neither echoed.
-pub(super) type AskTwice = dyn Fn() -> Result<(String, String), ApiError>;
+pub(super) type AskTwice<'a> = dyn Fn() -> Result<(String, String), ApiError> + 'a;
 
 /// The passphrase never comes from `--set`, for the reason a secret field
 /// does not: argv lands in shell history and in `ps`.

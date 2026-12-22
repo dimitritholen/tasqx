@@ -176,7 +176,6 @@ crates/tasqx-cli/src/sync/answers.rs	lines	58	collect_values
 crates/tasqx-cli/src/sync/connector.rs	lines	42	without_secrets
 crates/tasqx-cli/src/sync/connector.rs	nesting	4	without_secrets
 crates/tasqx-cli/src/sync/seal.rs	file	307
-crates/tasqx-cli/src/sync/setup.rs	lines	50	setup
 crates/tasqx-cli/src/sync/setup.rs	args	6	apply_setup
 crates/tasqx-cli/src/sync/snapshots.rs	nesting	4	same_store
 crates/tasqx-cli/src/tests/command_line.rs	lines	43	docs_flags_parse
@@ -468,7 +467,7 @@ crates/tasqx-cli/tests/setup/mcp_registration.rs	lines	42	list_reads_the_mcp_reg
 crates/tasqx-cli/tests/show_brief_card.rs	lines	49	next_card_reads_the_full_task_via_task_get
 crates/tasqx-cli/tests/show_brief_card.rs	lines	44	why_card_prints_the_card_then_the_arithmetic
 crates/tasqx-cli/tests/skill_workflow.rs	lines	50	word
-crates/tasqx-cli/tests/sync.rs	file	624
+crates/tasqx-cli/tests/sync.rs	file	604
 crates/tasqx-cli/tests/sync.rs	lines	45	two_stores_converge_through_the_folder_remote
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	57	a_daemon_routed_recompute_surfaces_the_in_process_refusal_verbatim
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	50	dry_run_is_the_default_and_apply_is_the_only_way_to_write
@@ -1061,7 +1060,7 @@ crates/tasqx-core/tests/tokens/support.rs	args	6	claude_line
 crates/tasqx-core/tests/tokens/token_remove.rs	lines	53	token_remove_deletes_exactly_that_row_and_the_event_carries_it
 crates/tasqx-core/tests/triage.rs	lines	46	duplicate_cancels_links_the_original_and_moves_the_notes
 crates/tasqx-core/tests/visibility.rs	nesting	4	public_fns_naming
-crates/tasqx-remote-dir/src/main.rs	file	653
+crates/tasqx-remote-dir/src/main.rs	file	632
 crates/tasqx-remote-dir/src/main.rs	lines	41	pull
 crates/tasqx-remote-r2/src/main.rs	file	598
 crates/tasqx-remote-r2/src/main.rs	lines	70	check_values

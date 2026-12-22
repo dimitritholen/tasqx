@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup <connector>` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
+| `tasqx sync` / `sync --status` / `sync setup [<connector>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -1629,7 +1629,7 @@ decision lands in §12, walk the phase tables.
 
 | Surface | Ships |
 |---|---|
-| **Sync** | As an *event-log consumer*: git-based backend first (export → commit → merge), then optional self-hostable server; per-field LWW → CRDT-per-field upgrade path. Where a snapshot is kept is a connector's business, not core's (**D198**): the protocol, its runner, the folder connector `tasqx-remote-dir` and the Cloudflare R2 connector `tasqx-remote-r2` (**D199**) have shipped; so have the `tasqx sync` loop over them (**D201**), its `config edit` section (**D233**) and the connectors in every release archive beside `tasqx`. |
+| **Sync** | As an *event-log consumer*: git-based backend first (export → commit → merge), then optional self-hostable server; per-field LWW → CRDT-per-field upgrade path. Where a snapshot is kept is a connector's business, not core's (**D198**): the protocol, its runner, the folder connector `tasqx-remote-dir` and the Cloudflare R2 connector `tasqx-remote-r2` (**D199**) have shipped; so have the `tasqx sync` loop over them (**D201**), its `config edit` section (**D233**), a setup that finds the cloud folders and proposes a passphrase (**D352**) and the connectors in every release archive beside `tasqx`. |
 | **Core / API** | Additive growth (new methods/fields only; major stays `"1"`); attachments / larger annotations, saved-filter storage, richer query grammar. |
 | **Extensibility** | Hooks + git-style custom subcommands (process invocation — no ABI, no credentials), then the plugin capability/permission model once a second consumer exists to design the trust boundary against. Moved here from v1; see §6 and §11a. |
 | **Ecosystem** | Importers (Taskwarrior/Todoist/GitHub), webhook bridge, templates, semantic task search (over D196's model), AI estimate suggestion, bi-directional GitHub sync. |
@@ -20546,3 +20546,58 @@ the Graph again.
 tests in `src/screens/follow.test.tsx`,
 `src/state/{openMemory,openGraph,graphViews,sky}.test.ts`, `e2e/follow.spec.ts` and
 `src-tauri/src/graph_views/tests.rs`.
+### D352 — `sync setup` without a connector offers the OneDrive, Dropbox and iCloud Drive folders on the machine and proposes a six-word passphrase; a copy that is not all here is neither new nor empty (task #238; extends D198, D201 and D202)
+
+**Decision.**
+(1) The connector of `tasqx sync setup` is optional. Without one, on a terminal,
+setup is a dialogue on stderr: where the copy goes, the folder's whole path to
+confirm, and the passphrase. A digit picks a cloud folder, `p` a typed path, `r`
+R2. Off a terminal, or with `--set`, it is refused with exit 2 before a store is
+opened. `sync setup dir` and `sync setup r2` stay, and a script sees no change.
+(2) The folders come from what each client says of itself, never from a search.
+OneDrive: `OneDriveConsumer`, `OneDriveCommercial` and `OneDrive` on Windows,
+`~/Library/CloudStorage` on macOS, `sync_dir` in the `onedrive` client's config on
+Linux, and `~/OneDrive`. Dropbox: its `info.json`, `~/Library/CloudStorage` and
+`~/Dropbox`. iCloud Drive: its one place on Windows and on macOS. A place counts
+when it is a folder, and one folder is offered once. The home folder is
+`USERPROFILE` or `HOME`, not the system's call for it, so a test with a scratch
+environment cannot reach the real ones.
+(3) In a cloud folder, and in a typed one that holds other files, the copy goes in
+tasqx's own folder `tasqx-sync`. It is made only after the path was confirmed, and
+goes again when setup does not finish. A folder that takes no file is refused with
+the system's reason, and the question is asked again.
+(4) For a new copy setup proposes six words, drawn with the system's secure random
+source from EFF's large list: 7776 words, so 77.5 bits. A draw that would favour
+some words is thrown away. Enter takes them, `o` asks for the person's own, twice
+and without echo. The dialogue says to write them down. They are shown on the
+terminal only, so never when stderr goes to a file, and stand in no error, no
+`--json` and no file but `<store>.sync.key`. An Enter that is held down accepts
+nothing.
+(5) Where a copy exists nothing is proposed, because a new passphrase could not
+open it: setup says so and asks for that copy's. For a folder tasqx sees it. For
+a bucket, or another connector, it asks the person. Joining without that question
+is task #239.
+(6) A folder with a part of a copy and no readable HEAD is a copy still arriving.
+Setup looks again for 60 seconds, then refuses with the reason. The look has a
+thread of its own, since reading an online-only file downloads it and can block.
+`tasqx-remote-dir` holds to the same: no HEAD beside `history` or iCloud's
+placeholder `.HEAD.icloud` fails the pull and the push as "not fully synced yet".
+Before, that was an empty remote, and the push wrote a HEAD over the other
+machine's.
+
+**Why.** Typing a path was the step where people stopped, and most of them have a
+cloud folder. A passphrase someone makes up under a prompt is the weakest part of
+D202, where anyone with the folder can guess forever; 77.5 bits behind Argon2id is
+out of reach. EFF's words are made to be read aloud and typed without mistakes, and
+its CC BY 4.0 licence asks for a notice only, which is in `NOTICE`.
+
+**Rejected: the BIP-39 list.** Its 2048 words give 66 bits for the same six.
+**Rejected: reading the registry** for more business accounts: a dependency for a
+case that `p` covers. **Rejected: a blob without a HEAD as a sign of a copy, in the
+connector.** A first push that was killed leaves one, and every later push would be
+refused. Setup does take it for one, because there a person reads the reason.
+**Accepted cost:** setup knows the names that `tasqx-remote-dir` writes, since the
+protocol (D198) has no verb that asks what a remote holds.
+
+**Where:** `crates/tasqx-cli/src/sync/{asking,guided,cloud_folders,copy_folder,word_passphrase,prompt}.rs`,
+`crates/tasqx-remote-dir/src/head.rs`.

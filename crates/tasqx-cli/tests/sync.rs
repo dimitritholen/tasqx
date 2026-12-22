@@ -21,6 +21,8 @@ mod common;
 mod held;
 #[path = "sync/renumbered.rs"]
 mod renumbered;
+#[path = "sync/setup.rs"]
+mod setup;
 #[path = "sync/status.rs"]
 mod status;
 #[path = "sync/world.rs"]
@@ -120,28 +122,6 @@ fn two_stores_sharing_a_config_keep_their_own_connectors() {
         "a third store sharing the config is not set up"
     );
     assert_eq!(std::fs::read_to_string(a.config_file()).unwrap(), config);
-}
-
-#[test]
-fn setup_off_a_terminal_without_a_required_value_names_the_field() {
-    let world = World::new("missing");
-    let a = world.machine("a");
-    let (code, out, err) = a.run(&["sync", "setup", "dir"]);
-    assert_eq!(code, 2, "bad_request:\n{out}{err}");
-    assert!(err.contains("path"), "names the key: {err}");
-    assert!(err.contains("--set"), "names the way out: {err}");
-    assert!(!a.state_file().exists());
-
-    let (code, _, err) = a.run(&["sync", "setup", "dir", "--set", "nope=1"]);
-    assert_eq!(
-        code, 2,
-        "an unknown key is refused before the connector: {err}"
-    );
-    assert!(err.contains("nope"), "{err}");
-
-    let (code, _, err) = a.run(&["sync", "setup", "no-such-connector"]);
-    assert_eq!(code, 4, "not_found: {err}");
-    assert!(err.contains("tasqx-remote-no-such-connector"), "{err}");
 }
 
 #[test]
