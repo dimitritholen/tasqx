@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tasqx_core::remote::conformance::{self, Setup};
 use tasqx_core::remote::{Configured, Connector, PushOutcome};
 
+#[path = "conformance/copies_of_head.rs"]
+mod copies_of_head;
+
 const BIN: &str = env!("CARGO_BIN_EXE_tasqx-remote-dir");
 
 fn scratch(label: &str) -> PathBuf {
@@ -211,11 +214,17 @@ fn sha(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Where the remote keeps the blob `hash`.
+fn blob(remote: &Path, hash: &str) -> PathBuf {
+    remote.join("snapshots").join(hash)
+}
+
 /// Put a blob in the remote as another machine's push would have, and a file
 /// `name` in the remote's root naming it. Returns the blob's hash.
 fn plant(remote: &Path, name: &str, bytes: &[u8]) -> String {
     let hash = sha(bytes);
-    std::fs::write(remote.join("snapshots").join(&hash), bytes).unwrap();
+    std::fs::create_dir_all(remote.join("snapshots")).unwrap();
+    std::fs::write(blob(remote, &hash), bytes).unwrap();
     std::fs::write(remote.join(name), format!("{hash}\n")).unwrap();
     hash
 }
