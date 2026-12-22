@@ -17,6 +17,7 @@ mod agent_choice;
 mod agent_question;
 mod codex_done;
 mod codex_sessions;
+mod command_line;
 mod env;
 mod hook;
 mod hook_hint;

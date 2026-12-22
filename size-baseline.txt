@@ -366,7 +366,7 @@ crates/tasqx-cli/src/verbs/show.rs	args	6	run_next
 crates/tasqx-cli/src/verbs/tokens.rs	lines	41	run_tokens
 crates/tasqx-cli/src/work/codex_done.rs	lines	46	codex_done_correlation
 crates/tasqx-cli/src/work/hook_hint.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
-crates/tasqx-cli/src/work/launch.rs	lines	112	launch
+crates/tasqx-cli/src/work/launch.rs	lines	111	launch
 crates/tasqx-cli/src/work/questions.rs	lines	90	tests::leaving_a_question_writes_nothing
 crates/tasqx-cli/src/work/task_choice/tests.rs	lines	81	the_chooser_launches_the_id_it_shows_exactly_once_or_nothing
 crates/tasqx-cli/src/work/task_choice/tests.rs	nesting	5	a_held_enter_launches_nothing

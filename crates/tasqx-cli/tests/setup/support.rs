@@ -2,6 +2,7 @@
 //! calls.
 
 use crate::common;
+#[cfg(unix)]
 use crate::common::scratch;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -268,28 +269,8 @@ pub(super) fn npm_shims(dir: &Path) -> std::ffi::OsString {
     std::fs::create_dir_all(&runtime).unwrap();
     std::fs::write(runtime.join("node.exe"), fake_exe()).unwrap();
     for name in ["claude", "codex", "gemini"] {
-        let shim = format!(
-            r#"@ECHO off
-GOTO start
-:find_dp0
-SET dp0=%~dp0
-EXIT /b
-:start
-SETLOCAL
-CALL :find_dp0
-SET "TASQX_FAKE_CLI={name}"
-
-IF EXIST "%dp0%\node.exe" (
-  SET "_prog=%dp0%\node.exe"
-) ELSE (
-  SET "_prog=node"
-  SET PATHEXT=%PATHEXT:;.JS;=;%
-)
-
-"%_prog%"  %*
-"#
-        );
-        std::fs::write(npm.join(format!("{name}.cmd")), shim.replace('\n', "\r\n")).unwrap();
+        let shim = common::npm_shim(name);
+        std::fs::write(npm.join(format!("{name}.cmd")), shim).unwrap();
         std::fs::write(npm.join(name), "#!/bin/sh\nexit 9\n").unwrap();
     }
     std::env::join_paths([npm, PathBuf::from("runtime")]).unwrap()
@@ -299,26 +280,7 @@ IF EXIST "%dp0%\node.exe" (
 #[cfg(windows)]
 fn fake_exe() -> &'static [u8] {
     static BUILT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    BUILT.get_or_init(|| {
-        let at = scratch("fakecli");
-        std::fs::write(at.join("fake.rs"), FAKE_CLI_RS).unwrap();
-        // The rustc beside the cargo that runs this test, else the one on PATH.
-        let rustc = std::env::var_os("CARGO")
-            .map(|c| Path::new(&c).with_file_name("rustc.exe"))
-            .filter(|p| p.is_file())
-            .unwrap_or_else(|| "rustc".into());
-        let out = Command::new(rustc)
-            .args(["--edition", "2021", "-o", "fake.exe", "fake.rs"])
-            .current_dir(&at)
-            .output()
-            .expect("run rustc");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        std::fs::read(at.join("fake.exe")).unwrap()
-    })
+    BUILT.get_or_init(|| common::compiled_exe("fakecli", FAKE_CLI_RS))
 }
 
 /// `p` with one kind of separator, as `cmd.exe`'s own commands want it.
