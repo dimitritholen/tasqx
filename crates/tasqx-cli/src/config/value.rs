@@ -99,7 +99,7 @@ pub(super) fn is_valid_minutes(n: i64) -> bool {
 }
 
 /// A [`Kind::Span`] value: `None` for text that is not one, `Some(None)` for
-/// `0` or `off`. The grammar is an estimate's, so there is one to learn.
+/// `0`, `off` or a duration of nothing (`PT0S`). The grammar is an estimate's, so there is one to learn.
 pub(crate) fn parse_span(text: &str) -> Option<Option<SignedDuration>> {
     let text = text.trim();
     if text == "0" || text.eq_ignore_ascii_case("off") {
@@ -107,7 +107,7 @@ pub(crate) fn parse_span(text: &str) -> Option<Option<SignedDuration>> {
     }
     let iso = tasqx_core::datetime::parse_duration(text).ok()?;
     let secs = tasqx_core::datetime::duration_secs(&iso)?;
-    Some(Some(SignedDuration::from_secs(secs)))
+    Some((secs > 0).then(|| SignedDuration::from_secs(secs)))
 }
 
 /// What a [`Kind::Span`] setting takes, for the refusal of anything else.

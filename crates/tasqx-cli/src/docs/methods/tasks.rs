@@ -60,7 +60,8 @@ pub(super) const TASKS: &[Row] = &[
          another holder's live claim is skipped; <code>actor</code> names whose claims are \
          yours, <code>user</code> when omitted (D236). When active tasks in scope are without \
          progress, <code>stalled</code> has their <code>total</code> and names the first \
-         three, each with <code>stalled_since</code> and who else holds it (D359).",
+         three, the caller's own first (<code>own</code>), each with <code>stalled_since</code> \
+         and who else claimed it or started its clock (D359).",
     ),
     (
         "task.list",

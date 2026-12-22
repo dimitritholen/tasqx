@@ -4,7 +4,7 @@
 const NEXT_SUMMARY_CHARS: usize = 400;
 
 /// `s` on one line: every run of whitespace becomes a single space.
-pub(super) fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

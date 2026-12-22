@@ -659,7 +659,6 @@ crates/tasqx-core/src/engine/task/done.rs	lines	94	impl Engine::task_done_inner
 crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
 crates/tasqx-core/src/engine/task/done_tests.rs	lines	70	a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
 crates/tasqx-core/src/engine/task/get.rs	lines	64	impl Engine::task_detail_within_snapshot
-crates/tasqx-core/src/engine/task/list.rs	lines	72	impl Engine::task_list
 crates/tasqx-core/src/engine/task/list_full.rs	lines	46	impl Engine::full_window
 crates/tasqx-core/src/engine/task/list_lean.rs	lines	41	impl Engine::lean_page
 crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	59	a_closed_heavy_store_reads_its_open_rows_through_the_status_index
@@ -670,7 +669,6 @@ crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_by_esti
 crates/tasqx-core/src/engine/task/modify.rs	lines	105	impl Engine::task_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	lines	156	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_modify
-crates/tasqx-core/src/engine/task/next.rs	lines	51	impl Engine::resume_rows
 crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen
 crates/tasqx-core/src/engine/task/snapshots.rs	lines	103	impl Engine::load_task_snapshots_counted_for
 crates/tasqx-core/src/engine/task/spawn.rs	lines	121	impl Engine::spawn_next
@@ -799,7 +797,6 @@ crates/tasqx-core/src/mcp/jsonrpc.rs	lines	71	impl McpServer<'_>::handle_request
 crates/tasqx-core/src/mcp/narrow.rs	nesting	5	impl McpServer<'_>::narrow_rows
 crates/tasqx-core/src/mcp/prepare.rs	lines	65	impl McpServer<'_>::prepare_args
 crates/tasqx-core/src/mcp/present.rs	lines	45	impl McpServer<'_>::present_ok
-crates/tasqx-core/src/mcp/present.rs	lines	51	impl McpServer<'_>::rendered
 crates/tasqx-core/src/mcp/roots.rs	lines	49	impl McpServer<'_>::take_response
 crates/tasqx-core/src/mcp/roster/resolve.rs	lines	92	impl Facade::map_arg
 crates/tasqx-core/src/mcp/roster/resolve.rs	lines	41	impl Facade::resolve

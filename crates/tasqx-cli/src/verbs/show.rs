@@ -1,6 +1,7 @@
 //! The verbs that print one task: show, brief, next and why.
 
 use serde_json::{json, Value};
+use tasqx_core::engine::task::SHELL_HOLDER;
 use tasqx_core::markdown::{Borders, CardOpts, DetailOpts};
 
 use crate::backend::Backend;
@@ -90,14 +91,16 @@ pub(crate) fn run_next(
         params["filter"] = json!(tasqx_core::filter::from_argv(filter));
     }
     // D236: whose claims stay in the pick; absent is the engine's `user`.
-    if let Some(h) = holder {
+    if let Some(h) = &holder {
         params["actor"] = json!(h);
     }
     let next = be.call("task.next", &params)?;
     let (mut result, mut text) = picked(be, ctx, &next, card.then_some(ascii));
     // D359: said after whatever was picked, and when nothing was.
     if let Some(stalled) = next.get("stalled") {
-        text.push_str(&render::stalled_note(ctx, stalled, crate::clock::now()));
+        let caller = holder.as_deref().unwrap_or(SHELL_HOLDER);
+        let now = crate::clock::now();
+        text.push_str(&render::stalled_note(ctx, stalled, now, caller));
         result["stalled"] = stalled.clone();
     }
     Ok((result, text))

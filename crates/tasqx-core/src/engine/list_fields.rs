@@ -17,7 +17,7 @@ use super::*;
 /// drift this codebase keeps paying for (D30's rule: derive it). The probe task
 /// carries `status_raw`, because `status_unrecognized` is emitted only for an
 /// unrecognized status (D28) and must still be a name a caller may ask for;
-/// `stalled_since` is filled in for the same reason (D359).
+/// `stalled_since` and `started_by` are filled in for the same reason (D359).
 pub static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| {
     match list_row_json(
         &RowFacts {
@@ -28,6 +28,7 @@ pub static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| {
             depends_on: Some(&[]),
             tokens: Some(&Value::Null),
             stalled_since: Some(""),
+            started_by: Some(""),
             now: Timestamp::UNIX_EPOCH,
         },
         None,

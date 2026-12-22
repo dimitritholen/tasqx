@@ -73,15 +73,40 @@ fn the_footer_names_the_holder_and_only_asks_about_ones_own() {
 
     let note = stalled_footer(&ctx, &listed(vec![theirs.clone(), own]), now, "user");
     let first = note.find("#1 task 1 (3 days)").expect("its own task");
-    let second = note.find("#2 task 2 (4 days, claimed by agent-b: leave it to them)");
+    let second = note.find("#2 task 2 (4 days, claimed by agent-b). Leave it to them.");
     assert!(first < second.expect("the other holder's"), "{note}");
     assert!(note.contains("`tasqx done <ref>`"), "{note}");
 
     let note = stalled_footer(&ctx, &listed(vec![theirs.clone()]), now, "user");
     assert!(!note.contains("tasqx done"), "{note}");
     let note = stalled_footer(&ctx, &listed(vec![theirs]), now, "agent-b");
-    assert!(note.contains("tasqx done"), "{note}");
-    assert!(!note.contains("leave it"), "{note}");
+    assert!(
+        note.contains("`tasqx stop <ref> --holder agent-b`"),
+        "{note}"
+    );
+    assert!(!note.contains("eave it"), "{note}");
+}
+
+#[test]
+fn the_footer_names_who_started_a_clock_nobody_claims() {
+    let now = at("2026-10-08T09:30:00Z");
+    let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_cols(200);
+    let mut loose = active(2, Some("2026-10-04T09:00:00Z"));
+    loose["started_by"] = json!("agent-c");
+    let note = stalled_footer(&ctx, &listed(vec![loose]), now, "user");
+    assert!(note.contains("(4 days, started by agent-c)"), "{note}");
+    assert!(note.contains("Ask whoever started it"), "{note}");
+    assert!(!note.contains("tasqx stop"), "{note}");
+}
+
+#[test]
+fn a_short_silence_is_the_same_number_of_seconds_in_the_mark_and_the_note() {
+    let now = at("2026-10-05T09:00:45Z");
+    let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_cols(120);
+    let one = listed(vec![active(2, Some("2026-10-05T09:00:00Z"))]);
+    let out = task_table(&ctx, &one, now) + &stalled_footer(&ctx, &one, now, "user");
+    assert!(out.contains("stalled 45s"), "{out}");
+    assert!(out.contains("(45 seconds)"), "{out}");
 }
 
 #[test]

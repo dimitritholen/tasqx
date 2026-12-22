@@ -1,6 +1,7 @@
 //! A parsed filter: how it is made, matched, and what it can say about itself.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::matching::{eval, Row};
 use super::parser::Parser;
@@ -16,7 +17,7 @@ pub struct Filter {
     shelved: Vec<String>,
     /// The stalled tasks by id, each with when its last progress was (D359).
     /// `None` until a reader looked them up.
-    stalled: Option<HashMap<String, String>>,
+    stalled: Option<Arc<HashMap<String, String>>>,
 }
 
 impl Filter {
@@ -70,7 +71,7 @@ impl Filter {
 
     /// Hand the filter the stalled tasks of the store it is about to read
     /// (D359): `@stalled` matches these and no other.
-    pub(crate) fn set_stalled(&mut self, tasks: HashMap<String, String>) {
+    pub(crate) fn set_stalled(&mut self, tasks: Arc<HashMap<String, String>>) {
         self.stalled = Some(tasks);
     }
 

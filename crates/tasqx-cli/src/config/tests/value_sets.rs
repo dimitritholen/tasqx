@@ -420,6 +420,7 @@ fn a_span_setting_takes_a_duration_and_two_words_for_never() {
         ("2d", Some(48)),
         ("0", None),
         ("off", None),
+        ("PT0S", None),
         ("OFF", None),
     ] {
         write_value(Some(&dir), s, written).expect(written);
