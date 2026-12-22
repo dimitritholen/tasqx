@@ -118,9 +118,14 @@ fn no_way_out_of_the_proposal_repeats_it() {
     let (got, person) = with(vec![], |a, d| a.passphrase(d, &|_| Ok(Before::Nothing)));
     let error = got.unwrap_err().to_string();
     assert_eq!(error.matches("cancelled").count(), 1, "{error}");
-    let shown = person.pages.lines().nth(2).unwrap().trim();
-    assert!(shown.split(' ').count() >= 6, "{}", person.pages);
-    assert!(shown.split(' ').all(|word| !error.contains(word)));
+    // Six long words take two lines.
+    let lines = person.pages.lines().skip(2);
+    let shown = lines.take_while(|line| !line.trim().is_empty());
+    let shown: Vec<&str> = shown.flat_map(str::split_whitespace).collect();
+    assert!(shown.len() >= 6, "{}", person.pages);
+    // One word can be in the message by chance: "setup" is in the word list.
+    let repeated = shown.iter().filter(|word| error.contains(**word));
+    assert!(repeated.count() < 2, "{error}");
     assert_eq!(person.said, "");
 
     let enter = vec![Does::Press(Key::Enter)];
@@ -130,9 +135,11 @@ fn no_way_out_of_the_proposal_repeats_it() {
         got
     });
     let (words, is_new) = got.unwrap();
-    assert!(is_new && person.pages.contains(&words));
+    let on_one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(is_new && on_one_line(&person.pages).contains(&words));
     assert!(person.said.contains("A new sync passphrase is set"));
-    assert!(!person.said.contains(&words), "{}", person.said);
+    let said = on_one_line(&person.said);
+    assert!(!said.contains(&words), "{said}");
 }
 
 /// Another computer synced while this one was asked: its passphrase is the one
