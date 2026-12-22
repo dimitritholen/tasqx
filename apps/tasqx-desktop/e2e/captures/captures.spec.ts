@@ -1,18 +1,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-import { APP_DIR, expect, inspector, scratchApp, test, type Seeder } from '../harness';
+import { expect, inspector, scratchApp, test, type Seeder } from '../harness';
 
 /**
  * The pictures of the Desktop app page (docs/wiki/Desktop-App.md): the
  * dashboard, the charts and the task pane, in the light and the dark theme.
  * A scratch daemon and store with invented tasks, as in every e2e file, so no
  * real task ever shows. `npm run captures` from apps/tasqx-desktop writes them
- * to docs/wiki/img; take them again after a change to these screens.
+ * to docs/wiki/img; take them again after a change to these screens. `npm run
+ * e2e` runs this file too, so that it keeps working, and leaves the page's
+ * pictures alone: its own go to the system's temporary folder.
  */
 
-const OUT = resolve(APP_DIR, '..', '..', 'docs', 'wiki', 'img');
+/** Where the pictures go: only the config of `npm run captures` names the folder of the page. */
+const imagesDir = (): string => (test.info().config.metadata['images'] as string | undefined) ?? join(tmpdir(), 'tasqx-desktop-captures');
 
 const world = scratchApp((seed) => {
   history(seed);
@@ -87,11 +91,12 @@ const CLIPS: Record<'dashboard' | 'charts' | 'pane', Clip> = {
 };
 
 async function snap(page: Page, name: string, clip: Clip): Promise<void> {
-  mkdirSync(OUT, { recursive: true });
+  const out = imagesDir();
+  mkdirSync(out, { recursive: true });
   // Let the charts finish drawing and the clock settle on the minute.
   await page.waitForTimeout(800);
   const png = (await page.screenshot({ clip })).toString('base64');
-  writeFileSync(join(OUT, `${name}.webp`), await webp(page, png));
+  writeFileSync(join(out, `${name}.webp`), await webp(page, png));
 }
 
 /**

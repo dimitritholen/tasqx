@@ -17,9 +17,3 @@
 - Cause: React mirrors a controlled textarea's value into its text content, so the locator matches the field itself at once, before the write has landed.
 - Fix: wait for something only the written item has (its mark, a button named after it), or for the field to be empty, before reading the store.
 - Source: tasqx task #113, 2026-12-21, `apps/tasqx-desktop/e2e/tasks.spec.ts`.
-
-## `npm run e2e` overwrites the pictures of the Desktop app page
-- Symptom: after `npm run e2e` the six `docs/wiki/img/desktop-*.webp` files are modified, though no picture was meant to change.
-- Cause: the `testMatch: '*.spec.ts'` of `e2e/playwright.config.ts` also matches `e2e/captures/captures.spec.ts`, which writes them.
-- Fix: `git checkout -- :/docs/wiki/img` after the run (`:/` is the root of the repository, so it works from `apps/tasqx-desktop` too), and never `git add -A` unread. Take new pictures only with `npm run captures`.
-- Source: tasqx task #110, 2026-12-22.
