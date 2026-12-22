@@ -30,3 +30,37 @@ pub(super) fn caps(depth: ColorDepth, ansi: bool) -> Caps {
         unicode: true,
     }
 }
+
+/// `surface.context` pairs of one colour, and the depth they are drawn at.
+pub(super) const ONE_COLOUR_BANDS: [(&str, ColorDepth); 4] = [
+    (
+        "{ fg = \"#ffffff\", bg = \"#ffffff\" }",
+        ColorDepth::Truecolor,
+    ),
+    (
+        "{ fg = \"#000000\", bg = \"#000000\" }",
+        ColorDepth::Truecolor,
+    ),
+    (
+        "{ fg = \"#ffffff\", bg = \"#ffffff\" }",
+        ColorDepth::Ansi256,
+    ),
+    ("{ fg = \"#000000\", bg = \"#000000\" }", ColorDepth::Ansi16),
+];
+
+/// Whether a word in this cell can be read whatever the terminal's own colours
+/// are: both of its colours are the terminal's, or both are drawn, 4.5:1 apart.
+pub(super) fn is_readable(cell: &ratatui::buffer::Cell) -> bool {
+    use crate::theme::Rgb;
+    use ratatui::style::Color;
+    let drawn = |c: Color| match c {
+        Color::Rgb(r, g, b) => Some(Rgb::new(r, g, b)),
+        Color::Indexed(i) => Some(Rgb::reference(i)),
+        _ => None,
+    };
+    match (drawn(cell.fg), drawn(cell.bg)) {
+        (Some(fg), Some(bg)) => crate::html::contrast_ratio(fg, bg) >= 4.5,
+        (None, None) => true,
+        _ => false,
+    }
+}

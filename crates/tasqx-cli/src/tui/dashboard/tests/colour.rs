@@ -260,3 +260,31 @@ fn under_slate_the_cursor_row_is_the_band_and_the_legend_a_strip() {
     let footer = a.screen(120, 36).unwrap().footer_y;
     crate::tui::testing::assert_slate_ground(&buf, y, x..x + 30, footer);
 }
+
+/// Task #160: a `surface.context` whose two colours are one, or become one at
+/// 256 or 16 colours, still reads. At truecolor it is drawn in the terminal's
+/// own colours, and the words kept the ones picked for the band that was not
+/// drawn, light on a light terminal among them.
+#[test]
+fn a_context_band_of_one_colour_leaves_its_words_readable() {
+    for (pair, depth) in crate::tui::tests::ONE_COLOUR_BANDS {
+        let th = crate::tui::tests::slate_with(&format!("surface.context = {pair}\n"));
+        let mut a = App::new(ferry_queue(false), all_panels(), 7, true);
+        a.observe(&all_panels(), false);
+        for _ in 0..2 {
+            a.on_key(key(KeyCode::Char('j')));
+        }
+        let caps = Caps { depth, ..caps() };
+        let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+        term.draw(|f| render(&a, &th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let (x, y) = find_cell(&buf, "13.5  ·  2h");
+        for x in x..x + 50 {
+            let c = &buf[(x, y)];
+            assert!(
+                c.symbol() == " " || crate::tui::tests::is_readable(c),
+                "{pair} at {depth:?}: {c:?} at {x}"
+            );
+        }
+    }
+}

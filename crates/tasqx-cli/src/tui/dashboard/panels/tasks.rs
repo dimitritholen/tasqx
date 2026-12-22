@@ -1,6 +1,5 @@
 //! TASKS: the grouped list and its selected task.
 
-use ratatui::style::Style as RtStyle;
 use ratatui::text::{Line, Span};
 
 use super::fit::{empty, more_line};
@@ -167,12 +166,7 @@ fn banded((line, ground): (Line<'static>, row::Ground), ctx: &PanelCtx) -> Line<
     let band = match ground {
         row::Ground::Plain => return line,
         row::Ground::Selected => ctx.s.selected,
-        // Only the band's ground: the context line's words keep their own
-        // colours (task #153).
-        row::Ground::Context => RtStyle {
-            bg: ctx.s.context.bg,
-            ..RtStyle::default()
-        },
+        row::Ground::Context => crate::tui::context_ground(ctx.s.context),
     };
     Line::from(crate::tui::band(line.spans, band, ctx.w))
 }

@@ -151,3 +151,25 @@ fn the_running_clock_moves_on_from_active_since_at_every_redraw() {
     assert!(ferry.ends_with("▶ 3h42"), "{ferry:?}");
     assert_eq!(ferry.chars().count(), 119, "{ferry:?}");
 }
+
+/// Task #160 in pick: every word on a context band whose two colours are one
+/// can be read.
+#[test]
+fn a_context_band_of_one_colour_leaves_its_words_readable() {
+    for (pair, depth) in crate::tui::tests::ONE_COLOUR_BANDS {
+        let mut a = harbor(false, Caps { depth, ..caps() });
+        a.theme = crate::tui::tests::slate_with(&format!("surface.context = {pair}\n"));
+        a.on_key(press(KeyCode::Char('j')));
+        a.on_key(press(KeyCode::Char('j')));
+        a.observe(120, 36);
+        let buf = draw(&a, 120, 36);
+        let (y, x) = super::find(&buf, "13.5  ·  2h");
+        for x in x..x + 50 {
+            let c = &buf[(x, y)];
+            assert!(
+                c.symbol() == " " || crate::tui::tests::is_readable(c),
+                "{pair} at {depth:?}: {c:?} at {x}"
+            );
+        }
+    }
+}

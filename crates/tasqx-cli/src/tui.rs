@@ -55,7 +55,7 @@ pub(crate) use search_line::{ctrl_chord, search_spans, SearchLine};
 pub use session::{is_interactive, is_interactive_with, with_terminal};
 pub(crate) use session::{Crossterm, Input, Term};
 pub use surface::rt_style;
-pub(crate) use surface::{band, Surface};
+pub(crate) use surface::{band, context_ground, Surface};
 pub(crate) use typed_input::discard_typed_input;
 pub use viewport::first_visible;
 pub(crate) use viewport::{line_at, shows};

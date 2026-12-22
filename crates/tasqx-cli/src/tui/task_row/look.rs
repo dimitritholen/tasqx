@@ -22,9 +22,11 @@ pub(super) struct Signals {
     /// The words with no signal of their own: `muted` on the canvas, the
     /// band's own words on it.
     pub(super) plain: Style,
-    /// One style per urgency band, quiet first, read as
+    /// One style per urgency band under the top one, quiet first, read as
     /// [`Theme::ramp_band`] reads them; empty when the theme has no ramp.
     ramp: Vec<Style>,
+    /// The top band: bold in every theme, one without a ramp included.
+    top: Style,
     pub(super) tag: Style,
 }
 
@@ -41,25 +43,26 @@ impl Signals {
                 caps,
             )
         };
-        let bands = theme.ramp().len();
-        let ramp = (0..bands)
-            .map(|i| {
-                let t = i as f64 / (bands - 1).max(1) as f64;
-                rt_style(
-                    match band {
-                        Some(b) => theme.ramp_on(t, b),
-                        None => theme.ramp_style(t),
-                    },
-                    caps,
-                )
-            })
-            .collect();
+        let at = |t: f64| {
+            rt_style(
+                match band {
+                    Some(b) => theme.ramp_on(t, b),
+                    None => theme.ramp_style(t),
+                },
+                caps,
+            )
+        };
+        // The last anchor is the top band's alone, unless it is the only one.
+        let anchors = theme.ramp().len();
+        let under = anchors.saturating_sub(1).max(anchors.min(1));
+        let ramp = (0..under).map(|i| at(i as f64 / under as f64)).collect();
         Signals {
             plain: match band {
                 Some(b) => rt_style(theme.role(b), caps),
                 None => role("muted"),
             },
             ramp,
+            top: at(1.0),
             tag: role("tag"),
         }
     }
@@ -67,11 +70,12 @@ impl Signals {
     /// The urgency band's style, as `list`'s gauge is coloured: urgency 12
     /// (`urgency::DUE_WEIGHT`) is the top of the scale.
     pub(super) fn urgency(&self, u: f64) -> Style {
-        let Some(last) = self.ramp.len().checked_sub(1) else {
-            return self.plain;
-        };
         let t = (u / tasqx_core::urgency::DUE_WEIGHT).clamp(0.0, 1.0);
-        self.ramp[((t * last as f64).floor() as usize).min(last)]
+        if t >= 1.0 {
+            return self.top;
+        }
+        let at = (t * self.ramp.len() as f64).floor() as usize;
+        self.ramp.get(at).copied().unwrap_or(self.plain)
     }
 }
 

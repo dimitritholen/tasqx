@@ -394,3 +394,46 @@ fn the_project_is_named_only_where_the_list_asks() {
     );
     assert_eq!(context(&f, 20, true, true), "13.5  ·  2h");
 }
+
+/// The style the context line's urgency is drawn in, marked or not.
+fn urgency_style(theme: &crate::theme::Theme, u: f64, marked: bool) -> ratatui::style::Style {
+    let mut task = ferry();
+    task["urgency"] = json!(u);
+    let f = Facts::from_json(&task, at("2026-09-16T12:00:00Z"));
+    let caps = Caps {
+        depth: crate::theme::ColorDepth::Truecolor,
+        ansi: true,
+        unicode: true,
+    };
+    let fit = fit(100, Columns::of(std::slice::from_ref(&f)));
+    let rows = lines(&f, true, marked, &fit, &Look::of(theme, &caps), true);
+    let words = format!("{u:.1}");
+    let (line, _) = rows.last().unwrap();
+    line.spans
+        .iter()
+        .find(|s| s.content == words)
+        .unwrap()
+        .style
+}
+
+/// Task #160: urgency 12 and over is bold in every theme, as `list` draws it.
+/// `mono` has no ramp and drew it plain, and a ramp of one colour was only
+/// ever read at its low end.
+#[test]
+fn the_top_urgency_band_is_bold_on_the_context_line_in_every_theme() {
+    use ratatui::style::Modifier;
+    let one = crate::tui::tests::slate_with("urgency.ramp = [\"#ffb49a\"]\n");
+    assert_eq!(one.ramp().len(), 1);
+    let named = ["mono", "nord", "slate", "slate-light"];
+    let mut themes: Vec<_> = named.map(|n| crate::theme::builtin(n).unwrap()).into();
+    themes.push(one);
+    for theme in &themes {
+        for marked in [true, false] {
+            for (u, bold) in [(0.0, false), (11.9, false), (12.0, true), (18.1, true)] {
+                let style = urgency_style(theme, u, marked);
+                let at = format!("{} {u} marked {marked}: {style:?}", theme.name);
+                assert_eq!(style.add_modifier.contains(Modifier::BOLD), bold, "{at}");
+            }
+        }
+    }
+}
