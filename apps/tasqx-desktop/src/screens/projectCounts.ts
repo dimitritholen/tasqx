@@ -77,9 +77,8 @@ export function useProjectCounts(): ProjectCounts {
 
   async function check(project: Project, shown: string, still: Still): Promise<void> {
     const { owner } = store.fields.live();
-    const counts = readCounts(client);
     const [count, projects] = await store.fields.comparing(project.id, async () => {
-      const counted = await counts.then((all): Counted => countOf(all, project.name), (): Counted => 'unreadable');
+      const counted = await readCounts(client).then((all): Counted => countOf(all, project.name), (): Counted => 'unreadable');
       // Last, as the counts may take long: a default that is set meanwhile is in it.
       return [counted, await inTime(readShownProjects(client, store)).catch(() => null)] as const;
     });
@@ -89,8 +88,8 @@ export function useProjectCounts(): ProjectCounts {
     if (projects === null) throw new ApiError('unavailable', 'the project could not be read again; nothing was archived');
     const now = projects.find(({ id }) => id === project.id);
     if (now !== undefined && archiveSubject(now, count) === shown) return;
-    // The question shows what was read here, and then asks again.
-    await store.reads.run(SLOT, () => counts);
+    // The question shows how it is now, and then asks again. Read once more: a later count may be on its way or here already.
+    await store.reads.run(SLOT, () => readCounts(client));
     still();
     throw new ApiError('conflict', 'it changed since it was read; nothing was archived');
   }

@@ -42,6 +42,8 @@ where the binaries, checksums and installers are.
   not written over either: setup and sync stop and ask you to move it.
 - **Desktop: the drawing on Graph scrolls with its box** (#255). It stayed
   behind, ran over the keys at the bottom, and was out of reach in a small window.
+- **Desktop: a project's task count does not go back to an older one** after an
+  archive that was refused (#281).
 
 ## 0.18.0
 
