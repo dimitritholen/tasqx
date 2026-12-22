@@ -53,7 +53,7 @@ pub(super) const ROWS: &[Row] = &[
     ),
     (
         "event.list",
-        &["limit", "ref", "entity", "from", "order", "ops"],
+        &["limit", "ref", "entity", "from", "order", "ops", "statuses"],
         false,
     ),
     // `event.revert` takes NO params, and that is the decision rather than an

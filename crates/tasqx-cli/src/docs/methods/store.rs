@@ -143,7 +143,8 @@ pub(super) const STORE: &[Row] = &[
          promises no events older than roughly that instant. <code>order: \"append\"</code> \
          lists by the order the store appended the events instead of by their time-ordered id, \
          which an imported or synced event can break; it cannot be combined with \
-         <code>from</code> (D256).",
+         <code>from</code> (D256). With <code>statuses: true</code> each event also says what \
+         status it found its task in and left it in (D369).",
     ),
     (
         "event.revert",
@@ -180,7 +181,8 @@ pub(super) const STORE: &[Row] = &[
     (
         "core.capabilities",
         &[],
-        "<code>{api, methods, params, features, default_project, store}</code>.",
+        "<code>{api, methods, params, features, urgency_full, default_project, store, store_id}</code>. \
+         <code>urgency_full</code> is the urgency at which a gauge is full (D369).",
     ),
     (
         "otlp.status",

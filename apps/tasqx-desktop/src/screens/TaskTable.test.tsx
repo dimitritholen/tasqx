@@ -2,10 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { ApiError } from '../api/envelope';
 import { applyTheme } from '../shell/theme';
+import { SCRIPTED_CAPABILITIES } from '../test/capabilities';
 import { baselineScript, harness, live, mount } from '../test/harness';
 import { taskDetail, taskList, taskRow } from '../test/scripted';
 import { isOverdue } from '../state/due';
-import { urgencySteps } from './TaskTable';
 
 const ROWS = Array.from({ length: 50 }, (_, at) => taskRow({ short_id: at + 1, urgency: 6 }));
 const PAGE = taskList(ROWS, { total: 312, next_offset: 50 });
@@ -17,17 +17,6 @@ const iso = (offset: number): string => new Date(Date.now() + offset).toISOStrin
 function rowCount(): number {
   return screen.getAllByRole('row').length;
 }
-
-describe('urgencySteps', () => {
-  it('scales 0–12 onto four steps and stops there', () => {
-    expect(urgencySteps(0)).toBe(0);
-    expect(urgencySteps(1)).toBe(1);
-    expect(urgencySteps(3)).toBe(1);
-    expect(urgencySteps(6)).toBe(2);
-    expect(urgencySteps(12)).toBe(4);
-    expect(urgencySteps(19)).toBe(4);
-  });
-});
 
 describe('isOverdue', () => {
   const now = Date.parse('2026-09-19T12:00:00.000Z');
@@ -173,7 +162,7 @@ describe('TaskTable', () => {
     expect(screen.getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('shows urgency as a four-cell gauge full at the overdue mark, read as letter and figure', async () => {
+  it('shows urgency as a four-cell gauge full at the scale of the daemon, read as letter and figure', async () => {
     await live(
       baselineScript(
         taskList([taskRow({ short_id: 1, urgency: 12, priority: 'H' }), taskRow({ short_id: 2, urgency: 3, priority: null })]),
@@ -191,6 +180,16 @@ describe('TaskTable', () => {
     expect(meters[1]).toHaveAttribute('aria-valuetext', '3.0');
     expect(meters[1]).toHaveClass('urg-low');
     expect(fills(meters[1])).toEqual(['1', '0', '0', '0']);
+  });
+
+  it('shows the letter and the figure alone for a daemon that does not say when the gauge is full (D369)', async () => {
+    const page = taskList([taskRow({ short_id: 1, urgency: 12, priority: 'H' })]);
+    await live(baselineScript(page, { 'core.capabilities': { ...SCRIPTED_CAPABILITIES, urgency_full: undefined } }));
+    const cell = screen.getByRole('img', { name: 'Urgency H 12.0' });
+    expect(cell).toHaveTextContent('H12.0');
+    expect(cell).toHaveClass('urg', { exact: true });
+    expect(cell.querySelector('.gauge')).toBeNull();
+    expect(screen.queryByRole('meter', { name: 'Urgency' })).toBeNull();
   });
 
   it('reads an overdue date in danger and keeps the instant in the tooltip', async () => {

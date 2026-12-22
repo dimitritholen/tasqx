@@ -10,7 +10,7 @@ use crate::task_rows::{
     TASK_EXPORT_SPAWNED_FROM, TASK_EXPORT_TIME, TASK_EXPORT_TOKENS, TASK_RELATIONS,
     TASK_STATUS_FLAG,
 };
-use crate::vocabulary::{nul, req, req_of, Field, Shape, Ty};
+use crate::vocabulary::{nul, opt, req, req_of, Field, Shape, Ty};
 use serde_json::json;
 use tasqx_core::Engine;
 
@@ -138,8 +138,10 @@ const R_STORE_IMPORT: Shape = &[&[
 ]];
 const R_EVENT_LIST: Shape = &[&[
     req("count", Ty::Int),
-    req_of("events", Ty::Array, &[EVENT_ROW]),
+    req_of("events", Ty::Array, &[EVENT_ROW, EVENT_STATUSES]),
 ]];
+/// `statuses: true` (D369): what an event found its task as and left it as.
+const EVENT_STATUSES: &[Field] = &[opt("status_before", Ty::Str), opt("status_after", Ty::Str)];
 const R_EVENT_REVERT: Shape = &[&[
     req_of(
         "reverted",
@@ -167,6 +169,8 @@ const R_CORE_CAPABILITIES: Shape = &[&[
     req("methods", Ty::Array),
     req("params", Ty::Object),
     req("features", Ty::Array),
+    // D369: a gauge's full mark, which is a weight of the formula and a float.
+    req("urgency_full", Ty::Num),
     nul("default_project", Ty::Str),
     // D74: the store this engine answers from — the caller's own file
     // in-process, the daemon's file over the socket. Null only in-memory,
@@ -335,6 +339,16 @@ pub(super) const CASES: &[Case] = &[
         |e| {
             plain_task(e);
             json!({ "ref": 1, "order": "append" })
+        },
+        R_EVENT_LIST,
+    ),
+    case(
+        "event.list",
+        "with what each event left its task as (`statuses: true`, D369)",
+        |e| {
+            plain_task(e);
+            e.task_done(&json!({ "ref": 1 })).expect("done");
+            json!({ "ref": 1, "statuses": true })
         },
         R_EVENT_LIST,
     ),

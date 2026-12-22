@@ -4,6 +4,7 @@ import type { TaskRow } from '../api/types';
 import { buildDag, buildTreemap, layoutDag, layoutTreemap } from '../state/charts';
 import { EmptyState } from '../ui/primitives';
 import { DagChart, TreemapChart } from './ChartViews';
+import { useUrgencyFull } from './UrgencyMeter';
 
 export function Dag({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number): void }) {
   const layout = useMemo(() => layoutDag(buildDag(tasks)), [tasks]);
@@ -25,11 +26,12 @@ export function Dag({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: n
 }
 
 export function Treemap({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number): void }) {
+  const graded = useUrgencyFull() !== null;
   const root = useMemo(() => layoutTreemap(buildTreemap(tasks), 1000, 600), [tasks]);
   if (tasks.length === 0) return <EmptyState title="No tasks" message="Nothing to draw for this selection." />;
   return (
     <>
-      <p className="viz-says">Area is the estimate, or 30 minutes when there is none. The stronger the colour, the more urgent.</p>
+      <p className="viz-says">Area is the estimate, or 30 minutes when there is none.{graded && ' The stronger the colour, the more urgent.'}</p>
       <TreemapChart root={root} onSelect={onSelect} />
     </>
   );

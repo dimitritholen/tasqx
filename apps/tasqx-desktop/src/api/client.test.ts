@@ -7,6 +7,7 @@ const CAPS: Capabilities = {
   methods: ['core.capabilities', 'task.list', 'task.get'],
   params: { 'core.capabilities': [], 'task.list': ['status'], 'task.get': ['id'] },
   features: ['events'],
+  urgency_full: 12,
   default_project: 'tasqx',
   store: '/tmp/tasks.db',
   store_id: 'client-test-store',

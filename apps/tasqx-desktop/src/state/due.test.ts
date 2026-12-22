@@ -89,19 +89,21 @@ describe('elapsed', () => {
 });
 
 describe('urgency cell', () => {
-  test('the gauge is full at 12, three floored steps a cell', () => {
-    expect(urgencyCells(0)).toEqual([0, 0, 0, 0]);
-    expect(urgencyCells(2)).toEqual([2 / 3, 0, 0, 0]);
-    expect(urgencyCells(6.3)).toEqual([1, 1, 0, 0]);
-    expect(urgencyCells(9.3)).toEqual([1, 1, 1, 0]);
-    expect(urgencyCells(18.2)).toEqual([1, 1, 1, 1]);
+  test('the gauge is full at the scale of the daemon, three floored steps a cell', () => {
+    expect(urgencyCells(0, 12)).toEqual([0, 0, 0, 0]);
+    expect(urgencyCells(2, 12)).toEqual([2 / 3, 0, 0, 0]);
+    expect(urgencyCells(6.3, 12)).toEqual([1, 1, 0, 0]);
+    expect(urgencyCells(9.3, 12)).toEqual([1, 1, 1, 0]);
+    expect(urgencyCells(18.2, 12)).toEqual([1, 1, 1, 1]);
+    expect(urgencyCells(12, 24)).toEqual([1, 1, 0, 0]);
   });
 
   test('colour is read in bands, never blended', () => {
-    expect(urgencyBand(5.9)).toBe('low');
-    expect(urgencyBand(6)).toBe('mid');
-    expect(urgencyBand(11.9)).toBe('mid');
-    expect(urgencyBand(12)).toBe('high');
+    expect(urgencyBand(5.9, 12)).toBe('low');
+    expect(urgencyBand(6, 12)).toBe('mid');
+    expect(urgencyBand(11.9, 12)).toBe('mid');
+    expect(urgencyBand(12, 12)).toBe('high');
+    expect(urgencyBand(12, 24)).toBe('mid');
   });
 });
 

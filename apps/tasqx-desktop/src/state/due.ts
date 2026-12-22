@@ -123,17 +123,18 @@ export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone
   return { text, tone: text.startsWith('today') ? 'today' : 'plain' };
 }
 
-/** Urgency 12 fills the gauge; each of its four cells holds three floored steps (house style §5). */
-export const URGENCY_FULL = 12;
+/** The gauge's four cells hold three floored steps each (house style §5); `full` is the daemon's scale (D369). */
+const CELL_STEPS = 3;
+const GAUGE_STEPS = 4 * CELL_STEPS;
 
-export function urgencyCells(urgency: number): number[] {
-  const steps = Math.max(0, Math.min(URGENCY_FULL, Math.floor(urgency)));
-  return [0, 1, 2, 3].map((cell) => Math.max(0, Math.min(3, steps - cell * 3)) / 3);
+export function urgencyCells(urgency: number, full: number): number[] {
+  const steps = Math.max(0, Math.min(GAUGE_STEPS, Math.floor((urgency / full) * GAUGE_STEPS)));
+  return [0, 1, 2, 3].map((cell) => Math.max(0, Math.min(CELL_STEPS, steps - cell * CELL_STEPS)) / CELL_STEPS);
 }
 
-/** Muted below 6, blocked's amber from 6, warn from 12: bands, never a blend. */
-export function urgencyBand(urgency: number): 'low' | 'mid' | 'high' {
-  if (urgency >= 12) return 'high';
-  if (urgency >= 6) return 'mid';
+/** Muted below half the scale, blocked's amber from there, warn when it is full: bands, never a blend. */
+export function urgencyBand(urgency: number, full: number): 'low' | 'mid' | 'high' {
+  if (urgency >= full) return 'high';
+  if (urgency >= full / 2) return 'mid';
   return 'low';
 }

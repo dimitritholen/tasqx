@@ -16,6 +16,12 @@ const world = scratchApp((seed) => {
   seed.cliAt(1, 'done', '3');
 });
 
+const undone = scratchApp((seed) => {
+  seed.cliAt(3, 'add', 'Cancelled by an agent');
+  seed.callAt(2, 'task.modify', { ref: 1, set: { status: 'cancelled' } });
+  seed.cliAt(1, 'undo');
+});
+
 async function chart(page: Page, label: RegExp): Promise<void> {
   const tab = page.getByRole('tablist', { name: 'Chart' }).getByRole('tab', { name: label });
   await tab.click();
@@ -76,6 +82,19 @@ test('the flow replays each day from the events', async ({ page }) => {
     await expect(chart).toHaveAttribute('aria-valuetext', words);
     await page.keyboard.press('ArrowLeft');
   }
+});
+
+test('an undone cancel through task.modify is open again on the days after it', async ({ page }) => {
+  await undone.app.open(page, '#/charts');
+  const chart = page.getByRole('slider', { name: /^Burn-up/ });
+  await expect(chart).toHaveAccessibleName(/to today: 0 done, 1 open$/);
+  await chart.focus();
+  // Added three days ago, cancelled a day later, and that was undone yesterday.
+  for (const words of [/today, scope 1,/, /scope 1, done 0, active 0, not running 1$/, /scope 0,/, /scope 1, done 0, active 0, not running 1$/, /scope 0,/]) {
+    await expect(chart).toHaveAttribute('aria-valuetext', words);
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(page.getByText(/without a usable log/)).toHaveCount(0);
 });
 
 test('with text twice the size on the smallest window, a chart’s keys give way and the connection word stays whole', async ({ page }) => {

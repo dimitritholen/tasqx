@@ -19,7 +19,7 @@ import { useWrite, useWrites } from './paneWrites';
 import { useOverflow } from './Quote';
 import { isClosed } from './TaskCancel';
 import { usePaneClock } from './TaskFacts';
-import { UrgencyMeter } from './TaskTable';
+import { UrgencyMeter } from './UrgencyMeter';
 import { TriageActions } from './TriageActions';
 import type { TriageDesk } from './triageDesk';
 

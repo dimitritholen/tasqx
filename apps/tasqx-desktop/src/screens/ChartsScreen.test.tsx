@@ -2,6 +2,7 @@ import { cut } from './ChartViews';
 import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { ago, atNoon, NOON } from '../test/dashboard';
+import { SCRIPTED_CAPABILITIES } from '../test/capabilities';
 import { baselineScript, live, mount, harness } from '../test/harness';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
@@ -13,14 +14,14 @@ const ROWS = [
   taskRow({ short_id: 4, id: 'u4', title: 'Write the docs', status: 'pending', project: 'beta', tags: ['docs'], created: ago(1) }),
 ];
 
-const ev = (id: string, entity_id: string, did: { op: string; days: number; payload?: object }) => ({ id, entity: 'task', entity_id, op: did.op, payload: did.payload ?? {}, ts: ago(did.days), actor: null });
+const ev = (id: string, entity_id: string, did: { op: string; days: number; left: string }) => ({ id, entity: 'task', entity_id, op: did.op, payload: {}, ts: ago(did.days), actor: null, status_before: null, status_after: did.left });
 const EVENTS = [
-  ev('e0', 'u1', { op: 'add', days: 6, payload: { status: 'pending' } }),
-  ev('e0b', 'u2', { op: 'add', days: 6, payload: { status: 'pending' } }),
-  ev('e0c', 'u3', { op: 'add', days: 6, payload: { status: 'pending' } }),
-  ev('e4', 'u4', { op: 'add', days: 1, payload: { status: 'pending' } }),
-  ev('e3', 'u1', { op: 'done', days: 2, payload: { from: 'pending' } }),
-  ev('e2', 'u2', { op: 'start', days: 3 }),
+  ev('e0', 'u1', { op: 'add', days: 6, left: 'pending' }),
+  ev('e0b', 'u2', { op: 'add', days: 6, left: 'pending' }),
+  ev('e0c', 'u3', { op: 'add', days: 6, left: 'pending' }),
+  ev('e4', 'u4', { op: 'add', days: 1, left: 'pending' }),
+  ev('e3', 'u1', { op: 'done', days: 2, left: 'done' }),
+  ev('e2', 'u2', { op: 'start', days: 3, left: 'active' }),
 ].reverse().sort((a, b) => b.ts.localeCompare(a.ts));
 
 function script() {
@@ -105,10 +106,26 @@ describe('ChartsScreen', () => {
   });
 
   it('says that removed tasks are left out, also when nothing else is there to draw', async () => {
-    const gone = [ev('g1', 'gone', { op: 'add', days: 3, payload: { status: 'pending' } })];
+    const gone = [ev('g1', 'gone', { op: 'add', days: 3, left: 'pending' })];
     await live({ ...script(), 'task.list': taskList([]), 'event.list': { count: 1, events: gone } }, '#/charts');
     expect(await screen.findByText('No open or finished work in the last 8 weeks.')).toBeInTheDocument();
     expect(screen.getByText('1 removed task is left out.')).toBeInTheDocument();
+  });
+
+  it('draws no earlier day for a daemon that does not say what a change left a task as, and says why (D369)', async () => {
+    const { params } = SCRIPTED_CAPABILITIES;
+    const it = await live({ ...script(), 'core.capabilities': { ...SCRIPTED_CAPABILITIES, params: { ...params, 'event.list': ['limit', 'ref', 'entity', 'from'] } } }, '#/charts');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Update tasqx to see earlier days.');
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+    expect(it.transport.countOf('event.list')).toBe(0);
+    expect(screen.getByRole('slider', { name: /^Done per day/ })).toBeInTheDocument();
+  });
+
+  it('says nothing of strength in the treemap of a daemon that gives no urgency scale (D369)', async () => {
+    await live({ ...script(), 'core.capabilities': { ...SCRIPTED_CAPABILITIES, urgency_full: undefined } }, '#/charts?chart=treemap');
+    await screen.findByRole('img', { name: /area is estimate$/ });
+    expect(screen.queryByText(/The stronger the colour/)).toBeNull();
+    expect([...document.querySelectorAll('.tree-leaf')].every((leaf) => leaf.getAttribute('opacity') === '1')).toBe(true);
   });
 
   it('the old address of the flow still opens it', async () => {

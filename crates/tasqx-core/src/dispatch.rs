@@ -112,5 +112,6 @@ pub fn capabilities() -> Value {
         "methods": PARAMS.iter().map(|(m, _, _)| *m).collect::<Vec<_>>(),
         "params": PARAMS.iter().map(|(m, keys, _)| (m.to_string(), json!(keys))).collect::<Map<_, _>>(),
         "features": ["dependencies", "filter.boolean", "reminders"],
+        "urgency_full": crate::urgency::DUE_WEIGHT,
     })
 }

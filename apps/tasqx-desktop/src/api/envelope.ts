@@ -47,6 +47,8 @@ export interface Capabilities {
   methods: string[];
   params: Record<string, string[]>;
   features: string[];
+  /** The urgency at which a gauge is full (D369); null from a daemon that does not say. */
+  urgency_full: number | null;
   default_project: string | null;
   store: string | null;
   /** Which store it is, whatever its path (D336); null from a daemon that does not say. */

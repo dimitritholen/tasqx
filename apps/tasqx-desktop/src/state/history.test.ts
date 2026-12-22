@@ -7,14 +7,18 @@ import { burnUp, donePerDay, medianLead } from './history';
 const at = (days: number, hour = 12) => new Date(2026, 11, 21 - days, hour).toISOString();
 const NOW = new Date(2026, 11, 21, 18).getTime();
 let n = 0;
-const ev = (id: string, op: string, days: number, payload: Record<string, unknown> = {}): EventRow => ({
+/** What the daemon says an event found its task as and left it as (D369); none for one that changed no status. */
+type Left = [before: string | null, after: string];
+const ev = (id: string, op: string, days: number, [before, after]: Left | [] = []): EventRow => ({
   id: `e${(n += 1)}`,
   entity: 'task',
   entity_id: id,
   op,
-  payload,
+  payload: {},
   ts: at(days),
   actor: null,
+  status_before: before ?? null,
+  status_after: after ?? null,
 });
 const row = (id: string, status: string, created: number, completed: number | null = null) =>
   taskRow({ short_id: 1, id, status, created: at(created), completed: completed === null ? null : at(completed) });
@@ -28,36 +32,42 @@ function life(task: ReturnType<typeof row>, events: EventRow[], count: number): 
 describe('a task on earlier days', () => {
   it('is read back from the events that changed it, and is not there before it was made', () => {
     const events = [
-      ev('a', 'add', 5, { status: 'pending' }),
-      ev('a', 'start', 3, { interval_started: at(3) }),
-      ev('a', 'done', 1, { from: 'active' }),
+      ev('a', 'add', 5, [null, 'pending']),
+      ev('a', 'start', 3, [null, 'active']),
+      ev('a', 'done', 1, ['active', 'done']),
     ];
     expect(life(row('a', 'done', 5, 1), events, 7)).toEqual([null, 'open', 'open', 'active', 'active', 'done', 'done']);
   });
 
-  it('reads a status set through task.modify where the engine writes it: at the top level, with the old one in `before`', () => {
-    const events = [ev('a', 'modify', 2, { status: 'cancelled', before: { status: 'backlog' } })];
+  it('reads a status that was set as any other change of it', () => {
+    const events = [ev('a', 'modify', 2, ['backlog', 'cancelled'])];
     expect(life(row('a', 'cancelled', 9), events, 4)).toEqual(['open', null, null, null]);
   });
 
   it('a modify that set no status changes nothing', () => {
-    const events = [ev('a', 'modify', 1, { title: 'x', before: { title: 'y' } })];
+    const events = [ev('a', 'modify', 1)];
     expect(life(row('a', 'active', 9), events, 3)).toEqual(['active', 'active', 'active']);
   });
 
   it('an undone completion was done until it was undone', () => {
-    const events = [ev('a', 'done', 3, { from: 'active' }), ev('a', 'undo', 1, { reverted_op: 'done', restored: { status: 'active' } })];
+    const events = [ev('a', 'done', 3, ['active', 'done']), ev('a', 'undo', 1, ['done', 'active'])];
     expect(life(row('a', 'active', 9), events, 5)).toEqual(['active', 'done', 'done', 'active', 'active']);
   });
 
+  it('an undone cancel through task.modify is open again, and has its log (#41)', () => {
+    const events = [ev('a', 'modify', 3, ['pending', 'cancelled']), ev('a', 'undo', 1, [null, 'pending'])];
+    expect(life(row('a', 'pending', 9), events, 5)).toEqual(['open', null, null, 'open', 'open']);
+    expect(burnUp([row('a', 'pending', 9)], events, DAYS(5)).unlogged).toBe(0);
+  });
+
   it('a stop and an accept say what came before them', () => {
-    expect(life(row('a', 'pending', 9), [ev('a', 'stop', 1)], 3)).toEqual(['active', 'open', 'open']);
-    expect(life(row('a', 'pending', 9), [ev('a', 'accept', 1, { from: 'triage' })], 3)).toEqual([null, 'open', 'open']);
+    expect(life(row('a', 'pending', 9), [ev('a', 'stop', 1, ['active', 'pending'])], 3)).toEqual(['active', 'open', 'open']);
+    expect(life(row('a', 'pending', 9), [ev('a', 'accept', 1, ['triage', 'pending'])], 3)).toEqual([null, 'open', 'open']);
   });
 
   it('orders events by their instant, whatever offset the timestamp was written in', () => {
-    const start = { ...ev('a', 'start', 2), ts: '2026-12-19T23:30:00+14:00' };
-    const done = { ...ev('a', 'done', 2, { from: 'active' }), ts: '2026-12-19T10:00:00Z' };
+    const start = { ...ev('a', 'start', 2, [null, 'active']), ts: '2026-12-19T23:30:00+14:00' };
+    const done = { ...ev('a', 'done', 2, ['active', 'done']), ts: '2026-12-19T10:00:00Z' };
     // 23:30+14:00 is 09:30Z, so the start came first though its text sorts last.
     expect(life(row('a', 'done', 9, 2), [done, start], 5)).toEqual(['open', 'open', 'done', 'done', 'done']);
   });
@@ -68,7 +78,7 @@ describe('a task without a usable log counts from its created and completed date
     ['made in these days without an add', row('a', 'pending', 2), [], [null, 'open', 'open', 'open']],
     ['finished in them without a done', row('a', 'done', 30, 1), [], ['open', 'open', 'done', 'done']],
     ['started in them without a start', { ...row('a', 'active', 30), active_since: at(1) }, [], ['open', 'open', 'open', 'active']],
-    ['left by its last event in another status', row('a', 'done', 30, 1), [ev('a', 'start', 2)], ['open', 'open', 'done', 'done']],
+    ['left by its last event in another status', row('a', 'done', 30, 1), [ev('a', 'start', 2, [null, 'active'])], ['open', 'open', 'done', 'done']],
     ['imported in them, with nothing since', row('a', 'pending', 30), [ev('a', 'import', 1)], ['open', 'open', 'open', 'open']],
     ['imported in them and dropped at a time nobody knows', row('a', 'cancelled', 30), [ev('a', 'import', 1)], [null, null, null, null]],
   ])('%s', (_, task, events, days) => {
@@ -82,7 +92,7 @@ describe('a task without a usable log counts from its created and completed date
   });
 
   it('one that is gone cannot be drawn, and is counted apart', () => {
-    const gone = [ev('gone', 'add', 1, { status: 'pending' }), ev('gone', 'done', 1)];
+    const gone = [ev('gone', 'add', 1, [null, 'pending']), ev('gone', 'done', 1, [null, 'done'])];
     expect(burnUp([], gone, DAYS(3))).toMatchObject({ unlogged: 0, removed: 1 });
   });
 });
@@ -91,10 +101,10 @@ describe('burnUp', () => {
   it('counts what was finished since the first day, and the gap to scope is the open work', () => {
     const tasks = [row('old', 'done', 30, 20), row('a', 'done', 9, 1), row('b', 'active', 9), row('c', 'pending', 1), row('x', 'cancelled', 9)];
     const events = [
-      ev('a', 'done', 1, { from: 'pending' }),
-      ev('b', 'start', 1),
-      ev('x', 'cancel', 1, { from: 'pending' }),
-      ev('c', 'add', 1, { status: 'pending' }),
+      ev('a', 'done', 1, ['pending', 'done']),
+      ev('b', 'start', 1, [null, 'active']),
+      ev('x', 'cancel', 1, ['pending', 'cancelled']),
+      ev('c', 'add', 1, [null, 'pending']),
     ];
     const { days } = burnUp(tasks, events, DAYS(3));
     expect(days.map(({ done, active, notRunning, scope }) => ({ done, active, notRunning, scope }))).toEqual([
@@ -117,25 +127,25 @@ describe('burnUp counts a task by what it is at the end of each day', () => {
   };
 
   it('done before the range, reopened in it and finished again: done from its last completion', () => {
-    const events = [ev('a', 'reopen', 2, { from: 'done', to: 'pending' }), ev('a', 'done', 1, { from: 'pending' })];
+    const events = [ev('a', 'reopen', 2, ['done', 'pending']), ev('a', 'done', 1, ['pending', 'done'])];
     expect(lines(row('a', 'done', 40, 1), events, 4)).toEqual([[0, 0], [0, 1], [1, 0], [1, 0]]);
   });
 
   it('finished, reopened and finished inside the range is one done task, open in between', () => {
-    const events = [ev('a', 'done', 4, { from: 'pending' }), ev('a', 'reopen', 3, { from: 'done', to: 'pending' }), ev('a', 'done', 1, { from: 'pending' })];
+    const events = [ev('a', 'done', 4, ['pending', 'done']), ev('a', 'reopen', 3, ['done', 'pending']), ev('a', 'done', 1, ['pending', 'done'])];
     expect(lines(row('a', 'done', 9, 1), events, 6)).toEqual([[0, 1], [1, 0], [0, 1], [0, 1], [1, 0], [1, 0]]);
   });
 
   it('two completions in one day count once', () => {
-    const events = [ev('a', 'done', 1, { from: 'pending' }), ev('a', 'reopen', 1, { from: 'done', to: 'pending' }), ev('a', 'done', 1, { from: 'pending' })];
+    const events = [ev('a', 'done', 1, ['pending', 'done']), ev('a', 'reopen', 1, ['done', 'pending']), ev('a', 'done', 1, ['pending', 'done'])];
     // Newest first, the way event.list answers.
     expect(lines(row('a', 'done', 40, 1), events.reverse(), 3)).toEqual([[0, 1], [1, 0], [1, 0]]);
   });
 
   it('an undone completion is open again, and an undone reopen is not a new completion', () => {
-    const undone = [ev('a', 'done', 2, { from: 'pending' }), ev('a', 'undo', 1, { reverted_op: 'done', restored: { status: 'pending' } })];
+    const undone = [ev('a', 'done', 2, ['pending', 'done']), ev('a', 'undo', 1, ['done', 'pending'])];
     expect(lines(row('a', 'pending', 9), undone, 4)).toEqual([[0, 1], [1, 0], [0, 1], [0, 1]]);
-    const back = [ev('a', 'reopen', 2, { from: 'done', to: 'pending' }), ev('a', 'undo', 1, { reverted_op: 'reopen', restored: { status: 'done' } })];
+    const back = [ev('a', 'reopen', 2, ['done', 'pending']), ev('a', 'undo', 1, ['pending', 'done'])];
     expect(lines(row('a', 'done', 40, 30), back, 4)).toEqual([[0, 0], [0, 1], [0, 0], [0, 0]]);
   });
 });
@@ -144,14 +154,14 @@ describe('the last day is the snapshot', () => {
   it('counts what the tiles count, also for a task dated ahead of this clock', () => {
     const tomorrow = { ...row('a', 'done', 9), completed: at(-1) };
     const unborn = { ...row('b', 'pending', 0), created: at(-1) };
-    const { days } = burnUp([tomorrow, unborn], [ev('a', 'done', -1, { from: 'active' }), ev('b', 'add', -1)], DAYS(2));
+    const { days } = burnUp([tomorrow, unborn], [ev('a', 'done', -1, ['active', 'done']), ev('b', 'add', -1, [null, 'pending'])], DAYS(2));
     expect(days.at(-1)).toMatchObject({ done: 1, notRunning: 1, scope: 2 });
   });
 
   it('counts a proposal accepted and put back as open only on the days it was', () => {
     const events = [
-      ev('a', 'accept', 2, { from: 'triage' }),
-      ev('a', 'undo', 0, { reverted_op: 'accept', restored: { status: 'triage' } }),
+      ev('a', 'accept', 2, ['triage', 'pending']),
+      ev('a', 'undo', 0, ['pending', 'triage']),
     ];
     expect(burnUp([row('a', 'triage', 9)], events, DAYS(4)).days.map((day) => day.notRunning)).toEqual([0, 1, 1, 0]);
   });

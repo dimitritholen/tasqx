@@ -179,6 +179,13 @@ pub(super) const STORE: &[ParamDoc] = &[
         "Only events of these operations, such as <code>[\"done\", \"reopen\"]</code>. An empty list is refused, not read as a filter matching nothing.",
     ),
     (
+        "event.list",
+        "statuses",
+        "boolean",
+        "false",
+        "Add <code>status_before</code> and <code>status_after</code> to each event: the status it found its task in and left it in, where it changed one (D369). A chart of earlier days reads these instead of keeping its own table of operations.",
+    ),
+    (
         "git.event",
         "event",
         "string",

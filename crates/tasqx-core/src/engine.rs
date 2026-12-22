@@ -30,6 +30,7 @@ mod projects;
 mod recur_dedupe;
 mod relationships;
 mod reminder;
+pub mod replay;
 mod reports;
 mod resolve;
 mod rulings;

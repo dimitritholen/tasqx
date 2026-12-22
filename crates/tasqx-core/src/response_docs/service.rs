@@ -1,6 +1,6 @@
 //! The event log, reminders, and what the store says about itself.
 
-use super::{f, n, FieldDoc, MethodShape};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// One row of the append-only audit log.
 pub const EVENT_ROW: &[FieldDoc] = &[
@@ -11,6 +11,20 @@ pub const EVENT_ROW: &[FieldDoc] = &[
     n("payload", "object", "The op's own vocabulary. Null only for a row whose payload will not parse — a corrupt store."),
     f("ts", "string", "When it happened."),
     n("actor", "string", "Who did it, when the caller said, or null."),
+];
+
+/// What `event.list {statuses: true}` adds to a row.
+pub const EVENT_STATUSES: &[FieldDoc] = &[
+    o(
+        "status_before",
+        "string",
+        "With `statuses`: the status the event found its task in, where it says one.",
+    ),
+    o(
+        "status_after",
+        "string",
+        "With `statuses`: the status it left its task in, where it set one.",
+    ),
 ];
 
 /// `event.list`'s result.
@@ -70,6 +84,7 @@ pub const R_CORE_CAPABILITIES: &[FieldDoc] = &[
     f("methods", "array", "Every method name it dispatches."),
     f("params", "object", "The accepted params key set, per method — a key outside it is refused, never ignored (D33)."),
     f("features", "array", "The optional features this build carries."),
+    f("urgency_full", "number", "The urgency at which a gauge is full and a task counts as urgent; half of it is the middle band (D369)."),
     n("default_project", "string", "The store's default project, or null."),
     n("store", "string", "The store file this engine answers from (D74) — the caller's own in-process, the daemon's over a socket. Null in memory."),
     n("store_id", "string", "A random id made with the store and kept in it: an import gets its own, a copy of the file keeps it, so a store is told by this and `store` together (D336). Null for an older store until it is opened while it can be written."),
@@ -87,7 +102,11 @@ pub const R_OTLP_STATUS: &[FieldDoc] = &[
 pub(super) const SHAPES: &[MethodShape] = &[
     (
         "event.list",
-        &[("result", R_EVENT_LIST), ("result.events[]", EVENT_ROW)],
+        &[
+            ("result", R_EVENT_LIST),
+            ("result.events[]", EVENT_ROW),
+            ("result.events[]", EVENT_STATUSES),
+        ],
     ),
     (
         "event.revert",

@@ -6,7 +6,7 @@ impl Engine {
     /// `event.list` — the audit log, newest first. Params: `limit` (default 50),
     /// at most one scope — either `ref` (one task) or `entity` (a whole
     /// [`Entity`] class) — an optional `from` lower bound (D59), and `ops`,
-    /// the operations to keep.
+    /// the operations to keep. `statuses` adds what each event left its task as.
     ///
     /// `entity` is validated against the closed vocabulary rather than passed
     /// into the `WHERE` clause; the comment below records why an empty list was
@@ -117,30 +117,16 @@ impl Engine {
             "SELECT id, entity, entity_id, op, payload, ts, actor FROM events \
              {where_sql} ORDER BY {order_by} DESC LIMIT {limit_ph}"
         );
+        let statuses = opt_bool(p, "statuses")?.unwrap_or(false);
         let mut stmt = self.conn.prepare(&sql)?;
-        let map = |r: &rusqlite::Row| -> rusqlite::Result<Value> {
-            let payload: Option<String> = r.get(4)?;
-            let parsed = payload
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                .unwrap_or(Value::Null);
-            // Moved into the row rather than written into `json!`, which
-            // serialises the parsed payload a second time (D275).
-            let mut ev = json!({
-                "id": r.get::<_, String>(0)?,
-                "entity": r.get::<_, String>(1)?,
-                "entity_id": r.get::<_, String>(2)?,
-                "op": r.get::<_, String>(3)?,
-                "ts": r.get::<_, String>(5)?,
-                "actor": r.get::<_, Option<String>>(6)?,
-            });
-            ev["payload"] = parsed;
-            Ok(ev)
-        };
         let mut out = Vec::new();
-        let rows = stmt.query_map(rusqlite::params_from_iter(binds), map)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds), event_row)?;
         for r in rows {
-            out.push(r?);
+            let mut ev = r?;
+            if statuses {
+                add_statuses(&mut ev);
+            }
+            out.push(ev);
         }
         // Same move for the list itself: every event in the window, copied.
         let mut answer = json!({ "count": out.len() });
@@ -179,6 +165,42 @@ impl Engine {
             binds.push(SqlValue::Text(ent.as_str().to_string()));
         }
         Ok(())
+    }
+}
+
+/// One row of the log, in the shape the export writes it too.
+fn event_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let payload: Option<String> = r.get(4)?;
+    let parsed = payload
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or(Value::Null);
+    // Moved into the row rather than written into `json!`, which
+    // serialises the parsed payload a second time (D275).
+    let mut ev = json!({
+        "id": r.get::<_, String>(0)?,
+        "entity": r.get::<_, String>(1)?,
+        "entity_id": r.get::<_, String>(2)?,
+        "op": r.get::<_, String>(3)?,
+        "ts": r.get::<_, String>(5)?,
+        "actor": r.get::<_, Option<String>>(6)?,
+    });
+    ev["payload"] = parsed;
+    Ok(ev)
+}
+
+/// `statuses` (D369): what a task's event found it as and left it as. Neither
+/// is there on an event that changed no status, or on one of another entity.
+fn add_statuses(ev: &mut Value) {
+    let Some(op) = ev["op"].as_str().filter(|_| ev["entity"] == "task") else {
+        return;
+    };
+    let before = replay::status_before(op, &ev["payload"]).map(Value::from);
+    let after = replay::status_after(op, &ev["payload"]).map(Value::from);
+    for (key, status) in [("status_before", before), ("status_after", after)] {
+        if let Some(status) = status {
+            ev[key] = status;
+        }
     }
 }
 
