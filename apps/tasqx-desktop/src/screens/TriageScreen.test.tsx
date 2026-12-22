@@ -42,9 +42,17 @@ describe('the inbox', () => {
     expect(await screen.findByRole('grid', { name: 'Proposals' })).toBeInTheDocument();
   });
 
-  it('is what Triage in the picker on Tasks opens', async () => {
+  it('is a link, with its key, over the table that Triage in the picker on Tasks shows', async () => {
     const it = await openInbox(new Desk(TITLES), {}, '#/tasks');
-    await it.user.selectOptions(await screen.findByRole('combobox', { name: 'Saved view' }), 'triage');
+    const picker = await screen.findByRole('combobox', { name: 'Saved view' });
+    expect(screen.queryByRole('link', { name: 'triage inbox' })).toBeNull();
+    await it.user.selectOptions(picker, 'triage');
+    expect(window.location.hash).toBe('#/tasks?filter=status%3Atriage');
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveAccessibleDescription(/Decide on these in the triage inbox/);
+    const link = screen.getByRole('link', { name: 'triage inbox' });
+    expect(link.parentElement).toHaveTextContent(/gi$/);
+    await it.user.click(link);
     expect(await screen.findByRole('grid', { name: 'Proposals' })).toBeInTheDocument();
   });
 

@@ -74,6 +74,16 @@
   font-size: var(--fs-meta);
 }
 
+.inbox-note {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+.inbox-note a {
+  color: var(--text-accent);
+  text-decoration: underline;
+}
+
 .sort-field {
   display: flex;
   align-items: center;

@@ -3,13 +3,12 @@ import { useEffect } from 'react';
 import { useConnection } from '../api';
 import { pageKey, refreshPage } from '../api/baseline';
 import type { TaskDetail } from '../api/types';
-import { navigate, updateQuery, useRoute } from '../shell/router';
+import { updateQuery, useRoute } from '../shell/router';
 import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import type { DashboardStore, RouteState } from '../state/store';
 import { useNow } from '../state/useNow';
 import { filterOf, filterQuery } from './views';
-import type { SavedViewDef } from './views';
 
 /**
  * The hash query is the only place filter, sort, page and selection live: the
@@ -176,10 +175,4 @@ export function useScreenRoute(): RouteState {
   const target = screenRouteState(useRoute())!;
   useRouteSync(target);
   return target;
-}
-
-/** Opens a saved view from Tasks: the screen it has for itself, or its filter here. */
-export function openView({ screen, filter }: SavedViewDef): void {
-  if (screen === undefined) setFilter(filter);
-  else navigate({ screen, query: {} });
 }

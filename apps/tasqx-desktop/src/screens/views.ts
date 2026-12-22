@@ -9,7 +9,7 @@ import type { Cards } from '../state/store';
  * and in the filter field's picker. A count shows only where a read already
  * supplies one (the summary's cards); Today has none, so it shows none.
  */
-export type SavedViewDef = { id: string; label: string; filter: string; count?: keyof Cards; /** Its own screen, where it has one: the sidebar and the picker open that. */ screen?: Screen };
+export type SavedViewDef = { id: string; label: string; filter: string; count?: keyof Cards; /** Its own screen, where it has one: the sidebar opens that, and its filter on Tasks points to it. */ screen?: Screen };
 
 /** The tile, the sidebar, the picker and the palette say it alike (D328). */
 export const DONE_LABEL = 'Done, last 7 days';
