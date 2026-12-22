@@ -29,6 +29,7 @@ import { GraphBody } from './GraphBody';
 import type { Drawn } from './GraphBody';
 import { hasWebGL } from './GraphCanvas';
 import { openGraphNode } from './GraphInspector';
+import { ProjectOptions } from './ProjectOptions';
 import { useViewName, ViewNameForm } from './GraphViewName';
 import { useFirstTask, useGraphFollow } from './useGraphFollow';
 import { useGraphViews } from './useGraphViews';
@@ -68,7 +69,6 @@ function Filters({
   onFilters(patch: Partial<GraphFilters>): void;
   onRequest(patch: Partial<ServerRequest>): void;
 }) {
-  const { state } = useStore();
   const [tag, setTag] = useState(request.tag ?? '');
 
   // The tag filter is the server's (nodes carry no tags), so it is debounced
@@ -134,11 +134,7 @@ function Filters({
       <Field label="Project">
         <select value={filters.project ?? ''} onChange={(event) => onFilters({ project: event.target.value || null })}>
           <option value="">All</option>
-          {state.projects.data.map((item) => (
-            <option value={item.name} key={item.id}>
-              {item.name}
-            </option>
-          ))}
+          <ProjectOptions />
         </select>
       </Field>
       <Field label="Status">

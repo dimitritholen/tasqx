@@ -22,7 +22,7 @@ The bar on the left has the screens:
 |---|---|
 | Dashboard | Counts, the tasks to do now, your projects, tasks done per day, and what changed last |
 | Tasks | A list you can filter and sort, with the task pane beside it |
-| Projects | Each project with its open and done tasks |
+| Projects | Each project with its open and done tasks. You can add, archive and unarchive one, and set the default |
 | Memory | Your documents and the notes written on tasks. You can search and add them |
 | Notes | Quick notes, which are not tasks yet |
 | Graph | Tasks, documents and projects, and the links between them |
@@ -35,6 +35,19 @@ Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
 it is, and a notice offers the newer one.
+
+## Projects
+
+Click a project to see its tasks. **New project** adds one, with a name and, if
+you want, a description. **Set default** makes a project the one that new tasks go
+to when you name none.
+
+**Archive** first says how many open tasks are left in the project, and whether it
+is your default. The tasks are not changed, but the working list and `tasqx next`
+leave them out. Archiving your default project clears the default.
+
+Archived projects are hidden. Turn on **Show archived** to see them, and press
+**Unarchive** to put one back. That does not make it the default again.
 
 ## The task pane
 

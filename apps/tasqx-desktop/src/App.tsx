@@ -15,6 +15,7 @@ import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, s
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
+import { liveProjects } from './state/projects';
 import { DashboardStore, StoreContext, useStore } from './state/store';
 import type { Cards, DashboardState } from './state/store';
 import { useShell } from './state/useShell';
@@ -138,7 +139,7 @@ function ConnectedApp() {
         screen={route.screen}
         commands={commands}
         onRefresh={refresh}
-        counts={navCounts(cards, dashboard.projects.data.length)}
+        counts={navCounts(cards, liveProjects(dashboard.projects.data).length)}
         savedViews={savedViews(cards, route.screen, filterOf(route.query), hasCopy)}
         running={
           <RunningCard

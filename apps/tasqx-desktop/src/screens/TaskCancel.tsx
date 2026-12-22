@@ -29,7 +29,7 @@ export function useCancelAsk(task: TaskDetail): Ask {
     task.id,
     'cancel',
     () => isClosed(task),
-    (label) => `${label} is ${task.status} already; it was not cancelled from here.`,
+    (label, unanswered) => (unanswered ? `${label} is gone.` : `${label} is ${task.status} already; it was not cancelled from here.`),
   );
 }
 

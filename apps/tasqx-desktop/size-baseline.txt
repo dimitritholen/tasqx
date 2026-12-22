@@ -13,12 +13,12 @@ src/screens/ChartViews.tsx	lines	78	DagChart
 src/screens/ConnectionPanel.tsx	lines	79	ConnectionPanel
 src/screens/GraphInspector.tsx	lines	69	EdgeInspector
 src/screens/GraphList.tsx	lines	67	GraphList
-src/screens/GraphScreen.tsx	file	544
-src/screens/GraphScreen.tsx	lines	109	Filters
+src/screens/GraphScreen.tsx	file	540
+src/screens/GraphScreen.tsx	lines	104	Filters
 src/screens/GraphScreen.tsx	lines	238	GraphScreen
 src/screens/GraphScreen.tsx	lines	90	Views
 src/screens/MemoryList.tsx	lines	89	MemoryList
-src/screens/MemoryScreen.tsx	lines	105	MemoryScreen
+src/screens/MemoryScreen.tsx	lines	101	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
 src/screens/TaskTable.tsx	file	387

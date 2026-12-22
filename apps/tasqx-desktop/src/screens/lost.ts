@@ -2,6 +2,7 @@ import type { EditField, TaskDraft } from '../state/edit';
 import { EDIT_LABELS } from '../state/edit';
 import type { FormDraft } from '../state/forms';
 import { FORM, paneKey, sameText } from '../state/paneFields';
+import { projectChange } from '../state/lostWrites';
 import type { PaneText, PaneWrite } from '../state/paneFields';
 import { selectRowById } from '../state/store';
 import type { DashboardState, DashboardStore } from '../state/store';
@@ -24,7 +25,9 @@ export const isNothing = ({ unsaved, sending, unanswered }: Lost): boolean => un
 const named = (shortId: number, title: string) => `#${shortId} “${excerpt(title)}”`;
 
 function changeTo(store: DashboardStore, id: string): string {
-  const { selected, memoryDetail } = store.getState();
+  const { selected, memoryDetail, projects } = store.getState();
+  const project = projects.data.find((each) => each.id === id);
+  if (project !== undefined) return projectChange(project);
   const open = [selected.data, memoryDetail.data.task].find((each) => each?.id === id);
   const task = store.task.newest(id) ?? open ?? selectRowById(store.getState(), id);
   return task === undefined ? 'a change to a task' : `a change to ${named(task.short_id, task.title)}`;
