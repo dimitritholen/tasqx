@@ -2,12 +2,27 @@ import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
 import type { GraphQueryResult, Link, LinkListResult, MemoryDoc, TaskDetail } from '../api/types';
 import { idle, idleMemoryDetail } from './initialState';
+import type { FilesDone, MemoryFiles, RefreshResult } from './memoryFiles';
 import { splitNodeId } from './nodeId';
 import { ANNOTATIONS_PAGE } from './openTask';
 import { ReadOrder } from './readOrder';
 import type { DashboardState, MemoryDetail } from './store';
 
 type Selection = NonNullable<DashboardState['memorySelection']>;
+
+/** What a doc is written with; a null project is every project. */
+export interface DocFields {
+  title: string;
+  body: string;
+  project?: string | null;
+  standing?: boolean;
+}
+
+/** What `memory.update` answers of the doc as it is now. */
+export interface DocChanged {
+  _rev: number;
+  warnings?: string[];
+}
 
 /** What the open item reads and changes of the store. */
 export interface MemoryHost {
@@ -118,6 +133,63 @@ export class OpenMemory {
     if (this.isOn(task)) await this.refresh();
   }
 
+  /** `memory.add`. */
+  add(fields: DocFields): Promise<MemoryDoc> {
+    return this.client().request<MemoryDoc>('memory.add', { ...fields });
+  }
+
+  /** `memory.remove`; clears the selection if the removed doc was open. */
+  async remove(id: string): Promise<void> {
+    await this.client().request('memory.remove', { id });
+    if (this.isOnDoc(id)) this.clear();
+  }
+
+  /** `memory.update` of the revision that was read. The doc is read again before this resolves, and also when it turns out to have changed or gone. */
+  async change(id: string, rev: number, changes: Partial<DocFields>): Promise<DocChanged> {
+    try {
+      const changed = await this.client().request<DocChanged>('memory.update', { id, ...changes, expected_rev: rev });
+      if (this.isOnDoc(id)) await this.refresh();
+      return changed;
+    } catch (err) {
+      const { code } = toApiError(err);
+      if ((code === 'conflict' || code === 'not_found') && this.isOnDoc(id)) await this.refresh();
+      throw err;
+    }
+  }
+
+  /** Keep what the last import or refresh did, or the checkout that was named. */
+  files(patch: Partial<MemoryFiles>): void {
+    this.host.set({ memoryFiles: { ...this.host.read().memoryFiles, ...patch } });
+  }
+
+  /** `memory.import` of a folder or a file that the daemon reads itself (D357). */
+  async importPath(path: string, project: string): Promise<void> {
+    await this.fromFiles(async (client) => {
+      const params = { path, ...(project === '' ? {} : { project }) };
+      return { kind: 'import', path, result: await client.request('memory.import', params) };
+    });
+  }
+
+  /** `memory.refresh` of every doc that came from a file. */
+  async refreshAll(): Promise<void> {
+    await this.fromFiles(async (client) => ({ kind: 'refresh', result: await client.request('memory.refresh') }));
+  }
+
+  /** `memory.refresh` of one doc. */
+  async refreshDoc(id: string): Promise<RefreshResult> {
+    const result = await this.client().request<RefreshResult>('memory.refresh', { id });
+    if (this.isOnDoc(id)) await this.refresh();
+    return result;
+  }
+
+  /** What it did is said over the list, unless another store is open by then. */
+  private async fromFiles(run: (client: ApiClient) => Promise<FilesDone>): Promise<void> {
+    const { owner } = this.host.read();
+    this.files({ done: null });
+    const done = await run(this.client());
+    if (this.host.read().owner === owner) this.files({ done });
+  }
+
   /** Read what is selected and show the answer, unless a later read was first. Only "it is gone" is a failure that overtakes earlier reads: any other says nothing of the item. */
   private async read(failed: (error: ApiError) => void): Promise<void> {
     const { memorySelection: selection } = this.host.read();
@@ -168,6 +240,11 @@ export class OpenMemory {
   /** Whether what is open is on this task, by its uuid. */
   private isOn(task: string): boolean {
     return this.held().task?.id === task;
+  }
+
+  private isOnDoc(id: string): boolean {
+    const { memorySelection } = this.host.read();
+    return memorySelection?.kind === 'doc' && memorySelection.id === id;
   }
 
   /** It stays to be read, with nothing left that would act on it. */

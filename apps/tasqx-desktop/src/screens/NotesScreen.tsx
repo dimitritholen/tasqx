@@ -31,7 +31,7 @@ const SKELETON_ROWS = 6;
 
 function CaptureForm() {
   const { store } = useStore();
-  const { values, type, error, run } = useForm('note', 'a note', { body: '' }, ['body']);
+  const { values, type, error, run } = useForm('note', 'a note', { body: '' }, { verbatim: ['body'] });
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();

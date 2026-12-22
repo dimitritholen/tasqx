@@ -8,7 +8,7 @@ export interface LostWrite {
   what: true | string;
 }
 
-const ADDED: Record<string, string> = { 'task.add': 'a new task', 'note.add': 'a note', 'memory.add': 'a memory document', 'link.add': 'a link', 'project.create': 'a new project' };
+const ADDED: Record<string, string> = { 'task.add': 'a new task', 'note.add': 'a note', 'memory.add': 'a memory document', 'memory.import': 'an import into memory', 'memory.refresh': 'a refresh of memory from its files', 'link.add': 'a link', 'project.create': 'a new project' };
 const CHANGED: Record<string, string> = { note: 'a note', memory: 'a memory document' };
 
 /** A write of a project, which has no title or number to be named by. */
@@ -18,7 +18,8 @@ export const projectChange = ({ name }: Project): string => `a change to project
 export function lostWrite({ notes, projects, selectedNote }: DashboardState, method: string, params: Record<string, unknown>): LostWrite {
   if (typeof params['ref'] === 'string') return { key: params['ref'], what: true };
   const id = typeof params['id'] === 'string' ? params['id'] : method;
-  const added = ADDED[method];
+  // With an id it is of that one thing.
+  const added = id === method ? ADDED[method] : undefined;
   if (added !== undefined) return { key: method, what: added };
   const project = method.startsWith('project.') ? projects.data.find(({ name }) => name === params['name']) : undefined;
   if (project !== undefined) return { key: project.id, what: projectChange(project) };

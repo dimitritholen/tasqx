@@ -45,6 +45,19 @@ export const MEMORY_CAPABILITIES: Capabilities = {
   },
 };
 
+/** The Memory Explorer with a daemon that edits docs and reads files itself (D357). */
+export const MEMORY_FILES_CAPABILITIES: Capabilities = {
+  ...MEMORY_CAPABILITIES,
+  methods: [...MEMORY_CAPABILITIES.methods, 'memory.update', 'memory.import', 'memory.refresh'],
+  params: {
+    ...MEMORY_CAPABILITIES.params,
+    'memory.get': ['id', 'workdir', 'max_body_bytes', 'body_offset'],
+    'memory.update': ['id', 'title', 'body', 'source', 'project', 'standing', 'expected_rev'],
+    'memory.import': ['docs', 'path', 'project'],
+    'memory.refresh': ['dry_run', 'id'],
+  },
+};
+
 /** `SCRIPTED_CAPABILITIES` plus the Notes screen's methods (D241, #928; dispatch/params). */
 export const NOTE_CAPABILITIES: Capabilities = {
   ...SCRIPTED_CAPABILITIES,

@@ -191,9 +191,15 @@ export class PaneFields {
   }
 
   /** Type in one field of a form outside the pane; `blank` is what it began with. */
-  typeForm(owner: string, start: Pick<FormDraft, 'name' | 'blank' | 'verbatim'>, field: string, value: string): void {
+  typeForm(owner: string, start: Pick<FormDraft, 'name' | 'blank' | 'verbatim' | 'rev'>, field: string, value: string): void {
     const key = paneKey(owner, FORM);
     this.setForm(key, typedIn(this.host.read().forms[key] ?? { ...start, values: start.blank, edits: {} }, field, value));
+  }
+
+  /** What a form changes was read again, or stored: what is still typed in it is held to that from here on. */
+  rebaseForm(owner: string, onto: Pick<FormDraft, 'blank' | 'rev'>): void {
+    const form = this.host.read().forms[paneKey(owner, FORM)];
+    if (form !== undefined) this.setForm(paneKey(owner, FORM), { ...form, ...onto });
   }
 
   hasForm(owner: string): boolean {

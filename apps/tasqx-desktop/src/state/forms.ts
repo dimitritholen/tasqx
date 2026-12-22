@@ -17,6 +17,8 @@ export interface FormDraft {
   emptied?: Record<string, number>;
   /** The fields that are stored as typed, whitespace and all; the rest are trimmed. */
   verbatim?: string[];
+  /** For changes to something stored: the revision their writer had read. `blank` is what it held then. */
+  rev?: number;
 }
 
 /** Whether a field holds the same in both, as it would be stored. */

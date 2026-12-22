@@ -18,6 +18,7 @@ import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import type { TaskDraft } from './edit';
 import { EditDrafts } from './editDrafts';
 import { readMemory } from './memoryRead';
+import type { MemoryFiles } from './memoryFiles';
 import { OpenMemory } from './openMemory';
 import { OpenGraph, type GraphNews } from './openGraph';
 import { OpenTask } from './openTask';
@@ -116,6 +117,7 @@ export interface DashboardState extends FieldsState {
   memoryResults: Slice<MemoryResults>;
   memorySelection: MemorySelection;
   memoryDetail: Slice<MemoryDetail>;
+  memoryFiles: MemoryFiles;
   notes: Slice<NoteResults>;
   /** The note open in the inspector, as its last read or write answered it. */
   selectedNote: Note | null;
@@ -337,19 +339,6 @@ export class DashboardStore {
   /** Read an annotation's owning task, plus the annotation's own backlinks. */
   selectMemoryAnnotation(id: string, taskRef: number): Promise<void> {
     return this.openMemory.open({ kind: 'annotation', id, taskRef });
-  }
-
-  /** `memory.add`; the caller re-runs its query to bring the new doc into view. */
-  addMemoryDoc(fields: { title: string; body: string; source?: string; project?: string; standing?: boolean }): Promise<MemoryDoc> {
-    return this.requireClient().request<MemoryDoc>('memory.add', fields);
-  }
-
-  /** `memory.remove`; clears the selection if the removed doc was open. */
-  async removeMemoryDoc(id: string): Promise<void> {
-    await this.requireClient().request('memory.remove', { id });
-    if (this.state.memorySelection?.kind === 'doc' && this.state.memorySelection.id === id) {
-      this.openMemory.clear();
-    }
   }
 
   /** `note.list` for the Notes screen; a superseded answer drops itself, as runMemoryQuery's does. */

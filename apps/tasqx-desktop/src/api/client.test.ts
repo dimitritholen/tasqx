@@ -287,9 +287,13 @@ describe('ApiClient', () => {
       expect(said.map(({ is }) => is)).toEqual([read, read, change, change, change]);
     });
 
-    it('gives a report ten minutes: it replays the whole store', async () => {
-      const { client } = await connected({ ...CAPS, methods: [...CAPS.methods, 'report.summary'] });
-      const report = outcome(client.request('report.summary'));
+    it.each([
+      ['report.summary', 'it replays the whole store'],
+      ['memory.import', 'it reads a folder'],
+      ['memory.refresh', 'it reads every file again'],
+    ])('gives %s ten minutes: %s', async (method) => {
+      const { client } = await connected({ ...CAPS, methods: [...CAPS.methods, method] });
+      const report = outcome(client.request(method));
       await vi.advanceTimersByTimeAsync(599_000);
       expect(report.is).toBe('waiting');
       await vi.advanceTimersByTimeAsync(2000);

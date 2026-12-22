@@ -20947,3 +20947,11 @@ file again would not do for this: under the other key above it makes a second do
 **An edit of a doc that came from a file** stays until that file changes or is
 imported again; then the doc takes the title and the text of the file. That was
 already so (D180, D221). The desktop app says it in the form.
+
+**The desktop app gets a folder dialog and no file access.** One command of the
+host, `pick_folder`, opens the system's dialog and answers the path that was
+chosen, or nothing. It uses `rfd`, the library under Tauri's own dialog plugin;
+the plugin would give the page save and open dialogs and a permission to manage.
+In a browser there is no dialog, and the path is typed. The form that edits a doc
+holds to the revision its reader read, as D353 has it for a proposal. For stale
+references the reader names the checkout: no project says where its repository is.

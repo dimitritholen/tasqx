@@ -31,6 +31,16 @@ where the binaries, checksums and installers are.
   proposes a passphrase of six random words, which you can replace, and which your
   terminal does not keep. Typing a path, R2, and `sync setup dir --set path=...`
   in a script work as before.
+- **The desktop app edits memory documents and imports a folder of markdown**
+  (D357). A document can be changed in the pane; when someone else changes it
+  meanwhile, your text stays and nothing is written over. **Import files** takes a
+  folder and says what was added, changed and skipped, **Refresh from files**
+  reads changed files again, and **Stale references** lists the names a document
+  uses that its repository no longer has. See
+  [Desktop app](docs/wiki/Desktop-App.md#memory).
+- **`memory.import` takes a `path`, and `memory.refresh` an `id`** (D357), for
+  programs that use the daemon: it reads the folder itself, at most 2,000 files
+  and 64 MiB. MCP tools cannot pass a path.
 - **The desktop app has a triage inbox** (D353): the proposals agents filed,
   oldest first, with the tool that filed each and the task it was found on.
   Accept with `y`, decline with `x` and a reason, or mark a duplicate with `u`;

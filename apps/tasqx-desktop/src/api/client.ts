@@ -19,10 +19,14 @@ interface Pending {
 
 /**
  * How long a request waits for its answer, as the CLI's do (D296): an ordinary
- * one takes milliseconds, and a report replays the whole store.
+ * one takes milliseconds; a report replays the whole store and an import reads
+ * a folder.
  */
 const REPLY_DEADLINE_MS = 30_000;
 const REPORT_DEADLINE_MS = 600_000;
+
+/** What works through the whole store or through a folder of files. */
+const LONG = new Set(['report.summary', 'memory.import', 'memory.refresh']);
 
 /** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
 const READS = /^subscribe$|\.(capabilities|get|list|query|search|summary)$/;
@@ -206,7 +210,7 @@ export class ApiClient {
   /** The one writer. The pending entry exists before the line leaves. */
   private send<T>(id: string, frame: Record<string, unknown>): Promise<T> {
     const method = String(frame['method']);
-    const limit = method === 'report.summary' ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
+    const limit = LONG.has(method) ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
     const pending = new Promise<T>((resolve, reject) => {
       const deadline = setTimeout(() => {
         this.take(id)?.reject(new ApiError('internal', unanswered(method, limit), { unanswered: !READS.test(method) }));

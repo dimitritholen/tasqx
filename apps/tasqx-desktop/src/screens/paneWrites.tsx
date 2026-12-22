@@ -15,7 +15,7 @@ import { useStore } from '../state/store';
 const published = new WeakMap<ApiClient, Map<string, boolean>>();
 
 /**
- * `offers`: show the control. While offline that is what the daemon offered
+ * `offers`: show the control, for a method or for one param of it. While offline that is what the daemon offered
  * when last seen, so the pane keeps its shape and its controls read as paused.
  * `writable`: the control may be used now. Offline is read-only (D307).
  * `can`: both at once, for a form or a question that was already open when the
@@ -23,22 +23,23 @@ const published = new WeakMap<ApiClient, Map<string, boolean>>();
  */
 export function useWrites(): {
   writable: boolean;
-  offers: (method: string) => boolean;
-  can: (method: string) => boolean;
+  offers: (method: string, param?: string) => boolean;
+  can: (method: string, param?: string) => boolean;
   paused: string;
 } {
   const { client, state } = useConnection();
   const writable = state.status === 'live';
-  const offers = (method: string): boolean => {
+  const offers = (method: string, param?: string): boolean => {
     let known = published.get(client);
     if (known === undefined) published.set(client, (known = new Map()));
-    if (writable) known.set(method, client.supports(method));
-    return known.get(method) ?? false;
+    const key = `${method} ${param ?? ''}`;
+    if (writable) known.set(key, client.supports(method) && (param === undefined || client.supportsParam(method, param)));
+    return known.get(key) ?? false;
   };
   return {
     writable,
     offers,
-    can: (method) => writable && offers(method),
+    can: (method, param) => writable && offers(method, param),
     paused: writable ? 'This daemon does not take it' : 'Paused while offline',
   };
 }
@@ -77,15 +78,16 @@ export function useWrite(
  * A form outside the task pane: what is typed in it is kept in the store under
  * `owner`, for the store open now, and its write clears only what it sent
  * (D329, D336). `name` is what it makes; `blank` is what it holds before
- * anything is typed; `verbatim` are the fields stored with their whitespace.
+ * anything is typed; `verbatim` are the fields stored with their whitespace;
+ * `rev` is the revision that was read of what it changes, if it changes something.
  */
-export function useForm<Field extends string>(owner: string, name: string, blank: Record<Field, string>, verbatim?: NoInfer<Field>[]) {
+export function useForm<Field extends string>(owner: string, name: string, blank: Record<Field, string>, kept: { verbatim?: NoInfer<Field>[]; rev?: number } = {}) {
   const { state, store } = useStore();
   const { fields } = store;
   return {
     ...useWrite(owner, FORM),
     values: (state.forms[paneKey(owner, FORM)]?.values ?? blank) as Record<Field, string>,
-    type: (field: Field, value: string) => fields.typeForm(owner, { name, blank, verbatim }, field, value),
+    type: (field: Field, value: string) => fields.typeForm(owner, { name, blank, ...kept }, field, value),
     drop: () => fields.discard(owner, FORM),
     /** Whether something is still typed in it, asked now rather than at the last render. */
     isTyped: () => fields.hasForm(owner),

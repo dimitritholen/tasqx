@@ -31,11 +31,12 @@ export class ScriptedFailure {
   constructor(
     readonly code: ErrorCode,
     readonly message: string,
+    readonly data?: unknown,
   ) {}
 }
 
-export function fails(code: ErrorCode, message: string): ScriptedFailure {
-  return new ScriptedFailure(code, message);
+export function fails(code: ErrorCode, message: string, data?: unknown): ScriptedFailure {
+  return new ScriptedFailure(code, message, data);
 }
 
 /**
@@ -101,14 +102,14 @@ export class ScriptedTransport extends FakeTransport {
       return;
     }
     if (value instanceof ScriptedFailure) {
-      this.fail(id, value.code, value.message);
+      this.fail(id, value.code, value.message, value.data);
       return;
     }
     this.pushLine(JSON.stringify({ tasqx: '1', id, ok: true, result: value }));
   }
 
-  private fail(id: unknown, code: ErrorCode, message: string): void {
-    this.pushLine(JSON.stringify({ tasqx: '1', id, ok: false, error: { code, message } }));
+  private fail(id: unknown, code: ErrorCode, message: string, data?: unknown): void {
+    this.pushLine(JSON.stringify({ tasqx: '1', id, ok: false, error: { code, message, data } }));
   }
 }
 

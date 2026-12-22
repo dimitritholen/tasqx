@@ -2,9 +2,9 @@
 //!
 //! Thin by design (DESIGN.md D160): the host owns the OS seam — the daemon
 //! socket on Unix, the named pipe on Windows — plus the one local file the
-//! graph's saved views live in, and opening a tasqx release page in the
-//! browser, and nothing else. It never
-//! parses a frame, never knows a method name, and never applies a task rule.
+//! graph's saved views live in, opening a tasqx release page in the
+//! browser, and the system's dialog for choosing a folder, and nothing else.
+//! It never parses a frame, never knows a method name, and never applies a task rule.
 //! Lines go out as the frontend wrote them and come back as the daemon sent
 //! them, over the `tasqx://line` / `tasqx://closed` events.
 
@@ -18,6 +18,7 @@ mod closing;
 mod connection;
 mod daemon_commands;
 mod events;
+mod folder_picker;
 mod graph_views;
 mod navigation;
 #[cfg(windows)]
@@ -67,6 +68,7 @@ pub fn run() {
             graph_views::graph_views_quarantine,
             browser::open_release_page,
             browser::open_url,
+            folder_picker::pick_folder,
             closing::close_asked
         ])
         .run(tauri::generate_context!())
