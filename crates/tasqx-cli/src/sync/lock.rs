@@ -117,13 +117,9 @@ mod tests {
             .message
             .ends_with("so nothing was set up; try again once it has"));
         drop(first);
-        take(
-            &lock_path(&store),
-            Duration::ZERO,
-            "x",
-            "nothing was set up",
-        )
-        .unwrap();
+        // Not at once: a child that another test starts right now has a copy of
+        // every open file until it runs its program, and so of the lock (#269).
+        take(&lock_path(&store), WAIT, "x", "nothing was set up").unwrap();
         assert!(lock_path(&store).is_file(), "the file stays");
     }
 
