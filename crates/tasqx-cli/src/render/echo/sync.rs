@@ -12,8 +12,8 @@ use crate::theme::Ctx;
 
 /// `tasqx sync` (D201): what the merges brought in, then where the remote now
 /// stands. Only non-zero counts print (rule 8); with none, `nothing new here`
-/// says the pull was looked at rather than skipped. A note follows for each task
-/// that got another number here.
+/// says the pull was looked at rather than skipped. A note follows for each
+/// number it changed here.
 pub fn synced(ctx: &Ctx, result: &Value) -> String {
     let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0);
     let version = crate::sync::short_version(&s(result, "version"));

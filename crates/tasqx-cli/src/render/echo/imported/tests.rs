@@ -152,3 +152,19 @@ fn imported_names_every_folded_occurrence() {
         "{out}"
     );
 }
+
+/// Task #251: a note's number may be all somebody wrote down, so a note that
+/// took another one is named, by its first words, or by its id when the
+/// answer is an older daemon's and holds none.
+#[test]
+fn imported_names_every_renumbered_note() {
+    let of = |moved: Value| {
+        let result = json!({ "imported": 0, "notes_renumbered": [moved] });
+        imported(&plain(200), &result)
+    };
+    let named = of(json!({"id": "N", "from": 3, "to": 5, "text": "Buy\u{1b}[31m milk"}));
+    let says = "note: renumbered: note #3 is taken here, so note \"Buy[31m milk\" is now note #5\n";
+    assert!(named.ends_with(says), "{named}");
+    let bare = of(json!({"id": "N", "from": 3, "to": 5}));
+    assert!(bare.contains("so note N is now note #5"), "{bare}");
+}

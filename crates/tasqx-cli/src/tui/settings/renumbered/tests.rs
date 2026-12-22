@@ -1,4 +1,4 @@
-//! What "sync now" shows of the tasks that got another number.
+//! What "sync now" shows of the numbers that changed.
 
 use ratatui::crossterm::event::KeyCode;
 
@@ -36,8 +36,8 @@ fn sync_now_shows_every_renumbered_task_at_every_size() {
         let mut a = synced(30);
         let text = one_line(&draw_at(&a, w, h));
         for says in [
-            "renumbered tasks",
-            "These 30 tasks got another number on this machine:",
+            "changed numbers",
+            "These 30 numbers changed on this machine:",
             "renumbered: #1 is taken here, so task \"Theirs 1\" is now #31",
             "synced 3 new tasks",
             "of 30",
@@ -62,7 +62,10 @@ fn a_list_the_window_holds_offers_no_scrolling() {
     let a = synced(1);
     let buf = draw_at(&a, 80, 24);
     let text = one_line(&buf);
-    assert!(text.contains("This task got another number"), "{text}");
+    assert!(
+        text.contains("This number changed on this machine:"),
+        "{text}"
+    );
     assert!(!line_at(&buf, 23).contains("read on"), "{text}");
     assert!(!text.contains(" of 1"), "{text}");
 }

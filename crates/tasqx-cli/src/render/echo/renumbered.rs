@@ -1,5 +1,5 @@
-//! The tasks a merge gave another number, one note each: what `import` and
-//! `sync` say of it, in one set of words.
+//! The numbers a merge changed, one note each: what `import` and `sync` say of
+//! them, in one set of words.
 
 use jiff::Timestamp;
 use serde_json::Value;
@@ -11,10 +11,10 @@ use crate::theme::Ctx;
 /// How many of them `sync` prints before it says how many more there are.
 const SYNC_ROWS: usize = 10;
 
-/// The `{id, from, to}` entries of an answer, none when it has no such key.
-fn entries(result: &Value) -> &[Value] {
+/// The entries an answer has under `key`, none when it has no such key.
+fn entries<'a>(result: &'a Value, key: &str) -> &'a [Value] {
     result
-        .get("renumbered")
+        .get(key)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }
@@ -23,38 +23,67 @@ fn entries(result: &Value) -> &[Value] {
 /// with both numbers and the task: by its title where the answer carries one
 /// (`sync`), else by the id it kept, which is what every branch name,
 /// annotation and dependency still points at.
-fn words(moved: &Value) -> String {
+fn task_words(moved: &Value) -> String {
+    renumbered(moved, "task", "title", "")
+}
+
+/// The same for a quick-capture note (D241), which has its own row of numbers:
+/// both are said to be a note's. Its first words are its name.
+fn note_words(moved: &Value) -> String {
+    renumbered(moved, "note", "text", "note ")
+}
+
+/// `noun` is what moved, `name` the key its name is under, and `of` goes
+/// before each number.
+fn renumbered(moved: &Value, noun: &str, name: &str, of: &str) -> String {
     let number = |key: &str| moved.get(key).and_then(Value::as_i64).unwrap_or(0);
-    let task = match moved.get("title") {
-        Some(Value::String(_)) => format!("\"{}\"", s(moved, "title")),
+    let named = match moved.get(name) {
+        Some(Value::String(_)) => format!("\"{}\"", s(moved, name)),
         _ => s(moved, "id"),
     };
     format!(
-        "renumbered: #{} is taken here, so task {task} is now #{}",
+        "renumbered: {of}#{} is taken here, so {noun} {named} is now {of}#{}",
         number("from"),
         number("to"),
     )
 }
 
-/// The words for every renumbered task of a `sync` answer, for a screen that
+/// Every changed number of an answer, each with its words.
+fn changes(result: &Value) -> Vec<(&Value, String)> {
+    let of = |key, words: fn(&Value) -> String| {
+        let all = entries(result, key).iter();
+        all.map(move |entry| (entry, words(entry)))
+    };
+    of("renumbered", task_words)
+        .chain(of("notes_renumbered", note_words))
+        .collect()
+}
+
+/// The words for every changed number of a `sync` answer, for a screen that
 /// can scroll them.
 pub fn renumbered_words(result: &Value) -> Vec<String> {
-    entries(result).iter().map(words).collect()
+    changes(result)
+        .into_iter()
+        .map(|(_, words)| words)
+        .collect()
 }
 
-/// What `error` says under its message: a line for every task that a sync gave
-/// another number and could not keep on record. Nothing for any other error.
+/// What `error` says under its message: a line for every number that a sync
+/// changed and could not keep on record. Nothing for any other error.
 pub(crate) fn not_kept(error: &tasqx_core::ApiError) -> String {
-    let moved = error.data.as_ref().map_or(&[][..], entries);
-    let lost = moved.iter().filter(|m| m["kept"] == false);
-    lost.map(|m| format!("\n{}", words(m))).collect()
+    let changed = error.data.as_ref().map(changes).unwrap_or_default();
+    let lost = changed.iter().filter(|(entry, _)| entry["kept"] == false);
+    lost.map(|(_, words)| format!("\n{words}")).collect()
 }
 
-/// A note for every renumbered task, as `import` prints them.
+/// A note for every renumbered task and quick-capture note, as `import` prints
+/// them.
 pub(super) fn renumbered_notes(ctx: &Ctx, result: &Value) -> String {
-    entries(result)
-        .iter()
-        .map(|moved| note_line(ctx, &words(moved)))
+    let tasks = entries(result, "renumbered").iter().map(task_words);
+    let notes = entries(result, "notes_renumbered").iter().map(note_words);
+    tasks
+        .chain(notes)
+        .map(|words| note_line(ctx, &words))
         .collect()
 }
 
@@ -62,12 +91,9 @@ pub(super) fn renumbered_notes(ctx: &Ctx, result: &Value) -> String {
 /// first sync of two full stores can renumber every task of one. The status is
 /// what is named, since the next sync finds nothing to renumber.
 pub(super) fn renumbered_in_sync(ctx: &Ctx, result: &Value) -> String {
-    let all = entries(result);
+    let all = renumbered_words(result);
     let shown = &all[..all.len().min(SYNC_ROWS)];
-    let mut out: String = shown
-        .iter()
-        .map(|moved| note_line(ctx, &words(moved)))
-        .collect();
+    let mut out: String = shown.iter().map(|words| note_line(ctx, words)).collect();
     let more = all.len() - shown.len();
     if more > 0 {
         let text = format!("and {more} more: `tasqx sync --status --json` lists them all");
@@ -77,16 +103,19 @@ pub(super) fn renumbered_in_sync(ctx: &Ctx, result: &Value) -> String {
 }
 
 /// The same under `sync --status`, after the day it happened: nothing when no
-/// sync ever renumbered a task here.
+/// sync ever changed a number here.
 pub(super) fn last_renumbered(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
     let at = result.get("renumbered_at").and_then(Value::as_str);
     let Some(at) = at.and_then(|t| t.parse::<Timestamp>().ok()) else {
         return String::new();
     };
-    let when = format!(
-        "the last sync that gave tasks another number here: {}",
-        day_ago(at, now)
-    );
+    let tasks_alone = entries(result, "renumbered").len() == changes(result).len();
+    let what = if tasks_alone {
+        "gave tasks another number"
+    } else {
+        "changed numbers"
+    };
+    let when = format!("the last sync that {what} here: {}", day_ago(at, now));
     note_line(ctx, &when) + &renumbered_in_sync(ctx, result)
 }
 

@@ -44,7 +44,7 @@ impl ImportState {
             "docs_merged": self.docs_merged,
             // D241: how many notes the document carried in.
             "notes_imported": self.notes_imported,
-            // D241: `{id, from, to}` per note whose short id another note here
+            // D241: `{id, from, to, text}` per note whose short id another note here
             // held — the D177 rule, under its own key so `renumbered` stays
             // about tasks.
             "notes_renumbered": self.notes_renumbered,

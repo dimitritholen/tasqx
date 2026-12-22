@@ -68,7 +68,7 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             "the document carried no `docs` section, so no memory docs were restored",
         ));
     }
-    // D177: one line per task whose number this store was already using.
+    // D177, D241: one line per task or note whose number was in use here.
     out.push_str(&renumbered_notes(ctx, result));
     // D183: one line per memory doc that landed on a row this store already
     // held under the same `source`. Named for the renumbering's reason — the

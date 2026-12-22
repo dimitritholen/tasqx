@@ -51,6 +51,7 @@ mod tests;
 /// vocabularies this module publishes ([`SUMMARY_GROUP_BY`],
 /// `OUTCOME_METRICS`, [`MEMORY_SCOPES`]) so the MCP schema renders its `enum`
 /// from the list the engine validates against.
+pub use notes::note_first_words;
 pub use relationships::CHECK_STATES;
 
 /// D160's node vocabulary and link registry, published beside the other closed

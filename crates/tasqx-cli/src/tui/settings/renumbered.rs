@@ -1,6 +1,6 @@
-//! After "sync now": the tasks that got another number on this machine, each
-//! in the words `tasqx sync` prints. It takes the screen, because the footer
-//! has a line or two and a number somebody wrote down now names another task.
+//! After "sync now": the numbers that changed on this machine, each in the
+//! words `tasqx sync` prints. It takes the screen, because the footer has a
+//! line or two and a number somebody wrote down now names something else.
 
 use std::cell::Cell;
 
@@ -13,12 +13,12 @@ use super::{Action, App, Mode, SyncInfo};
 use crate::tui::browser::wrap_body;
 use crate::tui::task_row::Ground;
 
-/// The renumbered tasks, one sentence each, and how far the reader is in
+/// The changed numbers, one sentence each, and how far the reader is in
 /// them. The frame fills in the furthest scroll, since only it knows how the
 /// words wrapped.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Moved {
-    tasks: Vec<String>,
+    numbers: Vec<String>,
     scroll: Cell<usize>,
     max: Cell<usize>,
 }
@@ -40,15 +40,15 @@ impl Moved {
             let lines = words(lines, style).into_iter();
             list.lines.extend(lines.map(|line| (line, Ground::Plain)));
         };
-        let intro = match self.tasks.len() {
-            1 => "This task got another number on this machine:".to_string(),
-            n => format!("These {n} tasks got another number on this machine:"),
+        let intro = match self.numbers.len() {
+            1 => "This number changed on this machine:".to_string(),
+            n => format!("These {n} numbers changed on this machine:"),
         };
         push(&mut list, wrap_body(&intro, room), (look.sty)("muted"));
         list.lines.push((Line::raw(""), Ground::Plain));
-        for task in &self.tasks {
+        for sentence in &self.numbers {
             list.begin();
-            let mut lines = wrap_body(task, room.saturating_sub(HANG.len()));
+            let mut lines = wrap_body(sentence, room.saturating_sub(HANG.len()));
             for line in lines.iter_mut().skip(1) {
                 line.insert_str(0, HANG);
             }
@@ -66,7 +66,7 @@ impl App {
     /// `tasqx sync` ran: the Sync section is refreshed from what actually
     /// landed, and the one-line result sits in the same footer status every
     /// other action on this screen reports through. `renumbered` holds the
-    /// words for each task that got another number; with none the screen stays
+    /// words for each number that changed; with none the screen stays
     /// where it is.
     pub fn sync_now_done(&mut self, info: SyncInfo, one_line: String, renumbered: Vec<String>) {
         self.sync = info;
@@ -75,8 +75,8 @@ impl App {
     }
 
     /// `tasqx sync` itself failed: the Sync section is untouched, and the
-    /// failure is the status. What it merged before that stays, so the tasks
-    /// that got another number are shown all the same.
+    /// failure is the status. What it merged before that stays, so the numbers
+    /// that changed are shown all the same.
     pub fn sync_now_failed(&mut self, message: String, renumbered: Vec<String>) {
         self.warn(format!("sync failed: {message}"));
         self.show_renumbered(renumbered);
@@ -85,7 +85,7 @@ impl App {
     fn show_renumbered(&mut self, renumbered: Vec<String>) {
         if !renumbered.is_empty() {
             self.mode = Mode::SyncRenumbered(Moved {
-                tasks: renumbered,
+                numbers: renumbered,
                 scroll: Cell::new(0),
                 max: Cell::new(0),
             });

@@ -309,7 +309,7 @@ fn a_push_that_fails_records_nothing_and_keeps_only_the_merge() {
     let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Internal, "{err}");
     // Merged and kept, so what it renumbered is known to the caller.
-    let [moved] = tally.renumbered.tasks.as_slice() else {
+    let [moved] = tally.renumbered.changed.tasks.as_slice() else {
         panic!("{:?}", tally.renumbered);
     };
     assert_eq!((&moved["from"], &moved["to"]), (&json!(1), &json!(2)));
@@ -347,7 +347,7 @@ fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
     assert_eq!(err.data.unwrap()["renumbered"][0]["title"], "Theirs");
     let kept = read_state(&state_path(&db)).unwrap().unwrap();
     let last = kept.renumbered.clone().expect("recorded");
-    assert_eq!(last.tasks[0]["to"], 2);
+    assert_eq!(last.changed.tasks[0]["to"], 2);
     assert_eq!(kept.synced_at, None, "it is no sync");
 
     fake.fail_push = false;
@@ -383,16 +383,18 @@ fn every_merge_of_one_sync_adds_to_one_record() {
         ("head".into(), snapshot_of(&["From head"])),
         ("copy".into(), snapshot_of(&["From a copy"])),
     ]);
-    let earlier = json!({"id": "t", "from": 8, "to": 9});
+    let earlier = json!({"renumbered": [{"id": "t", "from": 8, "to": 9}]});
     let before = State {
-        renumbered: Some(renumbered::Renumbered::now(vec![earlier])),
+        renumbered: Some(renumbered::Renumbered::now(changed::Changed::read(
+            &earlier,
+        ))),
         ..set_up()
     };
     let mut tally = Tally::new(&dir.join("a.db"), before);
     let ended = run_loop(&mut be, &fake, &dir, &key(), &mut tally);
     finish(&mut be, ended, tally).unwrap();
     let state = read_state(&state_path(&dir.join("a.db"))).unwrap().unwrap();
-    let kept = state.renumbered.unwrap().tasks;
+    let kept = state.renumbered.unwrap().changed.tasks;
     let to: Vec<_> = kept.iter().map(|m| m["to"].as_i64().unwrap()).collect();
     assert_eq!(to, [2, 3], "{kept:?}");
 }
@@ -408,7 +410,7 @@ fn a_task_folded_by_the_merge_that_renumbered_it_is_not_recorded() {
         "renumbered": [moved],
         "deduplicated": [{"dropped_id": "t"}],
     }));
-    assert!(tally.renumbered.tasks.is_empty());
+    assert!(tally.renumbered.changed.is_empty());
     assert!(!state_path(&dir.join("a.db")).exists());
 }
 
