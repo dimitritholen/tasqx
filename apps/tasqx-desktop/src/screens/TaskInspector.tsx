@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
+import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import type { TaskDraft } from '../state/edit';
@@ -8,6 +9,7 @@ import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { useFocusKeeper } from './paneFocus';
 import { TaskEditor } from './TaskEditing';
+import { NotReadYet } from './NotReadYet';
 import { Unanswered } from './paneParts';
 import { LeftForGoneTask } from './TaskLeft';
 import { TaskView } from './TaskView';
@@ -71,11 +73,13 @@ interface PaneContentProps {
   /** The task that has the selected number, once it is read. */
   task: TaskDetail | null;
   draft: TaskDraft | undefined;
+  /** The daemon is away and no read is out. */
+  away: boolean;
   root: RefObject<HTMLElement | null>;
 }
 
 /** What the pane shows of the selection: its edit, itself, or why there is neither. */
-function PaneContent({ task, draft, root }: PaneContentProps) {
+function PaneContent({ task, draft, away, root }: PaneContentProps) {
   const { state, store } = useStore();
   const { loading, error } = state.selected;
   const { sel } = state.route;
@@ -85,7 +89,9 @@ function PaneContent({ task, draft, root }: PaneContentProps) {
   // Asking again cannot bring a task back, and it takes no more actions; one
   // that only left the list still answers and is shown as it is now (D307).
   if (error?.code === 'not_found') return <GonePane sel={sel} error={error} />;
-  if (error !== null) return <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
+  if (away && task === null) return <NotReadYet name={`#${sel}`} />;
+  // Offline a read that got no answer says nothing of what is held.
+  if (error !== null && !away) return <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
   if (task === null) return <LoadingPane id={sel} />;
   // Keyed on the task: a refusal or an open field never carries over to the next one.
   return <TaskView key={task.id} task={task} loading={loading} root={root} />;
@@ -109,7 +115,8 @@ export function TaskInspector() {
     for (const scroller of [root.current, body]) if (scroller != null) scroller.scrollTop = 0;
   }, [subject]);
 
-  const waiting = sel !== null && draft === undefined && error === null && task === null;
+  const away = useConnection().state.offline && !loading;
+  const waiting = sel !== null && draft === undefined && error === null && task === null && !away;
   return (
     <div
       ref={root}
@@ -127,7 +134,7 @@ export function TaskInspector() {
           <span className="pane-bar-title">{task?.title ?? draft?.base.title}</span>
         </div>
       )}
-      <PaneContent task={task} draft={draft} root={root} />
+      <PaneContent task={task} draft={draft} away={away} root={root} />
       {typeof subject === 'string' && <Unanswered task={subject} />}
     </div>
   );

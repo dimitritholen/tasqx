@@ -1067,9 +1067,10 @@ notice says when that was, for example <code>snapshot 13:58</code>. A screen tha
 read anything since the app started has nothing to show, and says so.</p>
 <p>You can still read what is on the screen. When you change a filter, a sort, a page
 or a search, a line says that it applies once tasqx is back, and the list stays as
-it was. Buttons that change something are off until the daemon answers again. What
-you were typing stays, and you can save it then. The app tries again every few
-seconds, or press <code>r</code>.</p>
+it was. A task or a memory result that the app has not read yet says that it is not
+loaded, and loads once tasqx is back. Buttons that change something are off until the
+daemon answers again. What you were typing stays, and you can save it then. The app
+tries again every few seconds, or press <code>r</code>.</p>
 <p><strong>Settings</strong>, Connection, shows the address the app uses.</p>
 <h2 id="wiki-desktop-app--get-the-installer">Get the installer</h2>
 <p>The installers are on the

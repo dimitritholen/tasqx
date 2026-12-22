@@ -80,6 +80,9 @@ where the binaries, checksums and installers are.
 - **Offline, the desktop app says that a changed filter applies later** (#298).
   A new filter, sort, page or search stood over the rows of the one before it, as
   if they were its answer, and the notice said to filter freely.
+- **Offline, a task or a memory result that was not read yet says so** (#299), and
+  loads by itself once tasqx is back. The pane showed a skeleton for as long as the
+  daemon was away, or an error that asked you to try again.
 - **Changes of two computers that synced to OneDrive at once are both kept**
   (D352). OneDrive then makes a second copy of the shared file, which sync did
   not know: the changes in it did not arrive, and a later sync could delete them

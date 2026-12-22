@@ -86,6 +86,7 @@ export class OpenMemory {
   }
 
   async open(selection: Selection): Promise<void> {
+    if (this.isAway()) return this.defer(selection);
     this.forget();
     this.host.set({ memorySelection: selection });
     this.detail({ loading: true, error: null });
@@ -97,9 +98,22 @@ export class OpenMemory {
     await this.read((error) => error.code === 'not_found' && this.host.read().memoryDetail.error === null && this.gone());
   }
 
-  /** The screen is opened again: read what changed while it was away, after the read that is still out. */
+  /** The daemon cannot be asked now (#299): what was read of this very item stays, of another there is nothing to show until `catchUp`. */
+  private defer(selection: Selection): void {
+    if (selection.kind === this.shownFor?.kind && selection.id === this.shownFor.id) return;
+    this.forget();
+    this.host.set({ memorySelection: selection, memoryDetail: idle(idleMemoryDetail()) });
+  }
+
+  private isAway(): boolean {
+    return this.host.client()?.paused === true;
+  }
+
+  /** The screen is opened again, or live again: read what changed while it was away, after the read that is still out. */
   catchUp(): void {
-    if (this.host.read().memoryDetail.loading) this.owed = this.order.begin();
+    const { memorySelection: selection, memoryDetail } = this.host.read();
+    if (memoryDetail.loading) this.owed = this.order.begin();
+    else if (selection !== null && selection !== this.shownFor) void this.open(selection);
     else void this.refresh();
   }
 
@@ -258,6 +272,7 @@ export class OpenMemory {
 
   /** The first read failed. A document that is not there was removed since it was listed; the task that stands there still may be the one that is not there any more. */
   private failed(selection: Selection, error: ApiError): void {
+    if (this.isAway()) return this.defer(selection);
     if (error.code === 'not_found' && selection.kind === 'doc') return this.gone();
     const { data } = this.host.read().memoryDetail;
     const isGone = error.code === 'not_found' && selection.kind === 'annotation' && data.task?.short_id === selection.taskRef;
