@@ -4,15 +4,17 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use tasqx_core::remote::PushOutcome;
+use tasqx_core::remote::{PushOutcome, Snapshot};
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
+use crate::render::san;
 
 use super::connector::remote_error;
 use super::io_error;
 use super::run_loop::Remote;
 use super::seal::{self, OpenError, SyncKey};
+use super::two_passphrases::{way_out, Tried};
 
 /// One pulled snapshot, opened: the remote's version, the export document,
 /// and the file holding it, which is what `store.import` is handed.
@@ -31,28 +33,21 @@ pub(super) fn pull_snapshots(
     work: &Path,
     key: &SyncKey,
 ) -> Result<Vec<Pulled>, ApiError> {
-    remote
-        .pull(&work.join("pull"))
-        .map_err(remote_error)?
+    let pulled = remote.pull(&work.join("pull")).map_err(remote_error)?;
+    let open = |s: &Snapshot| -> Result<_, ApiError> {
+        let blob = std::fs::read(&s.path).map_err(io_error(format!(
+            "cannot read snapshot {}",
+            san(&s.version)
+        )))?;
+        Ok(key.open(&blob))
+    };
+    let opened = pulled.iter().map(open).collect::<Result<Vec<_>, _>>()?;
+    let docs = all_open(remote.folder(), &pulled, opened)?;
+    pulled
         .into_iter()
+        .zip(docs)
         .enumerate()
-        .map(|(i, s)| {
-            let blob = std::fs::read(&s.path)
-                .map_err(io_error(format!("cannot read snapshot {}", s.version)))?;
-            let doc = key.open(&blob).map_err(|e| {
-                let way_out = match e {
-                    // Two computers that were set up before either had synced.
-                    OpenError::Unauthentic => {
-                        ". If another computer made this copy, run `tasqx sync setup` again here, \
-                         and type the passphrase of that computer"
-                    }
-                    _ => "",
-                };
-                ApiError::bad_request(format!(
-                    "sync: snapshot {} was refused and nothing it holds was merged: {e}{way_out}",
-                    s.version
-                ))
-            })?;
+        .map(|(i, (s, doc))| {
             let path = work.join(format!("opened-{i}.json"));
             std::fs::write(&path, &doc)
                 .map_err(io_error(format!("cannot write {}", path.display())))?;
@@ -63,6 +58,40 @@ pub(super) fn pull_snapshots(
             })
         })
         .collect()
+}
+
+/// The documents, or why the first that is shut stops the sync.
+fn all_open(
+    folder: Option<&Path>,
+    pulled: &[Snapshot],
+    opened: Vec<Result<Vec<u8>, OpenError>>,
+) -> Result<Vec<Vec<u8>>, ApiError> {
+    let tried = pulled.iter().zip(&opened).map(|(s, opened)| Tried {
+        version: s.version.clone(),
+        opens: opened.is_ok(),
+    });
+    let tried: Vec<Tried> = tried.collect();
+    let refused = |(s, opened): (&Snapshot, Result<Vec<u8>, OpenError>)| {
+        opened.map_err(|e| {
+            let is_shut = e == OpenError::Unauthentic;
+            let why = folder.and_then(|folder| way_out(folder, &tried));
+            if let Some(why) = why.filter(|_| is_shut) {
+                return ApiError::bad_request(format!("sync: nothing was merged: {why}"));
+            }
+            let again = match is_shut {
+                true => {
+                    ". If another computer made this copy, run `tasqx sync setup` again here, and \
+                     type the passphrase of that computer"
+                }
+                false => "",
+            };
+            ApiError::bad_request(format!(
+                "sync: snapshot {} was refused and nothing it holds was merged: {e}{again}",
+                san(&s.version)
+            ))
+        })
+    };
+    pulled.iter().zip(opened).map(refused).collect()
 }
 
 /// Seal the export into `dir` and push that. The outbound half of the
@@ -88,13 +117,17 @@ pub(super) fn push_snapshot(
 pub(super) fn merge(be: &mut Backend, snapshot: &Pulled) -> Result<Value, ApiError> {
     let path = std::path::absolute(&snapshot.path).map_err(io_error(format!(
         "cannot resolve snapshot {}",
-        snapshot.version
+        san(&snapshot.version)
     )))?;
     let params = json!({ "path": path.to_string_lossy(), "merge": true });
     be.call("store.import", &params).map_err(|e| {
         ApiError::new(
             e.code,
-            format!("sync: snapshot {}: {}", snapshot.version, e.message),
+            format!(
+                "sync: snapshot {}: {}",
+                san(&snapshot.version),
+                san(&e.message)
+            ),
             e.data,
         )
     })

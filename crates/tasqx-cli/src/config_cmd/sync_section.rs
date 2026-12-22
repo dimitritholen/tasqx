@@ -59,8 +59,7 @@ pub(super) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
 /// and only these fields of it. The protocol (D198) has no verb that asks, so
 /// any other connector's is `None`, as is a file that does not say.
 fn sync_target(store: &std::path::Path, name: &str) -> Option<String> {
-    let file = remote::state_dir(store, name).ok()?.join("config.json");
-    let read = || -> Option<Value> { serde_json::from_slice(&std::fs::read(&file).ok()?).ok() };
+    let read = || sync::saved_settings(store, name).ok();
     let said = |config: &Value, key: &str| {
         let text = render::san(config.get(key)?.as_str()?);
         (!text.is_empty()).then_some(text)
@@ -104,9 +103,12 @@ pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<SyncSaid, SyncSaid
         Ok((result, text)) => Ok((first(&text), render::renumbered_words(&result))),
         Err(e) => {
             let moved = e.data.as_ref().map(render::renumbered_words);
+            // The footer is one line, and an error can have a list in it.
+            let message: Vec<&str> = e.message.lines().map(str::trim).collect();
+            let message = message.join(" ");
             let said = match sync::store_path(be) {
-                Ok(store) => why_first(&e.message, &sync::state_path(&store)),
-                Err(_) => e.message,
+                Ok(store) => why_first(&message, &sync::state_path(&store)),
+                Err(_) => message,
             };
             Err((said, moved.unwrap_or_default()))
         }

@@ -5,6 +5,7 @@ use super::super::prompt::cancelled;
 use super::super::seal::{seal, SyncKey};
 use super::super::secret_screen::{Size, View};
 use super::super::tests::scratch;
+use super::super::trial::Sealed;
 use super::super::word_passphrase::WORDS;
 use super::passphrase::proposal;
 use super::*;
@@ -123,7 +124,7 @@ fn place(folders: &[CloudFolder], does: Vec<Does>) -> (Result<Place, ApiError>, 
         person: &mut person,
         ctx: &plain(100),
     }
-    .place(folders, None);
+    .place(folders, None, None);
     assert!(person.does.is_empty(), "not all was asked");
     (place, person.said)
 }
@@ -138,9 +139,22 @@ fn new_passphrase(mut person: Script) -> (Result<(String, String), ApiError>, Sc
     (got, person)
 }
 
-/// A copy that `passphrase` opens.
-pub(in crate::sync) fn sealed(passphrase: &str) -> Vec<u8> {
-    seal(&SyncKey::cheap(passphrase), b"tasks").unwrap()
+/// A copy with a snapshot for each of these passphrases.
+pub(in crate::sync) fn copy_of(passphrases: &[&str]) -> Copy {
+    let sealed = |passphrase: &&str| Sealed {
+        version: format!("made with {passphrase}"),
+        bytes: seal(&SyncKey::cheap(passphrase), b"tasks").unwrap(),
+    };
+    Copy {
+        snapshots: passphrases.iter().map(sealed).collect(),
+        folder: None,
+    }
+}
+
+fn bucket_of_32() -> Connection {
+    let id = "0123456789abcdef0123456789abcdef";
+    let values = [("account_id", id), ("bucket", "tasqx")];
+    Connection::with("r2", &values.map(|(k, v)| (k.into(), v.into())).into())
 }
 
 /// A folder that has the names of a copy, and files that are none.
@@ -219,7 +233,7 @@ fn a_folder_with_a_copy_is_marked_in_the_list_and_one_key_joins_it() {
 
 #[test]
 fn a_wrong_passphrase_says_so_and_asks_again() {
-    let copy = sealed("the first one's");
+    let copy = copy_of(&["the first one's"]);
     let does = ["the wrong one", "", "the first one's"].map(Does::TypeOnce);
     let mut person = Script::new(does);
     let ctx = plain(100);
@@ -247,7 +261,7 @@ fn the_list_shortens_the_home_folder_and_the_question_after_it_does_not() {
         name: "Dropbox",
         path: folder.clone(),
     }];
-    assert!(dialogue.place(&folders, Some(home)).is_err());
+    assert!(dialogue.place(&folders, Some(home), None).is_err());
     let short = Path::new("~").join("Dropbox").display().to_string();
     let (list, question) = person.said.split_once("tasqx will keep").unwrap();
     assert!(list.contains(&short), "{list}");
@@ -342,7 +356,7 @@ fn only_a_bucket_is_asked_about_and_a_copy_gets_no_proposal() {
         person: &mut person,
         ctx: &plain(56),
     };
-    assert!(dialogue.holds_a_copy(&Before::Copy(vec![])).unwrap());
+    assert!(dialogue.holds_a_copy(&Before::Copy(copy_of(&[]))).unwrap());
     assert!(!dialogue.holds_a_copy(&Before::Nothing).unwrap());
     assert!(dialogue.holds_a_copy(&Before::Unknown).unwrap());
     assert!(!dialogue.holds_a_copy(&Before::Unknown).unwrap());
@@ -362,18 +376,74 @@ fn every_line_but_a_long_path_fits_in_56_columns() {
     };
     dialogue.list(&folders, None);
     dialogue.list(&[], None);
-    let _ = dialogue.confirmed(Path::new("/x"));
+    let _ = dialogue.confirmed(Path::new("/x"), None);
+    for now in [Connection::to_folder(Path::new("/y")), bucket_of_32()] {
+        let _ = dialogue.confirmed(Path::new("/x"), Some(&now));
+        let _ = dialogue.confirmed(Path::new("/y"), Some(&now));
+        let _ = dialogue.agrees_to(Some(&now), &bucket_of_32());
+    }
+    dialogue.the_copy_has_changed();
     let _ = dialogue.new_passphrase();
     let _ = dialogue.holds_a_copy(&Before::Unknown);
     dialogue.is_set_up();
     dialogue.has_joined();
     let _ = dialogue.agrees_to_join();
     dialogue.about_the_code(true);
-    let _ = dialogue.passphrase_of(&sealed("x"));
+    let _ = dialogue.passphrase_of(&copy_of(&["x"]));
     dialogue.refused(&"a reason of several words ".repeat(5));
     let all = person.said + &person.pages;
     for line in all.lines().filter(|l| !l.contains(long)) {
         assert!(width(line) <= 56, "{line:?}");
         assert_eq!(line.trim_end(), line, "trailing spaces: {line:?}");
     }
+}
+
+/// Joining replaced the connection of this store, and no question said so.
+#[test]
+fn a_question_that_replaces_the_connection_says_which_and_where_the_old_copy_stays() {
+    let root = scratch("guided-replaces");
+    plant(&root.join("tasqx-sync"));
+    let folders = [cloud("Dropbox", &root.display().to_string())];
+    let question = |now: &Connection| {
+        let mut person = Script::new([press('1')]);
+        let mut dialogue = Dialogue {
+            person: &mut person,
+            ctx: &plain(100),
+        };
+        assert!(dialogue.place(&folders, None, Some(now)).is_err());
+        words(person.said.split("There is a tasqx copy").last().unwrap())
+    };
+    let said = question(&Connection::to_folder(Path::new("/old/tasqx-sync")));
+    let order = [
+        "already syncs with a folder: /old/tasqx-sync",
+        "The new folder takes the place of that. The old copy stays where it is",
+        "enter Join this copy",
+    ];
+    let at = order.map(|part| said.find(part).unwrap_or_else(|| panic!("{part}: {said}")));
+    assert!(at.is_sorted(), "{said}");
+
+    let said = question(&bucket_of_32());
+    assert!(said.contains("an R2 bucket: Bucket tasqx Account ID 0123456789"));
+
+    let said = question(&Connection::to_folder(&root.join("tasqx-sync")));
+    assert!(said.contains("with this folder already. This sets it up again."));
+    assert!(!said.contains("takes the place"), "{said}");
+}
+
+/// A setup by its connector's name and one of R2 have no question of their own.
+#[test]
+fn a_replacement_without_a_question_of_its_own_is_asked_about() {
+    let old = Connection::to_folder(Path::new("/old"));
+    let agrees = |now: Option<&Connection>, does: Vec<Does>| {
+        let mut person = Script::new(does);
+        let mut dialogue = Dialogue {
+            person: &mut person,
+            ctx: &plain(100),
+        };
+        dialogue.agrees_to(now, &bucket_of_32())
+    };
+    assert!(agrees(Some(&old), vec![]).is_err(), "Esc went on");
+    agrees(Some(&old), vec![ENTER]).unwrap();
+    agrees(Some(&bucket_of_32()), vec![]).unwrap();
+    agrees(None, vec![]).unwrap();
 }

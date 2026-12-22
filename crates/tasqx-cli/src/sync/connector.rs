@@ -45,6 +45,17 @@ pub(super) fn remote_error(e: remote::Error) -> ApiError {
     }
 }
 
+/// `remote_error` of a connector that was given `secrets`, without them.
+pub(super) fn remote_error_without(e: remote::Error, secrets: &[&str]) -> ApiError {
+    // From the error itself: `remote_error` takes the control characters out,
+    // and a secret has to be looked for before that too.
+    let message = without_secrets(&format!("sync: {e}"), secrets);
+    ApiError {
+        message,
+        ..remote_error(e)
+    }
+}
+
 /// What the text of a connector is given in place of a secret.
 const HIDDEN: &str = "[hidden]";
 

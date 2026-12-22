@@ -1,4 +1,4 @@
-use super::super::guided::tests::{plain, sealed, Does, Script};
+use super::super::guided::tests::{copy_of, plain, Does, Script};
 use super::super::looking::not_here;
 use super::super::person::Key;
 use super::super::tests::scratch;
@@ -21,7 +21,7 @@ pub(in crate::sync) fn with<T>(
         store: Path::new("unused.db"),
         ctx: plain(100),
         env: &|_| None,
-        fetch: &|_, _, _| Ok(Some(sealed(OF_THE_COPY))),
+        fetch: &|_, _, _| Ok(Some(copy_of(&[OF_THE_COPY]))),
     };
     let mut dialogue = Dialogue {
         person: &mut person,
@@ -122,7 +122,7 @@ fn the_environment_answers_before_the_person() {
     let mut person = Script::new([]);
     let ctx = plain(100);
     let nothing = || Before::Nothing;
-    let copy = || Before::Copy(sealed(OF_THE_COPY));
+    let copy = || Before::Copy(copy_of(&[OF_THE_COPY]));
     for (value, found, became) in [
         ("from env", nothing(), Some(Became::Unsaid)),
         ("", nothing(), None),
@@ -144,7 +144,7 @@ fn the_environment_answers_before_the_person() {
         if let Err(e) = &got {
             assert!(value.is_empty() || !e.message.contains(value), "{e}");
         }
-        assert_eq!(got.ok().map(|got| got.1), became);
+        assert_eq!(got.ok().map(|got| got.became), became);
     }
     assert_eq!(person.said, "");
 }
@@ -171,37 +171,17 @@ fn no_way_out_of_the_proposal_repeats_it() {
         d.is_set_up();
         got
     });
-    let (words, became) = got.unwrap();
+    let Agreed {
+        passphrase: words,
+        became,
+        seen,
+    } = got.unwrap();
+    assert_eq!((became, seen), (Became::New, Seen::Nothing));
     let on_one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(became == Became::New && on_one_line(&person.pages).contains(&words));
+    assert!(on_one_line(&person.pages).contains(&words));
     assert!(person.said.contains("A new sync passphrase is set"));
     let said = on_one_line(&person.said);
     assert!(!said.contains(&words), "{said}");
-}
-
-/// Another computer synced while this one was asked: its passphrase is the one
-/// that opens the copy, so the new one is dropped before anything is saved.
-#[test]
-fn a_copy_that_comes_in_during_the_questions_takes_the_place_of_the_proposal() {
-    let root = scratch("asking-race");
-    let looks = std::cell::Cell::new(0);
-    let does = vec![Does::Press(Key::Enter), Does::TypeOnce(OF_THE_COPY)];
-    let (got, person) = with(does, |a, d| {
-        a.passphrase(d, &|d| {
-            if looks.replace(looks.get() + 1) == 1 {
-                plant_copy(&root);
-            }
-            let path = root.display().to_string();
-            a.before(
-                d,
-                &unused("dir"),
-                &remote::Values::from([("path".into(), path)]),
-            )
-        })
-    });
-    assert_eq!(got.unwrap(), (OF_THE_COPY.to_string(), Became::Joined));
-    let said = &person.said;
-    assert!(said.contains("another computer has just arrived"), "{said}");
 }
 
 #[test]

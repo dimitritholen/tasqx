@@ -168,7 +168,12 @@ fn a_wrong_passphrase_or_secret_changes_nothing_here_or_in_the_bucket() {
     let (exit, _, err) = join(&[("TASQX_SYNC_PASSPHRASE", "hunter2 hunter2")]);
     assert_eq!(exit, 2, "{err}");
     assert!(err.contains("is not the one of the copy"), "{err}");
-    assert!(err.contains("syncs through `dir` now"), "{err}");
+    assert!(err.contains("already syncs with a folder"), "{err}");
+    let address = s3.endpoint();
+    assert!(
+        err.contains(&format!("{address}\n")),
+        "where it goes: {err}"
+    );
     assert!(!err.contains("hunter2") && !err.contains(&code), "{err}");
 
     s3.force(403, "SignatureDoesNotMatch");

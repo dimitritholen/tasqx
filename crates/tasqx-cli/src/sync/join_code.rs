@@ -30,14 +30,14 @@ const ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 pub(super) const SETTINGS: [&str; 4] = ["account_id", "bucket", "access_key_id", "object_key"];
 
 /// The object key that is left out, which most setups have.
-const USUAL_KEY: &str = "tasqx/snapshot.tqx";
+pub(super) const USUAL_KEY: &str = "tasqx/snapshot.tqx";
 
 /// The code for these settings. Any other in `values` is left out of it.
 pub(super) fn write(values: &Values) -> Result<String, ApiError> {
     let mut bytes = Vec::new();
     for key in SETTINGS {
         let value = values.get(key).map(String::as_str).unwrap_or_default();
-        if !is_usable(value) {
+        if !is_usable(key, value) {
             return Err(ApiError::bad_request(format!(
                 "sync: no join code can be made: the R2 connection here has no usable value for \
                  {key}. Run `tasqx sync setup r2` again"
@@ -102,7 +102,7 @@ fn settings_in(mut payload: &[u8]) -> Result<Values, ApiError> {
             ("object_key", "") => USUAL_KEY.to_string(),
             _ => v,
         });
-        let value = value.filter(|v| is_usable(v)).ok_or_else(|| {
+        let value = value.filter(|v| is_usable(key, v)).ok_or_else(|| {
             refusal(&format!(
                 "this join code holds no usable value for {key}, so tasqx did not make it"
             ))
@@ -117,14 +117,36 @@ fn settings_in(mut payload: &[u8]) -> Result<Values, ApiError> {
     Ok(values)
 }
 
-/// Whether a value can be shown to a person as it is: not empty, and without a
-/// character that is not seen or that turns the text around.
-fn is_usable(value: &str) -> bool {
-    let is_hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+/// Whether `value` can be the setting `key` at all, so that what a person agrees
+/// to is short, and is what the connector gets. Only an object key can have a
+/// character outside printable ASCII; it follows the connector's own rule.
+fn is_usable(key: &str, value: &str) -> bool {
+    let longest = match key {
+        "account_id" => 32,
+        "bucket" => 63,
+        "access_key_id" => 128,
+        _ => 1024,
     };
-    !value.trim().is_empty() && !value.chars().any(is_hidden)
+    let is_allowed = |c: char| match key {
+        "object_key" => !c.is_control(),
+        _ => c.is_ascii_graphic(),
+    };
+    !value.is_empty()
+        && value.len() <= longest
+        && value.trim() == value
+        && !value.starts_with('/')
+        && value.chars().all(is_allowed)
+}
+
+/// `value` with only printable ASCII in it: any other character as its number,
+/// so that none is unseen, turns the text around or looks like another.
+pub(super) fn spelled_out(value: &str) -> String {
+    let spelled = |c: char| match c {
+        '\\' => "\\\\".to_string(),
+        ' '..='~' => c.to_string(),
+        _ => c.escape_unicode().to_string(),
+    };
+    value.chars().map(spelled).collect()
 }
 
 fn put(value: &str, bytes: &mut Vec<u8>) {

@@ -79,6 +79,12 @@ impl Dialogue<'_> {
         );
     }
 
+    /// The copy that the passphrase was tried on is another one now.
+    pub(in crate::sync) fn the_copy_has_changed(&mut self) {
+        self.heading("The copy that is there has just changed");
+        self.prose("The passphrase you typed does not open it any more. Nothing was changed.");
+    }
+
     /// Another computer was first, so its passphrase is the one.
     pub(in crate::sync) fn a_copy_came_in(&mut self) {
         self.heading("The copy of another computer has just arrived");

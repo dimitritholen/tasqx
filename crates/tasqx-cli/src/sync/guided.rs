@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use tasqx_core::ApiError;
 
 use super::cloud_folders::{expand_home, CloudFolder};
+use super::connection::Connection;
 use super::copy_folder::{holds_a_copy_itself, is_in_use, which_hold_a_copy, OWN_FOLDER};
 use super::layout::{self, row, Row};
 use super::person::{Key, Person};
+use super::trial::Copy;
 use crate::render::san;
 use crate::theme::Ctx;
 
@@ -25,8 +27,8 @@ pub(super) enum Place {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Before {
     Nothing,
-    /// Its snapshot, to try a passphrase on.
-    Copy(Vec<u8>),
+    /// Its snapshots, to try a passphrase on.
+    Copy(Copy),
     /// Only the person knows: tasqx cannot look into another connector's remote
     /// before setup.
     Unknown,
@@ -50,11 +52,13 @@ pub(super) struct Dialogue<'a> {
 }
 
 impl Dialogue<'_> {
-    /// Ask for the place until one is confirmed.
+    /// Ask for the place until one is confirmed. `now`: where this store syncs,
+    /// which a question that takes its place says.
     pub(super) fn place(
         &mut self,
         folders: &[CloudFolder],
         home: Option<&Path>,
+        now: Option<&Connection>,
     ) -> Result<Place, ApiError> {
         let folders = &folders[..folders.len().min(MOST_FOLDERS)];
         loop {
@@ -65,12 +69,12 @@ impl Dialogue<'_> {
                 Key::Char(digit) => digit
                     .to_digit(10)
                     .and_then(|n| folders.get((n as usize).checked_sub(1)?))
-                    .map_or(Ok(None), |folder| self.inside(&folder.path))?,
+                    .map_or(Ok(None), |folder| self.inside(&folder.path, now))?,
                 Key::Enter => None,
             };
             match chosen {
                 Some(Chosen::Agreed(folder)) => return Ok(Place::Folder(folder)),
-                Some(Chosen::Folder(folder)) if self.confirmed(&folder)? => {
+                Some(Chosen::Folder(folder)) if self.confirmed(&folder, now)? => {
                     return Ok(Place::Folder(folder));
                 }
                 _ => {}
@@ -136,14 +140,18 @@ impl Dialogue<'_> {
     /// The folder to use in a cloud folder: tasqx's own, or the cloud folder
     /// itself when the person keeps the copy that an earlier setup by path put
     /// right in it. `None` to go back to the list.
-    fn inside(&mut self, cloud: &Path) -> Result<Option<Chosen>, ApiError> {
+    fn inside(
+        &mut self,
+        cloud: &Path,
+        now: Option<&Connection>,
+    ) -> Result<Option<Chosen>, ApiError> {
         let own = cloud.join(OWN_FOLDER);
         if !holds_a_copy_itself(cloud) {
             return Ok(Some(Chosen::Folder(own)));
         }
         self.heading("There is a tasqx copy right in this folder already:");
-        let path = self.ctx.paint("card.strong", &shown(cloud));
-        self.person.say(&format!("  {path}\n\n"));
+        self.whole_line(&shown(cloud));
+        self.takes_the_place_of(now, &Connection::to_folder(cloud));
         let other = if holds_a_copy_itself(&own) {
             "Use the other copy, in tasqx-sync"
         } else {
@@ -163,7 +171,7 @@ impl Dialogue<'_> {
         })
     }
 
-    fn confirmed(&mut self, folder: &Path) -> Result<bool, ApiError> {
+    fn confirmed(&mut self, folder: &Path, now: Option<&Connection>) -> Result<bool, ApiError> {
         // By its names alone: what is read of a file that is only online is
         // downloaded, and the person has not agreed to this folder yet.
         let (heading, agree) = match holds_a_copy_itself(folder) {
@@ -174,9 +182,8 @@ impl Dialogue<'_> {
             ),
         };
         self.heading(heading);
-        // Whole on its line, for a terminal to select: never wrapped at a word.
-        let path = self.ctx.paint("card.strong", &shown(folder));
-        self.person.say(&format!("  {path}\n\n"));
+        self.whole_line(&shown(folder));
+        self.takes_the_place_of(now, &Connection::to_folder(folder));
         self.rows(&[row("enter", agree), row("b", "Back"), row("esc", "Cancel")]);
         Ok(self.person.key(&[Key::Enter, Key::Char('b')])? == Key::Enter)
     }
@@ -194,6 +201,13 @@ impl Dialogue<'_> {
     /// A blank line, under what was typed or asked another way.
     pub(super) fn gap(&mut self) {
         self.person.say("\n");
+    }
+
+    /// `text` whole on its line, for a terminal to select: never wrapped at a
+    /// word.
+    fn whole_line(&mut self, text: &str) {
+        let text = self.ctx.paint("card.strong", text);
+        self.person.say(&format!("  {text}\n\n"));
     }
 
     fn heading(&mut self, text: &str) {
@@ -230,5 +244,6 @@ fn place_keys(folders: usize) -> Vec<Key> {
 
 mod joining;
 mod passphrase;
+mod replacing;
 #[cfg(test)]
 pub(super) mod tests;
