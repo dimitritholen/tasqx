@@ -34,7 +34,7 @@ pub(crate) fn lines(
     let edge_text = f.edge.text(unicode);
     let edge_style = match f.edge {
         Edge::Running(_) => look.running,
-        Edge::Blocked => look.warn,
+        Edge::Blocked | Edge::Stalled(_) => look.warn,
         Edge::Overdue => look.overdue,
         Edge::Due(_) | Edge::Nothing => look.muted,
     };

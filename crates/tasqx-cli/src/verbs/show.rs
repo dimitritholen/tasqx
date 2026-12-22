@@ -94,6 +94,18 @@ pub(crate) fn run_next(
         params["actor"] = json!(h);
     }
     let next = be.call("task.next", &params)?;
+    let (mut result, mut text) = picked(be, ctx, &next, card.then_some(ascii));
+    // D359: said after whatever was picked, and when nothing was.
+    if let Some(stalled) = next.get("stalled") {
+        text.push_str(&render::stalled_note(ctx, stalled, crate::clock::now()));
+        result["stalled"] = stalled.clone();
+    }
+    Ok((result, text))
+}
+
+/// The pick of a `task.next` answer, as JSON and as text. `card` is `--card`,
+/// holding whether it draws in ASCII.
+fn picked(be: &mut Backend, ctx: &Ctx, next: &Value, card: Option<bool>) -> (Value, String) {
     // Re-wrapped as the `task.list` envelope this command has always answered
     // with, so `--json` and the renderer below are unchanged.
     let tasks: Vec<Value> = next["task"]
@@ -107,7 +119,7 @@ pub(crate) fn run_next(
         "store_empty": next["store_empty"],
         "tasks": tasks,
     });
-    if card {
+    if let Some(ascii) = card {
         // A `task.list` row carries none of what a card draws — no checks, no
         // unmet_blockers, no annotations (D146's card wants what `show` reads,
         // not what `list` rows carry) — so `--card` re-reads the picked task
@@ -121,11 +133,11 @@ pub(crate) fn run_next(
             .and_then(|tasks| tasks.first());
         if let Some(full) = picked.and_then(|t| read_back(be, t)) {
             let text = tasqx_core::markdown::task_card(&full, &card_opts(ctx, ascii));
-            return Ok((full, text));
+            return (full, text);
         }
     }
     let text = render::next_task(ctx, &result, crate::clock::now());
-    Ok((result, text))
+    (result, text)
 }
 
 pub(crate) fn run_why(

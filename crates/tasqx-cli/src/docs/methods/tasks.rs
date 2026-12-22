@@ -58,7 +58,9 @@ pub(super) const TASKS: &[Row] = &[
          and <code>recent</code> (the five open tasks annotated most recently, each with the \
          first 200 characters of its newest note and when it was written). A task under \
          another holder's live claim is skipped; <code>actor</code> names whose claims are \
-         yours, <code>user</code> when omitted (D236).",
+         yours, <code>user</code> when omitted (D236). When active tasks in scope are without \
+         progress, <code>stalled</code> has their <code>total</code> and names the first \
+         three, each with <code>stalled_since</code> and who else holds it (D359).",
     ),
     (
         "task.list",

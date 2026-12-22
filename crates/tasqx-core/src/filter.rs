@@ -120,7 +120,9 @@ mod tree;
 mod words;
 
 pub use error::FilterError;
-pub use grammar::{Vocabulary, CLAIM_KEYWORDS, GRAMMAR, KEYWORDS, OPERATORS, VALUE_PREFIXES};
+pub use grammar::{
+    Vocabulary, CLAIM_KEYWORDS, GRAMMAR, KEYWORDS, OPERATORS, STALLED_KEYWORDS, VALUE_PREFIXES,
+};
 pub use matching::{ClaimCtx, MatchCtx};
 pub use overdue::{is_overdue, overdue_at};
 pub use parsed::Filter;

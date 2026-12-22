@@ -88,16 +88,18 @@ the two views cannot name one day two ways (D133).
 
 ## 4. State lives in a left rail, never in a droppable column
 
-`▶` running, `⊘` blocked, two cells, at the far left where the eye crosses
+`▶` running, `▷` running without progress (`DESIGN.md` D359), `⊘` blocked, two
+cells, at the far left where the eye crosses
 first. Never dropped by the width fit. Not drawn at all when no row has one.
 
 The screens with a cursor — the dashboard's TASKS, `pick` and the `work`
 chooser — and `watch`, which has none (D321), carry the same states in their row's right edge instead (`DESIGN.md`
-D312): `▶ 12m` for this run's clock, `blocked`, `! overdue`. The edge is
+D312): `▶ 12m` for this run's clock, `▷ stalled 3d` for a run without
+progress, `blocked`, `! overdue`. The edge is
 reserved at the widest any row needs, so it is never what the width cuts, and
 the words keep the states apart in monochrome.
 
-Without Unicode they are `*` and `B` — and NOT `>`, however natural `>` looks
+Without Unicode they are `*`, `~` and `B` — and NOT `>`, however natural `>` looks
 for "running". `>` is the CURSOR on a terminal that has no better glyph: `pick`
 and the dashboard both reserve it for the row the reader is on. A state marker
 drawn as the cursor is two meanings on one character, on the exact terminal
@@ -586,6 +588,7 @@ leaving a guide describing a screen that no longer exists.
 | Thing | Value |
 |---|---|
 | rail, running | `▶` (`*` without Unicode) |
+| rail, without progress | `▷` (`~` without Unicode) |
 | rail, blocked | `⊘` (`B` without Unicode) |
 | rail, the one in effect | `*` (`projects`, `theme list`) |
 | gauge, full cell | `▄` |

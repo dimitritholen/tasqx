@@ -151,6 +151,17 @@ pub const SETTINGS: &[Setting] = &[
                   agent proposals out of @working until `tasqx accept`.",
     },
     Setting {
+        key: "tasks.stalled_after",
+        home: Home::Toml,
+        kind: Kind::Span,
+        default: "24h",
+        env: None,
+        flag: None,
+        choices: Choices::Free,
+        summary: "How long an active task may go without a note, a check, an edit or any other \
+                  progress before `list`, `next` and the dashboard point it out; 0 or off never does.",
+    },
+    Setting {
         key: "detail.time_format",
         home: Home::Toml,
         kind: Kind::Str,

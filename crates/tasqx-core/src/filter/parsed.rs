@@ -1,6 +1,8 @@
 //! A parsed filter: how it is made, matched, and what it can say about itself.
 
-use super::matching::eval;
+use std::collections::HashMap;
+
+use super::matching::{eval, Row};
 use super::parser::Parser;
 use super::tree::Expr;
 use super::words::tokenize;
@@ -12,6 +14,9 @@ use super::*;
 pub struct Filter {
     root: Expr,
     shelved: Vec<String>,
+    /// The stalled tasks by id, each with when its last progress was (D359).
+    /// `None` until a reader looked them up.
+    stalled: Option<HashMap<String, String>>,
 }
 
 impl Filter {
@@ -33,6 +38,7 @@ impl Filter {
             return Ok(Filter {
                 root: Expr::Pred(Pred::Always),
                 shelved: Vec::new(),
+                stalled: None,
             });
         }
         let mut p = Parser {
@@ -51,6 +57,7 @@ impl Filter {
         Ok(Filter {
             root,
             shelved: Vec::new(),
+            stalled: None,
         })
     }
 
@@ -61,21 +68,50 @@ impl Filter {
         self.shelved = projects;
     }
 
+    /// Hand the filter the stalled tasks of the store it is about to read
+    /// (D359): `@stalled` matches these and no other.
+    pub(crate) fn set_stalled(&mut self, tasks: HashMap<String, String>) {
+        self.stalled = Some(tasks);
+    }
+
+    /// Whether the stalled tasks were looked up.
+    pub(crate) fn knows_stalled(&self) -> bool {
+        self.stalled.is_some()
+    }
+
+    /// When task `id` last made progress, `None` when it is not stalled.
+    pub(crate) fn stalled_since(&self, id: &str) -> Option<&str> {
+        self.stalled.as_ref()?.get(id).map(String::as_str)
+    }
+
     /// True when `ctx` satisfies the filter, title terms (a bare word, a quoted
     /// phrase, `title:`; D210) included: they match against [`MatchCtx::title`].
     ///
-    /// `@claimed` is false here: this has no claim to read. A caller that
-    /// needs it evaluated uses `Filter::matches_with_claims` (D236).
+    /// `@claimed` and `@stalled` are false here: this has no claim and no event
+    /// log to read. A caller that needs them evaluated uses
+    /// `Filter::matches_row` (D236, D359).
     pub fn matches(&self, ctx: &MatchCtx) -> bool {
-        eval(&self.root, ctx, &ClaimCtx::default(), &self.shelved)
+        let row = Row {
+            ctx,
+            claims: ClaimCtx::default(),
+            stalled: false,
+        };
+        eval(&self.root, &row, &self.shelved)
     }
 
-    /// [`Filter::matches`], with the row's claim (D236): `@claimed` reads
-    /// `claims.claimed_by`. Leaving other holders' claims out of a caller's
+    /// [`Filter::matches`] for the stored task `id`, with its claim (D236):
+    /// `@claimed` reads `claims.claimed_by`, and `@stalled` the tasks
+    /// [`Filter::set_stalled`] was given (D359). Leaving other holders' claims out of a caller's
     /// choice is the reader's rule (`task.list` with an `actor`), not the
     /// grammar's, so it holds whatever the filter says.
-    pub(crate) fn matches_with_claims(&self, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
-        eval(&self.root, ctx, claims, &self.shelved)
+    pub(crate) fn matches_row(&self, id: &str, ctx: &MatchCtx, claims: ClaimCtx) -> bool {
+        let stalled = self.stalled_since(id).is_some();
+        let row = Row {
+            ctx,
+            claims,
+            stalled,
+        };
+        eval(&self.root, &row, &self.shelved)
     }
 
     /// True when this filter already constrains status, so `report.summary`'s
@@ -99,6 +135,19 @@ impl Filter {
             match e {
                 Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
                 Expr::Pred(Pred::Working) => true,
+                Expr::Pred(_) | Expr::Claimed | Expr::Stalled => false,
+            }
+        }
+        walk(&self.root)
+    }
+
+    /// Whether `@stalled` appears anywhere in this filter (D359), so a read
+    /// without it never looks at the event log for it.
+    pub(crate) fn mentions_stalled(&self) -> bool {
+        fn walk(e: &Expr) -> bool {
+            match e {
+                Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
+                Expr::Stalled => true,
                 Expr::Pred(_) | Expr::Claimed => false,
             }
         }
@@ -113,7 +162,7 @@ impl Filter {
             match e {
                 Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
                 Expr::Pred(Pred::TagInclude(_) | Pred::TagExclude(_)) => true,
-                Expr::Pred(_) | Expr::Claimed => false,
+                Expr::Pred(_) | Expr::Claimed | Expr::Stalled => false,
             }
         }
         walk(&self.root)
@@ -125,7 +174,8 @@ impl Filter {
     /// means it might.
     ///
     /// Leaves narrow it: `status:`, `@working`, `@blocked` (an open task that is
-    /// not a proposal, D145 and D238) and `@claimed` (an open task, D236).
+    /// not a proposal, D145 and D238), `@claimed` (an open task, D236) and
+    /// `@stalled` (an active one, D359).
     /// `and` intersects, `or` unites, and every other leaf allows any status.
     pub(crate) fn can_match_status(&self, s: Status) -> bool {
         fn walk(e: &Expr, s: Status) -> bool {
@@ -136,6 +186,7 @@ impl Filter {
                 Expr::Pred(Pred::Working) => matches!(s, Status::Pending | Status::Active),
                 Expr::Pred(Pred::Blocked) => s.is_open() && s != Status::Triage,
                 Expr::Claimed => s.is_open(),
+                Expr::Stalled => s == Status::Active,
                 Expr::Pred(_) => true,
             }
         }
@@ -231,7 +282,7 @@ fn constrains_status(e: &Expr) -> bool {
         // `@working` counts: it expands to `status in {pending,active}`, so the
         // caller has named a status set just as explicitly as `status:pending`.
         Expr::Pred(Pred::AnyStatus | Pred::Status(_) | Pred::Working) => true,
-        Expr::Pred(_) | Expr::Claimed => false,
+        Expr::Pred(_) | Expr::Claimed | Expr::Stalled => false,
     }
 }
 
@@ -241,6 +292,6 @@ fn collect_project_names<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
     match e {
         Expr::And(v) | Expr::Or(v) => v.iter().for_each(|c| collect_project_names(c, out)),
         Expr::Pred(Pred::Project(name)) => out.push(name.as_str()),
-        Expr::Pred(_) | Expr::Claimed => {}
+        Expr::Pred(_) | Expr::Claimed | Expr::Stalled => {}
     }
 }

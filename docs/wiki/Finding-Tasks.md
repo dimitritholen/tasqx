@@ -43,6 +43,41 @@ tasqx next
 
 Add a filter to look in one place: `tasqx next project:work`.
 
+If active tasks in that place are [without progress](#tasks-without-progress), `next`
+names them under its answer.
+
+## Tasks without progress
+
+A task that you started and then forgot stays active. When nothing happens to an active
+task for 24 hours, tasqx points it out:
+
+- `tasqx list` and the [dashboard](Dashboard-and-Live-View.md) mark it with `▷` and
+  `stalled 3d`: no progress for three days.
+- `tasqx list` and `tasqx next` name it in a line, with the commands to finish it, stop
+  it or go on. The line names at most three tasks and counts the others.
+- `tasqx list @stalled` shows them all.
+
+Progress is anything someone does to the task: a note, a check, a change, a start. A
+[claim](Working-on-Tasks.md#tasqx-claim) that is made longer is not progress, and what
+tasqx writes by itself is not either. If you are still working on the task, a note
+clears the mark:
+
+```console
+tasqx annotate 42 "still waiting for the certificate"
+```
+
+When someone else has claimed the task, the line says who. Leave that task to them.
+
+tasqx only tells you. It does not stop or close the task, and it does not change the
+time on it. To correct the time, use [`tasqx adjust`](Working-on-Tasks.md#tasqx-adjust).
+
+Another time than 24 hours, or `off`:
+
+```console
+tasqx config set tasks.stalled_after 3d
+tasqx config set tasks.stalled_after off
+```
+
 ## tasqx agenda
 
 Short names: `ag`, `cal`.
@@ -127,6 +162,7 @@ A filter says which tasks you want. `list`, `next`, `agenda`, `pick`, `watch`,
 | `@working` | You can work on now: pending or active, and not blocked |
 | `@blocked` | Wait for another task |
 | `@claimed` | Someone [has claimed](Working-on-Tasks.md#tasqx-claim) |
+| `@stalled` | Are active [without progress](#tasks-without-progress) |
 
 Put a space between two filters to ask for both. Use `or` and brackets for a choice:
 

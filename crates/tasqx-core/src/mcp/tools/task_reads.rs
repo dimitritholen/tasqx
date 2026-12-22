@@ -9,6 +9,13 @@ use crate::mcp::limits::{ANNOTATION_BODY_CAP, ANNOTATION_PAGE, LIST_DEFAULT_FIEL
 use crate::mcp::schema::{enum_of, max_body_bytes_schema, ref_schema};
 use crate::mcp::spec::{ListPage, Prep, Present, Render, ToolSpec};
 
+/// The row keys the schema offers. `stalled_since` is accepted but not listed
+/// (D359): `@stalled` answers the question, and the list is sent every session.
+fn offered_fields() -> impl Iterator<Item = &'static str> {
+    let names = TASK_FIELDS.iter().map(String::as_str);
+    names.filter(|name| *name != "stalled_since")
+}
+
 pub(in crate::mcp) const fn list_tasks() -> ToolSpec {
     ToolSpec {
         name: "tasqx_list_tasks",
@@ -76,7 +83,7 @@ pub(in crate::mcp) const fn list_tasks() -> ToolSpec {
                     },
                     "fields": {
                         "type": "array",
-                        "items": { "type": "string", "enum": enum_of(TASK_FIELDS.iter().map(String::as_str)) },
+                        "items": { "type": "string", "enum": enum_of(offered_fields()) },
                         "description": format!(
                             "Restrict each row to these fields. Omit for {default}, with \
                              null-valued keys dropped; send [] for the whole row.",

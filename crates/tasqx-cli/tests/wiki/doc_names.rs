@@ -17,6 +17,7 @@ const NOT_NAMES: &[(&str, &str)] = &[
         "work.tasqx",
         "the demo store's project name, which shares its head with `work.agent`",
     ),
+    ("tasks.db", "the store's file name"),
     (
         "task.changed",
         "the notification a daemon pushes to `watch` and every subscriber, not a method",

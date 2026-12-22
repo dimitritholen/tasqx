@@ -36,8 +36,7 @@ crates/tasqx-cli/src/complete/candidates/tests.rs	lines	48	every_sugar_positiona
 crates/tasqx-cli/src/complete/candidates/tests.rs	lines	42	every_task_id_positional_offers_ids
 crates/tasqx-cli/src/complete/tests.rs	lines	46	escaping_drift
 crates/tasqx-cli/src/config/tests/value_sets.rs	lines	64	every_setting_reports_a_bad_value_the_way_the_old_parser_did
-crates/tasqx-cli/src/config/tests/value_sets.rs	lines	146	every_setting_round_trips_through_one_parser
-crates/tasqx-cli/src/config/write.rs	lines	62	write_value
+crates/tasqx-cli/src/config/tests/value_sets.rs	lines	103	every_setting_round_trips_through_one_parser
 crates/tasqx-cli/src/config_cmd/edit.rs	args	6	apply_save
 crates/tasqx-cli/src/config_cmd/settings_loop.rs	lines	136	settings_loop
 crates/tasqx-cli/src/config_cmd/settings_loop.rs	args	7	settings_loop
@@ -50,7 +49,7 @@ crates/tasqx-cli/src/config_cmd/theme_show.rs	lines	105	theme_show
 crates/tasqx-cli/src/config_cmd/themes.rs	lines	100	theme_list
 crates/tasqx-cli/src/config_cmd/themes.rs	nesting	4	theme_list
 crates/tasqx-cli/src/config_cmd/verb.rs	lines	47	render_config_table
-crates/tasqx-cli/src/config_cmd/verb.rs	lines	87	run_config
+crates/tasqx-cli/src/config_cmd/verb.rs	lines	82	run_config
 crates/tasqx-cli/src/context/tests.rs	lines	62	a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
 crates/tasqx-cli/src/docs/ansi_html.rs	file	399
 crates/tasqx-cli/src/docs/ansi_html.rs	lines	64	render
@@ -144,7 +143,7 @@ crates/tasqx-cli/src/render/reports/tests.rs	lines	53	tokens_recompute_lists_cha
 crates/tasqx-cli/src/render/table/cols.rs	lines	46	impl TaskCols::fit
 crates/tasqx-cli/src/render/table/list.rs	lines	60	task_table_filtered
 crates/tasqx-cli/src/render/table/row.rs	lines	48	row_line
-crates/tasqx-cli/src/render/table/summary.rs	lines	64	table_summary
+crates/tasqx-cli/src/render/table/summary.rs	lines	48	table_summary
 crates/tasqx-cli/src/render/table/tests.rs	lines	85	the_house_style_doc_still_describes_the_screens
 crates/tasqx-cli/src/render/table/triage.rs	lines	49	triage_inbox
 crates/tasqx-cli/src/render/why.rs	file	380
@@ -335,7 +334,6 @@ crates/tasqx-cli/src/tui/setup/tests.rs	nesting	5	every_size_keeps_the_focused_r
 crates/tasqx-cli/src/tui/task_row/context.rs	lines	88	context_units
 crates/tasqx-cli/src/tui/task_row/draw.rs	lines	89	lines
 crates/tasqx-cli/src/tui/task_row/draw.rs	args	6	lines
-crates/tasqx-cli/src/tui/task_row/facts.rs	lines	42	impl Facts::from_json
 crates/tasqx-cli/src/tui/task_row/title.rs	lines	99	wrap
 crates/tasqx-cli/src/tui/task_row/title.rs	nesting	4	wrap
 crates/tasqx-cli/src/tui/testing/key_table.rs	lines	46	assert_table_agrees
@@ -661,7 +659,7 @@ crates/tasqx-core/src/engine/task/done.rs	lines	94	impl Engine::task_done_inner
 crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
 crates/tasqx-core/src/engine/task/done_tests.rs	lines	70	a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
 crates/tasqx-core/src/engine/task/get.rs	lines	64	impl Engine::task_detail_within_snapshot
-crates/tasqx-core/src/engine/task/list.rs	lines	78	impl Engine::task_list
+crates/tasqx-core/src/engine/task/list.rs	lines	72	impl Engine::task_list
 crates/tasqx-core/src/engine/task/list_full.rs	lines	46	impl Engine::full_window
 crates/tasqx-core/src/engine/task/list_lean.rs	lines	41	impl Engine::lean_page
 crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	59	a_closed_heavy_store_reads_its_open_rows_through_the_status_index
@@ -789,7 +787,7 @@ crates/tasqx-core/src/markdown/card_text.rs	lines	49	wrap_widths
 crates/tasqx-core/src/markdown/card_text.rs	nesting	5	wrap_widths
 crates/tasqx-core/src/markdown/cells.rs	args	6	opt_row
 crates/tasqx-core/src/markdown/detail.rs	lines	111	task_detail
-crates/tasqx-core/src/markdown/next.rs	lines	66	task_next
+crates/tasqx-core/src/markdown/next.rs	lines	52	task_next
 crates/tasqx-core/src/mcp/call.rs	lines	44	in_roster_terms
 crates/tasqx-core/src/mcp/defaults.rs	lines	53	impl McpServer<'_>::fill_identity_and_caps
 crates/tasqx-core/src/mcp/defaults.rs	nesting	4	impl McpServer<'_>::fill_identity_and_caps

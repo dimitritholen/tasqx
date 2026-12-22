@@ -3,10 +3,12 @@
 use jiff::Timestamp;
 use serde_json::Value;
 use tasqx_core::filter::overdue_at;
+use tasqx_core::markdown::silent_short;
 
 use crate::render::table::cells::{cell, join_cells};
 use crate::render::table::cols::{TaskCols, TaskRow};
 use crate::render::table::dates::{due_cell, field_ts};
+use crate::render::table::stalled::stalled_glyph;
 use crate::render::{pad, rpad, s, san, status_is_open, status_is_unrecognized};
 use crate::theme::Ctx;
 
@@ -125,13 +127,19 @@ pub(crate) fn row_line(ctx: &Ctx, c: &TaskCols, r: &TaskRow) -> String {
 /// card's rail (D78): it is the fact that stops the reader working, and a task
 /// can be blocked while its own timer runs.
 ///
-/// The two glyphs differ from each other in SHAPE, not only in role. `NO_COLOR`
+/// A running task without progress keeps the running mark's shape and loses its
+/// fill (D359): it is still running, and nothing says anybody is at it.
+///
+/// The glyphs differ from each other in SHAPE, not only in role. `NO_COLOR`
 /// (§8's degradation table) keeps emphasis and drops every hue, so a rail that
 /// said "red bar or green bar" would say nothing at all to the reader who most
 /// needs the terminal to behave.
 pub(crate) fn rail_marker(t: &Value, unicode: bool) -> Option<(&'static str, &'static str)> {
     if t.get("blocked").and_then(Value::as_bool).unwrap_or(false) {
         return Some(("danger", if unicode { "⊘" } else { "B" }));
+    }
+    if is_stalled(t) {
+        return Some(("warn", stalled_glyph(unicode)));
     }
     if s(t, "status") == "active" {
         // `*`, not `>`. Without Unicode `>` is the CURSOR — `pick` and the
@@ -145,7 +153,8 @@ pub(crate) fn rail_marker(t: &Value, unicode: bool) -> Option<(&'static str, &'s
 
 /// The STATUS marker for one row of the shared list/agenda table: the statuses
 /// D51's fixed column set never gave a cell to — `done`, `cancelled`,
-/// `backlog`, or text this build could not parse.
+/// `backlog`, or text this build could not parse — and how long an active task
+/// has been without progress (D359).
 ///
 /// `tasqx list project:x` and `tasqx agenda` both send whatever the caller's
 /// filter matched — literally, D27/D28's contract for a read — so a closed or
@@ -156,7 +165,7 @@ pub(crate) fn rail_marker(t: &Value, unicode: bool) -> Option<(&'static str, &'s
 /// facts are read at different moments. `None` is the ordinary row and is what
 /// makes the column droppable exactly like an empty `DUE` (D51):
 /// [`TaskCols::fit`] sizes it to zero when every row answers `None`.
-pub(crate) fn status_marker(t: &Value) -> Option<(&'static str, String)> {
+pub(crate) fn status_marker(t: &Value, now: Timestamp) -> Option<(&'static str, String)> {
     if status_is_unrecognized(t) {
         // `status` already carries the raw text here (`Task::status_text`),
         // so there is nothing to look up — just show what the store holds.
@@ -166,7 +175,12 @@ pub(crate) fn status_marker(t: &Value) -> Option<(&'static str, String)> {
     if !status_is_open(&status) {
         return Some(("muted", status));
     }
-    None
+    silent_short(t, now).map(|silent| ("warn", format!("stalled {silent}")))
+}
+
+/// Whether the row is an active task without progress (D359).
+pub(crate) fn is_stalled(t: &Value) -> bool {
+    !t["stalled_since"].is_null()
 }
 
 /// The urgency gauge: `r.ramp` — this row's place on [`urgency_scale`] — as a
@@ -257,7 +271,7 @@ pub(crate) fn task_row(t: &Value, now: Timestamp, unicode: bool) -> TaskRow {
             })
             .unwrap_or_default(),
         rail: rail_marker(t, unicode),
-        marker: status_marker(t),
+        marker: status_marker(t, now),
     }
 }
 

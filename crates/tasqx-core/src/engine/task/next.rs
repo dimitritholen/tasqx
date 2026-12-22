@@ -48,6 +48,9 @@ impl Engine {
     /// note is the freshest, each with the first 200
     /// characters of that note and when it was written), so one call answers
     /// "what now" and "where was I".
+    ///
+    /// `stalled` is there only when an active task in scope has had no progress
+    /// for longer than the setting (D359).
     pub fn task_next(&self, p: &Value) -> Result<Value, ApiError> {
         let mut scope: Vec<String> = Vec::new();
         if let Some(project) = opt_str_nonempty(p, "project")? {
@@ -62,11 +65,12 @@ impl Engine {
         } else {
             format!("@working and ({scope})")
         };
+        let caller = claim_holder(p)?;
         let listed = self.task_list(&json!({
             "filter": working, "sort": ["-urgency"], "limit": 1,
             // D236: `next` chooses work for its caller, so another holder's
             // claim is always left out; no actor is the shell, `user`.
-            "actor": claim_holder(p)?,
+            "actor": caller,
         }))?;
         let task = listed["tasks"].get(0).cloned().unwrap_or(Value::Null);
         let summary = match task["short_id"].as_i64() {
@@ -83,6 +87,9 @@ impl Engine {
             let (active, recent) = self.resume_rows(&scope)?;
             out["active"] = json!(active);
             out["recent"] = json!(recent);
+        }
+        if let Some(stalled) = self.stalled_for_next(&scope, &caller)? {
+            out["stalled"] = stalled;
         }
         Ok(out)
     }

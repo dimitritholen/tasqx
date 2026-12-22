@@ -10,7 +10,7 @@ use super::git::{GIT_REF_ROW, TASK_GIT_REFS};
 use super::memory::MEMORY_HIT_ROW;
 use super::task_row::{
     BLOCKER_ROW, TASK_BLOCKED, TASK_BLOCKS, TASK_BUDGET_GAUGE, TASK_CARD_NOTES, TASK_CLAIM,
-    TASK_CORE, TASK_DEPENDS_ON, TASK_LIST_CLAIM, TASK_LIVE_TIME, TASK_SPAWNED_FROM,
+    TASK_CORE, TASK_DEPENDS_ON, TASK_LIST_CLAIM, TASK_LIVE_TIME, TASK_SPAWNED_FROM, TASK_STALLED,
     TASK_STATUS_FLAG, TASK_UNMET_BLOCKERS,
 };
 use super::tokens::{MEASUREMENT_ROW, TASK_TOKENS};
@@ -56,6 +56,29 @@ pub const R_TASK_NEXT: &[FieldDoc] = &[
     f("total", "integer", "How many unblocked tasks matched the scope, of which `task` is the most urgent."),
     o("active", "array", "Present with `resume: true`: every open-and-active task in scope, `{short_id, title, status, note, active_since, held_by}`. `held_by` is the actor on the task's latest start (D140), or null."),
     o("recent", "array", "Present with `resume: true`: up to five open, non-active tasks in scope whose newest annotation is the most recent, newest first, `{short_id, title, status, note}`. `note` is `{body, created}` with the body cut at 200 characters."),
+    o("stalled", "object", "Present only when an active task in scope has had no progress for longer than `tasks.stalled_after`. tasqx never stops or closes such a task: finish it, stop it, or go on and annotate it."),
+];
+
+/// `task.next`'s `stalled`.
+pub const NEXT_STALLED: &[FieldDoc] = &[
+    f(
+        "total",
+        "integer",
+        "How many stalled tasks the scope holds; the filter `@stalled` lists them all.",
+    ),
+    f(
+        "tasks",
+        "array",
+        "The first three, longest without progress first, those under another holder's claim last.",
+    ),
+];
+
+/// One task `stalled` names.
+pub const NEXT_STALLED_ROW: &[FieldDoc] = &[
+    f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
+    f("title", "string", "The task's title, verbatim."),
+    f("stalled_since", "string", "When its last progress was (UTC)."),
+    n("claimed_by", "string", "Who else holds a live claim on it, so it is theirs to settle; null when nobody does or the caller itself does."),
 ];
 
 /// `task.list`'s result.
@@ -197,6 +220,9 @@ pub(super) const SHAPES: &[MethodShape] = &[
             ("result.task", TASK_BLOCKED),
             ("result.task", TASK_LIST_CLAIM),
             ("result.task", TASK_STATUS_FLAG),
+            ("result.task", TASK_STALLED),
+            ("result.stalled", NEXT_STALLED),
+            ("result.stalled.tasks[]", NEXT_STALLED_ROW),
             ("result.active[]", NEXT_ROW),
             ("result.active[]", NEXT_ACTIVE_ROW),
             ("result.active[].note", NEXT_NOTE),
@@ -213,6 +239,7 @@ pub(super) const SHAPES: &[MethodShape] = &[
             ("result.tasks[]", TASK_BLOCKED),
             ("result.tasks[]", TASK_LIST_CLAIM),
             ("result.tasks[]", TASK_STATUS_FLAG),
+            ("result.tasks[]", TASK_STALLED),
         ],
     ),
     (

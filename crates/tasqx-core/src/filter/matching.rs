@@ -51,10 +51,19 @@ pub struct ClaimCtx<'a> {
     pub claimed_by: Option<&'a str>,
 }
 
-pub(super) fn eval(e: &Expr, ctx: &MatchCtx, claims: &ClaimCtx, shelved: &[String]) -> bool {
+/// One row as the tree reads it: its own fields, and the facts beside them.
+pub(super) struct Row<'a> {
+    pub(super) ctx: &'a MatchCtx<'a>,
+    pub(super) claims: ClaimCtx<'a>,
+    /// No progress for longer than the setting (D359).
+    pub(super) stalled: bool,
+}
+
+pub(super) fn eval(e: &Expr, row: &Row, shelved: &[String]) -> bool {
+    let ctx = row.ctx;
     match e {
-        Expr::And(v) => v.iter().all(|x| eval(x, ctx, claims, shelved)),
-        Expr::Or(v) => v.iter().any(|x| eval(x, ctx, claims, shelved)),
+        Expr::And(v) => v.iter().all(|x| eval(x, row, shelved)),
+        Expr::Or(v) => v.iter().any(|x| eval(x, row, shelved)),
         Expr::Pred(Pred::Working)
             if ctx.project.is_some_and(|p| shelved.iter().any(|s| s == p)) =>
         {
@@ -62,7 +71,8 @@ pub(super) fn eval(e: &Expr, ctx: &MatchCtx, claims: &ClaimCtx, shelved: &[Strin
         }
         Expr::Pred(p) => eval_pred(p, ctx),
         // A closed task holds no claim (D236), whatever a row says.
-        Expr::Claimed => claims.claimed_by.is_some() && !ctx.status.is_terminal(),
+        Expr::Claimed => row.claims.claimed_by.is_some() && !ctx.status.is_terminal(),
+        Expr::Stalled => row.stalled && ctx.status == Status::Active,
     }
 }
 

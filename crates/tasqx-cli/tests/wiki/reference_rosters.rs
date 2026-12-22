@@ -159,7 +159,7 @@ fn every_wiki_exit_code_roster_names_every_code() {
 /// forgotten here fails this test rather than shipping undocumented (#4107).
 #[test]
 fn the_filter_tables_name_every_grammar_predicate() {
-    use tasqx_core::filter::{CLAIM_KEYWORDS, KEYWORDS, VALUE_PREFIXES};
+    use tasqx_core::filter::{CLAIM_KEYWORDS, KEYWORDS, STALLED_KEYWORDS, VALUE_PREFIXES};
     let table_of = |path: &str, heading: &str| {
         let text = read_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join(path));
         let rest = text
@@ -182,7 +182,8 @@ fn the_filter_tables_name_every_grammar_predicate() {
         .iter()
         .map(|(p, _)| *p)
         .chain(KEYWORDS)
-        .chain(CLAIM_KEYWORDS);
+        .chain(CLAIM_KEYWORDS)
+        .chain(STALLED_KEYWORDS);
     for token in wanted {
         for (page, table) in &tables {
             assert!(

@@ -35,6 +35,10 @@ pub(super) const TASK_CORE: &[Field] = &[
 /// flag would make every new export a `bad_request` in an older tasqx.
 pub(super) const TASK_STATUS_FLAG: &[Field] = &[opt("status_unrecognized", Ty::Bool)];
 
+/// D359: on a list row of an active task without recent progress, and nowhere
+/// else, so every other row keeps its bytes.
+pub(super) const TASK_STALLED: &[Field] = &[opt("stalled_since", Ty::Str)];
+
 /// The live-read spelling of tracked time: an ISO duration, plus the open
 /// interval's anchor — always present, `null` when there is no open interval.
 ///

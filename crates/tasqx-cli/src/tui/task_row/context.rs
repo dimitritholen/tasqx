@@ -57,6 +57,29 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
         .join(separator(unicode))
 }
 
+/// What a running task's line opens with: how long this run has gone, or that
+/// nobody made progress on it and who else holds it (D359).
+fn clock_units(f: &Facts) -> Vec<Unit> {
+    let unit = |full: String, short: Option<String>, drop: u8| Unit {
+        full,
+        short,
+        drop,
+        kind: Kind::Plain,
+    };
+    if let Edge::Running(secs) = f.edge {
+        return vec![unit(format!("Running {}", dur_compact(secs)), None, 0)];
+    }
+    let Some(stalled) = &f.stalled else {
+        return Vec::new();
+    };
+    let silent = format!("No progress for {}", stalled.words);
+    let short = format!("No progress {}", stalled.short);
+    let mut units = vec![unit(silent, Some(short), 0)];
+    let holder = stalled.holder.as_ref();
+    units.extend(holder.map(|who| unit(format!("claimed by {who}"), None, 1)));
+    units
+}
+
 /// [`context`]'s units as drawn, each with the colour it takes. When even
 /// one unit does not fit, the line is one plain unit, cut.
 pub(super) fn context_units(
@@ -80,9 +103,9 @@ pub(super) fn context_units(
             unit(format!("due {d}"), short, drop)
         })
     };
-    if let Edge::Running(secs) = f.edge {
-        units.push(unit(format!("Running {}", dur_compact(secs)), None, 0));
-        if let Some(s) = &f.since {
+    if matches!(f.edge, Edge::Running(_) | Edge::Stalled(_)) {
+        units.extend(clock_units(f));
+        if let Some(s) = f.since.as_ref().filter(|_| f.stalled.is_none()) {
             units.push(unit(format!("since {s} UTC"), None, 4));
         }
         units.extend(due_unit(2));

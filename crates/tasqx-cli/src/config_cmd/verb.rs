@@ -68,12 +68,7 @@ pub(crate) fn run_config(
         }
         ConfigAction::Describe { key } => {
             let s = config::find(key).ok_or_else(|| unknown_key(key))?;
-            let kind = match s.kind {
-                config::Kind::Str => "string",
-                config::Kind::Bool => "bool",
-                config::Kind::Uint => "unsigned integer",
-                config::Kind::Minutes => "minutes (0 = never/off)",
-            };
+            let kind = s.kind.describe();
             let text = format!(
                 "{}\n  {}\n  type: {kind}, default: {}\n",
                 s.key, s.summary, s.default

@@ -34,6 +34,10 @@ pub enum Kind {
     /// widening `Uint` to admit 0 would make `otlp.port = 0` a value the writer
     /// accepts and the listener then binds to an arbitrary port.
     Minutes,
+    /// A length of time in the words an estimate takes (`24h`, `2d`, `90m`), or
+    /// `0` or `off` for none (D359). A string in the file; a bare `0` is read
+    /// too, because that is how the other settings spell off.
+    Span,
 }
 
 /// Upper bound for a [`Kind::Minutes`] setting: 24 hours.
@@ -119,9 +123,20 @@ impl Kind {
     /// their file should not have to translate Rust's spelling.
     pub(super) fn type_str(self) -> &'static str {
         match self {
-            Kind::Str => "string",
+            Kind::Str | Kind::Span => "string",
             Kind::Bool => "boolean",
             Kind::Uint | Kind::Minutes => "integer",
+        }
+    }
+
+    /// The kind in the words `config describe` prints.
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            Kind::Str => "string",
+            Kind::Bool => "bool",
+            Kind::Uint => "unsigned integer",
+            Kind::Minutes => "minutes (0 = never/off)",
+            Kind::Span => "duration (24h, 2d; 0 or off = never)",
         }
     }
 }

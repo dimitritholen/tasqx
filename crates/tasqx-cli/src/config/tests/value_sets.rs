@@ -5,7 +5,7 @@ use crate::config::many::parse_many;
 use crate::config::registry::{find, SETTINGS};
 use crate::config::setting::{Choices, Home, Kind, MAX_TIMEOUT_MINUTES};
 use crate::config::tests::temp_dir;
-use crate::config::value::coerce;
+use crate::config::value::{coerce, parse_span};
 use crate::config::write::{store_home_message, write_value};
 
 /// The old reader used `toml::Value::as_bool`, so a quoted boolean was a
@@ -173,23 +173,9 @@ fn a_one_of_setting_refuses_a_value_outside_its_list() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// #737: reads moved from the `toml` crate onto `toml_edit`, the crate
-/// writes already used. Pinned here over a file naming EVERY `Home::Toml`
-/// setting in every shape a hand-edited file takes — `[section]` headers,
-/// a top-level inline table, TOML 1.1's multi-line inline table, dotted
-/// keys, comments, unknown keys — and over a second file where every key
-/// carries a wrong value. Values, mismatch wording and the unknown-key
-/// warnings (in `toml::Table`'s sorted order) must read the same as they
-/// did on the old parser, and a write of every key must keep the comments,
-/// the unknown keys and the section order.
-#[test]
-fn every_setting_round_trips_through_one_parser() {
-    let dir = temp_dir("roundtrip");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("config.toml");
-    std::fs::write(
-        &path,
-        r#"# top comment
+/// A `config.toml` that names every setting, among comments and keys that are
+/// nobody's.
+const EVERY_SETTING: &str = r#"# top comment
 stray = 3
 notify = { enabled = true }
 mcp = { add_status = "triage" }
@@ -217,6 +203,9 @@ port = 8080  # bookmarked
 [daemon]
 idle_timeout = 15
 
+[tasks]
+stalled_after = "2d"
+
 [detail]
 time_format = "iso"
 
@@ -229,9 +218,23 @@ thing = 1
 
 [[arr]]
 x = 1
-"#,
-    )
-    .unwrap();
+"#;
+
+/// #737: reads moved from the `toml` crate onto `toml_edit`, the crate
+/// writes already used. Pinned here over a file naming EVERY `Home::Toml`
+/// setting in every shape a hand-edited file takes — `[section]` headers,
+/// a top-level inline table, TOML 1.1's multi-line inline table, dotted
+/// keys, comments, unknown keys — and over a second file where every key
+/// carries a wrong value. Values, mismatch wording and the unknown-key
+/// warnings (in `toml::Table`'s sorted order) must read the same as they
+/// did on the old parser, and a write of every key must keep the comments,
+/// the unknown keys and the section order.
+#[test]
+fn every_setting_round_trips_through_one_parser() {
+    let dir = temp_dir("roundtrip");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    std::fs::write(&path, EVERY_SETTING).unwrap();
     let want = [
         ("theme.name", "gruvbox"),
         ("dashboard.enabled", "false"),
@@ -247,6 +250,7 @@ x = 1
         ("mcp.add_status", "triage"),
         ("work.agent", "codex"),
         ("work.codex_hook_hint", "false"),
+        ("tasks.stalled_after", "2d"),
     ];
     let toml_keys: Vec<&str> = SETTINGS
         .iter()
@@ -403,4 +407,38 @@ add_status = 1.5
         assert_eq!(m.reason.as_deref(), reason, "{key}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// D359: a length of time in an estimate's words, `0` or `off` for never; a
+/// typo is refused where it is written, and never silently read as "never".
+#[test]
+fn a_span_setting_takes_a_duration_and_two_words_for_never() {
+    let s = find("tasks.stalled_after").expect("tasks.stalled_after is registered");
+    let dir = temp_dir("span");
+    for (written, means) in [
+        ("24h", Some(24)),
+        ("2d", Some(48)),
+        ("0", None),
+        ("off", None),
+        ("OFF", None),
+    ] {
+        write_value(Some(&dir), s, written).expect(written);
+        let read = toml_value(Some(&dir), s).expect(written);
+        let hours = parse_span(&read).expect(written).map(|d| d.as_hours());
+        assert_eq!(hours, means, "{written}");
+    }
+    for bad in ["soon", "-1h", "", "24"] {
+        let err = write_value(Some(&dir), s, bad).unwrap_err().message;
+        assert!(err.contains("0 or off"), "{bad:?}: {err}");
+    }
+    std::fs::write(dir.join("config.toml"), "[tasks]\nstalled_after = 0\n").unwrap();
+    assert_eq!(toml_value(Some(&dir), s).as_deref(), Some("0"));
+    std::fs::write(
+        dir.join("config.toml"),
+        "[tasks]\nstalled_after = \"soon\"\n",
+    )
+    .unwrap();
+    assert_eq!(toml_value(Some(&dir), s), None);
+    let bad = toml_value_strict(Some(&dir), s).unwrap().mismatch.unwrap();
+    assert!(bad.to_string().contains("\"soon\" is not"), "{bad}");
 }

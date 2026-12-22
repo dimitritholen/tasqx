@@ -20,6 +20,7 @@ filters.
 | `@working` | Are pending or active, and not blocked |
 | `@blocked` | Are open and wait for a task that is not finished. `+blocked` and `status:blocked` are the same |
 | `@claimed` | Are claimed by someone now |
+| `@stalled` | Are active, and [without progress](../wiki/Finding-Tasks.md#tasks-without-progress) for longer than `tasks.stalled_after` |
 | `due.before:<date>` | Are due before this moment |
 | `due.after:<date>` | Are due after this moment |
 | `completed.before:<date>` | Were finished before this moment |

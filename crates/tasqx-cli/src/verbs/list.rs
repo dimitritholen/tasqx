@@ -1,6 +1,7 @@
 //! `tasqx list` and `tasqx agenda`: the task tables a filter selects.
 
 use serde_json::json;
+use tasqx_core::engine::task::SHELL_HOLDER;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
@@ -77,7 +78,7 @@ pub(crate) fn run_list(
     // D236: `--holder` makes this list choose work for that holder, so
     // `@working` leaves out claims anyone else holds. Without it the list is
     // a view: no claim exclusion, every claim shown with its holder.
-    if let Some(h) = holder {
+    if let Some(h) = &holder {
         params["actor"] = json!(h);
     }
     let result = be.call("task.list", &params)?;
@@ -89,9 +90,11 @@ pub(crate) fn run_list(
     // Finding #4 (audit-2026-09): an empty result said only "No tasks.",
     // giving no way to tell "nothing pending" from "this filter excludes
     // everything" — the same distinction D55 already drew for `pick`.
-    let mut text =
-        render::task_table_filtered(ctx, &result, crate::clock::now(), Some(&filter_str));
+    let now = crate::clock::now();
+    let mut text = render::task_table_filtered(ctx, &result, now, Some(&filter_str));
     text.push_str(&render::cut_footer(ctx, &result, Some(&filter_str), sort));
+    let caller = holder.as_deref().unwrap_or(SHELL_HOLDER);
+    text.push_str(&render::stalled_footer(ctx, &result, now, caller));
     Ok((result, text))
 }
 

@@ -16,9 +16,31 @@ use super::*;
 /// hand-written array next to `task_to_json` — is exactly the parallel-copy
 /// drift this codebase keeps paying for (D30's rule: derive it). The probe task
 /// carries `status_raw`, because `status_unrecognized` is emitted only for an
-/// unrecognized status (D28) and must still be a name a caller may ask for.
+/// unrecognized status (D28) and must still be a name a caller may ask for;
+/// `stalled_since` is filled in for the same reason (D359).
 pub static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let probe = Task {
+    match list_row_json(
+        &RowFacts {
+            t: &probe_task(),
+            tags: &[],
+            blocked: false,
+            claim: None,
+            depends_on: Some(&[]),
+            tokens: Some(&Value::Null),
+            stalled_since: Some(""),
+            now: Timestamp::UNIX_EPOCH,
+        },
+        None,
+    ) {
+        Value::Object(m) => m.keys().cloned().collect(),
+        // Unreachable: `task_to_json` builds an object literal.
+        _ => Vec::new(),
+    }
+});
+
+/// The task [`TASK_FIELDS`] renders: only its keys are read.
+fn probe_task() -> Task {
+    Task {
         id: String::new(),
         short_id: 0,
         title: String::new(),
@@ -42,24 +64,8 @@ pub static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| {
         budget_tokens: None,
         delivered_annotation_id: None,
         tracked_adjustment_seconds: 0,
-    };
-    match list_row_json(
-        &RowFacts {
-            t: &probe,
-            tags: &[],
-            blocked: false,
-            claim: None,
-            depends_on: Some(&[]),
-            tokens: Some(&Value::Null),
-            now: Timestamp::UNIX_EPOCH,
-        },
-        None,
-    ) {
-        Value::Object(m) => m.keys().cloned().collect(),
-        // Unreachable: `task_to_json` builds an object literal.
-        _ => Vec::new(),
     }
-});
+}
 
 /// Whether a parsed `fields` projection asks for the dependency edge list.
 ///

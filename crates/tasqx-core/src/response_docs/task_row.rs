@@ -77,6 +77,11 @@ pub const TASK_STATUS_FLAG: &[FieldDoc] = &[
     o("status_unrecognized", "boolean", "Present, and true, only on a row whose `status` no writer of this build could have produced — a store an older import wrote unvalidated, or a hand-edited one. `store.import` now refuses such a status."),
 ];
 
+/// D359: on a list row of an active task without recent progress.
+pub const TASK_STALLED: &[FieldDoc] = &[
+    o("stalled_since", "string", "Present only on an active task whose event log shows no progress for longer than `tasks.stalled_after`: when the last progress was (UTC). A renewed or released claim, an import and what tasqx or a hook records by itself are not progress."),
+];
+
 /// D139's derived pair: what was spent, and whether that is past the budget.
 pub const TASK_BUDGET_GAUGE: &[FieldDoc] = &[
     f("fresh_tokens", "integer", "Fresh tokens spent on this task — input, output and cache creation, never cache reads (D139), plus any unsplit `total_tokens` in full (D167)."),

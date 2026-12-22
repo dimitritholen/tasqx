@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
+use jiff::SignedDuration;
 use tasqx_core::markdown::TimeFormat;
+use tasqx_core::{ApiError, Engine};
 
 use crate::config;
 
@@ -40,6 +42,26 @@ pub(crate) fn config_detail_time_format_in(file: &config::ConfigFile) -> TimeFor
         "relative" => TimeFormat::Relative,
         _ => TimeFormat::Both,
     }
+}
+
+/// Read `[tasks] stalled_after` (D359): how long an active task may be silent
+/// before it is pointed out, `None` for never. A hand-written value that is no
+/// duration falls back to the default, as [`config_detail_time_format`] does.
+///
+/// Read from the file every time and not through [`config::ConfigFile::user`]:
+/// a daemon or MCP server asks for as long as it runs, and the setting is
+/// written by another process.
+fn config_stalled_after() -> Option<SignedDuration> {
+    let s =
+        config::find("tasks.stalled_after").expect("tasks.stalled_after is a registered setting");
+    let written = config::config_dir().and_then(|dir| config::toml_value(Some(&dir), s));
+    let (v, _) = config::resolve(s, None, written.as_deref());
+    config::parse_span(&v).unwrap_or(Some(tasqx_core::engine::task::DEFAULT_STALLED_AFTER))
+}
+
+/// Open the store at `path` with the settings its reads follow.
+pub(crate) fn open_configured(path: &str) -> Result<Engine, ApiError> {
+    Ok(Engine::open(path)?.with_stalled_after(config_stalled_after))
 }
 
 /// Read `[mcp] add_status` from `config.toml` (D238): the status a

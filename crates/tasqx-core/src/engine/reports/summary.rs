@@ -40,8 +40,8 @@ impl Engine {
         // release, the overdue comparison and `generated` all resolve against
         // this one instant — it used to be read three separate times here.
         let now_ts = crate::clock::now();
-        let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
-        validate_filter_projects(self.conn(), &filter)?;
+        let mut filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
+        self.settle_filter(&mut filter, now_ts)?;
 
         // D97: `since`/`until` window WHEN THE SPEND HAPPENED — a task tracked
         // time, or logged a token measurement — which is a different axis from
@@ -116,7 +116,7 @@ impl Engine {
                 continue;
             }
             let ctx = MatchCtx::from(&snapshot);
-            if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
+            if !filter.matches_row(&t.id, &ctx, snapshot.claims()) {
                 continue;
             }
             // D28: the group *key* is a read surface, so `group_key` goes through

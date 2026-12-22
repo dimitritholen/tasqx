@@ -332,7 +332,7 @@ pub(crate) fn report_daemon_retirement(target: &str) -> bool {
 /// `internal` (#12).
 pub(crate) fn open_engine() -> Result<Engine, ApiError> {
     let path = db_path().map_err(ApiError::internal)?;
-    Engine::open(&path.to_string_lossy())
+    crate::config_cmd::open_configured(&path.to_string_lossy())
 }
 
 /// Open an Engine at an explicit `--db` path (the daemon), else the default
@@ -345,7 +345,7 @@ pub(crate) fn open_engine_at(db: Option<&str>) -> Result<Engine, ApiError> {
                     let _ = std::fs::create_dir_all(parent);
                 }
             }
-            Engine::open(p)
+            crate::config_cmd::open_configured(p)
         }
         None => open_engine(),
     }

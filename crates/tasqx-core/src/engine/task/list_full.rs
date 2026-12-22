@@ -79,7 +79,7 @@ impl Engine {
             if scope.choosing_for.is_some_and(others) {
                 continue;
             }
-            if scope.filter.matches_with_claims(&ctx, &snapshot.claims()) {
+            if (scope.filter).matches_row(&snapshot.task.id, &ctx, snapshot.claims()) {
                 let totals = if want_tokens {
                     tokens::measurement_totals(&snapshot.tokens)
                 } else {

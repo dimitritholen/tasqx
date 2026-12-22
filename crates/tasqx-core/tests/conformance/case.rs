@@ -59,6 +59,19 @@ pub(super) fn plain_task(e: &Engine) -> Value {
         .expect("add task")
 }
 
+/// A running task whose log and clock were last touched years ago (D359).
+pub(super) fn stalled_task(e: &Engine) {
+    plain_task(e);
+    e.task_start(&json!({ "ref": 1 })).expect("start");
+    let long_ago = "2020-01-01T00:00:00Z";
+    for sql in [
+        "UPDATE events SET ts = ?1",
+        "UPDATE tasks SET active_since = ?1",
+    ] {
+        e.conn().execute(sql, [long_ago]).expect("backdate");
+    }
+}
+
 /// Record a closed PR on `r` (D239), so the `git_refs` row shape is checked:
 /// an empty array would leave every key under it unexamined.
 pub(super) fn pr_on(e: &Engine, r: i64) {
