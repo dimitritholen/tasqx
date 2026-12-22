@@ -1,6 +1,7 @@
 //! The second copies of HEAD that a sync client makes, and a HEAD that is not
 //! there: what is merged, what is kept, and what is refused (D352).
 
+use super::folders::{Holds, A, B, FOLDERS};
 use super::*;
 
 /// OneDrive puts the computer's name behind the file's: the copy is merged and
@@ -98,28 +99,49 @@ fn a_copy_that_stands_in_without_its_snapshot_is_not_an_empty_remote() {
     assert!(msg.contains("not fully synced yet"), "{msg}");
 }
 
-/// The wait is no way out when HEAD is gone for good.
+/// Not every computer has every task, and the folder may be the last copy.
 #[test]
-fn a_head_that_stays_away_gets_a_way_out() {
-    let (work, remote, c) = configured("way-out");
-    version(push_bytes(&c, &work, b"first", None));
-    std::fs::remove_file(remote.join("HEAD")).unwrap();
-    let msg = c.pull(&work.join("out")).unwrap_err().to_string();
-    assert!(msg.contains("deleted files"), "{msg}");
-    assert!(msg.contains("on every computer"), "{msg}");
+fn a_copy_that_stays_incomplete_gets_a_way_out_that_deletes_nothing() {
+    for missing in ["HEAD", "snapshots"] {
+        let (work, remote, c) = configured("way-out");
+        let head = version(push_bytes(&c, &work, b"first", None));
+        match missing {
+            "HEAD" => std::fs::remove_file(remote.join("HEAD")).unwrap(),
+            _ => std::fs::remove_file(blob(&remote, &head)).unwrap(),
+        }
+        let msg = c.pull(&work.join("out")).unwrap_err().to_string();
+        assert!(msg.contains("not fully synced yet"), "{msg}");
+        assert!(msg.contains("keep this folder as it is"), "{msg}");
+        assert!(msg.contains("the newest tasks"), "{msg}");
+        assert!(msg.contains("in a new folder"), "{msg}");
+        assert!(!msg.contains("empty the folder"), "{msg}");
+    }
 }
 
-/// A file somebody else calls `history` is no proof of an earlier push.
+/// `history` is a name that other programs use too.
 #[test]
-fn a_history_without_a_version_is_no_sign_of_a_copy() {
+fn a_history_of_something_else_is_refused_and_never_written_over() {
     let (work, remote, c) = configured("foreign-history");
-    std::fs::write(remote.join("history"), "ls -la\ncd ..\n").unwrap();
-    assert_eq!(pulled(&c, &work), Vec::<String>::new());
-    version(push_bytes(&c, &work, b"first", None));
+    let file = remote.join("history");
+    std::fs::write(&file, "ls -la\ncd ..\n").unwrap();
+    let outgoing = work.join("outgoing");
+    std::fs::write(&outgoing, b"first").unwrap();
+    let Configured::Rejected(error) = c.configure(&values(&remote)).unwrap() else {
+        panic!("setup took the folder");
+    };
+    for msg in [
+        error,
+        c.pull(&work.join("out")).unwrap_err().to_string(),
+        c.push(&outgoing, None).unwrap_err().to_string(),
+    ] {
+        assert!(msg.contains(&file.display().to_string()), "{msg}");
+        assert!(msg.contains("move it"), "{msg}");
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), b"ls -la\ncd ..\n");
 }
 
 #[test]
-fn a_push_that_is_refused_leaves_no_blob() {
+fn a_push_that_is_refused_before_it_uploads_leaves_no_blob() {
     let (work, remote, c) = configured("refused");
     version(push_bytes(&c, &work, b"first", None));
     std::fs::remove_file(remote.join("HEAD")).unwrap();
@@ -127,6 +149,60 @@ fn a_push_that_is_refused_leaves_no_blob() {
     std::fs::write(&outgoing, b"second").unwrap();
     c.push(&outgoing, None).unwrap_err();
     assert!(!blob(&remote, &sha(b"second")).exists());
+}
+
+/// What the upload wrote can be what another file names by now, and a folder
+/// that cannot be read does not say so. The next prune sees to it.
+#[test]
+fn a_push_that_is_refused_after_its_upload_deletes_nothing() {
+    for (label, moved) in [("late-conflict", true), ("late-unreadable", false)] {
+        let (work, remote, c) = configured(label);
+        let head = version(push_bytes(&c, &work, b"first", None));
+        std::fs::write(remote.join("lock"), b"").unwrap();
+        let outgoing = work.join("late");
+        std::fs::write(&outgoing, b"second").unwrap();
+        let push = std::thread::spawn(move || c.push(&outgoing, Some(&head)));
+        let uploaded = blob(&remote, &sha(b"second"));
+        while !uploaded.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        plant(&remote, "HEAD-DESKTOP-B", b"second");
+        if moved {
+            plant(&remote, "HEAD", b"third");
+        } else {
+            std::fs::remove_file(remote.join("HEAD")).unwrap();
+            std::fs::write(remote.join(".HEAD.icloud"), b"x").unwrap();
+        }
+        std::fs::remove_file(remote.join("lock")).unwrap();
+        let end = push.join().unwrap();
+        assert_eq!(matches!(end, Ok(PushOutcome::Conflict)), moved, "{label}");
+        assert!(uploaded.exists(), "{label}: the named blob is gone");
+    }
+}
+
+/// The table that setup's own look at a folder is held to as well.
+#[test]
+fn a_folder_is_read_as_the_shared_table_says() {
+    for folder in FOLDERS {
+        let (work, remote, c) = configured(folder.label);
+        std::fs::create_dir_all(remote.join("snapshots")).unwrap();
+        for (name, text) in folder.files {
+            std::fs::write(remote.join(name), text).unwrap();
+        }
+        for (name, text) in folder.snapshots {
+            std::fs::write(blob(&remote, name), text).unwrap();
+        }
+        let holds = match c.pull(&work.join("out")) {
+            Ok(snapshots) => match snapshots.first().map(|s| s.version.as_str()) {
+                None => Holds::Nothing,
+                Some(A) => Holds::Copy(A),
+                Some(_) => Holds::Copy(B),
+            },
+            Err(e) if e.to_string().contains("not fully synced yet") => Holds::Part,
+            Err(_) => Holds::Foreign,
+        };
+        assert_eq!(holds, folder.holds, "{}", folder.label);
+    }
 }
 
 /// A cloud client can deliver a snapshot before the HEAD that names it. The

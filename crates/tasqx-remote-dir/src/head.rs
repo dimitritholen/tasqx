@@ -3,13 +3,8 @@
 
 use std::path::Path;
 
-use super::copies::{conflict_copies, read_copy};
-use super::is_hash;
-
-/// What iCloud Drive before macOS 14 puts in the place of a file it has not
-/// downloaded, under another name. Every other client keeps the name, and
-/// reading the file downloads it.
-const PLACEHOLDERS: [&str; 2] = [".HEAD.icloud", ".history.icloud"];
+use super::copies::{conflict_copies, read_pointer, Pointer};
+use super::history;
 
 /// The version the remote is at.
 pub(super) enum Version {
@@ -34,75 +29,71 @@ impl Version {
 }
 
 pub(super) fn read_version(root: &Path) -> Result<Version, String> {
-    let file = root.join("HEAD");
-    match std::fs::read_to_string(&file) {
-        Ok(text) => {
-            let hash = text.trim();
-            if is_hash(hash) {
-                Ok(Version::Head(hash.to_string()))
-            } else {
-                Err(format!(
-                    "{} does not hold a snapshot hash; is this folder a tasqx remote?",
-                    file.display()
-                ))
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => without_head(root),
-        Err(e) => Err(format!("cannot read HEAD in {}: {e}", root.display())),
+    let head = root.join("HEAD");
+    if !is_there(&head) {
+        return without_head(root);
+    }
+    match read_pointer(&head) {
+        Pointer::To(hash) => Ok(Version::Head(hash)),
+        Pointer::Arriving(why) => Err(not_synced(root, &format!("its file HEAD {why}"))),
+        Pointer::No => Err(format!(
+            "{} does not hold a snapshot hash; is this folder a tasqx remote?",
+            head.display()
+        )),
     }
 }
 
+pub(super) fn is_there(file: &Path) -> bool {
+    !matches!(file.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// The version of a remote with no HEAD: the conflict copies of it that can be
-/// read, or none when nothing shows that there was one. A placeholder says that
-/// HEAD is on its way, so then nothing stands in for it.
+/// read, or none when nothing shows that there was one.
+///
+/// iCloud Drive before macOS 14 puts a placeholder, under another name, where a
+/// file is that it has not downloaded. Every other client keeps the name, and
+/// reading the file downloads it. One for HEAD says that it is on its way, so
+/// then nothing stands in for it.
 ///
 /// A blob alone is no sign: a first push that was killed leaves one, and
 /// taking it for one would refuse every later push.
 fn without_head(root: &Path) -> Result<Version, String> {
-    let is_there = |name: &str| root.join(name).symlink_metadata().is_ok();
-    if let Some(sign) = PLACEHOLDERS.into_iter().find(|name| is_there(name)) {
-        return Err(gone(root, sign));
+    let gone = |sign: &str| {
+        let what = format!("it holds {sign} but no HEAD that can be read");
+        Err(not_synced(root, &what))
+    };
+    // First of all, because every push writes that file.
+    let pushed = history::is_ours(root)?;
+    if is_there(&root.join(".HEAD.icloud")) {
+        return gone(".HEAD.icloud");
     }
-    let names = conflict_copies(root)?;
-    let copies: Vec<String> = names
-        .iter()
-        .filter_map(|name| read_copy(root, name).ok())
-        .collect();
+    let (mut copies, mut arriving) = (Vec::new(), None);
+    for (name, pointer) in conflict_copies(root)? {
+        match pointer {
+            Pointer::To(hash) => copies.push(hash),
+            Pointer::Arriving(_) => arriving = Some(name),
+            Pointer::No => {}
+        }
+    }
     if !copies.is_empty() {
         return Ok(Version::Copies(copies));
     }
-    let arriving = |name: &&String| read_copy(root, name).is_err_and(|no| no.unsure);
-    // `history` is written after HEAD.
-    match names.iter().find(arriving).map(String::as_str) {
-        Some(sign) => Err(gone(root, sign)),
-        None if shows_a_push(&root.join("history")) => Err(gone(root, "history")),
+    match arriving {
+        Some(name) => gone(&name),
+        None if pushed => gone("history"),
+        None if is_there(&root.join(".history.icloud")) => gone(".history.icloud"),
         None => Ok(Version::None),
     }
 }
 
-/// Whether `history` holds a version. A file of that name without one is
-/// somebody else's; one that cannot be read may be ours.
-fn shows_a_push(history: &Path) -> bool {
-    match std::fs::read(history) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).lines().any(is_hash),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-    }
-}
-
-fn gone(root: &Path, sign: &str) -> String {
+/// The refusal of a copy that is not all here. Its way out deletes nothing: not
+/// every computer has every task, and this may be the last copy of some.
+pub(super) fn not_synced(root: &Path, what: &str) -> String {
     format!(
-        "remote not fully synced yet: {} holds {sign} but no HEAD that can be read; try again \
-         once the folder has finished syncing. If it has finished and HEAD stays away, put it \
-         back from the deleted files of your cloud app. If that cannot be done, empty the folder \
-         and run `tasqx sync` on every computer, each of which has its own complete copy of the \
-         tasks",
+        "remote not fully synced yet: {}: {what}. Let your cloud app finish, and try again. If \
+         that does not help, keep this folder as it is, and run `tasqx sync` on the computer \
+         with the newest tasks. If that does not help either, set sync up in a new folder, and \
+         keep this one until every computer is in order",
         root.display()
-    )
-}
-
-pub(super) fn not_synced(file: &str, hash: &str, what: &str) -> String {
-    format!(
-        "remote not fully synced yet: {file} names snapshot {hash}, which {what}; \
-         try again once the folder has finished syncing"
     )
 }

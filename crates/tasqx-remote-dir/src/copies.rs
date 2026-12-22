@@ -5,7 +5,6 @@
 //! narrow. What keeps a snapshot from being pruned is wide: a file that only
 //! might name one is enough.
 
-use std::ffi::OsStr;
 use std::path::Path;
 
 use super::is_hash;
@@ -14,45 +13,37 @@ use super::is_hash;
 /// not read: that would download one that is only online.
 const LONGEST_POINTER: u64 = 128;
 
-/// Why a file is not a pointer.
-pub(super) struct NoPointer {
-    why: String,
-    /// It may become one: it cannot be read now, or is only the start of one.
-    pub(super) unsure: bool,
+/// What a file names, read as HEAD is.
+pub(super) enum Pointer {
+    To(String),
+    /// It cannot be read now, or is only the start of one: why.
+    Arriving(String),
+    /// The file is something else.
+    No,
 }
 
-impl std::fmt::Display for NoPointer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.why)
-    }
-}
-
-/// The hash that the file `name` holds, as HEAD does.
-pub(super) fn read_copy(root: &Path, name: impl AsRef<OsStr>) -> Result<String, NoPointer> {
-    let unsure = |e: std::io::Error| NoPointer {
-        why: e.to_string(),
-        unsure: true,
+pub(super) fn read_pointer(file: &Path) -> Pointer {
+    let read = || {
+        if std::fs::metadata(file)?.len() > LONGEST_POINTER {
+            return Ok(None);
+        }
+        std::fs::read(file).map(Some)
     };
-    let file = root.join(name.as_ref());
-    let other = NoPointer {
-        why: "it does not hold a snapshot hash".into(),
-        unsure: false,
+    let bytes = match read() {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Pointer::No,
+        Err(e) => return Pointer::Arriving(format!("cannot be read: {e}")),
     };
-    if std::fs::metadata(&file).map_err(unsure)?.len() > LONGEST_POINTER {
-        return Err(other);
-    }
-    let bytes = std::fs::read(&file).map_err(unsure)?;
     let text = String::from_utf8_lossy(&bytes);
     let text = text.trim();
     if is_hash(text) {
-        return Ok(text.to_string());
+        Pointer::To(text.to_string())
+    } else if text.len() < 64 && text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        // Also an empty file, which is how some clients begin a download.
+        Pointer::Arriving("is cut off".into())
+    } else {
+        Pointer::No
     }
-    // Also an empty file, which is how some clients begin a download.
-    let begun = text.len() < 64 && text.bytes().all(|b| b.is_ascii_hexdigit());
-    Err(NoPointer {
-        unsure: begun,
-        ..other
-    })
 }
 
 /// Whether `name`, a file in the remote's root, is a sync client's conflict
@@ -92,7 +83,7 @@ fn is_conflict_copy(name: &str) -> bool {
 }
 
 /// OneDrive's spelling, `HEAD-<computer>`. A person can name a file like that
-/// too, so it is a conflict copy only when it holds a pointer.
+/// too, so what it holds has to tell.
 fn is_named_for_a_computer(name: &str) -> bool {
     name.strip_prefix("HEAD-").is_some_and(|computer| {
         computer.starts_with(char::is_alphanumeric)
@@ -103,27 +94,41 @@ fn is_named_for_a_computer(name: &str) -> bool {
     })
 }
 
-/// The conflict copies of HEAD in `root`, by file name, sorted so every pull
-/// lists them in one order.
-pub(super) fn conflict_copies(root: &Path) -> Result<Vec<String>, String> {
-    let entries =
-        std::fs::read_dir(root).map_err(|e| format!("cannot list {}: {e}", root.display()))?;
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| {
-            is_conflict_copy(n) || (is_named_for_a_computer(n) && read_copy(root, n).is_ok())
-        })
-        .collect();
+fn names_in(root: &Path) -> Result<Vec<String>, String> {
+    let unlisted = |e| format!("cannot list {}: {e}", root.display());
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(root).map_err(unlisted)? {
+        // A name that is not Unicode cannot be opened by what it is turned into, so
+        // the file counts as one that cannot be read.
+        let name = entry.map_err(unlisted)?.file_name();
+        names.push(name.to_string_lossy().into_owned());
+    }
+    // Every pull lists them in one order.
     names.sort();
     Ok(names)
+}
+
+/// The conflict copies of HEAD in `root`, by file name, and what each names.
+pub(super) fn conflict_copies(root: &Path) -> Result<Vec<(String, Pointer)>, String> {
+    let mut copies = Vec::new();
+    for name in names_in(root)? {
+        let onedrive = is_named_for_a_computer(&name);
+        if !onedrive && !is_conflict_copy(&name) {
+            continue;
+        }
+        let pointer = read_pointer(&root.join(&name));
+        if !(onedrive && matches!(pointer, Pointer::No)) {
+            copies.push((name, pointer));
+        }
+    }
+    Ok(copies)
 }
 
 /// Remove the conflict copies whose hash is in `merged`. Runs under the lock,
 /// after HEAD has moved; a copy that cannot be read or removed is left.
 pub(super) fn supersede(root: &Path, merged: &[String]) -> Result<(), String> {
-    for name in conflict_copies(root)? {
-        if read_copy(root, &name).is_ok_and(|h| merged.contains(&h)) {
+    for (name, pointer) in conflict_copies(root)? {
+        if matches!(pointer, Pointer::To(hash) if merged.contains(&hash)) {
             let _ = std::fs::remove_file(root.join(&name));
         }
     }
@@ -134,36 +139,26 @@ pub(super) fn supersede(root: &Path, merged: &[String]) -> Result<(), String> {
 /// error when one that may be a copy of HEAD cannot be read: what it names is
 /// unknown, so nothing is known to be unneeded.
 pub(super) fn named_by_others(root: &Path) -> Result<Vec<String>, String> {
-    let unlisted = |e| format!("cannot list {}: {e}", root.display());
     let mut named = Vec::new();
-    for entry in std::fs::read_dir(root).map_err(unlisted)? {
-        let entry = entry.map_err(unlisted)?;
-        let name = entry.file_name();
-        if ["HEAD", "history", "lock"].iter().any(|own| name == *own) || entry.path().is_dir() {
+    for name in names_in(root)? {
+        let file = root.join(&name);
+        if ["HEAD", "history", "lock"].contains(&name.as_str()) || file.is_dir() {
             continue;
         }
-        let spelled = name.to_string_lossy();
-        match read_copy(root, &name) {
-            Ok(hash) => named.push(hash),
-            Err(no) if is_conflict_copy(&spelled) || (no.unsure && begins_like_head(&spelled)) => {
-                return Err(format!(
-                    "conflict copy {spelled:?} cannot be read ({no}), so nothing is pruned"
-                ));
+        let may_be_a_copy = match read_pointer(&file) {
+            Pointer::To(hash) => {
+                named.push(hash);
+                false
             }
-            // iCloud's placeholder for a copy that is not downloaded.
-            Err(_) if spelled.ends_with(".icloud") && begins_like_head(&spelled) => {
-                return Err(format!(
-                    "{spelled:?} is not downloaded, so nothing is pruned"
-                ));
-            }
-            Err(_) => {}
+            Pointer::Arriving(_) => name.starts_with("HEAD"),
+            Pointer::No => is_conflict_copy(&name),
+        };
+        // iCloud's placeholder for a file that is not downloaded.
+        if may_be_a_copy || (name.starts_with(".HEAD") && name.ends_with(".icloud")) {
+            return Err(format!(
+                "conflict copy {name:?} cannot be read, so nothing is pruned"
+            ));
         }
     }
     Ok(named)
-}
-
-fn begins_like_head(name: &str) -> bool {
-    let name = name.strip_prefix('.').unwrap_or(name);
-    name.get(..4)
-        .is_some_and(|n| n.eq_ignore_ascii_case("HEAD"))
 }

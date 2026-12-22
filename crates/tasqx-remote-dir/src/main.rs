@@ -256,6 +256,9 @@ fn check_folder(values: &BTreeMap<String, String>) -> Result<PathBuf, String> {
         .open(&probe)
         .map_err(|e| format!("cannot write to {raw}: {e}"))?;
     let _ = std::fs::remove_file(&probe);
+    if !root.join("HEAD").exists() {
+        history::is_ours(&root)?;
+    }
     Ok(root)
 }
 
@@ -310,11 +313,10 @@ fn merged() -> Vec<String> {
 /// The remote's version, when that is the one the caller has merged.
 fn merged_version(root: &Path, expected: Option<&str>) -> Result<Version, Stop> {
     let version = read_version(root)?;
-    if version.is(expected) {
-        Ok(version)
-    } else {
-        Err(Stop::Conflict)
-    }
+    version
+        .is(expected)
+        .then_some(version)
+        .ok_or(Stop::Conflict)
 }
 
 fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, Stop> {
@@ -327,21 +329,12 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
     std::fs::create_dir_all(blob.parent().expect("a blob has a parent"))
         .map_err(|e| format!("cannot create the snapshots folder: {e}"))?;
     // The blob goes up BEFORE the lock, so a slow upload holds nobody up.
-    let wrote = store_blob(&blob, &bytes, &hash)?;
+    // A push that is refused after this leaves it: another file can name it by
+    // now, and what nothing names goes with the next prune.
+    store_blob(&blob, &bytes, &hash)?;
 
-    let lock = Lock::acquire(root);
-    let checked = match &lock {
-        Ok(_) => merged_version(root, expected),
-        Err(why) => Err(Stop::Failed(why.clone())),
-    };
-    let before = checked.inspect_err(|_| {
-        // Our own upload is garbage now, unless something names that very
-        // blob; a same-content push racing us rewrites it under the lock.
-        let named = read_version(root).is_ok_and(|v| v.is(Some(&hash)));
-        if wrote && !named {
-            let _ = std::fs::remove_file(&blob);
-        }
-    })?;
+    let _lock = Lock::acquire(root)?;
+    let before = merged_version(root, expected)?;
     // Another push's prune may have removed a blob we found already present.
     store_blob(&blob, &bytes, &hash)?;
     write_atomic(&root.join("HEAD"), format!("{hash}\n").as_bytes(), false)?;
@@ -366,15 +359,12 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
     Ok(json!({ "version": hash }))
 }
 
-/// Make sure `blob` holds `bytes`. True when it had to be written.
-fn store_blob(blob: &Path, bytes: &[u8], hash: &str) -> Result<bool, String> {
-    if let Ok(existing) = std::fs::read(blob) {
-        if sha256_hex(&existing) == hash {
-            return Ok(false);
-        }
+/// Make sure `blob` holds `bytes`.
+fn store_blob(blob: &Path, bytes: &[u8], hash: &str) -> Result<(), String> {
+    match std::fs::read(blob) {
+        Ok(existing) if sha256_hex(&existing) == hash => Ok(()),
+        _ => write_atomic(blob, bytes, false),
     }
-    write_atomic(blob, bytes, false)?;
-    Ok(true)
 }
 
 /// Write `bytes` to `path` so a reader sees the old file or the whole new one.

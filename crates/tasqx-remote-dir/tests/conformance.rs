@@ -11,6 +11,8 @@ use tasqx_core::remote::{Configured, Connector, PushOutcome};
 
 #[path = "conformance/copies_of_head.rs"]
 mod copies_of_head;
+#[path = "conformance/folders.rs"]
+mod folders;
 
 const BIN: &str = env!("CARGO_BIN_EXE_tasqx-remote-dir");
 
