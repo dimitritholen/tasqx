@@ -23,6 +23,7 @@ mod hook;
 mod hook_hint;
 mod launch;
 mod questions;
+mod run_files;
 mod store_calls;
 mod task_choice;
 

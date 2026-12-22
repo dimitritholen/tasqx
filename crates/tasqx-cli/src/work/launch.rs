@@ -9,13 +9,14 @@ use tasqx_core::ApiError;
 use crate::backend::{db_path, Backend};
 use crate::theme::Ctx;
 use crate::tui::pick_screen::gone_or;
-use crate::{exit_after_output, verbs, CmdOutcome};
+use crate::{exit_after_output, CmdOutcome};
 
 use super::agent_args::start_context;
 use super::agent_choice::program;
 use super::codex_sessions::{codex_sessions, record_sessions};
 use super::command_line::launch_args;
 use super::questions::Target;
+use super::run_files::{context_path, remove_dead, RunFiles};
 use super::store_calls::{cleanup, reconnect};
 
 /// D236's longest lease: one session of agent work holds the task this long
@@ -64,18 +65,11 @@ pub(super) fn launch(
     };
     let context = start_context(&brief, &actor, &opts);
     let path = context_path(&session)?;
+    path.parent().into_iter().for_each(remove_dead);
     let args = launch_args(agent, &program, &session, &path, &context)?;
-    // Never over an existing file, so a planted file or link is refused. 0600
-    // on Unix; on Windows it takes the temp folder's rights, which for the
-    // user's own %TEMP% admit by default only the administrators and the
-    // system besides the user (D347).
-    write_private(&path, &context.text)?;
-    // Codex picks its own session id, and its SessionStart hook appends it
-    // here (D256); created the same way, so the hook only ever appends.
-    let sessions = (agent == "codex").then(|| path.with_extension("sessions"));
-    if let Some(file) = &sessions {
-        write_private(file, "")?;
-    }
+    // Codex picks its own session id, and its SessionStart hook appends it to
+    // a file of its own (D256). Both files go when `files` does.
+    let files = RunFiles::write(&path, &context.text, agent == "codex")?;
     // The agent's own tasqx (its MCP server, a `tasqx` it runs) must reach
     // the store this claim is in: the daemon this process routed through, or
     // the file it holds in-process.
@@ -124,7 +118,7 @@ pub(super) fn launch(
     // Codex's id file, and where and when codex was launched, for a done
     // run inside it (`launch_session`).
     let mut codex_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
-    if let Some(file) = &sessions {
+    if let Some(file) = &files.sessions {
         codex_env.push(("TASQX_WORK_SESSIONS", file.into()));
         // The uuid, not the short id: a short id is only unique in one store.
         codex_env.push(("TASQX_WORK_TASK_UUID", id.clone().into()));
@@ -153,7 +147,7 @@ pub(super) fn launch(
             .args(&args)
             .env("TASQX_WORK_TASK", sid.to_string())
             .env("TASQX_WORK_SESSION", &session)
-            .env("TASQX_WORK_CONTEXT", &path)
+            .env("TASQX_WORK_CONTEXT", &files.context)
             .envs(codex_env)
             .envs(route)
             .status()
@@ -168,17 +162,14 @@ pub(super) fn launch(
     if was_started {
         let fix = format!("tasqx stop {id} --holder {actor}");
         cleanup(be, "task.stop", &params, &fix);
-        if let (Some(file), Some(since), Some(cwd)) = (&sessions, since, &workdir) {
+        if let (Some(file), Some(since), Some(cwd)) = (&files.sessions, since, &workdir) {
             let ids = codex_sessions(file, cwd, since);
             record_sessions(be, &params, &ids);
         }
     }
     let fix = format!("tasqx release {id} --holder {actor}");
     cleanup(be, "task.release", &params, &fix);
-    let _ = std::fs::remove_file(&path);
-    if let Some(file) = &sessions {
-        let _ = std::fs::remove_file(file);
-    }
+    drop(files);
 
     // shortcut: a child killed by a signal reports 1, not 128+signal.
     let code = ran?.code().unwrap_or(1);
@@ -187,20 +178,6 @@ pub(super) fn launch(
         json!({ "launched": true, "short_id": sid, "agent": agent, "session_id": session, "exit_code": code }),
         String::new(),
     ))
-}
-
-/// Where the start context of `session` is written: in the temp folder,
-/// made absolute, so an agent that changes directory still reaches it and
-/// Codex is told a path it can open from anywhere (D347).
-fn context_path(session: &str) -> Result<PathBuf, ApiError> {
-    std::path::absolute(std::env::temp_dir().join(format!("tasqx-work-{session}.md")))
-        .map_err(|e| ApiError::internal(format!("cannot find the temp folder: {e}")))
-}
-
-/// `text` in a new file at `path`, 0600 on Unix, never over an existing one.
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), ApiError> {
-    verbs::write_new(path, text)
-        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))
 }
 
 #[cfg(test)]
