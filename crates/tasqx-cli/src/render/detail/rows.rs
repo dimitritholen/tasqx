@@ -110,7 +110,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         row(
             "blocked",
             DetailField::Blocked,
-            format!("by {}", blocker_names(result)),
+            format!("by {}", blocker_names(result, " · ")),
         );
     }
     // D122 (rule 5): priority sits in the urgency cell it modifies, as in

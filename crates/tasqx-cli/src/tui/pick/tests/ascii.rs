@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::{app_tasks, app_with, harbor, press, uid};
 use crate::tui::pick::{render, App};
-use crate::tui::testing::{assert_ascii, ASCII};
+use crate::tui::testing::{assert_ascii, assert_scrolled_ascii, ASCII};
 
 fn check(what: &str, mut a: App, keys: &[KeyCode]) {
     for k in keys {
@@ -35,11 +35,20 @@ fn nothing_on_the_list_is_outside_ascii() {
     let chooser = |keys: &[KeyCode]| check("work", harbor(true, ASCII).choosing(None), keys);
     chooser(&[]);
     chooser(&typing);
-    chooser(&[Char('?')]);
-    for down in 0..40 {
-        let mut keys = vec![Char('?')];
-        keys.extend(vec![Char('j'); down]);
-        check("help", harbor(false, ASCII), &keys);
+}
+
+/// The help of `pick` and of the chooser, to its last line.
+#[test]
+fn the_help_is_ascii_to_its_end() {
+    for mut a in [harbor(false, ASCII), harbor(true, ASCII).choosing(None)] {
+        a.on_key(press(Char('?')));
+        assert_scrolled_ascii("help", |j, f| {
+            if j {
+                a.on_key(press(Char('j')));
+            }
+            render(&a, f);
+            a.help.scroll()
+        });
     }
 }
 

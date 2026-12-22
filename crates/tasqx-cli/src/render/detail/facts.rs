@@ -7,8 +7,8 @@ use crate::render::detail::values::duration_value;
 use crate::render::{s, san, token_figures};
 use crate::theme::Ctx;
 
-/// What blocks a task, by id and title.
-pub(super) fn blocker_names(result: &Value) -> String {
+/// What blocks a task, by id and title with `dot` between the two.
+pub(crate) fn blocker_names(result: &Value, dot: &str) -> String {
     let empty = Vec::new();
     let blockers: Vec<String> = result
         .get("unmet_blockers")
@@ -21,7 +21,7 @@ pub(super) fn blocker_names(result: &Value) -> String {
             if title.is_empty() {
                 format!("#{sid}")
             } else {
-                format!("#{sid} · {title}")
+                format!("#{sid}{dot}{title}")
             }
         })
         .collect();

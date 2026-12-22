@@ -41,6 +41,10 @@ pub(crate) struct Sheet {
     pub(crate) title: bool,
 }
 
+/// What an answer works out from the clock, so what differs between two reads
+/// of a task nobody touched.
+const CLOCKED: [&str; 2] = ["tracked", "urgency"];
+
 /// The task the reader shows: its UUID, and its `task.get` answer or why there
 /// is none.
 pub(crate) struct Card {
@@ -59,6 +63,17 @@ impl Card {
             // it is sanitised like everything else.
             answer: answer.map_err(|why| render::san(&why)),
             laid: Memo::default(),
+        }
+    }
+
+    /// Whether `other` says the same: a refresh that brought nothing new.
+    pub(crate) fn says_what(&self, other: &Card) -> bool {
+        match (&self.answer, &other.answer) {
+            (Ok(Value::Object(a)), Ok(Value::Object(b))) => {
+                let same = |(key, value)| CLOCKED.contains(&key) || b.get(key) == Some(value);
+                a.len() == b.len() && a.iter().map(|(k, v)| (k.as_str(), v)).all(same)
+            }
+            (a, b) => a == b,
         }
     }
 

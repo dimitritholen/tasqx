@@ -217,3 +217,27 @@ fn a_short_text_on_the_last_row_is_shown_whole() {
     let p = place(17, 7, 2, 10);
     assert_eq!((p.view, p.shift), (10, 4), "{p:?}");
 }
+
+/// Task #262: without Unicode the marks tasqx puts between its words are
+/// ASCII, and the same marks in a name, a title or a status stay as typed.
+#[test]
+fn ascii_replaces_the_marks_of_tasqx_and_no_typed_one() {
+    let mut task = ferry();
+    task["claimed_by"] = json!("mcp:a · until b — c");
+    task["claim_expires"] = json!("2026-09-16T13:00:00Z");
+    task["unmet_blockers"][0]["title"] = json!("Pier · east — west");
+    task["git_refs"] = json!([{ "kind": "pr", "ref": "x/y#1", "state": "open" }]);
+    let all = text(&task, 88, false).join("\n");
+    for said in [
+        "claimed by mcp:a · until b — c - until 13:00",
+        "Blocked by #40 - Pier · east — west",
+        "pr x/y#1 - open",
+    ] {
+        assert!(all.contains(said), "{said:?} is missing:\n{all}");
+    }
+    task["status"] = json!("half — done");
+    task["status_unrecognized"] = json!(true);
+    let all = text(&task, 88, false).join("\n");
+    let said = "half — done  (unrecognized - not one of ";
+    assert!(all.contains(said), "{said:?} is missing:\n{all}");
+}

@@ -5,7 +5,7 @@ use ratatui::text::Span;
 use serde_json::Value;
 
 use super::body::Body;
-use crate::render::{rail_role, status_is_unrecognized, DetailField, DetailRow};
+use crate::render::{blocker_names, rail_role, status_is_unrecognized, DetailField, DetailRow};
 use crate::tui::task_row::{cells, late};
 
 /// The facts on the first lines, and so nowhere else.
@@ -38,21 +38,36 @@ pub(super) fn short_instant(value: &str) -> &str {
     }
 }
 
-/// `value` with the instant behind `word` in [`short_instant`]'s spelling.
-fn short_tail(value: &str, word: &str) -> String {
-    match value.split_once(word) {
-        Some((head, at)) => format!("{head}{word}{}", short_instant(at)),
+/// `value` with the instant behind `word` in [`short_instant`]'s spelling, and
+/// `word` as this terminal can draw it. The last `word` is the row's own; one
+/// before it is part of a name.
+fn short_tail(value: &str, word: &str, body: &Body) -> String {
+    match value.rsplit_once(word) {
+        Some((head, at)) => marked(&format!("{head}{word}{}", short_instant(at)), word, body),
         None => value.to_string(),
     }
 }
 
-/// `value` with the marks the row's own words are joined by in ASCII, on a
-/// terminal that draws no others.
-fn marked(value: &str, body: &Body) -> String {
+/// The mark between a row's own words, as this terminal can draw it.
+fn dot(body: &Body) -> &'static str {
     if body.paper.caps.unicode {
-        return value.to_string();
+        " · "
+    } else {
+        " - "
     }
-    value.replace(" · ", " - ").replace(" — ", " - ")
+}
+
+/// `value` with the row's own mark, the last one spelled `with`, as this
+/// terminal can draw it. The same mark before it, in a name or in a status
+/// tasqx does not know, was typed by a person and stays (task #262).
+fn marked(value: &str, with: &str, body: &Body) -> String {
+    match value.rsplit_once(with) {
+        Some((head, tail)) if !body.paper.caps.unicode => {
+            let with = with.replace(['·', '—'], "-");
+            format!("{head}{with}{tail}")
+        }
+        _ => value.to_string(),
+    }
 }
 
 /// `Pending  /  harbor  /  due 17:00 UTC  /  2h estimate`, and what blocks the
@@ -68,14 +83,14 @@ pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
             _ => plain,
         };
         let text = if status_is_unrecognized(task) {
-            status.to_string()
+            marked(status, "(unrecognized — ", body)
         } else {
-            marked(&capitalised(&short_tail(status, " · since ")), body)
+            capitalised(&short_tail(status, " · since ", body))
         };
         units.push((text, role));
     }
     if let Some(by) = value(rows, "claimed") {
-        let by = marked(&short_tail(by, " · until "), body);
+        let by = short_tail(by, " · until ", body);
         units.push((format!("claimed by {by}"), plain));
     }
     if let Some(project) = value(rows, "project") {
@@ -93,10 +108,10 @@ pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
         units.push((format!("{estimate} estimate"), plain));
     }
     flow(body, units);
-    if let Some(by) = value(rows, "blocked") {
+    if value(rows, "blocked").is_some() {
         let danger = body.paper.style("danger");
-        let by = marked(by, body);
-        body.hang(Vec::new(), &format!("Blocked {by}"), danger);
+        let by = blocker_names(task, dot(body));
+        body.hang(Vec::new(), &format!("Blocked by {by}"), danger);
     }
 }
 
@@ -192,7 +207,8 @@ pub(super) fn table(body: &mut Body, rows: &[DetailRow], which: Which) {
         let name = row.label.replace('_', " ");
         let lead = vec![Span::styled(format!("{name:<wide$}  "), label)];
         let value = match row.label {
-            "budget" | "git" => marked(&row.value, body),
+            "budget" => marked(&row.value, " — ", body),
+            "git" => marked(&row.value, " · ", body),
             _ => row.value.clone(),
         };
         body.hang(lead, &value, style);

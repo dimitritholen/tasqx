@@ -392,3 +392,48 @@ fn a_refresh_between_resizes_keeps_the_line_the_reader_chose() {
     }
     assert_eq!(app.detail_scroll(), at);
 }
+
+/// Task #262: a refresh that brings another text of as many lines is a new
+/// text too. Read whole in a wide window it has no place to go back to in a
+/// narrow one.
+#[test]
+fn a_changed_text_of_the_same_length_keeps_no_stale_place() {
+    let mut be = harbor();
+    let mut app = on_the_long_note(&mut be);
+    resize(&app, 56, 16);
+    for _ in 0..4 {
+        app.on_key(KeyCode::Char('j').into());
+    }
+    resize(&app, 160, 60);
+    assert_eq!(app.detail_scroll(), 0, "the text does not fit");
+    let set = json!({ "ref": 6, "set": { "estimate": "3h" } });
+    call(&mut be, "task.modify", set);
+    app.reread(call(&mut be, "task.get", json!({ "ref": 6 })));
+    resize(&app, 160, 60);
+    resize(&app, 56, 16);
+    assert_eq!(app.detail_scroll(), 0);
+}
+
+/// Task #262: what the clock alone changes is not another text, or a running
+/// task would lose the reader's line at every refresh.
+#[test]
+fn a_running_clock_does_not_move_the_reader() {
+    let mut be = harbor();
+    let mut app = on_the_long_note(&mut be);
+    let mut six = call(&mut be, "task.get", json!({ "ref": 6 }));
+    six["tracked"] = json!("PT1M");
+    app.reread(six.clone());
+    resize(&app, 120, 24);
+    for _ in 0..8 {
+        app.on_key(KeyCode::Char('j').into());
+    }
+    let at = app.detail_scroll();
+    for minute in 2..=9 {
+        resize(&app, 56, 16);
+        six["tracked"] = json!(format!("PT{minute}M"));
+        app.reread(six.clone());
+        resize(&app, 56, 16);
+        resize(&app, 120, 24);
+    }
+    assert_eq!(app.detail_scroll(), at);
+}

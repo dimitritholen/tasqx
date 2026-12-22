@@ -64,6 +64,10 @@ where the binaries, checksums and installers are.
 - **A second try no longer erases what a failed sync changed** (D355). The status
   named the numbers of a sync that failed or was stopped, until the next one
   changed a number too. Now it names those of both.
+- **A terminal without Unicode shows your own text as you typed it** (#262). A
+  `·` in the name of who claimed a task, a `—` in the title of what blocks it and a
+  `•` in a memory doc's preview became a `-`. The dashboard and `pick` also no
+  longer go back to an old place in an open task when a refresh changed its text.
 
 ## 0.18.0
 

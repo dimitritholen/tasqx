@@ -224,15 +224,18 @@ impl App {
     /// The `task.get` answer for the task whose UUID is `id`, or the sentence
     /// saying why there is none.
     /// A text read again keeps the reader's share of it, and its end while
-    /// they were at the end.
+    /// they were at the end. Another text is one also when it has as many
+    /// lines (task #262).
     pub fn set_detail(&mut self, id: &str, task: Result<Value, String>) {
         if let Ok(task) = &task {
             self.fresh.insert(id.to_string(), task.clone());
         }
         let before = self.laid_out_for(id);
-        self.detail = Some(Card::new(id, task));
+        let card = Card::new(id, task);
+        let same = self.detail.as_ref().is_some_and(|c| card.says_what(c));
+        self.detail = Some(card);
         let now = self.laid_out();
-        if before != now {
+        if before != now || !same {
             let shown = Origin {
                 line: self.ls.scroll,
                 laid: before,
