@@ -109,7 +109,10 @@
   gap: var(--space-1);
 }
 
+/* Sigma places its canvases absolutely: without a position here they stay behind when the screen scrolls. */
 .graph-canvas {
+  position: relative;
+  overflow: hidden;
   height: 60vh;
   min-height: 320px;
   border: var(--border-width) solid var(--color-border);
