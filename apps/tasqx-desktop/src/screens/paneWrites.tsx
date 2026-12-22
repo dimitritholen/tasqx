@@ -61,14 +61,16 @@ export function useWrite(
 ): {
   busy: boolean;
   error: ApiError | null;
+  /** What was in the fields when the write that is out, or was refused, left. */
+  sent: Record<string, string>;
   clear: () => void;
   run: (write: () => Promise<string | void>) => Promise<boolean>;
 } {
   const { state, store } = useStore();
-  const { busy = false, error = null } = state.paneWrites[paneKey(task, field)] ?? {};
+  const { busy = false, error = null, sent = {} } = state.paneWrites[paneKey(task, field)] ?? {};
   // A refusal that was on screen has been read; one that came after the pane closed has not.
   useEffect(() => () => store.fields.settle(task, field), [field, store, task]);
-  return { busy, error, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
+  return { busy, error, sent, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
 }
 
 /**

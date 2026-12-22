@@ -1,4 +1,7 @@
+import { act, screen } from '@testing-library/react';
+
 import type { Project } from '../api/types';
+import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { baselineScript, live, SUMMARY } from './harness';
 import type { Harness } from './harness';
 import { PROJECT_CAPABILITIES, project, taskList } from './scripted';
@@ -67,4 +70,24 @@ export function onProjects(daemon: ProjectDaemon, script: Script = {}): Promise<
     ...script,
   };
   return live(baselineScript(taskList([]), all), '#/projects');
+}
+
+export const row = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}`) });
+export const button = (name: string | RegExp) => screen.getByRole('button', { name });
+export const showArchived = () => screen.getByRole('checkbox', { name: /^Show archived/ });
+export const sentTo = (it: Harness, method: string) => it.transport.calls.filter((call) => call.method === method).map((call) => call.params);
+
+/** An event of a project, and the time its read needs. */
+export async function elsewhere(it: Harness, op: string): Promise<void> {
+  await act(async () => {
+    it.transport.pushEvent({ entity: 'project', op, entity_id: 'project-x', short_id: null, _rev: null });
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_DEBOUNCE_MS + 100));
+  });
+}
+
+/** An answer that waits until it is let go. */
+export function held<T>(answer: T): { reply: () => Promise<T>; release: () => Promise<void> } {
+  let let_go = (): void => {};
+  const wait = new Promise<void>((done) => (let_go = done));
+  return { reply: () => wait.then(() => answer), release: () => act(async () => let_go()) };
 }
