@@ -2,11 +2,13 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 
 import { doneFilter } from '../state/days';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
-import { ago, card, DONE, FINISHED, HISTORY, isTail, NOON, OPEN_ROWS, PAGE, panel, panelled, tail } from '../test/dashboard';
+import { ago, atNoon, card, DONE, FINISHED, HISTORY, isTail, NOON, OPEN_ROWS, PAGE, panel, panelled, tail } from '../test/dashboard';
 import { baselineScript, COMPLETED_TOTAL, harness, live, mount } from '../test/harness';
 import { fails, project, taskList, taskRow } from '../test/scripted';
 
 describe('DashboardScreen', () => {
+  atNoon();
+
   it('counts the six cards from the summary until its own set is in, and past the read limit', async () => {
     await live(panelled({}, []));
     cleanup();

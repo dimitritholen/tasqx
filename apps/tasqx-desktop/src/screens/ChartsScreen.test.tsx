@@ -1,12 +1,10 @@
 import { cut } from './ChartViews';
 import { act, screen, waitFor, within } from '@testing-library/react';
 
+import { ago, atNoon, NOON } from '../test/dashboard';
 import { baselineScript, live, mount, harness } from '../test/harness';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-
-const NOON = new Date().setHours(12, 0, 0, 0);
-const ago = (days: number) => new Date(NOON - days * 86_400_000).toISOString();
 
 const ROWS = [
   taskRow({ short_id: 1, id: 'u1', title: 'Design the API', status: 'done', project: 'alpha', tags: ['api'], estimate: 'PT2H', created: ago(6), completed: ago(2) }),
@@ -35,6 +33,8 @@ function script() {
 }
 
 describe('ChartsScreen', () => {
+  atNoon();
+
   it('draws the dependency DAG from task.list with the dependency fields', async () => {
     const it = await live(script(), '#/charts?chart=dag');
 
@@ -181,7 +181,7 @@ describe('ChartsScreen', () => {
   });
 
   it('time stops with the connection: a meter cannot pass its limit offline', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOON });
     try {
       const near = taskRow({ short_id: 2, id: 'u2', status: 'active', created: ago(6), active_since: ago(0), estimate: 'PT1H', tracked: 'PT50M' });
       const it = await live({ ...script(), 'task.list': taskList([near]) }, '#/charts');

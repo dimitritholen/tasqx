@@ -1,11 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
-import { card, event, isTail, PAGE, panel, panelled, tail } from '../test/dashboard';
+import { atNoon, card, event, isTail, PAGE, panel, panelled, tail } from '../test/dashboard';
 import { baselineScript, live } from '../test/harness';
 import { fails, taskList, taskRow } from '../test/scripted';
 
 describe('DashboardScreen', () => {
+  atNoon();
+
   it('shows eight rows of the queue and a link to the rest', async () => {
     const rows = Array.from({ length: 49 }, (_, at) => taskRow({ short_id: at + 1 }));
     const it = await live(baselineScript(taskList(rows)));
