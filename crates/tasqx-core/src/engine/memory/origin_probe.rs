@@ -36,11 +36,15 @@ pub(super) enum OriginFile {
     /// for a moment, and that is nothing to replace a doc with (D357).
     Blank,
     Unchanged,
-    Changed {
-        title: String,
-        body: String,
-        meta: Option<std::fs::Metadata>,
-    },
+    Changed(ReadAgain),
+}
+
+/// What a changed file says now, and its stamp from right after it was read.
+pub(super) struct ReadAgain {
+    pub(super) title: String,
+    pub(super) body: String,
+    pub(super) origin_mtime: Option<i64>,
+    pub(super) origin_size: Option<i64>,
 }
 
 /// D257: the D203 key for `d`'s file when `d.source` is a strict path-suffix
@@ -86,7 +90,12 @@ impl Engine {
                 if crate::memory_doc::is_blank(&body) {
                     OriginFile::Blank
                 } else {
-                    OriginFile::Changed { title, body, meta }
+                    OriginFile::Changed(ReadAgain {
+                        title,
+                        body,
+                        origin_mtime: meta.as_ref().and_then(crate::memory_doc::unix_seconds),
+                        origin_size: meta.and_then(|m| i64::try_from(m.len()).ok()),
+                    })
                 }
             }
         };

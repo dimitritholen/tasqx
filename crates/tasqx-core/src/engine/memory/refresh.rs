@@ -159,10 +159,7 @@ impl Engine {
                     }
                 }
             }
-            if matches!(
-                probe.file,
-                OriginFile::Unchanged | OriginFile::Changed { .. }
-            ) {
+            if matches!(probe.file, OriginFile::Unchanged | OriginFile::Changed(_)) {
                 match rekey_note {
                     Some((true, v)) => rekeyed.push(v),
                     Some((false, v)) => rekey_blocked.push(v),
@@ -182,7 +179,7 @@ impl Engine {
                         rekey(&tx, &ts, d, source.as_deref())?;
                     }
                 }
-                OriginFile::Changed { title, body, meta } => {
+                OriginFile::Changed(file) => {
                     if !dry_run {
                         upsert_doc(
                             &tx,
@@ -190,18 +187,14 @@ impl Engine {
                             &DocWrite {
                                 id: &d.id,
                                 rev: d.rev + 1,
-                                title: &title,
-                                body: &body,
+                                title: &file.title,
+                                body: &file.body,
                                 source: source.as_deref(),
                                 // No opinion: the doc keeps the scope it has.
                                 project: None,
                                 origin_path: Some(&d.origin_path),
-                                origin_mtime: meta
-                                    .as_ref()
-                                    .and_then(crate::memory_doc::unix_seconds),
-                                origin_size: meta
-                                    .as_ref()
-                                    .and_then(|m| i64::try_from(m.len()).ok()),
+                                origin_mtime: file.origin_mtime,
+                                origin_size: file.origin_size,
                                 via: "memory.refresh",
                                 replaced: true,
                             },
