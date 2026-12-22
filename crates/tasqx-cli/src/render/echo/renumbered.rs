@@ -4,6 +4,7 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use crate::render::echo::folded::fold_words;
 use crate::render::echo::project::note_line;
 use crate::render::{day_ago, s};
 use crate::theme::Ctx;
@@ -56,6 +57,7 @@ fn changes(result: &Value) -> Vec<(&Value, String)> {
     };
     of("renumbered", task_words)
         .chain(of("notes_renumbered", note_words))
+        .chain(of("deduplicated", fold_words))
         .collect()
 }
 
@@ -72,7 +74,9 @@ pub fn renumbered_words(result: &Value) -> Vec<String> {
 /// changed and could not keep on record. Nothing for any other error.
 pub(crate) fn not_kept(error: &tasqx_core::ApiError) -> String {
     let changed = error.data.as_ref().map(changes).unwrap_or_default();
-    let lost = changed.iter().filter(|(entry, _)| entry["kept"] == false);
+    let lost = changed
+        .iter()
+        .filter(|(entry, _)| entry["kept"] == false || entry["recorded"] == false);
     lost.map(|(_, words)| format!("\n{words}")).collect()
 }
 
@@ -85,6 +89,12 @@ pub(super) fn renumbered_notes(ctx: &Ctx, result: &Value) -> String {
         .chain(notes)
         .map(|words| note_line(ctx, &words))
         .collect()
+}
+
+/// A note for every occurrence that was folded into another copy of itself.
+pub(super) fn folded_notes(ctx: &Ctx, result: &Value) -> String {
+    let folds = entries(result, "deduplicated").iter().map(fold_words);
+    folds.map(|words| note_line(ctx, &words)).collect()
 }
 
 /// The first of them, then how many more there are and what lists them: a

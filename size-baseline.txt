@@ -111,7 +111,7 @@ crates/tasqx-cli/src/render/detail/rows.rs	lines	173	detail_rows
 crates/tasqx-cli/src/render/detail/test_support.rs	lines	44	detail_matrix
 crates/tasqx-cli/src/render/echo/card.rs	lines	86	draw
 crates/tasqx-cli/src/render/echo/fit/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
-crates/tasqx-cli/src/render/echo/imported.rs	lines	157	imported
+crates/tasqx-cli/src/render/echo/imported.rs	lines	118	imported
 crates/tasqx-cli/src/render/echo/links.rs	lines	52	dep_changed
 crates/tasqx-cli/src/render/echo/links.rs	args	6	dep_changed
 crates/tasqx-cli/src/render/echo/links.rs	args	6	tag_changed

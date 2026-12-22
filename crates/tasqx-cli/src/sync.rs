@@ -134,8 +134,8 @@ fn finish(
     }
 }
 
-/// What a sync that ended well answers. `renumbered` and `notes_renumbered` are
-/// there only when this sync gave a task or a note another number.
+/// What a sync that ended well answers. `renumbered`, `notes_renumbered` and
+/// `deduplicated` are there only when this sync changed such a number.
 fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
     let state = &tally.renumbered.state;
     let mut result = json!({

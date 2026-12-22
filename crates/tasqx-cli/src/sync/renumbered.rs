@@ -124,7 +124,7 @@ impl Record {
     }
 
     /// What a sync that ended in `error` answers. Its `data` holds every number
-    /// that changed, each with whether the record has it (`kept`), and its words
+    /// that changed, each with whether the record has it, and its words
     /// say where to read them. The rows that are not kept are for the caller to
     /// print: nothing will name them again.
     ///

@@ -182,6 +182,7 @@ mod tests {
             renumbered: Some(Renumbered::now(Changed::read(&json!({
                 "renumbered": [{"id": "t", "from": 1, "to": 2}],
                 "notes_renumbered": [{"id": "n", "from": 3, "to": 4}],
+                "deduplicated": [{"dropped": 5, "kept": 6, "kept_id": "k"}],
             })))),
         };
         write_state(&path, &s).unwrap();
