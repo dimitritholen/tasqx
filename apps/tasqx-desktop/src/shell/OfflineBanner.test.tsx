@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 
@@ -80,7 +80,21 @@ test('cold offline shows no data, only what to do and where the address is set',
   expect(within(region).getByRole('link', { name: 'Connection settings' })).toHaveAttribute('href', '#/settings');
   expect(within(region).getByRole('button', { name: 'Retry now' })).toBeInTheDocument();
   expect(within(region).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-  expect(region).toHaveTextContent('attempt 3');
+});
+
+test('the cold state says the next try, the attempt and what works offline as lines of their own', () => {
+  banner({ kind: 'cold', offlineSince: null });
+  const lines = () => [...screen.getByText('Appearance and Updates in Settings work offline.').parentElement!.children].map((line) => line.textContent);
+  expect(lines()).toEqual([expect.stringMatching(/^Next try in \d+ s\.$/), 'Attempt 3.', 'Appearance and Updates in Settings work offline.']);
+});
+
+test('the cold state keeps its lines in place while a try is out, and names no try once stopped', () => {
+  banner({ kind: 'cold', offlineSince: null, nextRetryAt: null });
+  expect(screen.getByText('Trying now.')).toBeInTheDocument();
+  cleanup();
+  banner({ kind: 'cold', offlineSince: null, nextRetryAt: null, stopped: true });
+  expect(screen.getByText('Appearance and Updates in Settings work offline.')).toBeInTheDocument();
+  expect(screen.queryByText(/Trying now|Attempt/)).not.toBeInTheDocument();
 });
 
 // Task 100 / D303: the owner saw only "Offline — retrying (attempt 7)" while no
