@@ -49,8 +49,12 @@ export function archivedLine({ name, default_cleared, open_tasks, open_overdue }
   return `${name} archived.${left} ${default_cleared ? 'It was your default project; Set default on another one sets a new one.' : 'Default unchanged.'}`;
 }
 
-export const unarchivedLine = ({ name, open_tasks }: Unarchived): string =>
-  `${name} unarchived.${open_tasks > 0 ? ` ${openTasks(open_tasks)} ${open_tasks === 1 ? 'is' : 'are'} back in next.` : ''}`;
+/** Not that they are in `next`: one that is planned for later, or blocked, still waits. */
+export function unarchivedLine({ name, open_tasks }: Unarchived): string {
+  if (open_tasks === 0) return `${name} unarchived.`;
+  const [count, their] = open_tasks === 1 ? ['counts', 'its date allows'] : ['count', 'their dates allow'];
+  return `${name} unarchived. Its ${openTasks(open_tasks)} ${count} again in the working list, as ${their}.`;
+}
 
 /** What the question before an archive says: if any of it changes, it is asked again. */
 export const archiveSubject = (project: Project, count: Counted): string =>

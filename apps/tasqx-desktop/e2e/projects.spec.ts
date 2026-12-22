@@ -121,7 +121,7 @@ test('archiving says what it leaves behind, and unarchiving puts it back, by key
   await page.getByRole('checkbox', { name: /^Show archived/ }).check();
   await press(page, 'Unarchive shelf').focus();
   await page.keyboard.press('Enter');
-  await expect(said(page)).toHaveText('shelf unarchived. 2 open tasks are back in next.');
+  await expect(said(page)).toHaveText('shelf unarchived. Its 2 open tasks count again in the working list, as their dates allow.');
   await expect(press(page, 'Archive shelf')).toBeVisible();
   await expect(row(page, 'shelf')).toBeFocused();
   expect(stored('shelf')?.archived).toBe(false);

@@ -236,7 +236,7 @@ describe('archived projects', () => {
     expect(screen.queryByRole('button', { name: 'Set default to old' })).toBeNull();
     await it.user.click(button('Unarchive old'));
     expect(sentTo(it, 'project.unarchive')).toEqual([{ name: 'old' }]);
-    expect(await screen.findByText('old unarchived. 2 open tasks are back in next.')).toBeInTheDocument();
+    expect(await screen.findByText('old unarchived. Its 2 open tasks count again in the working list, as their dates allow.')).toBeInTheDocument();
     await waitFor(() => expect(row('old')).not.toHaveTextContent('archived'));
     expect(row('old')).toHaveFocus();
   });
