@@ -201,8 +201,9 @@ pub fn project_archived(ctx: &Ctx, result: &Value) -> String {
     record(ctx, Some(&name), fixed, droppable)
 }
 
-/// `tasqx unarchive` (D215): back in rotation, and how much open work that
-/// puts back in front of `next`. It does not re-point the default an archive may
+/// `tasqx unarchive` (D215): back in rotation, and how much open work counts
+/// again. Not that it is in `next`, which leaves out what is scheduled for
+/// later or blocked; the desktop has the same words (#274). It does not re-point the default an archive may
 /// have cleared, so the line does not claim anything about it.
 pub fn project_unarchived(ctx: &Ctx, result: &Value) -> String {
     let name = s(result, "name");
@@ -214,9 +215,9 @@ pub fn project_unarchived(ctx: &Ctx, result: &Value) -> String {
     let mut droppable = Vec::new();
     if open > 0 {
         let text = if open == 1 {
-            "1 open task is back in `next`".to_string()
+            "its 1 open task counts again in the working list, as its date allows".to_string()
         } else {
-            format!("{open} open tasks are back in `next`")
+            format!("its {open} open tasks count again in the working list, as their dates allow")
         };
         fixed.push(Fact::role(ctx, "card.label", &text));
         droppable.push(Fact::role(

@@ -189,3 +189,19 @@ fn a_name_too_wide_to_lead_keeps_its_own_line() {
     assert_eq!(lines[0], name, "{out}");
     assert!(lines[1].starts_with("created, now your default"), "{out}");
 }
+
+/// Task #274: the desktop's words, wrapped whole on a narrow terminal.
+#[test]
+fn unarchiving_says_the_open_tasks_count_again() {
+    let of = |n: i64, cols| {
+        let out = project_unarchived(&unicode(cols), &json!({ "name": "work", "open_tasks": n }));
+        assert!(out.lines().all(|l| width(l) <= cols), "{out}");
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for cols in [100, 56] {
+        let one = "its 1 open task counts again in the working list, as its date allows";
+        assert!(of(1, cols).contains(one), "{}", of(1, cols));
+        let more = "its 5 open tasks count again in the working list, as their dates allow";
+        assert!(of(5, cols).contains(more), "{}", of(5, cols));
+    }
+}

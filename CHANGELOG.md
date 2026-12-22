@@ -71,6 +71,8 @@ where the binaries, checksums and installers are.
 - **`tasqx import FILE` reads a file that starts with a UTF-8 byte order mark**
   (#267), which Windows PowerShell 5.1 writes. `tasqx mcp serve` takes one in front
   of its first line too.
+- **`tasqx unarchive` no longer says that every open task is back in `next`**
+  (#274). It says that they count again in the working list, as their dates allow.
 
 ## 0.18.0
 

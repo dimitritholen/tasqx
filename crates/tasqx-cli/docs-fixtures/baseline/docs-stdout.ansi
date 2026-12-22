@@ -1740,8 +1740,9 @@ a new one with <a href="#wiki-projects--tasqx-use"><code>tasqx use</code></a>.</
 <h2 id="wiki-projects--tasqx-unarchive">tasqx unarchive</h2>
 <p>Brings an archived project back.</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx unarchive <span class="nb">kitchen-remodel</span></span></code></pre></div></div>
-<p>The command says how many open tasks are back in <code>next</code>. It does not make the
-project your default again.</p>
+<p>The command says how many open tasks count again in your working list. A task that is
+scheduled for later comes back on its date. The command does not make the project your
+default again.</p>
 <p>A project that is not archived exits with 5. A name tasqx does not know exits
 with 4.</p>
 <h2 id="wiki-projects--take-a-task-out-of-its-project">Take a task out of its project</h2>
