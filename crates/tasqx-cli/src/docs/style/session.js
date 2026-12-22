@@ -1,15 +1,17 @@
 // The start page's first commands, typed one after the other when Home is the
 // first page shown. The stylesheet hides them before the first paint whenever a
 // script runs and motion is welcome, so nothing painted ever disappears; this
-// settles the session as played or `done`. Hiding is by opacity alone, so
-// nothing moves. While it plays the list is inert, out of reach and out of the
-// accessibility tree, and a copy a screen reader reads holds every step at once.
+// settles the session as played or `done`, and plays only steps still hidden.
+// Hiding is by opacity alone, so nothing moves. While it plays the list is inert,
+// out of reach and out of the accessibility tree, and a plain-text copy a screen
+// reader reads holds every step at once, with nothing in it to focus.
 const session = one('#overview .session');
 if (session) {
   const list = one(':scope > ol', session);
   const steps = all(':scope > li', list);
-  const told = make('div', { class: 'vh' }, list.cloneNode(true));
-  for (const row of all('.cmdrow', told)) row.classList.remove('cmdrow'); // no Copy buttons
+  const plain = (step) =>
+    [`$ ${one('.ln', step).textContent}`, one('.out .wide', step).textContent, one(':scope > p', step).textContent];
+  const told = make('ol', { class: 'vh' }, ...steps.map((step) => make('li', {}, plain(step).join('\n'))));
   const button = make('button', { type: 'button', class: 'replay' }, 'Replay');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let timers = [];
@@ -49,6 +51,8 @@ if (session) {
   addEventListener('hashchange', finish);
   one('h2', session).after(button);
   session.after(told);
-  if (!location.hash || location.hash === '#overview') play();
+  // Shown already (the stylesheet's fallback, or no wish for motion): leave it.
+  const hidden = getComputedStyle(steps[0]).opacity === '0';
+  if (hidden && (!location.hash || location.hash === '#overview')) play();
   else finish();
 }

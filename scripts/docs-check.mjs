@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 import { evalJs, launchChrome, navigate } from "./chrome.mjs";
 
 const BAR = 56;
-const KEYS = { Enter: 13, Escape: 27, " ": 32 };
+const KEYS = { Tab: 9, Enter: 13, Escape: 27, " ": 32 };
 
 const [, , siteArg] = process.argv;
 if (!siteArg) {
@@ -255,15 +255,37 @@ async function sessionHidesWhatIsToCome() {
         return { toCome: toCome.length, reached };
     })()`);
     check("a step still to come takes no focus and no click", seen.toCome > 0 && seen.reached === 0, seen);
+    const shownCopies = await page(`[...document.querySelectorAll("#overview .session .copy")]
+        .filter((c) => getComputedStyle(c).visibility !== "hidden").length`);
+    check("no Copy button shows while it plays", shownCopies === 0, shownCopies);
     const { nodes } = await cdp.send("Accessibility.getFullAXTree");
     const text = nodes.filter((n) => !n.ignored).map((n) => n.name?.value ?? "").join(" ");
     const copies = nodes.filter((n) => !n.ignored && n.role?.value === "button" && n.name?.value === "Copy").length;
+    const read = (all) => all.filter((n) => !n.ignored && n.role?.value === "StaticText"
+        && (n.name?.value ?? "").includes("Finished today.")).length;
+    const playing = read(nodes);
     await page(`${SKIP}.click()`);
-    const after = (await cdp.send("Accessibility.getFullAXTree")).nodes
-        .filter((n) => !n.ignored && n.role?.value === "button" && n.name?.value === "Copy").length;
+    const finished = (await cdp.send("Accessibility.getFullAXTree")).nodes;
+    const after = finished.filter((n) => !n.ignored && n.role?.value === "button" && n.name?.value === "Copy").length;
     check("a screen reader gets the whole session while it plays",
         ["tasqx done 1", "Finished today."].every((t) => text.includes(t)), text.slice(0, 200));
     check("a hidden step's controls are not in the accessibility tree", copies === after - 4, { copies, after });
+    check("a screen reader reads each step once, playing or finished", playing === 1 && read(finished) === 1,
+        { playing, finished: read(finished) });
+}
+
+// Tab from Skip goes to the next control a reader sees; the screen reader's copy takes no focus.
+async function sessionTabsToWhatIsSeen() {
+    for (const width of [1440, 320]) {
+        await open("", { width });
+        const traps = await page(`document.querySelectorAll("#overview .session + .vh :is(a, button, pre, input, [tabindex])").length`);
+        await page(`${SKIP}.focus()`);
+        await press("Tab");
+        const next = await page(`(() => { const e = document.activeElement;
+            return { tag: e.tagName, text: e.textContent.slice(0, 30), seen: e !== document.body && e.checkVisibility()
+                && !e.closest(".vh") && getComputedStyle(e).visibility !== "hidden" }; })()`);
+        check(`at ${width} px Tab from Skip reaches a control the reader sees`, next.seen && traps === 0, { traps, next });
+    }
 }
 
 // Less motion asked for halfway stops it; Replay then hides nothing.
@@ -286,6 +308,9 @@ async function sessionHonoursLessMotion() {
 // Home plays when it is the first page shown; a reader who comes to it later, or
 // leaves it halfway and comes back, finds it finished.
 async function sessionPlaysOnlyOnArrival() {
+    await open("#install");
+    const away = await page(SESSION);
+    check("opening another page does not play Home", !away.playing, away);
     await open("#filters");
     await wait(1200);
     await page(`location.hash = "overview"`);
@@ -303,13 +328,13 @@ async function sessionPlaysOnlyOnArrival() {
 }
 
 // A guide that arrives slowly: what was painted before the script stays, in place.
-async function sessionOnASlowLoad() {
+async function slowLoad(delay) {
     const html = readFileSync(resolve(siteArg), "utf8");
     const cut = html.lastIndexOf("<script>");
     const server = createServer(async (_, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.write(html.slice(0, cut));
-        await wait(1500);
+        await wait(delay);
         res.end(html.slice(cut));
     });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -328,14 +353,22 @@ async function sessionOnASlowLoad() {
                 .observe({ type: "layout-shift", buffered: true });
             setTimeout(() => done({ ...${SESSION}, shifted }), 200);
         })`, { awaitPromise: true });
-        check("nothing painted before the script disappears", early.hidden === early.steps || late.hidden === 0, { early, late });
-        check("a slow script moves nothing", late.height === early.height && late.shifted < 0.001, { early, late });
+        return { early, late };
     } finally {
         server.close();
     }
 }
 
-const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, sessionPlays, sessionHidesWhatIsToCome, sessionHonoursLessMotion, sessionPlaysOnlyOnArrival, sessionOnASlowLoad, phoneMenu, largeText, print];
+async function sessionOnASlowLoad() {
+    const { early, late } = await slowLoad(1500);
+    check("nothing painted before the script disappears", early.hidden === early.steps || late.hidden === 0, { early, late });
+    check("a slow script moves nothing", late.height === early.height && late.shifted < 0.001, { early, late });
+    // Past the stylesheet's fallback the steps are on screen, so the script leaves them there.
+    const { late: later } = await slowLoad(6500);
+    check("a script later than the fallback hides nothing", later.hidden === 0 && !later.playing, later);
+}
+
+const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, sessionPlays, sessionHidesWhatIsToCome, sessionTabsToWhatIsSeen, sessionHonoursLessMotion, sessionPlaysOnlyOnArrival, sessionOnASlowLoad, phoneMenu, largeText, print];
 
 async function main() {
     const chrome = await launchChrome();
