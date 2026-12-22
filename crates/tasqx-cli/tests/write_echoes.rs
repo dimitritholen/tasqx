@@ -705,7 +705,7 @@ fn undep_names_the_blocker_that_remains() {
 }
 
 /// D126, amendment 7: a project and a store are not tasks, so their echoes
-/// draw no rail, and the project's name is the first line.
+/// draw no rail, and the project's name leads the line (D345).
 #[test]
 fn project_and_store_echoes_draw_no_rail() {
     let st = seeded("no-rail");
@@ -717,7 +717,8 @@ fn project_and_store_echoes_draw_no_rail() {
         let out = st.term(80, &args);
         assert!(!out.contains('▌'), "{args:?} drew a rail: {out}");
         if let Some(f) = first {
-            assert_eq!(out.lines().next(), Some(f), "{args:?}: {out}");
+            let line = out.lines().next().unwrap_or_default();
+            assert!(line.starts_with(&format!("{f}   ")), "{args:?}: {out}");
         }
     }
     let export = st.path().join("export.json");
@@ -733,18 +734,16 @@ fn project_and_store_echoes_draw_no_rail() {
     );
 }
 
-/// Rule 1 and D126: the card is stdout's first line, so a hint about the write
-/// goes to stderr, after it. The token hint was a 190-cell paragraph on stdout
-/// under every `done`.
+/// D345: the token hint is for an agent, which reads it in the JSON (D56); a
+/// person at the terminal gets nothing for it, on stdout or stderr.
 #[test]
-fn the_token_note_goes_to_stderr_as_one_line() {
+fn a_terminal_done_prints_no_token_note() {
     let st = seeded("token-note");
     let out = st.run(st.bin(), &["done", "2"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!stdout.contains("token"), "{stdout}");
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
-    assert!(stderr.starts_with("note: "), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
     let json = st.json(&["done", "4"]);
     assert!(
         json["tokens_hint"]
@@ -757,10 +756,11 @@ fn the_token_note_goes_to_stderr_as_one_line() {
 /// D126 (i): the note about a write follows its card. On a terminal stdout and
 /// stderr are one stream, so a note written while the verb ran (stderr goes
 /// out at once, stdout at the end of `run`) landed above the card. Here both
-/// point at one file, in the order the bytes were written.
+/// point at one file, in write order; an open criterion gives `done` a note.
 #[test]
-fn the_token_note_lands_under_the_card_on_one_stream() {
+fn a_done_note_lands_under_the_card_on_one_stream() {
     let st = seeded("note-order");
+    st.plain(&["check", "add", "2", "tests pass"]);
     let path = st.path().join("both.txt");
     let file = std::fs::File::create(&path).expect("create capture file");
     let status = st

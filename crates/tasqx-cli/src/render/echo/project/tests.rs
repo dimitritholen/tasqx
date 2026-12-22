@@ -56,8 +56,9 @@ fn a_record_too_long_for_one_line_continues_under_itself() {
     ] {
         assert!(flat.contains(piece), "{piece} went: {out}");
     }
-    let indent = " ".repeat(width("archived") + 3);
-    assert!(lines[2..].iter().all(|l| l.starts_with(&indent)), "{out}");
+    assert!(lines[0].starts_with("prive.klussen   archived"), "{out}");
+    let indent = " ".repeat(width("prive.klussen") + 3);
+    assert!(lines[1..].iter().all(|l| l.starts_with(&indent)), "{out}");
 }
 
 /// D21 survives a long name: `init` keeps the command that moves the default.
@@ -145,4 +146,46 @@ fn default_switched_names_the_new_default_and_the_old_one() {
         !fresh.contains("was"),
         "invented a previous default: {fresh:?}"
     );
+}
+
+/// D345: a project echo is one line, the name and then what happened to it,
+/// on a terminal and in a pipe alike; two lines read as two unrelated ones.
+#[test]
+fn a_project_echo_is_one_line_led_by_the_name() {
+    let plain = Ctx::new(theme::default_theme(), Caps::PLAIN);
+    for ctx in [&plain, &unicode(80)] {
+        assert_eq!(
+            project_created(ctx, &json!({ "name": "work", "default": true })),
+            "work   created, now your default project\n"
+        );
+        assert_eq!(
+            project_created(
+                ctx,
+                &json!({ "name": "other", "default": false, "current_default": "work" }),
+            ),
+            "other   created, default stays work   tasqx use \"other\"\n"
+        );
+        assert_eq!(
+            default_switched(ctx, &json!({ "name": "work", "previous": "other" })),
+            "work   now the default   was other   a bare tasqx add lands here\n"
+        );
+        let archived = project_archived(
+            ctx,
+            &json!({ "name": "work", "default_cleared": false, "open_tasks": 0 }),
+        );
+        assert_eq!(archived, "work   archived   default unchanged\n");
+        let back = project_unarchived(ctx, &json!({ "name": "work", "open_tasks": 0 }));
+        assert_eq!(back, "work   unarchived\n");
+    }
+}
+
+/// D345: a name too wide to lead a line on a narrow terminal keeps a line of
+/// its own, so what happened still has room beside nothing.
+#[test]
+fn a_name_too_wide_to_lead_keeps_its_own_line() {
+    let name = "a-project-with-a-name-long-enough-to-crowd-the-line";
+    let out = project_created(&unicode(40), &json!({ "name": name, "default": true }));
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], name, "{out}");
+    assert!(lines[1].starts_with("created, now your default"), "{out}");
 }

@@ -79,3 +79,24 @@ fn every_gauge_in_a_screen_matches_the_renderer() {
     let wrong = crate::render::gauges_disagreeing(doc());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// D345: a command is copied whole, so it scrolls sideways where it is too
+/// long and never wraps; the Scoop line broke inside its URL on a phone
+/// (`scoop-` / `tasqx`) and read as two words.
+#[test]
+fn a_long_command_scrolls_and_never_wraps() {
+    let css = include_str!("../style/terminal.css");
+    let rule = |sel: &str| {
+        let at = css.find(&format!("{sel} {{")).expect(sel);
+        css[at..].split('}').next().unwrap_or_default().to_string()
+    };
+    let cmd = rule(".term .cmd");
+    assert!(cmd.contains("white-space: pre;"), "{cmd}");
+    assert!(cmd.contains("overflow-x: auto;"), "{cmd}");
+    assert!(!cmd.contains("overflow-wrap"), "{cmd}");
+    // A phone's rule for a whole option must not wrap one inside the command.
+    assert!(
+        rule(".term .cmd .nb").contains("white-space: inherit;"),
+        "{css}"
+    );
+}

@@ -185,16 +185,8 @@ pub(crate) fn run_done(
             crate::note_after_output(note);
         }
     }
-    if let Some(note) = result
-        .get("tokens_hint")
-        .and_then(Value::as_str)
-        .and_then(|h| {
-            let unicode = crate::theme::Caps::detect_stderr().unicode;
-            render::tokens_note(h, crate::theme::detect_stderr_cols(), unicode)
-        })
-    {
-        crate::note_after_output(note);
-    }
+    // `tokens_hint` is for an agent, which reads it in the JSON; a person at
+    // the terminal gets no line for it (D345).
     Ok((result, text))
 }
 

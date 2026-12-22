@@ -41,8 +41,8 @@ pub(super) const CHANGES: &[CmdDoc] = &[
              (D50/D65): any present token count records a measurement, attributed to \
              --tool (or --client if --tool is omitted). --tool/--model alone, with no \
              count, still land on the completion event. Skip all of them and the \
-             response carries a tokens_hint explaining what was not recorded — printed \
-             under the Done line.",
+             JSON response carries a tokens_hint explaining what was not recorded, \
+             for an agent to read; the terminal prints no line for it.",
         ],
         see_also: &["cancel", "reopen", "start"],
         topic: Topic::Capturing,

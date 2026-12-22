@@ -1,12 +1,11 @@
 use super::*;
 use crate::render::test_support::*;
-use crate::render::{done, project_archived, tokens_note, width, Titles};
+use crate::render::{done, project_archived, width, Titles};
 use crate::theme::{self, Caps, Ctx};
 use serde_json::json;
 
 /// A completion that DID self-report (or a plain response with no hint
-/// key at all) must not grow a hint line from nothing, and the variant
-/// that asks nothing of the reader prints nothing on a terminal.
+/// key at all) must not grow a hint line from nothing.
 #[test]
 fn done_omits_the_tokens_hint_line_when_the_response_has_none() {
     let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
@@ -20,14 +19,6 @@ fn done_omits_the_tokens_hint_line_when_the_response_has_none() {
     assert!(
         !out.contains("tokens_hint") && !out.contains("self-reported"),
         "a hint appeared where the response carried none: {out:?}"
-    );
-    assert_eq!(
-        tokens_note(
-            "a self-report already covers this task; nothing further",
-            200,
-            true
-        ),
-        None
     );
 }
 

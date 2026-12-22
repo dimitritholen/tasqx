@@ -34,6 +34,6 @@ EXAMPLES
 
 NOTE  A task whose dependencies are still open is refused, naming them. --force completes it anyway; the override lands on the done event and `tasqx report --outcomes` counts it under FORCED (D150). Cancelling a blocked task needs no flag.
       The correlation flags carry the same meaning as on `start`, and are recorded per occurrence: a task can start and finish many times, and attribution pairs the two events of one interval.
-      --tool/--model and the four *-tokens flags are the self-report channel (D50/D65): any present token count records a measurement, attributed to --tool (or --client if --tool is omitted). --tool/--model alone, with no count, still land on the completion event. Skip all of them and the response carries a tokens_hint explaining what was not recorded — printed under the Done line.
+      --tool/--model and the four *-tokens flags are the self-report channel (D50/D65): any present token count records a measurement, attributed to --tool (or --client if --tool is omitted). --tool/--model alone, with no count, still land on the completion event. Skip all of them and the JSON response carries a tokens_hint explaining what was not recorded, for an agent to read; the terminal prints no line for it.
 
 See also: cancel · reopen · start        Full manual: tasqx manual

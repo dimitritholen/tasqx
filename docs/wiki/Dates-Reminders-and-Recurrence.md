@@ -142,7 +142,6 @@ $ tasqx done 1
 ▌ #1  Water the plants
 ▌ done today   work   due today 23:59 UTC
   #2  next, due Sat
-note: no token counts were self-reported
 ```
 
 The new task gets the first note of the old one, and its checks, all open again.

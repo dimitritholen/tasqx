@@ -53,7 +53,7 @@ pub use links::{
     annotated, annotation_removed, check_changed, dep_changed, git_event, tag_changed, Change,
 };
 pub use modified::{modified, status_changed};
-pub use notes::{budget_note, checks_note, export_note, forced_note, similar_notes, tokens_note};
+pub use notes::{budget_note, checks_note, export_note, forced_note, similar_notes};
 pub use project::{
     default_switched, note_line, project_archived, project_created, project_unarchived,
 };
