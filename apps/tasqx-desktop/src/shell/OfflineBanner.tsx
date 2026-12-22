@@ -65,6 +65,21 @@ function Countdown({ at }: { at: number | null }) {
   );
 }
 
+/** Under the cold state's buttons, one fact to a line; while a try is out its line stays, so the others do not jump. */
+function ColdMeta({ stopped, nextRetryAt, attempt }: Pick<Props, 'stopped' | 'nextRetryAt' | 'attempt'>) {
+  return (
+    <div className="cold-meta mono">
+      {!stopped && (
+        <>
+          <p aria-hidden="true">{nextRetryAt === null ? 'Trying now.' : <Countdown at={nextRetryAt} />}</p>
+          <p>Attempt {attempt}.</p>
+        </>
+      )}
+      <p>Appearance and Updates in Settings work offline.</p>
+    </div>
+  );
+}
+
 /** A dashed chip naming the tasqx task that will supply what is missing here. */
 export function PlannedGap({ task, what }: { task: number; what: string }) {
   return (
@@ -147,14 +162,7 @@ export function OfflineBanner(props: Props) {
             </Button>
           )}
         </div>
-        <p className="cold-meta mono">
-          {!stopped && (
-            <>
-              <Countdown at={nextRetryAt} /> attempt {attempt} ·{' '}
-            </>
-          )}
-          Appearance and Updates in Settings work offline
-        </p>
+        <ColdMeta stopped={stopped} nextRetryAt={nextRetryAt} attempt={attempt} />
       </section>
     );
   }

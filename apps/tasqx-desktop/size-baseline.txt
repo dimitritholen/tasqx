@@ -35,7 +35,7 @@ src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell
 src/shell/CommandPalette.tsx	lines	87	CommandPalette
 src/shell/KeyStrip.tsx	lines	90	KeysDialog
-src/shell/OfflineBanner.tsx	lines	111	OfflineBanner
+src/shell/OfflineBanner.tsx	lines	104	OfflineBanner
 src/shell/shortcuts.ts	depth	4	onKeyDown
 src/state/charts.ts	lines	65	layoutDag
 src/state/charts.ts	params	5	squarify

@@ -61,7 +61,7 @@ test('with nothing loaded yet, offline is the cold state alone, and the connecti
     });
     const cold = screen.getByRole('region', { name: 'Offline' });
     expect(within(cold).getByRole('heading', { name: 'Can’t reach the daemon yet' })).toBeInTheDocument();
-    expect(cold).toHaveTextContent(/attempt [1-9]\d*/);
+    expect(cold).toHaveTextContent(/Attempt [1-9]\d*/);
     // No copy, so no screen of zeros behind it.
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
