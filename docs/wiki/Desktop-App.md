@@ -23,7 +23,7 @@ The bar on the left has the screens:
 | Dashboard | Counts, the tasks to do now, your projects, tasks done per day, and what changed last |
 | Tasks | A list you can filter and sort, with the task pane beside it |
 | Projects | Each project with its open and done tasks. You can add, archive and unarchive one, and set the default |
-| Memory | Your documents and the notes written on tasks. You can search and add them |
+| Memory | Your documents and the notes written on tasks. You can search, add, change and import them |
 | Notes | Quick notes, which are not tasks yet |
 | Graph | Tasks, documents and projects, and the links between them |
 | Charts | Four charts of your work |
@@ -80,6 +80,30 @@ leave them out. Archiving your default project clears the default.
 
 Archived projects are hidden. Turn on **Show archived** to see them, and press
 **Unarchive** to put one back. That does not make it the default again.
+
+## Memory
+
+Select a document to read it on the right. **Edit** changes its title, its text,
+its project and whether it is standing. A standing document is sent to every
+agent session when it starts, in its project or, without one, in every project.
+When the document changes while you edit it, the form keeps what you typed and
+saves nothing until you press **I have read it**.
+
+**Import files** reads a folder of markdown, or one `.md` file. Choose the folder
+or type its whole path. Each `.md` file in it becomes a document; folders inside
+it are not read. The app then says how many were added, changed and skipped. When
+a file cannot be read, nothing is imported and the app names that file. The daemon
+reads the files, so the path is one on the computer of the daemon.
+
+An imported document stays tied to its file. An edit in the app stays until the
+file changes or is imported again; then the text of the file replaces it. To keep
+a change, make it in the file. **Refresh from files** reads every file that
+changed again, and **Refresh from its file** does that for the open document.
+
+**Stale references** finds the files and names in a document that are gone from
+its repository. Give the folder of the repository and press **Check**. It works for
+a document whose source or project has the name of that repository, and leaves out
+a path whose first folder is gone too.
 
 ## The task pane
 

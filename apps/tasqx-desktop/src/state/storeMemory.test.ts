@@ -112,7 +112,7 @@ describe('DashboardStore memory', () => {
     expect(store.getState().memoryDetail.data.task?.title).toBe('Ship it');
   });
 
-  it('addMemoryDoc calls memory.add and removeMemoryDoc clears the open selection', async () => {
+  it('openMemory.add calls memory.add and openMemory.remove clears the open selection', async () => {
     const { transport, store } = await connected({
       'core.capabilities': MEMORY_CAPABILITIES,
       'memory.add': { id: 'd2', title: 'New', project: null, standing: false, created: '2026-09-20T00:00:00.000Z' },
@@ -121,11 +121,11 @@ describe('DashboardStore memory', () => {
       'memory.remove': { id: 'd2', removed: '2026-09-20T00:00:01.000Z' },
     });
 
-    await store.addMemoryDoc({ title: 'New', body: 'body' });
+    await store.openMemory.add({ title: 'New', body: 'body' });
     expect(transport.calls[0]).toEqual({ method: 'memory.add', params: { title: 'New', body: 'body' } });
 
     await store.selectMemoryDoc('d2');
-    await store.removeMemoryDoc('d2');
+    await store.openMemory.remove('d2');
 
     expect(transport.calls.at(-1)).toEqual({ method: 'memory.remove', params: { id: 'd2' } });
     expect(store.getState().memorySelection).toBeNull();

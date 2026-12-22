@@ -1,116 +1,30 @@
-import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { maybeSaved, toApiError } from '../api/envelope';
-import type { ApiError } from '../api/envelope';
-import type { Link, TaskDetail } from '../api/types';
+import type { TaskDetail } from '../api/types';
 import { formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
 import { openTask } from '../shell/pane';
 import { paneKey } from '../state/paneFields';
+import { BackLinks } from './BackLinks';
+import { DocInspector } from './DocInspector';
 import { leftName, LeftText } from './LeftText';
 import { usePaneText } from './PaneField';
 import { excerpt } from './paneNames';
 import { Refusal, Unanswered } from './paneParts';
 import { useWrite } from './paneWrites';
 import { RemoveConfirm } from './RemoveConfirm';
+import { useRemoval } from './useRemoval';
 import { useListFocus } from '../ui/useListFocus';
 
 /**
  * The Memory Explorer's inspector: a whole doc (`memory.get`) or an
  * annotation's owning task (`task.get`), plus its explicit backlinks
- * (`link.list`, best-effort) and the two write forms the brief scopes here —
- * `memory.remove`/`annotation.add`/`annotation.remove`. A body is always
+ * (`link.list`, best-effort) and what can be done with it: a doc is edited,
+ * refreshed and removed, a task gets a note and loses one. A body is always
  * plain `pre-wrap` text: Markdown from `memory.import` or another session is
  * untrusted, never rendered as HTML.
  */
-
-function BackLinks({ links }: { links: Link[] }) {
-  if (links.length === 0) return null;
-  return (
-    <section className="inspector-section" aria-labelledby="memory-backlinks">
-      <h3 id="memory-backlinks">Backlinks</h3>
-      <ul className="link-list">
-        {links.map((link) => (
-          <li key={link.id} className="mono">
-            {link.from} —{link.relation}→ {link.to}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** A removal and what the daemon said of it. One that got no answer is said over the screen. */
-function useRemoval(onChanged: () => void) {
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [refused, setRefused] = useState<ApiError | null>(null);
-  async function remove(id: string, send: () => Promise<void>): Promise<void> {
-    setRemoving(id);
-    setRefused(null);
-    try {
-      await send();
-      onChanged();
-    } catch (err) {
-      const error = toApiError(err);
-      setRefused(maybeSaved(error) ? null : error);
-    } finally {
-      setRemoving(null);
-    }
-  }
-  return { removing, refused, remove };
-}
-
-function DocInspector({ onChanged }: { onChanged: () => void }) {
-  const { state, store } = useStore();
-  const { removing, refused, remove } = useRemoval(onChanged);
-  const { list, ...focus } = useListFocus<HTMLDivElement>();
-  const { doc, links, gone } = state.memoryDetail.data;
-  if (doc === null) return null;
-
-  return (
-    <div className="inspector-panel" ref={list} tabIndex={-1} {...focus}>
-      <header className="inspector-header">
-        <h2 className="inspector-title">{doc.title}</h2>
-        <div className="inspector-badges">
-          {doc.standing && <Pill status="warning">standing</Pill>}
-          {doc.project !== null && <Pill status="pending">{doc.project}</Pill>}
-        </div>
-      </header>
-
-      <dl className="inspector-fields">
-        <dt className="field-label">Source</dt>
-        <dd className="inspector-value mono">{doc.source ?? '—'}</dd>
-        <dt className="field-label">Created</dt>
-        <dd className="inspector-value" title={relativeTime(doc.created).absolute}>
-          {relativeTime(doc.created).relative}
-        </dd>
-        <dt className="field-label">Modified</dt>
-        <dd className="inspector-value" title={relativeTime(doc.modified).absolute}>
-          {relativeTime(doc.modified).relative}
-        </dd>
-        <dt className="field-label">Revision</dt>
-        <dd className="inspector-value mono">{doc._rev}</dd>
-      </dl>
-
-      <section className="inspector-section" aria-labelledby="memory-body">
-        <h3 id="memory-body">Body</h3>
-        {/* Untrusted text, never HTML: the same rule TaskInspector's notes follow. */}
-        <p className="note-body">{doc.body}</p>
-      </section>
-
-      <BackLinks links={links} />
-
-      {gone === true ? (
-        <p role="status">This document is gone: it was removed elsewhere. This is how it was last read.</p>
-      ) : (
-        <RemoveConfirm label="Remove document" busy={removing !== null} onConfirm={() => void remove(doc.id, () => store.removeMemoryDoc(doc.id))} />
-      )}
-      <Refusal error={refused} />
-    </div>
-  );
-}
 
 /** The same text and the same write as the field in the task's own pane (D329). */
 function AddNoteForm({ task, label, onAdded }: { task: TaskDetail; label: string; onAdded: () => void }) {

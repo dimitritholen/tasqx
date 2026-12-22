@@ -12,6 +12,13 @@ export function isTauri(): boolean {
 }
 
 /**
+ * The system's own dialog for a folder: its path, or null when the reader
+ * closed it. The page learns the path and gets no access to what is in it.
+ * Only in the Tauri window.
+ */
+export const pickFolder = (): Promise<string | null> => invoke<string | null>('pick_folder');
+
+/**
  * Open a web link in the system browser. In Tauri the host validates and opens
  * it (`open_url`); a dev browser opens a new tab with no handle back to this one.
  */

@@ -1,6 +1,7 @@
 import type { Project, TaskDetail, TaskRow } from '../api/types';
 import type { GraphData } from './graph';
 import { DEFAULT_MEMORY_FILTERS } from './memory';
+import { NO_FILES } from './memoryFiles';
 import { NO_FIELDS } from './paneFields';
 import { DEFAULT_ROUTE } from './store';
 import type { DashboardState, MemoryDetail, MemoryResults, NoteResults, Slice, SummaryData } from './store';
@@ -26,6 +27,7 @@ export function initialState(): DashboardState {
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
     memorySelection: null,
     memoryDetail: idle<MemoryDetail>(idleMemoryDetail()),
+    memoryFiles: NO_FILES,
     notes: idle<NoteResults>({ notes: [], total: 0, nextOffset: null, filters: null }),
     selectedNote: null,
     noteNotice: null,

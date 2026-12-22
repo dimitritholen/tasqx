@@ -1,18 +1,16 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
 
 import { DEFAULT_MEMORY_FILTERS } from '../state/memory';
 import type { MemoryFilters } from '../state/memory';
 import { useStore } from '../state/store';
-import { Button, EmptyState, Field } from '../ui/primitives';
+import { EmptyState, Field } from '../ui/primitives';
+import { MemoryActions } from './MemoryActions';
 import { MemoryList } from './MemoryList';
-import { Refusal } from './paneParts';
-import { useForm } from './paneWrites';
 import { ProjectOptions } from './ProjectOptions';
 import { useMemoryQuery } from './useMemoryQuery';
 
 /**
- * The Memory Explorer: filter bar, results list, and the `memory.add` form —
+ * The Memory Explorer: filter bar, results list, and what brings documents in —
  * the Memory Explorer's own filter row plays the part the Tasks screen's
  * filter bar plays there, and `MemoryInspector` (wired into the shell's
  * global inspector pane in `App.tsx`) plays `TaskInspector`'s.
@@ -30,63 +28,9 @@ const STANDING_OPTIONS: { value: MemoryFilters['standing']; label: string }[] = 
   { value: 'not_standing', label: 'Not standing' },
 ];
 
-/** Whom the form for a new document belongs to. */
-const MEMORY_DOC = 'memory-document';
-
-/** `onAdded` hears whether more was typed since: that is the next document. */
-function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => void; onCancel: () => void }) {
-  const { store } = useStore();
-  const form = useForm(MEMORY_DOC, 'a memory document', { title: '', body: '', project: '', standing: '' }, ['body']);
-  const { values, type, busy, error } = form;
-  const { title, body, project, standing } = values;
-
-  async function onSubmit(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    if (title.trim() === '' || body.trim() === '') return;
-    const fields = { title: title.trim(), body, ...(project !== '' ? { project } : {}), standing: standing !== '' };
-    if (await form.run(async () => void (await store.addMemoryDoc(fields)))) onAdded(form.isTyped());
-  }
-
-  function cancel(): void {
-    form.drop();
-    onCancel();
-  }
-
-  return (
-    <form className="memory-add-form" onSubmit={(event) => void onSubmit(event)}>
-      <Field label="Title">
-        <input type="text" value={title} onChange={(event) => type('title', event.target.value)} />
-      </Field>
-      <Field label="Body">
-        <textarea rows={4} value={body} onChange={(event) => type('body', event.target.value)} />
-      </Field>
-      <Field label="Project" hint="Leave blank for global knowledge">
-        <select value={project} onChange={(event) => type('project', event.target.value)}>
-          <option value="">Unscoped</option>
-          <ProjectOptions />
-        </select>
-      </Field>
-      <label>
-        <input type="checkbox" checked={standing !== ''} onChange={(event) => type('standing', event.target.checked ? 'yes' : '')} /> Standing
-        ruling
-      </label>
-      <div className="memory-add-actions">
-        <Button size="sm" type="submit" loading={busy} disabled={title.trim() === '' || body.trim() === ''}>
-          Add document
-        </Button>
-        <Button size="sm" variant="ghost" onClick={cancel} type="button">
-          Cancel
-        </Button>
-      </div>
-      <Refusal error={error} />
-    </form>
-  );
-}
-
 export function MemoryScreen() {
-  const { state, store } = useStore();
+  const { state } = useStore();
   const [filters, setFilters] = useState<MemoryFilters>(DEFAULT_MEMORY_FILTERS);
-  const [showAdd, setShowAdd] = useState(() => store.fields.hasForm(MEMORY_DOC));
   const runNow = useMemoryQuery(filters);
 
   function patch(partial: Partial<MemoryFilters>): void {
@@ -102,8 +46,8 @@ export function MemoryScreen() {
           title="Your memory is empty"
           message={
             <>
-              Nothing has been imported yet. Run{' '}
-              <span className="mono">tasqx memory import &lt;dir&gt;</span> to seed it, or add a document below.
+              Nothing has been imported yet. Import a folder of markdown with the button above or with{' '}
+              <span className="mono">tasqx memory import &lt;dir&gt;</span>, or add a document.
             </>
           }
         />
@@ -173,19 +117,7 @@ export function MemoryScreen() {
         </Field>
       </div>
 
-      {showAdd ? (
-        <AddDocForm
-          onAdded={(more) => {
-            setShowAdd(more);
-            runNow();
-          }}
-          onCancel={() => setShowAdd(false)}
-        />
-      ) : (
-        <Button size="sm" onClick={() => setShowAdd(true)}>
-          Add document
-        </Button>
-      )}
+      <MemoryActions onChanged={runNow} />
 
       <MemoryList rows={{ data: data.rows, loading, error }} onRetry={runNow} emptyHint={emptyHint()} />
     </div>
