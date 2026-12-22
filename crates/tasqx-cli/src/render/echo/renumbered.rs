@@ -118,4 +118,21 @@ mod tests {
         assert!(notes(SYNC_ROWS + 1).contains("and 1 more"));
         assert_eq!(notes(0), "");
     }
+
+    /// Review round 1: a word wider than the line is broken inside it, also
+    /// one of double-width characters, and nothing of it is lost.
+    #[test]
+    fn a_word_wider_than_the_terminal_is_broken_inside_the_line() {
+        let title = "\u{6f22}".repeat(66);
+        let moved = json!({"id": "T", "from": 1, "to": 2, "title": title});
+        for cols in [40, 80] {
+            let ctx = unicode(cols);
+            let out = renumbered_in_sync(&ctx, &json!({ "renumbered": [moved] }));
+            for line in out.lines() {
+                assert!(crate::render::width(line) <= cols, "{cols}: {line:?}");
+            }
+            assert_eq!(out.matches('\u{6f22}').count(), 66, "{out}");
+            assert!(out.trim_end().ends_with("is now #2"), "{out}");
+        }
+    }
 }

@@ -3096,8 +3096,12 @@ the old number, the title and the new number:</p>
 note: renumbered: #7 is taken here, so task &quot;Call the dentist&quot; is now #12</code></pre></div>
 <p>It names ten tasks at most, and then says how many more there are. To read them again
 later, run <code>tasqx sync --status</code>. It keeps the last time that this happened.
-<code>tasqx sync --status --json</code> lists all of them. If a sync changes a number and then
-fails, its error says so, and the status names the tasks.</p>
+<code>tasqx sync --status --json</code> lists all of them, each with the title it has now.</p>
+<p>If a sync changes a number and then fails, its error says so, and the status names the
+tasks. If tasqx cannot write that down, for example because another program holds the
+file <code>tasks.db.sync.json</code>, the error itself names every task and gives the reason. Note
+the new numbers then: the status does not have them. If the computer stops in the short
+moment between the change and the note of it, nothing names those tasks.</p>
 <p>If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.</p>
 <p>On one computer, a sync, a setup and a disconnect (<code>d</code> in <code>config edit</code>) of one task
@@ -3139,8 +3143,8 @@ line about sync, with these keys:</p>
 <tr><td><code>s</code></td><td>Sync now</td></tr>
 <tr><td><code>d</code></td><td>Stop syncing on this computer. It asks first</td></tr>
 </tbody></table>
-<p>If a sync gives tasks another number, the screen lists all of them. <code>j</code> and <code>k</code> scroll,
-and <code>esc</code> goes back to the settings.</p>
+<p>If a sync gives tasks another number, the screen lists all of them, also if the sync
+then fails. <code>j</code> and <code>k</code> scroll, and <code>esc</code> goes back to the settings.</p>
 <p><code>d</code> removes two files on this computer: the record of the connection and the
 passphrase file, <code>tasks.db.sync.key</code>. <strong>Write the passphrase down before you press
 <code>d</code>.</strong> You need it to sync this computer again, and nobody can read the shared copy

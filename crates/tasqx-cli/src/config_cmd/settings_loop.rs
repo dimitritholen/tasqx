@@ -228,7 +228,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
             },
             Some(tui::settings::Action::SyncNow) => match sync_now(be, ctx) {
                 Ok((said, moved)) => app.sync_now_done(sync_info(be), said, moved),
-                Err(e) => app.sync_now_failed(e.message),
+                Err((why, moved)) => app.sync_now_failed(why, moved),
             },
             Some(tui::settings::Action::SyncAsk) => app.ask_disconnect(sync_info(be)),
             Some(tui::settings::Action::SyncDisconnect) => match disconnect_sync(be) {

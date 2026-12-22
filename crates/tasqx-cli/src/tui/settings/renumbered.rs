@@ -71,6 +71,18 @@ impl App {
     pub fn sync_now_done(&mut self, info: SyncInfo, one_line: String, renumbered: Vec<String>) {
         self.sync = info;
         self.say(one_line);
+        self.show_renumbered(renumbered);
+    }
+
+    /// `tasqx sync` itself failed: the Sync section is untouched, and the
+    /// failure is the status. What it merged before that stays, so the tasks
+    /// that got another number are shown all the same.
+    pub fn sync_now_failed(&mut self, message: String, renumbered: Vec<String>) {
+        self.warn(format!("sync failed: {message}"));
+        self.show_renumbered(renumbered);
+    }
+
+    fn show_renumbered(&mut self, renumbered: Vec<String>) {
         if !renumbered.is_empty() {
             self.mode = Mode::SyncRenumbered(Moved {
                 tasks: renumbered,

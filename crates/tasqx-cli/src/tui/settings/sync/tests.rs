@@ -280,7 +280,7 @@ fn s_asks_for_a_sync_only_once_set_up() {
     assert_eq!(a.status, "synced, pushed abcd1234");
     assert_eq!(a.sync.version.as_deref(), Some("abcd1234"));
 
-    a.sync_now_failed("the link dropped".to_string());
+    a.sync_now_failed("the link dropped".to_string(), Vec::new());
     assert!(a.status.contains("the link dropped"));
 }
 

@@ -85,8 +85,13 @@ note: renumbered: #7 is taken here, so task "Call the dentist" is now #12
 
 It names ten tasks at most, and then says how many more there are. To read them again
 later, run `tasqx sync --status`. It keeps the last time that this happened.
-`tasqx sync --status --json` lists all of them. If a sync changes a number and then
-fails, its error says so, and the status names the tasks.
+`tasqx sync --status --json` lists all of them, each with the title it has now.
+
+If a sync changes a number and then fails, its error says so, and the status names the
+tasks. If tasqx cannot write that down, for example because another program holds the
+file `tasks.db.sync.json`, the error itself names every task and gives the reason. Note
+the new numbers then: the status does not have them. If the computer stops in the short
+moment between the change and the note of it, nothing names those tasks.
 
 If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.
@@ -138,8 +143,8 @@ line about sync, with these keys:
 | `s` | Sync now |
 | `d` | Stop syncing on this computer. It asks first |
 
-If a sync gives tasks another number, the screen lists all of them. `j` and `k` scroll,
-and `esc` goes back to the settings.
+If a sync gives tasks another number, the screen lists all of them, also if the sync
+then fails. `j` and `k` scroll, and `esc` goes back to the settings.
 
 `d` removes two files on this computer: the record of the connection and the
 passphrase file, `tasks.db.sync.key`. **Write the passphrase down before you press

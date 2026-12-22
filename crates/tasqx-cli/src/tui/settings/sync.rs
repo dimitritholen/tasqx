@@ -466,12 +466,6 @@ impl App {
         }
     }
 
-    /// `tasqx sync` itself failed: the Sync section is untouched (nothing
-    /// landed), and the failure is the status.
-    pub fn sync_now_failed(&mut self, message: String) {
-        self.warn(format!("sync failed: {message}"));
-    }
-
     /// `d`: ask, about what is there now. `info` is read for this question,
     /// because a file that was locked at the last look may not be any more.
     pub fn ask_disconnect(&mut self, info: SyncInfo) {

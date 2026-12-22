@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 
 use serde_json::json;
-use tasqx_core::Engine;
+use tasqx_core::{Engine, ErrorCode};
 
 use super::run_loop::{Remote, MAX_ATTEMPTS};
+use super::state::State;
 use super::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,21 @@ pub(super) fn titles(be: &mut Backend) -> Vec<String> {
         .collect();
     t.sort();
     t
+}
+
+/// The state a store has right after its setup.
+fn set_up() -> State {
+    State {
+        connector: "fake".into(),
+        version: None,
+        synced_at: None,
+        renumbered: None,
+    }
+}
+
+/// A sync about to begin on the store `a.db` in `dir`.
+fn tally(dir: &Path) -> Tally {
+    Tally::new(&dir.join("a.db"), set_up())
 }
 
 const PASSPHRASE: &str = "correct horse battery staple";
@@ -147,7 +163,7 @@ fn an_empty_remote_is_pushed_to_with_no_expected_version() {
     let mut be = store(&dir, "a");
     add(&mut be, "Water the plants");
     let fake = Fake::new(Vec::new());
-    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     assert!(done.pushed);
     assert_eq!(done.attempts, 1);
     assert_eq!(*fake.pushes.borrow(), vec![None]);
@@ -180,16 +196,16 @@ fn a_removed_doc_s_dropped_events_do_not_keep_two_stores_pushing() {
     );
 
     let fake = Fake::new(Vec::new());
-    run_loop(&mut a, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    run_loop(&mut a, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     // B merges A's snapshot first, so both share one project row.
-    run_loop(&mut b, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    run_loop(&mut b, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     assert_eq!(dropped(&mut b), json!(0), "B never saw the doc's add");
     add(&mut b, "From b");
     let mut pushes = Vec::new();
     for _ in 0..3 {
         for be in [&mut a, &mut b] {
             pushes.push(
-                run_loop(be, &fake, &dir, &key(), &mut Tally::default())
+                run_loop(be, &fake, &dir, &key(), &mut tally(&dir))
                     .unwrap()
                     .pushed,
             );
@@ -209,7 +225,7 @@ fn every_snapshot_is_merged_and_the_push_expects_the_first() {
         ("head".into(), snapshot_of(&["From head"])),
         ("copy".into(), snapshot_of(&["From a conflict copy"])),
     ]);
-    let mut tally = Tally::default();
+    let mut tally = tally(&dir);
     run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap();
     assert_eq!(
         titles(&mut be),
@@ -229,7 +245,7 @@ fn a_remote_that_already_holds_this_store_is_not_pushed_to() {
     // Sealed afresh: another salt and nonce than any seal of this store
     // would draw, so only the OPENED documents can compare equal.
     let fake = Fake::new(vec![("head".into(), sealed(&mine))]);
-    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     assert!(!done.pushed);
     assert_eq!(done.version, "head");
     assert!(fake.pushes.borrow().is_empty());
@@ -248,7 +264,7 @@ fn a_conflict_starts_over_from_the_pull_and_merges_what_raced_in() {
             *snaps = vec![("raced".into(), bytes)];
         }
     }));
-    let done = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    let done = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     assert!(done.pushed);
     assert_eq!(done.attempts, 2);
     assert_eq!(
@@ -274,7 +290,7 @@ fn a_remote_that_keeps_moving_fails_after_three_attempts_and_keeps_the_merges() 
         let bytes = snaps[0].1.clone();
         *snaps = vec![(format!("moved{n}"), bytes)];
     }));
-    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Conflict, "{err}");
     assert!(err.message.contains("run `tasqx sync` again"), "{err}");
     assert_eq!(fake.pushes.borrow().len(), MAX_ATTEMPTS as usize);
@@ -289,17 +305,18 @@ fn a_push_that_fails_records_nothing_and_keeps_only_the_merge() {
     add(&mut be, "Local");
     let mut fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
     fake.fail_push = true;
-    let mut tally = Tally::default();
+    let mut tally = tally(&dir);
     let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::Internal, "{err}");
     // Merged and kept, so what it renumbered is known to the caller.
-    let moved = &tally.renumbered[0];
-    assert_eq!(tally.renumbered.len(), 1, "{moved}");
+    let [moved] = tally.renumbered.tasks.as_slice() else {
+        panic!("{:?}", tally.renumbered);
+    };
     assert_eq!((&moved["from"], &moved["to"]), (&json!(1), &json!(2)));
-    assert_eq!(moved["title"], "Theirs");
     assert!(err.message.contains("the link dropped"), "{err}");
     assert_eq!(titles(&mut be), ["Local", "Theirs"]);
-    assert!(!state_path(&db).exists(), "no sync recorded");
+    let state = read_state(&state_path(&db)).unwrap().unwrap();
+    assert_eq!((state.version, state.synced_at), (None, None), "no sync");
     assert_eq!(
         fake.snapshots.borrow()[0].0,
         "v0",
@@ -315,26 +332,22 @@ fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
     let mut be = store(&dir, "a");
     add(&mut be, "Local");
     let db = dir.join("a.db");
-    let before = State {
-        connector: "fake".into(),
-        version: None,
-        synced_at: None,
-        renumbered: None,
-    };
     let mut fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
     fake.fail_push = true;
     let mut sync = |fake: &Fake, before: State| {
-        let mut tally = Tally::default();
+        let mut tally = Tally::new(&db, before);
         let ended = run_loop(&mut be, fake, &dir, &key(), &mut tally);
-        record(&db, before, ended, tally)
+        finish(&mut be, ended, tally)
     };
-    let err = sync(&fake, before).unwrap_err();
+    let err = sync(&fake, set_up()).unwrap_err();
+    assert!(err.message.starts_with("sync: "), "{err}");
     assert!(err.message.contains("the link dropped"), "{err}");
     let says = "gave 1 task another number here: `tasqx sync --status` names them";
     assert!(err.message.contains(says), "{err}");
+    assert_eq!(err.data.unwrap()["renumbered"][0]["title"], "Theirs");
     let kept = read_state(&state_path(&db)).unwrap().unwrap();
     let last = kept.renumbered.clone().expect("recorded");
-    assert_eq!(last.tasks[0]["title"], "Theirs");
+    assert_eq!(last.tasks[0]["to"], 2);
     assert_eq!(kept.synced_at, None, "it is no sync");
 
     fake.fail_push = false;
@@ -342,6 +355,61 @@ fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
     assert_eq!(after.get("renumbered"), None, "known by now: {after}");
     let state = read_state(&state_path(&db)).unwrap().unwrap();
     assert_eq!(state.renumbered, Some(last), "still the last one");
+}
+
+/// The error may be a daemon's, whose `data` this process does not choose.
+#[test]
+fn an_error_whose_data_is_no_object_still_gives_the_tasks() {
+    let dir = scratch("odd-data");
+    let mut be = store(&dir, "a");
+    add(&mut be, "Local");
+    let export = be.call("store.export", &json!({})).unwrap();
+    let mut tally = tally(&dir);
+    let moved = json!({"id": export["tasks"][0]["id"], "from": 7, "to": 1});
+    tally.renumbered.add(&json!({ "renumbered": [moved] }));
+    let odd = ApiError::new(ErrorCode::Internal, "odd", Some(json!("text")));
+    let said = finish(&mut be, Err(odd), tally).unwrap_err();
+    assert_eq!(said.data.unwrap()["renumbered"][0]["title"], "Local");
+}
+
+/// Two snapshots that each renumber one task, in one sync: one record holds
+/// both, in place of an earlier sync's.
+#[test]
+fn every_merge_of_one_sync_adds_to_one_record() {
+    let dir = scratch("one-record");
+    let mut be = store(&dir, "a");
+    add(&mut be, "Local");
+    let fake = Fake::new(vec![
+        ("head".into(), snapshot_of(&["From head"])),
+        ("copy".into(), snapshot_of(&["From a copy"])),
+    ]);
+    let earlier = json!({"id": "t", "from": 8, "to": 9});
+    let before = State {
+        renumbered: Some(renumbered::Renumbered::now(vec![earlier])),
+        ..set_up()
+    };
+    let mut tally = Tally::new(&dir.join("a.db"), before);
+    let ended = run_loop(&mut be, &fake, &dir, &key(), &mut tally);
+    finish(&mut be, ended, tally).unwrap();
+    let state = read_state(&state_path(&dir.join("a.db"))).unwrap().unwrap();
+    let kept = state.renumbered.unwrap().tasks;
+    let to: Vec<_> = kept.iter().map(|m| m["to"].as_i64().unwrap()).collect();
+    assert_eq!(to, [2, 3], "{kept:?}");
+}
+
+/// An occurrence that the same merge folded into an older copy of itself has
+/// no number, so it takes no record's place.
+#[test]
+fn a_task_folded_by_the_merge_that_renumbered_it_is_not_recorded() {
+    let dir = scratch("folded");
+    let mut tally = tally(&dir);
+    let moved = json!({"id": "t", "from": 1, "to": 2});
+    tally.renumbered.add(&json!({
+        "renumbered": [moved],
+        "deduplicated": [{"dropped_id": "t"}],
+    }));
+    assert!(tally.renumbered.tasks.is_empty());
+    assert!(!state_path(&dir.join("a.db")).exists());
 }
 
 #[test]
@@ -352,7 +420,7 @@ fn working_directories_are_gone_after_a_sync() {
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let fake = Fake::new(vec![("v0".into(), snapshot_of(&["Theirs"]))]);
-    run_loop(&mut be, &fake, &work, &key(), &mut Tally::default()).unwrap();
+    run_loop(&mut be, &fake, &work, &key(), &mut tally(&dir)).unwrap();
     assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
 }
 
@@ -361,7 +429,7 @@ fn a_snapshot_that_is_not_an_export_is_refused_by_version() {
     let dir = scratch("junk");
     let mut be = store(&dir, "a");
     let fake = Fake::new(vec![("v9".into(), sealed(b"{\"nope\": 1}"))]);
-    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap_err();
     assert!(err.message.contains("v9"), "{err}");
     assert!(fake.pushes.borrow().is_empty());
 }
@@ -372,7 +440,7 @@ fn what_is_pushed_is_sealed_and_holds_no_plaintext() {
     let mut be = store(&dir, "a");
     add(&mut be, "Renew the passport");
     let fake = Fake::new(Vec::new());
-    run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap();
+    run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap();
     let blob = fake.snapshots.borrow()[0].1.clone();
     assert!(
         !blob.windows(8).any(|w| w == b"passport"),
@@ -394,7 +462,7 @@ fn refused_before_any_merge(tag: &str, bad: Vec<u8>) -> ApiError {
         ("good".into(), snapshot_of(&["Theirs"])),
         ("bad".into(), bad),
     ]);
-    let err = run_loop(&mut be, &fake, &dir, &key(), &mut Tally::default()).unwrap_err();
+    let err = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir)).unwrap_err();
     assert_eq!(err.code, tasqx_core::ErrorCode::BadRequest, "{err}");
     assert!(err.message.contains("bad"), "names the version: {err}");
     assert!(err.message.contains("nothing"), "{err}");

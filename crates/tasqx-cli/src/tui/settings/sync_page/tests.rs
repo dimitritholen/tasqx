@@ -170,7 +170,7 @@ fn the_disconnect_question_says_what_goes_and_what_stays() {
                 key_file: true,
                 ..SyncInfo::default()
             };
-            a.sync_now_failed("the link dropped".into());
+            a.sync_now_failed("the link dropped".into(), Vec::new());
             ask(&mut a);
             let text = one_line(&draw_at(&a, w, h));
             let last = match synced {

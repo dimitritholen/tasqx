@@ -108,7 +108,9 @@ pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
         "version": state.version,
         "synced_at": state.synced_at,
     });
-    Renumbered::put(state.renumbered.as_ref(), &mut body);
+    if let Some(last) = &state.renumbered {
+        last.put(&last.tasks, &mut body);
+    }
     tasqx_core::atomic_file::write_atomic(path, format!("{body:#}\n").as_bytes(), None)
         .map_err(io_error(format!("cannot write {}", path.display())))
 }
@@ -176,7 +178,9 @@ mod tests {
             connector: "dir".into(),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
-            renumbered: Renumbered::now(vec![json!({"id": "t", "from": 1, "to": 2})]),
+            renumbered: Some(Renumbered::now(vec![
+                json!({"id": "t", "from": 1, "to": 2}),
+            ])),
         };
         write_state(&path, &s).unwrap();
         assert_eq!(read_state(&path).unwrap(), Some(s));

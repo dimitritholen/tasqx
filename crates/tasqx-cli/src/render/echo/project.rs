@@ -5,8 +5,9 @@ use serde_json::Value;
 use crate::render::echo::card::{on_terminal, outcome};
 use crate::render::echo::fact::{quiet, Fact};
 use crate::render::echo::fit::{fit_facts, join, pack, Give, FACT_GAP};
-use crate::render::{s, san, width, wrap_words};
+use crate::render::{s, san, width};
 use crate::theme::Ctx;
+use crate::tui::browser::wrap_body;
 
 /// A record that is not a task (D126): its name in the title's role, then
 /// what happened to it on the same line (D345), and no rail, because the rail
@@ -54,8 +55,8 @@ pub(super) fn record(
     out
 }
 
-/// A note under a record, wrapped at words to the terminal (never cut), and
-/// one line off it.
+/// A note under a record, wrapped at words to the terminal (never cut, and a
+/// word wider than the line is broken), and one line off it.
 pub fn note_line(ctx: &Ctx, text: &str) -> String {
     let label = quiet(ctx, "card.label", "note:");
     if !on_terminal(ctx) {
@@ -63,7 +64,8 @@ pub fn note_line(ctx: &Ctx, text: &str) -> String {
     }
     let indent = width("note: ");
     let mut out = String::new();
-    for (i, l) in wrap_words(text, ctx.cols.saturating_sub(indent).max(12))
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (i, l) in wrap_body(&words, ctx.cols.saturating_sub(indent).max(12))
         .iter()
         .enumerate()
     {

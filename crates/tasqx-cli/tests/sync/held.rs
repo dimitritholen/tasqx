@@ -32,13 +32,13 @@ fn set_up_at(m: &Machine, folder: &Path) -> (i32, String, String) {
 
 /// A `tasqx sync` in a process of its own, held in its push: the remote's
 /// lock is taken first, and the sync waits for it once its blob is up.
-struct HeldSync {
+pub(crate) struct HeldSync {
     child: Child,
     lock: PathBuf,
 }
 
 impl HeldSync {
-    fn start(m: &Machine, remote: &Path) -> HeldSync {
+    pub(crate) fn start(m: &Machine, remote: &Path) -> HeldSync {
         let lock = remote.join("lock");
         std::fs::write(&lock, "").unwrap();
         let before = blobs(remote);
@@ -54,6 +54,13 @@ impl HeldSync {
             std::thread::sleep(Duration::from_millis(20));
         }
         HeldSync { child, lock }
+    }
+
+    /// End it there, as a closed laptop or `kill` does, and free the remote.
+    pub(crate) fn kill(mut self) {
+        self.child.kill().expect("kill the sync");
+        self.child.wait().expect("the sync is gone");
+        std::fs::remove_file(&self.lock).unwrap();
     }
 
     /// Let the push go on, and how the sync ended.
@@ -195,13 +202,13 @@ fn connecting_to_another_folder_starts_without_the_last_sync() {
 /// read-only directory, since a write lands on the file behind a link. `None`
 /// when this user can write there anyway (root).
 #[cfg(windows)]
-struct Hold {
+pub(crate) struct Hold {
     _file: std::fs::File,
 }
 
 #[cfg(windows)]
 impl Hold {
-    fn new(path: &Path) -> Option<Hold> {
+    pub(crate) fn new(path: &Path) -> Option<Hold> {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_READ: u32 = 1;
         let file = std::fs::OpenOptions::new()
@@ -214,14 +221,14 @@ impl Hold {
 }
 
 #[cfg(unix)]
-struct Hold {
+pub(crate) struct Hold {
     path: PathBuf,
     dir: PathBuf,
 }
 
 #[cfg(unix)]
 impl Hold {
-    fn new(path: &Path) -> Option<Hold> {
+    pub(crate) fn new(path: &Path) -> Option<Hold> {
         use std::os::unix::fs::PermissionsExt;
         let dir = path.with_file_name("held");
         std::fs::create_dir(&dir).unwrap();

@@ -95,13 +95,22 @@ pub(super) fn describe_connector(
 /// color. The line lands in a ratatui span, which draws an SGR escape as
 /// literal text (`[1msynced[0m`), so the terminal's caps must not reach it.
 /// Then the words for each task the sync gave another number, all of them: the
-/// screen scrolls.
-pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<(String, Vec<String>), ApiError> {
+/// screen scrolls. A sync that failed gives both as well, its own first line
+/// being what went wrong.
+pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<SyncSaid, SyncSaid> {
     let plain = Ctx::new(ctx.theme.clone(), Caps::PLAIN).with_cols(ctx.cols);
-    let (result, text) = sync::run(be, &plain)?;
-    let first = text.lines().next().unwrap_or("synced").to_string();
-    Ok((first, render::renumbered_words(&result)))
+    let first = |text: &str| text.lines().next().unwrap_or("synced").to_string();
+    match sync::run(be, &plain) {
+        Ok((result, text)) => Ok((first(&text), render::renumbered_words(&result))),
+        Err(e) => {
+            let moved = e.data.as_ref().map(render::renumbered_words);
+            Err((first(&e.message), moved.unwrap_or_default()))
+        }
+    }
 }
+
+/// One line for the footer, and the words for each renumbered task.
+type SyncSaid = (String, Vec<String>);
 
 /// The form's submit: the SAME write `tasqx sync setup` performs
 /// (`sync::apply_setup`), never a second implementation of it. Which fields are
