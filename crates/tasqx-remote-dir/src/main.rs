@@ -1,6 +1,6 @@
 //! `tasqx-remote-dir`: a tasqx remote connector (DESIGN.md D198) that keeps
-//! snapshots in a folder — a network share, or one that Dropbox, Syncthing or
-//! iCloud keeps in step between machines.
+//! snapshots in a folder — a network share, or one that OneDrive, Dropbox,
+//! Syncthing or iCloud keeps in step between machines.
 //!
 //! tasqx runs this once per verb with one JSON request on stdin; it answers
 //! with one JSON reply on stdout and exits 0, or 2 for a push conflict, or 1
@@ -31,16 +31,15 @@
 //!
 //! **Conflict copies** (D200). Across machines the sync client is the
 //! transport, and no lock is exclusive: two machines that push while apart
-//! both write HEAD, and the client keeps one and renames the other — Dropbox
-//! to `HEAD (<device>'s conflicted copy <date>)`, Syncthing to
-//! `HEAD.sync-conflict-<date>-<time>-<device>`, iCloud Drive to `HEAD 2`.
+//! both write HEAD, and the client keeps one and renames the other
+//! ([`copies`] knows how each client spells that).
 //! Pull hands back HEAD's blob first and then every conflict copy's, once per
 //! hash; a copy whose blob has not arrived is skipped with a note and tried
 //! again next pull. Pull records what it handed back in the state dir, and the
 //! next push that lands removes the copies whose content it handed back — the
 //! caller has merged them — and consumes the record. A copy that turned up
-//! after the pull stays for the next one. Pruning never deletes a blob a copy
-//! names, and does not run at all while a copy cannot be read.
+//! after the pull stays for the next one. Pruning never deletes a blob that any
+//! file names, and does not run at all while a copy cannot be read.
 //!
 //! **The lock** is a file created with `create_new`, so exactly one process on
 //! a filesystem that honours exclusive creation gets it. A crashed push leaves
@@ -61,8 +60,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+mod copies;
 mod head;
 
+use copies::{conflict_copies, named_by_others, read_copy, supersede};
 use head::{not_synced, read_head};
 
 const PROTOCOL: u64 = 1;
@@ -293,66 +294,6 @@ fn blob_path(root: &Path, hash: &str) -> PathBuf {
     root.join("snapshots").join(hash)
 }
 
-/// Whether `name`, a file in the remote's root, is a sync client's conflict
-/// copy of HEAD. Each client's own spelling and nothing near it, since what a
-/// match names gets merged and later deleted.
-fn is_conflict_copy(name: &str) -> bool {
-    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    // Dropbox: `HEAD (<device>'s conflicted copy <date>)`, with or without the
-    // device, and with a number when that name was taken.
-    if let Some(inner) = name
-        .strip_prefix("HEAD (")
-        .and_then(|r| r.strip_suffix(')'))
-    {
-        return inner.starts_with("conflicted copy ") || inner.contains("'s conflicted copy ");
-    }
-    // Syncthing: `<name>.sync-conflict-<yyyymmdd>-<hhmmss>-<short device id>`,
-    // the extension (HEAD has none) after it. The device id may be empty.
-    if let Some(rest) = name.strip_prefix("HEAD.sync-conflict-") {
-        let mut parts = rest.splitn(3, '-');
-        let (Some(date), Some(time), Some(device)) = (parts.next(), parts.next(), parts.next())
-        else {
-            return false;
-        };
-        return digits(date, 8)
-            && digits(time, 6)
-            && device.bytes().all(|b| b.is_ascii_alphanumeric());
-    }
-    // iCloud Drive: `HEAD 2`, `HEAD 3`, …
-    if let Some(n) = name.strip_prefix("HEAD ") {
-        return !n.is_empty()
-            && !n.starts_with('0')
-            && n.bytes().all(|b| b.is_ascii_digit())
-            && n != "1";
-    }
-    false
-}
-
-/// The conflict copies of HEAD in `root`, by file name, sorted so every pull
-/// lists them in one order.
-fn conflict_copies(root: &Path) -> Result<Vec<String>, String> {
-    let entries =
-        std::fs::read_dir(root).map_err(|e| format!("cannot list {}: {e}", root.display()))?;
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| is_conflict_copy(n))
-        .collect();
-    names.sort();
-    Ok(names)
-}
-
-/// The hash a conflict copy names, or why it cannot be read as one.
-fn read_copy(root: &Path, name: &str) -> Result<String, String> {
-    let text = std::fs::read_to_string(root.join(name)).map_err(|e| e.to_string())?;
-    let hash = text.trim();
-    if is_hash(hash) {
-        Ok(hash.to_string())
-    } else {
-        Err("it does not hold a snapshot hash".into())
-    }
-}
-
 /// The bytes of blob `hash`, or why it is not (yet) whole.
 fn read_blob(root: &Path, hash: &str) -> Result<Vec<u8>, String> {
     match std::fs::read(blob_path(root, hash)) {
@@ -378,8 +319,8 @@ fn pull(root: &Path, out_dir: &Path) -> Result<Value, Stop> {
     for name in conflict_copies(root)? {
         let hash = match read_copy(root, &name) {
             Ok(h) => h,
-            Err(why) => {
-                eprintln!("tasqx-remote-dir: skipping conflict copy {name:?}: {why}");
+            Err(no) => {
+                eprintln!("tasqx-remote-dir: skipping conflict copy {name:?}: {no}");
                 continue;
             }
         };
@@ -421,17 +362,6 @@ fn merged() -> Vec<String> {
         .ok()
         .and_then(|text| serde_json::from_slice(&text).ok())
         .unwrap_or_default()
-}
-
-/// Remove the conflict copies whose hash is in `merged`. Runs under the lock,
-/// after HEAD has moved; a copy that cannot be read or removed is left.
-fn supersede(root: &Path, merged: &[String]) -> Result<(), String> {
-    for name in conflict_copies(root)? {
-        if read_copy(root, &name).is_ok_and(|h| merged.contains(&h)) {
-            let _ = std::fs::remove_file(root.join(&name));
-        }
-    }
-    Ok(())
 }
 
 fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, Stop> {
@@ -490,9 +420,8 @@ fn store_blob(blob: &Path, bytes: &[u8], hash: &str) -> Result<bool, String> {
 }
 
 /// Record `head` in `history` and delete every blob not among its last
-/// [`KEEP`] entries, nor named by a conflict copy. A conflict copy that cannot
-/// be read stops the deleting: what it names is unknown, so nothing is known
-/// to be unneeded. Runs under the lock.
+/// [`KEEP`] entries, nor named by any other file ([`named_by_others`]). A copy of
+/// HEAD that cannot be read stops the deleting. Runs under the lock.
 fn prune(root: &Path, head: &str) -> Result<(), String> {
     let file = root.join("history");
     let mut history: Vec<String> = std::fs::read_to_string(&file)
@@ -505,14 +434,8 @@ fn prune(root: &Path, head: &str) -> Result<(), String> {
     history.push(head.to_string());
     let mut keep = history.split_off(history.len().saturating_sub(KEEP));
     write_atomic(&file, format!("{}\n", keep.join("\n")).as_bytes(), false)?;
-    // A copy nobody has merged yet still needs its blob. Listing and reading
-    // every copy must work: pruning on partial knowledge could delete one.
-    for name in conflict_copies(root)? {
-        let hash = read_copy(root, &name).map_err(|why| {
-            format!("conflict copy {name:?} cannot be read ({why}), so nothing is pruned")
-        })?;
-        keep.push(hash);
-    }
+    // A copy nobody has merged yet still needs its blob.
+    keep.extend(named_by_others(root)?);
 
     let dir = root.join("snapshots");
     let entries =
