@@ -1060,8 +1060,7 @@ crates/tasqx-core/tests/tokens/support.rs	args	6	claude_line
 crates/tasqx-core/tests/tokens/token_remove.rs	lines	53	token_remove_deletes_exactly_that_row_and_the_event_carries_it
 crates/tasqx-core/tests/triage.rs	lines	46	duplicate_cancels_links_the_original_and_moves_the_notes
 crates/tasqx-core/tests/visibility.rs	nesting	4	public_fns_naming
-crates/tasqx-remote-dir/src/main.rs	file	555
-crates/tasqx-remote-dir/src/main.rs	lines	41	pull
+crates/tasqx-remote-dir/src/main.rs	file	499
 crates/tasqx-remote-r2/src/main.rs	file	598
 crates/tasqx-remote-r2/src/main.rs	lines	70	check_values
 crates/tasqx-remote-r2/src/main.rs	lines	48	describe

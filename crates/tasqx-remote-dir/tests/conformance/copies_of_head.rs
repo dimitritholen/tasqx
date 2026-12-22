@@ -65,3 +65,46 @@ fn a_copy_that_is_still_arriving_stops_pruning() {
         assert!(blob(&remote, &first).exists(), "{label}: pruned");
     }
 }
+
+/// HEAD is gone for good, and a copy of it still names a whole snapshot: pull
+/// hands that back, and the push that merged it writes HEAD again.
+#[test]
+fn a_readable_copy_stands_in_for_a_head_that_is_gone() {
+    let (work, remote, c) = configured("stand-in");
+    let head = version(push_bytes(&c, &work, b"first", None));
+    std::fs::remove_file(remote.join("HEAD")).unwrap();
+    let b = plant(&remote, "HEAD (pc's conflicted copy 2026-12-22)", b"b");
+    let c2 = plant(&remote, "HEAD-DESKTOP-B", b"c");
+    assert_eq!(pulled(&c, &work), vec![b.clone(), c2]);
+    // Nobody who has not pulled it may write over it.
+    let none = push_bytes(&c, &work, b"new", None);
+    assert!(matches!(none, PushOutcome::Conflict));
+    let stale = push_bytes(&c, &work, b"new", Some(&head));
+    assert!(matches!(stale, PushOutcome::Conflict));
+
+    let merged = version(push_bytes(&c, &work, b"merged", Some(&b)));
+    assert_eq!(pulled(&c, &work), vec![merged]);
+    assert!(blob(&remote, &head).exists(), "pruned on partial knowledge");
+}
+
+#[test]
+fn a_copy_that_stands_in_without_its_snapshot_is_not_an_empty_remote() {
+    let (work, remote, c) = configured("stand-in-torn");
+    version(push_bytes(&c, &work, b"first", None));
+    std::fs::remove_file(remote.join("HEAD")).unwrap();
+    let b = plant(&remote, "HEAD 2", b"b");
+    std::fs::remove_file(blob(&remote, &b)).unwrap();
+    let msg = c.pull(&work.join("out")).unwrap_err().to_string();
+    assert!(msg.contains("not fully synced yet"), "{msg}");
+}
+
+/// The wait is no way out when HEAD is gone for good.
+#[test]
+fn a_head_that_stays_away_gets_a_way_out() {
+    let (work, remote, c) = configured("way-out");
+    version(push_bytes(&c, &work, b"first", None));
+    std::fs::remove_file(remote.join("HEAD")).unwrap();
+    let msg = c.pull(&work.join("out")).unwrap_err().to_string();
+    assert!(msg.contains("deleted files"), "{msg}");
+    assert!(msg.contains("on every computer"), "{msg}");
+}

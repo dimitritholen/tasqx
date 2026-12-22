@@ -27,7 +27,8 @@
 //! is missing, or whose bytes do not hash to its name, is a folder the sync
 //! client has not finished delivering; that is reported as retryable rather
 //! than read as an empty remote or a corrupt one. So is a HEAD that is not there
-//! while the folder shows that there was one ([`head`]).
+//! while the folder shows that there was one. A conflict copy that can be read
+//! stands in for a HEAD that is gone ([`head`]).
 //!
 //! **Conflict copies** (D200). Across machines the sync client is the
 //! transport, and no lock is exclusive: two machines that push while apart
@@ -62,9 +63,11 @@ use sha2::{Digest, Sha256};
 
 mod copies;
 mod head;
+mod pull;
 
-use copies::{conflict_copies, named_by_others, read_copy, supersede};
-use head::{not_synced, read_head};
+use copies::{named_by_others, supersede};
+use head::read_version;
+use pull::pull;
 
 const PROTOCOL: u64 = 1;
 const EXIT_FAILED: i32 = 1;
@@ -294,65 +297,6 @@ fn blob_path(root: &Path, hash: &str) -> PathBuf {
     root.join("snapshots").join(hash)
 }
 
-/// The bytes of blob `hash`, or why it is not (yet) whole.
-fn read_blob(root: &Path, hash: &str) -> Result<Vec<u8>, String> {
-    match std::fs::read(blob_path(root, hash)) {
-        Ok(b) if sha256_hex(&b) == hash => Ok(b),
-        Ok(_) => Err("does not match its hash".into()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("is not there".into()),
-        Err(e) => Err(format!("cannot be read: {e}")),
-    }
-}
-
-fn pull(root: &Path, out_dir: &Path) -> Result<Value, Stop> {
-    let mut hashes: Vec<String> = Vec::new();
-    let mut snapshots = Vec::new();
-    if let Some(head) = read_head(root)? {
-        // HEAD's own blob missing is retryable, never skipped: HEAD is what
-        // the next push must compare with.
-        let bytes = read_blob(root, &head).map_err(|what| not_synced("HEAD", &head, &what))?;
-        let out = out_dir.join(&head);
-        write_atomic(&out, &bytes, false)?;
-        snapshots.push(json!({ "version": head, "path": out }));
-        hashes.push(head);
-    }
-    for name in conflict_copies(root)? {
-        let hash = match read_copy(root, &name) {
-            Ok(h) => h,
-            Err(no) => {
-                eprintln!("tasqx-remote-dir: skipping conflict copy {name:?}: {no}");
-                continue;
-            }
-        };
-        if hashes.contains(&hash) {
-            continue;
-        }
-        // Its blob may still be on its way; the next pull looks again.
-        let bytes = match read_blob(root, &hash) {
-            Ok(b) => b,
-            Err(what) => {
-                eprintln!(
-                    "tasqx-remote-dir: skipping conflict copy {name:?} for now: {}",
-                    not_synced(&name, &hash, &what)
-                );
-                continue;
-            }
-        };
-        let out = out_dir.join(&hash);
-        write_atomic(&out, &bytes, false)?;
-        snapshots.push(json!({ "version": hash, "path": out }));
-        hashes.push(hash);
-    }
-    // Every hash handed back, so the push that follows knows which conflict
-    // copies its caller has merged.
-    write_atomic(
-        &state_dir()?.join(PULLED),
-        json!(hashes).to_string().as_bytes(),
-        true,
-    )?;
-    Ok(json!({ "snapshots": snapshots }))
-}
-
 /// The hashes the last pull from this state dir handed back: what the caller
 /// of the push being made has merged. Nothing when no pull came since the
 /// last push that landed, which consumes the record.
@@ -375,11 +319,11 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
     let wrote = store_blob(&blob, &bytes, &hash)?;
 
     let _lock = Lock::acquire(root)?;
-    let head = read_head(root)?;
-    if head.as_deref() != expected {
+    let version = read_version(root)?;
+    if !version.is(expected) {
         // Our own upload is garbage now, unless it is the very blob HEAD
         // names; a same-content push racing us rewrites it under the lock.
-        if wrote && head.as_deref() != Some(hash.as_str()) {
+        if wrote && !version.is(Some(&hash)) {
             let _ = std::fs::remove_file(&blob);
         }
         return Err(Stop::Conflict);
