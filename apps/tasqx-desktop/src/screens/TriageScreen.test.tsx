@@ -48,6 +48,16 @@ describe('the inbox', () => {
     expect(await screen.findByRole('grid', { name: 'Proposals' })).toBeInTheDocument();
   });
 
+  it('gives the sidebar its own count while it is open, before the summary is read again', async () => {
+    const desk = new Desk(TITLES);
+    const it = await openInbox(desk);
+    const link = (count: number) => screen.findByRole('link', { name: `Saved view Triage, ${count} tasks` });
+    await link(3);
+    desk.settle(11, 'accept');
+    await elsewhere(it, 11, 'accept');
+    await link(2);
+  });
+
   it('goes through every proposal with one key each, the next one selected and focused', async () => {
     const it = await openInbox(new Desk(TITLES));
     await screen.findByText('Cache the tokens');
