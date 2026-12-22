@@ -99,7 +99,10 @@ if $apply; then
     perl -pi -e "if (\$n < 2 && s/^(  (?:    )?)\"version\": \"[^\"]+\"/\${1}\"version\": \"${new}\"/) { \$n++ }" "$d/package-lock.json"
     perl -pi -e "if (!\$done && s/^version = \"[^\"]+\"/version = \"${new}\"/) { \$done = 1 }" "$d/src-tauri/Cargo.toml"
     perl -0pi -e "s/(name = \"tasqx-desktop\"\r?\nversion = \")[^\"]+/\${1}${new}/" "$d/src-tauri/Cargo.lock"
-    echo "bumped ${current} -> ${new} (${bump}), Cargo.toml, tasqx-cli's tasqx-core dependency, Cargo.lock and Tasqx Desktop's five version sites written"
+    # The connector guide shows a real reply of tasqx-remote-dir, version and
+    # all. tests/readme/version_sites.rs fails when any site here is missed.
+    perl -pi -e "if (!\$done && s/^  \"version\": \"[^\"]+\"/  \"version\": \"${new}\"/) { \$done = 1 }" docs/guides/writing-a-connector.md
+    echo "bumped ${current} -> ${new} (${bump}), Cargo.toml, tasqx-cli's tasqx-core dependency, Cargo.lock, Tasqx Desktop's five version sites and the connector guide written"
 else
     echo "${current} -> ${new} (${bump})"
 fi

@@ -23,4 +23,5 @@ mod links;
 mod readme_claims;
 mod release_targets;
 mod support;
+mod version_sites;
 mod wiki_claims;

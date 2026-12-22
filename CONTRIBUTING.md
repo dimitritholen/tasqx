@@ -301,8 +301,11 @@ Not `fix: resolve pick rendering issue`. `git log` has plenty more examples.
 Releases are cut from `main` by pushing a tag:
 
 1. `scripts/bump-version.sh` prints the next version, computed from the
-   conventional commits since the last tag. `--apply` writes it to `Cargo.toml`
-   and refreshes `Cargo.lock`.
+   conventional commits since the last tag. `--apply` writes it to `Cargo.toml`,
+   both lockfiles, the desktop app and the connector guide. A test fails when one
+   of them has another version. The captures in
+   `crates/tasqx-cli/docs-fixtures/baseline/` show it too: run
+   `scripts/docs-capture.sh` again, or CI fails on them.
 2. Add a `## X.Y.Z` section to `CHANGELOG.md`. A test fails the build when the
    workspace version has no section.
 3. Commit, push `main`, and wait for CI to go green.
