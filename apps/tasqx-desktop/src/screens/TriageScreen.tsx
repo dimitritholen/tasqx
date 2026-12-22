@@ -14,7 +14,6 @@ import { useLiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { routeStateOf, setSelection } from './route';
-import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';
 import { useRowGrid } from './useRowGrid';
 
@@ -38,6 +37,19 @@ function useSelection(): number | null {
   return sel;
 }
 
+function Head() {
+  return (
+    <div className="triage-row triage-head" role="row">
+      {COLUMNS.map((column) => (
+        <span role="columnheader" key={column}>
+          {column}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Who filed it and where it was found stay empty when nobody said. */
 function Cells({ proposal, now }: { proposal: Proposal; now: number }) {
   const { short_id, title, client, discovered_from: origin, created } = proposal;
   const filed = relativeTime(created, now);
@@ -49,13 +61,11 @@ function Cells({ proposal, now }: { proposal: Proposal; now: number }) {
       <span className="triage-title" role="gridcell" title={title}>
         <span className="cell-title">{title}</span>
       </span>
-      <span className="triage-by" role="gridcell" title={client ?? 'No tool gave its name'}>
-        {client ?? <Dash />}
+      <span className="triage-by" role="gridcell" title={client ?? undefined}>
+        {client}
       </span>
       <span className="triage-origin" role="gridcell">
-        {origin === null ? (
-          <Dash />
-        ) : (
+        {origin !== null && (
           // Not a stop of its own: the pane lists the same task among its links.
           <a tabIndex={-1} title={origin.title} href={formatRoute({ screen: 'tasks', query: { sel: String(origin.short_id) } })}>
             #{origin.short_id} {origin.title}
@@ -110,13 +120,7 @@ function Proposals({ proposals, sel }: { proposals: Proposal[]; sel: number | nu
   return (
     <div className="table-pane triage-pane">
       <div ref={list} className="triage-grid" role="grid" aria-label="Proposals" onKeyDown={grid.onKeyDown}>
-        <div className="triage-row triage-head" role="row">
-          {COLUMNS.map((column) => (
-            <span role="columnheader" key={column}>
-              {column}
-            </span>
-          ))}
-        </div>
+        <Head />
         {proposals.map((proposal, at) => (
           <div
             className="triage-row"
