@@ -9,7 +9,7 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
+import { isPlainConjunction, NO_PREFILL, openView, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
@@ -73,7 +73,7 @@ function FilterField({ filter, error }: { filter: string; error?: ApiError }) {
           value={view?.id ?? 'custom'}
           onChange={(event) => {
             const next = SAVED_VIEWS.find((candidate) => candidate.id === event.target.value);
-            if (next !== undefined) setFilter(next.filter);
+            if (next !== undefined) openView(next);
           }}
         >
           {view === undefined && <option value="custom">Custom</option>}
