@@ -1,5 +1,7 @@
-import { within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
+import { held } from '../test/pane';
+import { fails } from '../test/scripted';
 import { decisions, Desk, heading, openInbox, pane, select } from '../test/triage';
 
 /** A decision on a proposal that changed, or was handled, while the reader was at it (#110, D353). */
@@ -43,5 +45,51 @@ describe('a proposal that changed', () => {
     expect(await within(pane()).findByText(CHANGED)).toBeInTheDocument();
     expect(await reason()).toHaveValue('Not this year');
     expect(decisions(it)).toHaveLength(1);
+  });
+});
+
+describe('a decision that lost the race', () => {
+  const refused = fails('conflict', '#11 is pending, not in triage');
+
+  it('on Tasks says how a proposal was handled that was to be declined, and keeps the reason', async () => {
+    const desk = new Desk(TITLES);
+    const it = await openInbox(desk, {}, '#/tasks?sel=11');
+    await it.user.keyboard('i');
+    await heading('Dark theme again');
+    await it.user.click(within(pane()).getByRole('button', { name: 'Decline' }));
+    await it.user.type(await reason(), 'Not this year');
+    desk.settle(11, 'accept');
+    await it.user.keyboard('{Enter}');
+    expect(await within(pane()).findByText('#11 was accepted already, and is pending now.')).toBeInTheDocument();
+    expect(within(pane()).getByRole('group', { name: /^Unsent text: a reason to decline/ })).toHaveTextContent('Not this year');
+    expect(screen.queryByText(/is at rev|was not declined/)).toBeNull();
+  });
+
+  it('on Tasks says so of a duplicate too', async () => {
+    const desk = new Desk(TITLES);
+    const it = await openInbox(desk, {}, '#/tasks?sel=11');
+    await it.user.keyboard('i');
+    await heading('Dark theme again');
+    await it.user.click(within(pane()).getByRole('button', { name: 'Duplicate' }));
+    await it.user.type(await within(pane()).findByRole('textbox', { name: 'The task it repeats' }), '#4');
+    await within(pane()).findByText('Add a dark theme');
+    desk.settle(11, 'decline');
+    await it.user.keyboard('{Enter}');
+    expect(await within(pane()).findByText('#11 was declined already, and is cancelled now.')).toBeInTheDocument();
+  });
+
+  it('says how it was handled when the reader has left it', async () => {
+    const desk = new Desk(TITLES);
+    const answers = held();
+    const it = await openInbox(desk, { 'task.triage': answers.answer });
+    await select(it, 'Dark theme again');
+    await it.user.keyboard('x');
+    await it.user.type(await reason(), 'Not this year{Enter}');
+    await waitFor(() => expect(answers.waiting()).toBe(1));
+    act(() => void (window.location.hash = '#/triage?sel=12'));
+    await heading('Rename the flag');
+    desk.settle(11, 'accept');
+    await answers.release(refused);
+    expect(await screen.findByText('#11 was not declined: #11 was accepted already, and is pending now.')).toBeInTheDocument();
   });
 });

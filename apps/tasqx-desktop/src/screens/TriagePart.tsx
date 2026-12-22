@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import type { TaskDetail } from '../api/types';
 import { useRoute } from '../shell/router';
 import { useStore } from '../state/store';
-import { INBOX, nextAfter, readOutcome } from '../state/triage';
+import { handled, INBOX, nextAfter, readOutcome } from '../state/triage';
 import type { Inbox, Outcome } from '../state/triage';
 import { useHeld, useLiveRead } from '../state/useLiveRead';
 import { Button } from '../ui/primitives';
@@ -88,12 +88,10 @@ function Handled({ task }: { task: TaskDetail }) {
   const { screen } = useRoute();
   const { data } = useLiveRead<Outcome>('triage-outcome', task.id, 'triage', (client) => readOutcome(client, task.id));
   const next = nextAfter(useHeld<Inbox>(INBOX).data?.tasks ?? [], task.short_id);
-  const how = data?.task === task.id ? data.how : undefined;
-  const id = `#${task.short_id}`;
-  const words = how == null ? `${id} is not in triage: it is ${task.status}.` : `${id} ${how} already, and is ${task.status} now.`;
+  const how = data?.task === task.id ? data.how : null;
   return (
     <div className="edit-notice">
-      <p role="status">{words}</p>
+      <p role="status">{handled(task, how)}</p>
       {screen === 'triage' && next !== null && (
         <div className="edit-buttons">
           <Button size="sm" onClick={() => setSelection(next)}>

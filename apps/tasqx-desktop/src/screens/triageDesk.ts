@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 
+import { useConnection } from '../api';
+import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { currentRoute } from '../shell/router';
@@ -7,24 +9,32 @@ import { guardOnAll } from '../state/openTask';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import type { DashboardStore } from '../state/store';
-import { decided, decisionParams, DECISIONS, INBOX, nextAfter } from '../state/triage';
+import { decided, decisionParams, DECISIONS, handled, INBOX, nextAfter, readOutcome } from '../state/triage';
 import type { Decision, Inbox } from '../state/triage';
 import { useWrite, useWrites } from './paneWrites';
 import { setSelection } from './route';
 
 /** Deciding on a proposal from the pane (#110), on whichever screen it is open. */
 
+/** Whether the pane still has it: by the address, which is ahead of the pane while that reads. */
+const isOpen = (task: TaskDetail): boolean => currentRoute().query['sel'] === String(task.short_id);
+
 /** Whether the inbox still shows this proposal: only then does another one take its place. */
 function isShown(task: TaskDetail): boolean {
-  const { screen, query } = currentRoute();
-  return screen === 'triage' && query['sel'] === String(task.short_id);
+  return currentRoute().screen === 'triage' && isOpen(task);
 }
 
-/** What to say of a refusal: that it changed, if it did since the reader decided, and else the daemon's own words. */
-function refusalOf(store: DashboardStore, task: TaskDetail, err: unknown): ApiError {
+/** What to say of a refusal: how it was handled, that it changed, or else the daemon's own words. */
+async function refusalOf(store: DashboardStore, client: ApiClient, task: TaskDetail, err: unknown): Promise<ApiError> {
   const error = toApiError(err);
   const now = store.task.newest(task.id);
-  if (error.code !== 'conflict' || now?.status !== 'triage' || now._rev === task._rev) return error;
+  if (error.code !== 'conflict' || now === undefined) return error;
+  if (now.status !== 'triage') {
+    // Its events only say how; without them it still says what it is now.
+    const how = await readOutcome(client, task.id).then((outcome) => outcome.how, () => null);
+    return new ApiError('conflict', handled(now, how));
+  }
+  if (now._rev === task._rev) return error;
   return new ApiError('conflict', 'It changed while you were reading, so nothing was decided. This is how it is now.');
 }
 
@@ -32,21 +42,21 @@ const DONE: Record<Decision['action'], string> = { accept: 'accepted', decline: 
 
 /**
  * Send one decision on what the reader saw: never again by itself on a newer
- * revision, whatever changed in it. The next proposal is taken from
- * the list as it is after it, and only selected when the reader is still on
- * this one, in this store.
+ * revision, whatever changed in it. The next proposal is taken from the list as
+ * it is after it, and only selected when the reader is still on this one, in
+ * this store.
  */
-async function decide(store: DashboardStore, task: TaskDetail, decision: Decision): Promise<void> {
+async function decide(store: DashboardStore, client: ApiClient, task: TaskDetail, decision: Decision): Promise<void> {
   const { owner, paneWrites } = store.getState();
   const isTaken = DECISIONS.some((kind) => kind !== decision.action && paneWrites[paneKey(task.id, kind)]?.busy === true);
-  if (isTaken) throw new ApiError('conflict', 'Another decision on it is being saved.');
+  if (isTaken) throw new ApiError('bad_request', 'Another decision on it is being saved.');
   const isSameStore = () => store.getState().owner === owner;
   try {
     await store.task.write(task.id, 'task.triage', { ref: task.id, ...decisionParams(decision) }, guardOnAll(task));
   } catch (err) {
-    const error = refusalOf(store, task, err);
+    const error = await refusalOf(store, client, task, err);
     // The pane says it where the proposal is; one that was left has nowhere else to.
-    if (isSameStore() && !maybeSaved(error) && !isShown(task)) {
+    if (isSameStore() && !maybeSaved(error) && !isOpen(task)) {
       store.sayTriage({ task: task.id, text: `#${task.short_id} was not ${DONE[decision.action]}: ${error.message}` });
     }
     throw error;
@@ -71,7 +81,7 @@ export interface TriageDesk {
   busy: boolean;
   /** Why it was not accepted, in the daemon's words. */
   refusal: ApiError | null;
-  /** The last decision was refused because it had left triage before. */
+  /** A decision of any kind was refused because it had left triage before. */
   tooLate: boolean;
   form: TriageForm | null;
   /** Opened by a press, not found open. */
@@ -102,18 +112,22 @@ function useForms(task: TaskDetail) {
 
 export function useTriageDesk(task: TaskDetail): TriageDesk {
   const { state, store } = useStore();
+  const { client } = useConnection();
   const { offers, can } = useWrites();
+  // Held here, not only in the form of each: that goes when the proposal leaves triage.
   const accept = useWrite(task.id, 'accept');
+  const decline = useWrite(task.id, 'decline');
+  const duplicate = useWrite(task.id, 'duplicate');
   const forms = useForms(task);
   const busy = DECISIONS.some((kind) => state.paneWrites[paneKey(task.id, kind)]?.busy === true);
   const isProposal = task.status === 'triage';
-  const send = (decision: Decision) => decide(store, task, decision);
+  const send = (decision: Decision) => decide(store, client, task, decision);
   return {
     ...forms,
     offered: isProposal && offers('task.triage'),
     busy,
     refusal: isProposal ? accept.error : null,
-    tooLate: !isProposal && accept.error?.code === 'conflict',
+    tooLate: !isProposal && [accept, decline, duplicate].some(({ error }) => error?.code === 'conflict'),
     accept: () => {
       if (!busy && can('task.triage')) void accept.run(() => send({ action: 'accept' }));
     },
