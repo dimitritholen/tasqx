@@ -5,6 +5,8 @@
 //! the refresh sweep (#789), the stale-flag check (#790) and an import by
 //! `path` (D357) all run here, also in a daemon and under the MCP server.
 
+#[cfg(test)]
+pub(crate) mod held_file;
 mod import_files;
 mod import_source;
 mod read;

@@ -6,7 +6,7 @@ use std::ops::Deref;
 use serde_json::{json, Map, Value};
 
 use super::{check_params, dispatch, API_VERSION};
-use crate::engine::{import_request, Engine};
+use crate::engine::{import_looking_between, import_request, Engine};
 use crate::error::{ApiError, ErrorBody};
 use crate::types::ApiRequest;
 
@@ -22,12 +22,13 @@ pub fn handle_envelope(engine: &Engine, input: &str) -> Value {
 }
 
 /// [`handle_envelope`] for an engine that is shared (D357): `engine` is called
-/// only when the call needs the store. What a daemon passes takes its engine
-/// lock, so the files a `memory.import` names are read before that, and a slow
-/// or large folder holds up nobody else.
+/// only when the call needs the store, and what it answers is let go of as soon
+/// as it does not. What a daemon passes takes its engine lock, so no file that
+/// `memory.import` or `memory.refresh` looks at is waited for under it: not the
+/// ones an import names, and not the ones the stored docs came from (D370).
 pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
     input: &str,
-    engine: impl FnOnce() -> E,
+    engine: impl Fn() -> E,
 ) -> Value {
     let Envelope { req, actor } = match serde_json::from_str(input) {
         Ok(r) => r,
@@ -69,18 +70,28 @@ pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
     }
 }
 
-/// Run one call, taking the engine as late as the method allows.
+/// Run one call, taking the engine as late as the method allows and for no
+/// longer than it is used.
 fn run<E: Deref<Target = Engine>>(
     method: &str,
     params: &Value,
-    engine: impl FnOnce() -> E,
+    engine: impl Fn() -> E,
 ) -> Result<Value, ApiError> {
-    if method != "memory.import" {
-        return dispatch(&engine(), method, params);
+    match method {
+        "memory.import" => {
+            check_params(method, params)?;
+            let request = import_request(params)?;
+            import_looking_between(|looked| engine().import_batch(&request, looked))
+        }
+        "memory.refresh" => {
+            check_params(method, params)?;
+            // Its own statement: the engine is let go of at the end of it.
+            let docs = engine().refresh_docs(params)?;
+            let probed = docs.probe();
+            engine().land_refresh(&probed)
+        }
+        _ => dispatch(&engine(), method, params),
     }
-    check_params(method, params)?;
-    let request = import_request(params)?;
-    engine().import_batch(&request)
 }
 
 /// The wire envelope: [`ApiRequest`] plus the optional `actor` (#638, D232),

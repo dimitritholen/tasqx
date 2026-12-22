@@ -61,6 +61,12 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
+- **A slow disk or network share no longer holds up everybody** (D370). While
+  `memory import` or its `--refresh` waited for the file a document came from,
+  every other command and agent that uses the daemon waited too. Now only that one
+  call waits. A document that someone changes meanwhile is not written over: a
+  refresh does the others and names it under `failed`, and an import is refused
+  with `conflict`.
 - **A sync does not delete the changes of another computer while your cloud app is
   still bringing them** (D361). The changes can arrive before the file that points
   to them. tasqx now keeps such a file until it has seen it unused on seven later

@@ -4,6 +4,7 @@
 /// delegation is a decision someone writes down.
 const DELEGATES: &[(&str, &str)] = &[
     ("memory_import", "import_batch"),
+    ("memory_refresh", "land_refresh"),
     ("task_add", "task_add_within"),
     ("task_start", "task_start_via"),
     ("task_done", "task_done_inner"),

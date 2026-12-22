@@ -35,62 +35,62 @@ pub(super) fn doc_fingerprint(title: &str, body: &str) -> u64 {
     h.finish()
 }
 
-impl Engine {
-    /// Has the file at `origin_path` changed since the doc was read off it?
-    ///
-    /// `None` when the file is gone or unreadable — the one answer that is
-    /// not about content, and the reason this is not a `bool`: a deleted file
-    /// must be REPORTED, never mistaken for a doc that needs rewriting or one
-    /// that is up to date.
-    ///
-    /// The stored `origin_mtime` and `origin_size` (D180) are the fast
-    /// filter: both matching what the filesystem says now ends the question
-    /// without opening the file, which is what lets a whole store be checked
-    /// on a turn. The byte compare is the truth. So a `touch` is not a
-    /// change: the mtime moves, the fast filter misses, the file is re-read
-    /// through [`crate::memory_doc::read_doc`] — the same reader the import
-    /// used, so frontmatter and a BOM are cut the same way — and the derived
-    /// title and body compare equal.
-    ///
-    /// A doc whose stored mtime is null (a platform that would not answer for
-    /// it) never takes the fast path: two unknowns are not a match.
-    pub fn origin_changed(
-        &self,
-        origin_path: &str,
-        origin_mtime: Option<i64>,
-        origin_size: Option<i64>,
-        title: &str,
-        body: &str,
-    ) -> Option<bool> {
-        self.origin_differs(origin_path, origin_mtime, origin_size, |t, b| {
-            t != title || b != body
-        })
-    }
+/// What a file says now, held against the stamp of when it was last read.
+pub(super) enum OriginText {
+    /// Gone or unreadable: the one answer that is not about content. A deleted
+    /// file must be REPORTED, never mistaken for a doc that needs rewriting or
+    /// one that is up to date.
+    Missing,
+    /// The stamp is the stored one, and the file was not opened.
+    SameStamp,
+    /// Its title and body, which may still be the stored ones.
+    Read(String, String),
+}
 
-    /// [`Engine::origin_changed`] with the comparison left to `differs`,
-    /// which is given the file's freshly derived title and body when its
-    /// stamp has moved: a search compares a fingerprint, not a body it kept.
-    fn origin_differs(
-        &self,
-        origin_path: &str,
-        origin_mtime: Option<i64>,
-        origin_size: Option<i64>,
-        differs: impl FnOnce(&str, &str) -> bool,
-    ) -> Option<bool> {
-        #[cfg(test)]
-        search_tests::origin_read(&self.conn);
-        let path = std::path::Path::new(origin_path);
-        let meta = std::fs::metadata(path).ok()?;
-        if origin_mtime.is_some()
-            && origin_mtime == crate::memory_doc::unix_seconds(&meta)
-            && origin_size == i64::try_from(meta.len()).ok()
-        {
-            return Some(false);
+/// Has the file at `path` changed since the doc was read off it?
+///
+/// The stored `mtime` and `size` (D180) are the fast filter: both matching
+/// what the filesystem says now ends the question without opening the file,
+/// which is what lets a whole store be checked on a turn. The byte compare,
+/// the caller's, is the truth. So a `touch` is not a change: the mtime moves,
+/// the fast filter misses, the file is re-read through
+/// [`crate::memory_doc::read_doc`] — the same reader the import used, so
+/// frontmatter and a BOM are cut the same way — and the derived title and
+/// body compare equal.
+///
+/// A doc whose stored mtime is null (a platform that would not answer for
+/// it) never takes the fast path: two unknowns are not a match.
+pub(super) fn origin_text(path: &str, mtime: Option<i64>, size: Option<i64>) -> OriginText {
+    let path = std::path::Path::new(path);
+    let Ok(meta) = std::fs::metadata(path) else {
+        return OriginText::Missing;
+    };
+    if mtime.is_some()
+        && mtime == crate::memory_doc::unix_seconds(&meta)
+        && size == i64::try_from(meta.len()).ok()
+    {
+        return OriginText::SameStamp;
+    }
+    match crate::memory_doc::read_doc(path) {
+        Ok((title, body)) => OriginText::Read(title, body),
+        Err(_) => OriginText::Missing,
+    }
+}
+
+impl Origin {
+    /// Whether the file has other text than the doc; `None` without the file.
+    fn stale(&self) -> Option<bool> {
+        match origin_text(&self.path, self.mtime, self.size) {
+            OriginText::Missing => None,
+            OriginText::SameStamp => Some(false),
+            OriginText::Read(title, body) => {
+                Some(doc_fingerprint(&title, &body) != self.fingerprint)
+            }
         }
-        let (fresh_title, fresh_body) = crate::memory_doc::read_doc(path).ok()?;
-        Some(differs(&fresh_title, &fresh_body))
     }
+}
 
+impl Engine {
     /// A page's file-side checks, run once the search's snapshot is released
     /// (#93): a slow origin path or checkout must not hold the WAL read mark
     /// past the SQL. `stale` says whether a doc's origin file moved on since
@@ -106,9 +106,9 @@ impl Engine {
         search_tests::staged(&files);
         for (i, file) in files {
             if let Some(o) = &file.origin {
-                hits[i]["stale"] = json!(self.origin_differs(&o.path, o.mtime, o.size, |t, b| {
-                    doc_fingerprint(t, b) != o.fingerprint
-                }));
+                #[cfg(test)]
+                search_tests::origin_read(&self.conn);
+                hits[i]["stale"] = json!(o.stale());
             }
             if let (Some(root), Some((doc, project))) = (refs, &file.refs) {
                 let check = crate::memory_doc::verify_doc_refs(doc, project.as_deref(), root);

@@ -626,7 +626,7 @@ fn inherited_add_observes_a_racing_default_archive() {
 
 /// #56: `memory.refresh` reads the origin files with no transaction open, so
 /// another writer can commit while a read hangs — and when that write moved a
-/// doc the refresh probed, the refresh refuses whole rather than overwrite it.
+/// doc the refresh probed, that doc is not written but named (D370).
 /// A FIFO is the origin file: the probe's read blocks on it until the writer
 /// thread, having committed its `memory.update`, writes the bytes the doc was
 /// imported from — unchanged, so the probe reads the FIFO only once.
@@ -683,8 +683,8 @@ fn memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_me
     updated
         .expect("the update must not wait on the refresh's transaction")
         .expect("the update commits while the refresh reads the file");
-    let err = refreshed.expect_err("a doc moved under the refresh must refuse it");
-    assert_eq!(err.code, ErrorCode::Conflict, "{err:?}");
+    let done = refreshed.expect("the refresh does its other docs");
+    assert_eq!(done["failed"][0]["id"], json!(id), "{done}");
     let doc = engine
         .memory_get(&json!({ "id": id }))
         .expect("read the doc back");

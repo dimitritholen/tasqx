@@ -67,7 +67,7 @@ pub(crate) use import_fields::{
 };
 pub use list_fields::TASK_FIELDS;
 pub use list_sort::SORT_KEYS;
-pub(crate) use memory::import_request;
+pub(crate) use memory::{import_looking_between, import_request};
 pub use memory::{
     SessionDoc, SessionRulings, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES,
 };

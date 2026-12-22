@@ -1,21 +1,11 @@
 //! `memory.import`: many docs in one transaction, replaced by source.
 
 use super::doc_write::{upsert_doc, DocWrite};
+use super::import_entry::Entry;
 use super::import_request::{import_request, ImportRequest};
-use super::source_identity::{
-    existing_doc_by_source, keys_by_origin, refuse_replace_from_another_file, Existing,
-};
+use super::replace_guard::{import_looking_between, Attempt, Looked, Met, TwoFiles, Unlooked};
+use super::source_identity::{existing_doc_by_source, keys_by_origin, Existing, KeysByOrigin};
 use super::*;
-
-/// One entry of a batch, validated.
-struct Entry {
-    title: String,
-    body: String,
-    source: Option<String>,
-    origin_path: Option<String>,
-    origin_mtime: Option<i64>,
-    origin_size: Option<i64>,
-}
 
 /// What a batch has done so far, as the call answers it.
 #[derive(Default)]
@@ -26,6 +16,8 @@ struct Tally {
     /// #972: each doc a replace overwrote, with the title it had — the
     /// count alone never said WHICH doc's text was just lost.
     replaced_docs: Vec<Value>,
+    /// The files that have to be looked at before this batch can land.
+    unlooked: Vec<TwoFiles>,
 }
 
 /// The transaction a batch is written in, and what holds for all of it.
@@ -33,6 +25,10 @@ struct Batch<'a> {
     tx: &'a Transaction<'a>,
     ts: &'a str,
     project: Option<&'a str>,
+    /// Empty but for a `path` import: only that looks for a file under
+    /// another key.
+    known: KeysByOrigin,
+    looked: &'a Looked,
 }
 
 impl Engine {
@@ -47,14 +43,20 @@ impl Engine {
     /// accumulating.
     ///
     /// The batch is `docs`, or the files under `path`, which are all read
-    /// before the transaction opens (D357).
+    /// before the transaction opens (D357). So is the file a doc came from,
+    /// when another one is about to replace it (D370).
     pub fn memory_import(&self, p: &Value) -> Result<Value, ApiError> {
         let request = import_request(p)?;
-        self.import_batch(&request)
+        import_looking_between(|looked| self.import_batch(&request, looked))
     }
 
-    /// Store what a `memory.import` call asked for.
-    pub(crate) fn import_batch(&self, request: &ImportRequest<'_>) -> Result<Value, ApiError> {
+    /// Store what a `memory.import` call asked for, or write nothing and name
+    /// the files that `looked` has no answer for.
+    pub(crate) fn import_batch(
+        &self,
+        request: &ImportRequest<'_>,
+        looked: &Looked,
+    ) -> Result<Attempt, ApiError> {
         let ts = now();
         let tx = self.begin_mutation()?;
         // Validated like every other project-taking write (D23): an unknown
@@ -63,31 +65,40 @@ impl Engine {
         if let Some(name) = &request.project {
             require_live_project(&tx, name)?;
         }
-        let batch = Batch {
-            tx: &tx,
-            ts: &ts,
-            project: request.project.as_deref(),
-        };
-        let mut done = Tally::default();
-        // Only a `path` import looks for a file under another key.
         let known = match &request.aliases {
             Some(_) => keys_by_origin(&tx)?,
             None => HashMap::new(),
         };
+        let batch = Batch {
+            tx: &tx,
+            ts: &ts,
+            project: request.project.as_deref(),
+            known,
+            looked,
+        };
+        // Before the first write, so that it is the store's own state.
+        let met = batch.meet(&request.docs)?;
+        let mut done = Tally::default();
         for entry in request.docs.iter() {
-            let mut entry = Entry::read(entry)?;
-            if existing_doc_by_source(&tx, entry.source.as_deref())?.is_none() {
-                entry.take_known_key(&known);
-            }
-            batch.land_entry(&entry, &mut done)?;
+            batch.land_entry(&batch.read(entry)?, &mut done)?;
+        }
+        if !done.unlooked.is_empty() {
+            let files = done.unlooked;
+            return Ok(Attempt::Unlooked(Unlooked { files, met }));
         }
         tx.commit()?;
+        Ok(Attempt::Stored(done.answer(request)))
+    }
+}
+
+impl Tally {
+    fn answer(self, request: &ImportRequest<'_>) -> Value {
         let mut answer = json!({
-            "imported": done.docs.len(),
-            "replaced": done.replaced,
-            "unchanged": done.unchanged,
-            "docs": done.docs,
-            "replaced_docs": done.replaced_docs,
+            "imported": self.docs.len(),
+            "replaced": self.replaced,
+            "unchanged": self.unchanged,
+            "docs": self.docs,
+            "replaced_docs": self.replaced_docs,
         });
         if let Some(aliases) = &request.aliases {
             answer["aliases_skipped"] = aliases
@@ -95,53 +106,38 @@ impl Engine {
                 .map(|group| json!({ "source": group.source, "via": group.via }))
                 .collect();
         }
-        Ok(answer)
-    }
-}
-
-impl Entry {
-    /// Go under the key of the one doc that was read from the same file, and
-    /// under that doc's own spelling of the path.
-    fn take_known_key(&mut self, known: &HashMap<String, Option<(String, String)>>) {
-        let origin = self.origin_path.as_deref().map(std::path::Path::new);
-        let key = origin.and_then(|file| known.get(&crate::memory_doc::absolute(file))?.clone());
-        if let Some((source, origin)) = key {
-            (self.source, self.origin_path) = (Some(source), Some(origin));
-        }
-    }
-
-    fn read(entry: &Value) -> Result<Self, ApiError> {
-        let dv = import_shape("", "doc", entry)?;
-        import_keys(
-            "",
-            "doc",
-            dv,
-            &[
-                "title",
-                "body",
-                "source",
-                "origin_path",
-                "origin_mtime",
-                "origin_size",
-            ],
-        )?;
-        Ok(Self {
-            title: req_str(dv, "title")?,
-            body: req_str(dv, "body")?,
-            source: opt_str_nonempty(dv, "source")?,
-            // #788/D180: where the file was and what it looked like when it
-            // was read. Optional on every entry — the JSON API is reachable
-            // by a caller with no filesystem at all — and never identity:
-            // `source` is what a re-import keys on (D174), these three are
-            // only what a later freshness check (#789) compares against.
-            origin_path: opt_str_nonempty(dv, "origin_path")?,
-            origin_mtime: opt_i64(dv, "origin_mtime")?,
-            origin_size: opt_i64(dv, "origin_size")?,
-        })
+        answer
     }
 }
 
 impl Batch<'_> {
+    /// `entry`, under the key it is stored by.
+    fn read(&self, entry: &Value) -> Result<Entry, ApiError> {
+        let mut entry = Entry::read(entry)?;
+        if existing_doc_by_source(self.tx, entry.source.as_deref())?.is_none() {
+            entry.take_known_key(&self.known);
+        }
+        Ok(entry)
+    }
+
+    /// The doc each entry would replace. One that changed since the files were
+    /// looked at refuses the batch, unless it has the entry's text already:
+    /// then nothing is written over.
+    fn meet(&self, docs: &[Value]) -> Result<Vec<Option<Met>>, ApiError> {
+        let mut met = Vec::with_capacity(docs.len());
+        for (at, entry) in docs.iter().enumerate() {
+            let entry = self.read(entry)?;
+            let doc = existing_doc_by_source(self.tx, entry.source.as_deref())?;
+            if let Some(doc) = &doc {
+                if !doc.holds(&entry.title, &entry.body, self.project) {
+                    self.looked.refuse_if_changed(at, doc)?;
+                }
+            }
+            met.push(doc.as_ref().map(Met::of));
+        }
+        Ok(met)
+    }
+
     /// Store one entry: a new doc, a replace in place, or nothing when the
     /// store already holds it.
     ///
@@ -156,18 +152,13 @@ impl Batch<'_> {
     /// overwritten 34 times.
     fn land_entry(&self, entry: &Entry, done: &mut Tally) -> Result<(), ApiError> {
         let existing = existing_doc_by_source(self.tx, entry.source.as_deref())?;
-        if let Some(Existing {
-            id,
-            origin_path: Some(stored),
-            ..
-        }) = &existing
-        {
-            refuse_replace_from_another_file(
-                id,
-                entry.source.as_deref().unwrap_or_default(),
-                stored,
-                entry.origin_path.as_deref(),
-            )?;
+        if let Some(doc) = &existing {
+            let source = entry.source.as_deref().unwrap_or_default();
+            let incoming = entry.origin_path.as_deref();
+            if let Some(files) = self.looked.refuse_another_file(doc, source, incoming)? {
+                done.unlooked.push(files);
+                return Ok(());
+            }
         }
         match existing {
             Some(ex) if ex.holds(&entry.title, &entry.body, self.project) => {

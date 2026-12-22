@@ -211,7 +211,10 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// share `claim_within`, which writes the lease through `write_claim`.
 /// D357: `memory.import` lands each entry through `land_entry`, which writes a
 /// new or changed one through `write_entry`, and that through `upsert_doc`.
-const EVENT_VIA_HELPER: [&str; 8] = [
+/// D370: `land_refresh` does the same through `land_found` and `write_found`.
+const EVENT_VIA_HELPER: [&str; 10] = [
+    "land_found(",
+    "write_found(",
     "land_entry(",
     "write_entry(",
     "upsert_doc(",
