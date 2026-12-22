@@ -155,11 +155,17 @@ pub fn run() {
                         .unwrap_or_default()
                 ));
             } else {
-                eprintln!("error [{}]: {}", code_str(&e), e.message);
+                complain(&e);
             }
             exit(e.exit_code());
         }
     }
+}
+
+/// An error for a person: its words, and any rows that go under them.
+fn complain(e: &ApiError) {
+    let rows = crate::render::not_kept(e);
+    eprintln!("error [{}]: {}{rows}", code_str(e), e.message);
 }
 
 #[cfg(test)]

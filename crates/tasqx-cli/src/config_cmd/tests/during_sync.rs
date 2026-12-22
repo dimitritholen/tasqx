@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::config_cmd::sync_section::{disconnect_sync, submit_sync_setup, sync_now};
+use crate::config_cmd::sync_section::{disconnect_sync, submit_sync_setup, sync_now, why_first};
 use crate::config_cmd::tests::{sync_tui_scratch, ONE_SYNC};
 use crate::sync;
 use crate::theme::{self, Ctx};
+use crate::tui::settings::tests::{app, draw_at, one_line};
 
 fn backend(store: &Path) -> Backend {
     Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap())
@@ -170,4 +171,29 @@ fn sync_now_hands_over_the_words_for_each_renumbered_task() {
         moved,
         ["renumbered: #1 is taken here, so task \"theirs\" is now #2"]
     );
+}
+
+/// Review round 2: the footer holds half a small window, and paths can be
+/// long, so why the state file could not be written comes before any of them.
+#[test]
+fn a_cut_footer_still_says_why_the_numbers_could_not_be_kept() {
+    let deep = "a-folder-with-a-long-name/".repeat(9);
+    let state = std::path::PathBuf::from(format!("/home/me/{deep}tasks.db.sync.json"));
+    let why = "Permission denied (os error 13)";
+    let unwritten = format!("sync: cannot write {}: {why}", state.display());
+    let pushed = format!("sync: another push holds /srv/{deep}lock; try again shortly");
+    let lost = "What was merged gave 2 tasks another number here, which could not be kept";
+    for message in [
+        format!("{pushed}. {lost} for `tasqx sync --status` ({unwritten})"),
+        format!("{unwritten}. {lost} for `tasqx sync --status`"),
+        unwritten.clone(),
+    ] {
+        for (w, h) in [(80, 12), (40, 12)] {
+            let mut screen = app();
+            screen.sync_now_failed(why_first(&message, &state), Vec::new());
+            let text = one_line(&draw_at(&screen, w, h));
+            assert!(text.contains(why), "{w}x{h}: {text}");
+        }
+    }
+    assert_eq!(why_first(&pushed, &state), pushed);
 }

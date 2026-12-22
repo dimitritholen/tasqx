@@ -262,6 +262,8 @@ fn a_record_that_cannot_be_written_is_printed_whole_with_the_reason() {
             assert_eq!(moved[11]["title"], "theirs 12", "{body}");
             let why = error["message"].as_str().unwrap();
             assert!(why.contains("cannot write"), "{body}");
+            assert!(!why.contains("theirs"), "the rows are said once: {why}");
+            assert!(moved.iter().all(|m| m["kept"] == false), "{body}");
         } else {
             assert!(err.contains("could not be kept"), "{err}");
             assert!(err.contains("cannot write"), "{err}");
@@ -275,10 +277,10 @@ fn a_record_that_cannot_be_written_is_printed_whole_with_the_reason() {
     }
 }
 
-/// Give `folder` what `from` holds as its second snapshot: the copy a sync
+/// Give `folder` what `from` holds, as `head`: `HEAD 2` is the copy a sync
 /// client leaves beside `HEAD` when two machines pushed while apart.
-fn add_conflict_copy(from: &Path, folder: &Path) {
-    std::fs::copy(from.join("HEAD"), folder.join("HEAD 2")).unwrap();
+fn add_copy(from: &Path, folder: &Path, head: &str) {
+    std::fs::copy(from.join("HEAD"), folder.join(head)).unwrap();
     for blob in std::fs::read_dir(from.join("snapshots")).unwrap() {
         let blob = blob.unwrap();
         let to = folder.join("snapshots").join(blob.file_name());
@@ -310,7 +312,7 @@ fn a_failure_between_two_merges_keeps_a_task_the_status_can_name() {
     a.ok(&["dep", "1", "2"]);
     a.ok(&["add", "theirs"]);
     a.ok(&["sync"]);
-    add_conflict_copy(&apart, &world.remote());
+    add_copy(&apart, &world.remote(), "HEAD 2");
     b.ok(&["add", "ours"]);
 
     let (code, _, err) = b.run(&["sync"]);
@@ -321,4 +323,107 @@ fn a_failure_between_two_merges_keeps_a_task_the_status_can_name() {
     std::fs::remove_file(world.remote().join("HEAD 2")).unwrap();
     b.ok(&["sync"]);
     assert_eq!(kept(&b), [(3, 4, "theirs".to_string())]);
+}
+
+/// Review round 2: the first move is kept, and the state file is locked before
+/// the second attempt makes another. The error calls only that one lost.
+#[test]
+fn a_later_write_that_fails_calls_only_its_own_moves_lost() {
+    let world = World::new("renumbered-late");
+    let (_a, b) = both_numbered_from_one(&world, 1);
+    let apart = world.root.join("apart");
+    std::fs::create_dir_all(&apart).unwrap();
+    let c = world.machine("c");
+    let path = format!("path={}", apart.display());
+    c.ok(&["sync", "setup", "dir", "--set", &path]);
+    c.ok(&["init", "home"]);
+    c.ok(&["add", "from c"]);
+    c.ok(&["sync"]);
+
+    let held = HeldSync::start(&b, &world.remote());
+    assert_eq!(kept(&b), [(1, 2, "theirs 1".to_string())]);
+    let Some(hold) = Hold::new(&b.state_file()) else {
+        eprintln!("skipped: this user can replace a file nothing should let it replace");
+        return;
+    };
+    add_copy(&apart, &world.remote(), "HEAD");
+    let (code, err) = held.release();
+    drop(hold);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("gave 2 tasks another number here"), "{err}");
+    assert!(err.contains("names 1 of them"), "{err}");
+    assert!(err.contains("1 could not be kept"), "{err}");
+    assert!(err.contains("task \"from c\" is now #3"), "{err}");
+    assert!(!err.contains("theirs 1"), "that one is kept: {err}");
+    assert_eq!(kept(&b), [(1, 2, "theirs 1".to_string())]);
+}
+
+/// `machine`'s store as it is now, as another machine's.
+fn copy_of<'w>(world: &'w World, machine: &Machine, name: &str) -> Machine<'w> {
+    let copy = world.machine(name);
+    for suffix in ["", "-wal", "-shm"] {
+        let file = format!("tasks.db{suffix}");
+        if machine.dir.join(&file).exists() {
+            std::fs::copy(machine.dir.join(&file), copy.dir.join(&file)).unwrap();
+        }
+    }
+    copy
+}
+
+/// The numbers of the tasks with this title, from the lowest.
+fn numbers(machine: &Machine, title: &str) -> Vec<i64> {
+    let export = machine.export();
+    let tasks = export["tasks"].as_array().unwrap().iter();
+    let named = tasks.filter(|t| t["title"] == title);
+    let mut numbers: Vec<_> = named.map(|t| t["short_id"].as_i64().unwrap()).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// Review round 2: the first snapshot renumbers an occurrence, and the second
+/// folds it into an older copy of itself. That sync renumbered nothing in the
+/// end, so the record of an earlier one stays.
+#[test]
+fn a_sync_whose_moves_were_all_folded_leaves_the_earlier_record() {
+    let world = World::new("renumbered-folded");
+    let set_up = |m: &Machine, dir: &Path| {
+        std::fs::create_dir_all(dir).unwrap();
+        let path = format!("path={}", dir.display());
+        m.ok(&["sync", "setup", "dir", "--set", &path]);
+    };
+    let (seeds, apart) = (world.root.join("seeds"), world.root.join("apart"));
+    let seed = world.machine("seed");
+    set_up(&seed, &seeds);
+    seed.ok(&["init", "home"]);
+    seed.ok(&["add", "seed"]);
+    seed.ok(&["sync"]);
+
+    let b = world.machine("b");
+    b.ok(&["init", "home"]);
+    b.ok(&["add", "water", "due:today", "every:day"]);
+    b.ok(&["add", "sweep", "due:today", "every:day"]);
+    let a = copy_of(&world, &b, "a");
+    set_up(&b, &seeds);
+    b.ok(&["sync"]);
+    let earlier = [(1, 3, "seed".to_string())];
+    assert_eq!(kept(&b), earlier);
+    let c = copy_of(&world, &b, "c");
+
+    // C mints water's next occurrence as #5, and A, later, the same as #3.
+    c.ok(&["done", "2"]);
+    c.ok(&["undo"]);
+    c.ok(&["done", "1"]);
+    a.ok(&["done", "1"]);
+    set_up(&a, &world.remote());
+    a.ok(&["sync"]);
+    set_up(&c, &apart);
+    c.ok(&["sync"]);
+    add_copy(&apart, &world.remote(), "HEAD 2");
+    set_up(&b, &world.remote());
+
+    let out = b.json(&["sync"]);
+    assert_eq!(out["snapshots_merged"], 2, "{out}");
+    assert_eq!(out.get("renumbered"), None, "{out}");
+    assert_eq!(numbers(&b, "water"), [1, 5], "the later copy was folded");
+    assert_eq!(kept(&b), earlier);
 }

@@ -58,6 +58,7 @@ pub use notes::{budget_note, checks_note, export_note, forced_note, similar_note
 pub use project::{
     default_switched, note_line, project_archived, project_created, project_unarchived,
 };
+pub(crate) use renumbered::not_kept;
 pub use renumbered::renumbered_words;
 pub use sync::{sync_set_up, sync_status, synced};
 pub use undone::undone;

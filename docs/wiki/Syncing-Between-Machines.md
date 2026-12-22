@@ -89,8 +89,8 @@ later, run `tasqx sync --status`. It keeps the last time that this happened.
 
 If a sync changes a number and then fails, its error says so, and the status names the
 tasks. If tasqx cannot write that down, for example because another program holds the
-file `tasks.db.sync.json`, the error itself names every task and gives the reason. Note
-the new numbers then: the status does not have them. If the computer stops in the short
+file `tasks.db.sync.json`, the error gives the reason and names every task that the
+status does not have. Note those numbers then. If the computer stops in the short
 moment between the change and the note of it, nothing names those tasks.
 
 If another computer sends its changes at the same moment, tasqx starts again, three

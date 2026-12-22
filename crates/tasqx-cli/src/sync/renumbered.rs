@@ -55,7 +55,7 @@ impl Renumbered {
 /// without a title: a moved number is never dropped for that.
 pub(super) fn named(be: &mut Backend, tasks: &[Value]) -> Vec<Value> {
     let name = |moved: &Value| {
-        let id = moved.get("id")?.as_str()?;
+        let id = id_of(moved)?;
         let mut moved = moved.clone();
         match be.call("task.get", &json!({ "ref": id, "annotations_limit": 0 })) {
             Ok(task) => moved["title"] = task["title"].clone(),
@@ -74,11 +74,15 @@ pub(super) fn named(be: &mut Backend, tasks: &[Value]) -> Vec<Value> {
 pub(super) struct Record {
     path: PathBuf,
     pub(super) state: State,
-    /// Each task that got another number here: `{id, from, to}` as
-    /// `store.import` answers it (D177), summed over every merge.
+    /// The record of the sync before this one.
+    earlier: Option<Renumbered>,
+    /// Each task that got another number here and still has it: `{id, from,
+    /// to}` as `store.import` answers it (D177), over every merge so far.
     pub(super) tasks: Vec<Value>,
+    /// The ids of `tasks` as last written.
+    kept: HashSet<String>,
     /// Why the last write of `tasks` failed.
-    lost: Option<String>,
+    unwritten: Option<String>,
 }
 
 impl Record {
@@ -86,32 +90,48 @@ impl Record {
     pub(super) fn new(store: &Path, before: State) -> Record {
         Record {
             path: state_path(store),
+            earlier: before.renumbered.clone(),
             state: before,
             tasks: Vec::new(),
-            lost: None,
+            kept: HashSet::new(),
+            unwritten: None,
         }
     }
 
-    /// Add what one `store.import` renumbered and write it, unless that is
-    /// nothing. An occurrence the same merge folded away is not in it. A write
-    /// that fails is no reason to stop the sync: it is tried again at the end.
+    /// Add what one `store.import` renumbered and write it. What that merge
+    /// folded away (D191), its own or of a merge before it, goes out; with no
+    /// task left this sync moved nothing, and the earlier record is back. A
+    /// write that fails is no reason to stop the sync: it is tried again at
+    /// the end.
     pub(super) fn add(&mut self, imported: &Value) {
         let list = |key: &str| imported.get(key).and_then(Value::as_array);
         let folded = list("deduplicated").into_iter().flatten();
         let folded: HashSet<_> = folded.filter_map(|d| d["dropped_id"].as_str()).collect();
+        let stays = |m: &Value| id_of(m).is_some_and(|id| !folded.contains(id));
+        let before = self.tasks.len();
+        self.tasks.retain(stays);
+        let left = self.tasks.len();
         let moved = list("renumbered").into_iter().flatten();
-        let moved = moved.filter(|m| m["id"].as_str().is_some_and(|id| !folded.contains(id)));
-        let known = self.tasks.len();
-        self.tasks.extend(moved.cloned());
-        if self.tasks.len() > known {
-            self.state.renumbered = Some(Renumbered::now(self.tasks.clone()));
+        self.tasks.extend(moved.filter(|m| stays(m)).cloned());
+        if left < before || self.tasks.len() > left {
+            self.state.renumbered = if self.tasks.is_empty() {
+                self.earlier.clone()
+            } else {
+                Some(Renumbered::now(self.tasks.clone()))
+            };
             self.write_moved();
         }
     }
 
     fn write_moved(&mut self) {
-        let written = write_state(&self.path, &self.state);
-        self.lost = written.err().map(|e| e.message);
+        self.unwritten = match write_state(&self.path, &self.state) {
+            Ok(()) => {
+                let ids = self.tasks.iter().filter_map(id_of);
+                self.kept = ids.map(str::to_string).collect();
+                None
+            }
+            Err(e) => Some(e.message),
+        };
     }
 
     /// The sync ended well, with the remote at `version`.
@@ -123,48 +143,60 @@ impl Record {
 
     /// The sync ended badly: write once more what could not be written before.
     pub(super) fn failed(&mut self) {
-        if self.lost.is_some() {
+        if self.unwritten.is_some() {
             self.write_moved();
         }
     }
 
     /// What a sync that ended in `error` answers. Its `data` holds the tasks
-    /// that got another number, and its words say where to read them. When
-    /// they could not be recorded it names every one of them itself, with the
-    /// reason, because nothing will name them again.
+    /// that got another number, each with whether the record has it (`kept`),
+    /// and its words say where to read them. The rows that are not kept are
+    /// for the caller to print: nothing will name them again.
     ///
     /// An error can hold a snapshot's version, the connector's word, so its
     /// text is cleaned.
     pub(super) fn explain(&self, be: &mut Backend, error: ApiError) -> ApiError {
-        let said = crate::render::san(&error.message);
-        let moved = named(be, &self.tasks);
-        let gave = match moved.len() {
-            0 => {
-                return ApiError {
-                    message: said,
-                    ..error
-                }
-            }
-            1 => "1 task".to_string(),
-            n => format!("{n} tasks"),
-        };
+        let message = crate::render::san(&error.message);
+        let mut moved = named(be, &self.tasks);
+        if moved.is_empty() {
+            return ApiError { message, ..error };
+        }
+        let mut lost = 0;
+        for m in &mut moved {
+            let kept = id_of(m).is_some_and(|id| self.kept.contains(id));
+            m["kept"] = json!(kept);
+            lost += usize::from(!kept);
+        }
+        let where_to_read = self.where_to_read(moved.len(), lost, &message);
         let data = error.data.filter(Value::is_object);
         let mut data = data.unwrap_or_else(|| json!({}));
         data["renumbered"] = json!(moved);
-        let rest = match &self.lost {
-            None => ": `tasqx sync --status` names them".to_string(),
-            Some(why) => {
-                let why = crate::render::san(why);
-                let why = if said.contains(&why) {
-                    String::new()
-                } else {
-                    format!(" ({why})")
-                };
-                let words = crate::render::renumbered_words(&data).join("\n");
-                format!(", which could not be kept for `tasqx sync --status`{why}:\n{words}")
-            }
-        };
-        let message = format!("{said}. What was merged gave {gave} another number here{rest}");
+        let message = format!("{message}. What was merged gave {where_to_read}");
         ApiError::new(error.code, message, Some(data))
     }
+
+    /// How many of `all` moved tasks the status names, and why not the rest,
+    /// unless `said` holds that reason already.
+    fn where_to_read(&self, all: usize, lost: usize, said: &str) -> String {
+        let why = self.unwritten.as_deref().map(crate::render::san);
+        let why = why.filter(|why| !said.contains(why.as_str()));
+        let why = why.map(|why| format!(" ({why})")).unwrap_or_default();
+        let gave = match all {
+            1 => "1 task another number here".to_string(),
+            n => format!("{n} tasks another number here"),
+        };
+        const STATUS: &str = "`tasqx sync --status`";
+        match lost {
+            0 => format!("{gave}: {STATUS} names them"),
+            n if n == all => format!("{gave}, which could not be kept for {STATUS}{why}"),
+            n => {
+                let kept = all - n;
+                format!("{gave}. {STATUS} names {kept} of them, and {n} could not be kept{why}")
+            }
+        }
+    }
+}
+
+fn id_of(moved: &Value) -> Option<&str> {
+    moved.get("id")?.as_str()
 }

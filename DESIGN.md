@@ -20354,12 +20354,14 @@ it shows them, and leaves out an id the store no longer has.
 (5) The record is written straight after each merge that renumbered something,
 before the next merge, the export and the push, because the merge stays (D201)
 and the next sync finds those tasks known. All merges and attempts of one sync
-add up to one record. A sync killed in the moment between the commit in the
+add up to one record. When a later merge folds all of them away, the earlier
+sync's record is put back. A sync killed in the moment between the commit in the
 database and the write of the file still loses that merge's numbers.
 (6) A sync that fails after such a merge says that `sync --status` names the
-tasks, and its error `data` holds them as `renumbered`. If the record cannot be
-written, the sync goes on and tries again at its end. If that fails too, the
-error names every task itself, past the ten, with the reason.
+tasks, and its error `data` holds them as `renumbered`, each with `kept`. If the
+record cannot be written, the sync goes on and tries again at its end. If that
+fails too, the error names every task that is not in the record itself, past the
+ten, with the reason.
 (7) In `config edit`, `s` opens the whole list, also when the sync failed. `j`
 and `k` scroll it, and Esc, `q` or Enter goes back to the settings.
 

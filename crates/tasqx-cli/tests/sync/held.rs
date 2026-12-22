@@ -64,7 +64,7 @@ impl HeldSync {
     }
 
     /// Let the push go on, and how the sync ended.
-    fn release(self) -> (Option<i32>, String) {
+    pub(crate) fn release(self) -> (Option<i32>, String) {
         std::fs::remove_file(&self.lock).unwrap();
         let out = self.child.wait_with_output().unwrap();
         (

@@ -42,6 +42,14 @@ pub fn renumbered_words(result: &Value) -> Vec<String> {
     entries(result).iter().map(words).collect()
 }
 
+/// What `error` says under its message: a line for every task that a sync gave
+/// another number and could not keep on record. Nothing for any other error.
+pub(crate) fn not_kept(error: &tasqx_core::ApiError) -> String {
+    let moved = error.data.as_ref().map_or(&[][..], entries);
+    let lost = moved.iter().filter(|m| m["kept"] == false);
+    lost.map(|m| format!("\n{}", words(m))).collect()
+}
+
 /// A note for every renumbered task, as `import` prints them.
 pub(super) fn renumbered_notes(ctx: &Ctx, result: &Value) -> String {
     entries(result)
@@ -134,5 +142,24 @@ mod tests {
             assert_eq!(out.matches('\u{6f22}').count(), 66, "{out}");
             assert!(out.trim_end().ends_with("is now #2"), "{out}");
         }
+    }
+
+    /// Review round 2: words that fit wrap as they always did. These lines are
+    /// what the build before D349 prints; the ten Arabic pairs are ten cells
+    /// joined and twenty apart, and only the first is how a note is measured.
+    #[test]
+    fn a_note_whose_words_all_fit_wraps_as_it_did_before() {
+        let pairs = "\u{644}\u{627}".repeat(10);
+        let text = format!(
+            "project \"p\" kept its description here; the import's was \"{pairs} one small word after another\""
+        );
+        let narrow = format!(
+            "note: project \"p\" kept its description\n      here; the import's was \"{pairs}\n      one small word after another\"\n"
+        );
+        let wide = format!(
+            "note: project \"p\" kept its description here; the import's was \"{pairs} one\n      small word after another\"\n"
+        );
+        assert_eq!(note_line(&unicode(40), &text), narrow);
+        assert_eq!(note_line(&unicode(80), &text), wide);
     }
 }

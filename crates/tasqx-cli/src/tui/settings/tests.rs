@@ -18,7 +18,7 @@ pub(super) fn caps() -> Caps {
 
 /// Rows built the way the real command builds them: straight out of the
 /// registry, with the theme candidates supplied from outside.
-pub(super) fn app() -> App {
+pub(crate) fn app() -> App {
     let rows = config::SETTINGS
         .iter()
         .map(|s| Row {
@@ -74,7 +74,7 @@ pub(super) fn draw(app: &App) -> Buffer {
 
 /// The same screen on a terminal of a stated size — the sizes `draw` was
 /// built to avoid.
-pub(super) fn draw_at(app: &App, w: u16, h: u16) -> Buffer {
+pub(crate) fn draw_at(app: &App, w: u16, h: u16) -> Buffer {
     let th = theme::load(app.preview_theme().unwrap_or("nord"), None);
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
     term.draw(|f| render(app, &th, &caps(), f)).unwrap();
@@ -174,7 +174,7 @@ pub(super) fn in_mode(mode: &str) -> App {
 
 pub(super) const SIZES: [(u16, u16); 4] = [(56, 16), (60, 20), (80, 24), (120, 36)];
 
-pub(super) fn one_line(buf: &Buffer) -> String {
+pub(crate) fn one_line(buf: &Buffer) -> String {
     all_text(buf)
         .split_whitespace()
         .collect::<Vec<_>>()
