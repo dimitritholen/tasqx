@@ -8,6 +8,7 @@ use serde_json::Value;
 /// 101 while the core reader was being hardened separately. One reader, one
 /// overflow rule, no second copy to forget.
 use tasqx_core::datetime::duration_secs;
+use tasqx_core::engine::turns_text;
 use tasqx_core::markdown::dur_compact;
 
 pub(super) fn array_at<'a>(payload: &'a Value, key: &str) -> &'a [Value] {
@@ -31,8 +32,9 @@ pub(crate) fn esc(s: &str) -> String {
         // defaults to stdout, so this text lands in the same terminal
         // `render::san` protects — escaping `<` while passing `ESC ]0;` through
         // would leave the two output paths holding different standards. Tab and
-        // newline are legitimate document whitespace and stay.
-        if c.is_control() && c != '\t' && c != '\n' {
+        // newline are legitimate document whitespace and stay. A mark that turns
+        // the direction of text goes for the same reason it does there.
+        if (c.is_control() && c != '\t' && c != '\n') || turns_text(c) {
             continue;
         }
         match c {

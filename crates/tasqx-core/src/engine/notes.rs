@@ -12,7 +12,7 @@ use crate::storage::alloc_note_short_id;
 use words::note_title;
 
 mod words;
-pub use words::note_first_words;
+pub use words::{note_first_words, turns_text};
 
 /// The statuses a note can hold.
 pub const NOTE_STATUSES: [&str; 2] = ["open", "archived"];

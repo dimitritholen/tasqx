@@ -125,6 +125,9 @@ where the binaries, checksums and installers are.
   quotes such a name too.
 - **`undo` of a stop gives the clock back its exact start** (#294). It was
   rounded to the second, so tasqx no longer knew who had started that clock.
+- **A title with a mark that turns the direction of text no longer reorders the
+  line it is printed in** (#290), in the terminal, the dashboard and the HTML
+  report. Right-to-left text keeps its letters and their order.
 
 ## 0.18.0
 

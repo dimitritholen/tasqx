@@ -51,7 +51,8 @@ pub(super) fn first_paragraph(body: &str) -> String {
 }
 
 /// Text made safe to put inside a box: tabs and newlines become one space,
-/// every other control character is dropped.
+/// every other control character and every mark that turns the direction of
+/// text is dropped.
 ///
 /// Stored text is whatever an agent wrote, and an annotation carrying a tab, a
 /// stray `\r` or the `\x1b[` of a copied terminal capture would otherwise break
@@ -63,7 +64,7 @@ pub(super) fn sanitize(s: &str) -> String {
     s.chars()
         .filter_map(|c| match c {
             '\t' | '\n' | '\u{2028}' | '\u{2029}' => Some(' '),
-            c if c.is_control() => None,
+            c if c.is_control() || crate::engine::turns_text(c) => None,
             c => Some(c),
         })
         .collect()
@@ -209,4 +210,17 @@ pub(super) fn fit(s: &str, max: usize) -> String {
 /// a second copy (#736 part B).
 pub fn width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #290: a card's text holds no mark that turns the words around it, and
+    /// right-to-left letters keep their order.
+    #[test]
+    fn a_card_drops_the_marks_that_turn_text() {
+        assert_eq!(sanitize("pay \u{202e}the\u{2069} bill"), "pay the bill");
+        assert_eq!(sanitize("\u{634}\u{627}\u{64a}"), "\u{634}\u{627}\u{64a}");
+    }
 }
