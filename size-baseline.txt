@@ -116,7 +116,7 @@ crates/tasqx-cli/src/render/echo/links.rs	args	6	dep_changed
 crates/tasqx-cli/src/render/echo/links.rs	args	6	tag_changed
 crates/tasqx-cli/src/render/echo/modified.rs	lines	106	modified
 crates/tasqx-cli/src/render/echo/modified.rs	args	6	status_changed
-crates/tasqx-cli/src/render/echo/project.rs	lines	46	project_archived
+crates/tasqx-cli/src/render/echo/project.rs	lines	42	project_archived
 crates/tasqx-cli/src/render/echo/sync.rs	lines	42	sync_status
 crates/tasqx-cli/src/render/echo/tests.rs	lines	213	every_echo
 crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_a_state_glyph

@@ -158,6 +158,27 @@ fn next_on_an_empty_scope_says_so_and_project_scopes_the_pick() {
     );
 }
 
+/// #293: `project` takes the name as it is, whatever the filter language would
+/// make of it.
+#[test]
+fn next_takes_a_project_name_with_a_space_or_a_double_quote() {
+    let engine = engine();
+    let w = McpServer::new(&engine, Scope::Write);
+    let names = ["two words", r#"the "big" one"#];
+    for name in names {
+        engine
+            .project_create(&json!({ "name": name }))
+            .expect("project");
+        add(&w, name, json!({ "project": name }));
+    }
+    for name in names {
+        let asked = json!({ "project": name, "include_json": true });
+        let r = call(&w, 2, "tasqx_next", asked);
+        assert!(!is_error(&r), "{name}: {r}");
+        assert_eq!(tool_json(&r)["task"]["title"], name);
+    }
+}
+
 #[test]
 fn next_with_resume_names_the_active_task_its_holder_and_the_latest_notes() {
     let engine = engine();

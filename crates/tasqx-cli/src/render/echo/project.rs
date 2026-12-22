@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::render::echo::card::{on_terminal, outcome};
 use crate::render::echo::fact::{quiet, Fact};
 use crate::render::echo::fit::{fit_facts, join, pack, Give, FACT_GAP};
+use crate::render::table::shell_word;
 use crate::render::{s, san, width, wrap_words};
 use crate::theme::Ctx;
 use crate::tui::browser::wrap_body;
@@ -120,6 +121,17 @@ pub fn project_created(ctx: &Ctx, result: &Value) -> String {
     record(ctx, Some(&name), fixed, Vec::new())
 }
 
+/// The command that lists project `name`. A name that is one plain word stays
+/// bare; any other is quoted for the filter language and then for the shell.
+fn list_command(name: &str) -> String {
+    let bare = format!("project:{name}");
+    if shell_word(&bare) == bare {
+        return format!("tasqx list {bare}");
+    }
+    let quoted = format!("project:{}", tasqx_core::filter::quote(name));
+    format!("tasqx list {}", shell_word(&quoted))
+}
+
 /// A fact that finishes the sentence of the one before it, `created, now
 /// your default project`, rather than standing apart from it (D345).
 fn clause(fact: Fact) -> Fact {
@@ -192,11 +204,7 @@ pub fn project_archived(ctx: &Ctx, result: &Value) -> String {
         fixed.push(Fact::role(ctx, "card.label", "default unchanged"));
     }
     if open > 0 {
-        droppable.push(Fact::role(
-            ctx,
-            "card.label",
-            &format!("tasqx list project:{name}"),
-        ));
+        droppable.push(Fact::role(ctx, "card.label", &list_command(&name)));
     }
     record(ctx, Some(&name), fixed, droppable)
 }
@@ -220,11 +228,7 @@ pub fn project_unarchived(ctx: &Ctx, result: &Value) -> String {
             format!("its {open} open tasks count again in the working list, as their dates allow")
         };
         fixed.push(Fact::role(ctx, "card.label", &text));
-        droppable.push(Fact::role(
-            ctx,
-            "card.label",
-            &format!("tasqx list project:{name}"),
-        ));
+        droppable.push(Fact::role(ctx, "card.label", &list_command(&name)));
     }
     record(ctx, Some(&name), fixed, droppable)
 }

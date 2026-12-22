@@ -21,6 +21,7 @@ pub(crate) use empty::{onboarding_hint, store_is_empty};
 #[cfg(test)]
 pub(crate) use health::gauges_disagreeing;
 pub(crate) use health::store_health_notes;
+pub(crate) use list::shell_word;
 pub use list::{cut_footer, task_table, task_table_filtered};
 pub(crate) use row::{
     header_line, rail_marker, row_cells, row_line, task_row, urgency_meter, urgency_scale,

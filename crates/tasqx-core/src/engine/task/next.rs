@@ -56,7 +56,7 @@ impl Engine {
     pub fn task_next(&self, p: &Value) -> Result<Value, ApiError> {
         let mut scope: Vec<String> = Vec::new();
         if let Some(project) = opt_str_nonempty(p, "project")? {
-            scope.push(format!("project:{project}"));
+            scope.push(format!("project:{}", crate::filter::quote(&project)));
         }
         if let Some(f) = opt_str(p, "filter")?.filter(|f| !f.trim().is_empty()) {
             scope.push(format!("({f})"));
