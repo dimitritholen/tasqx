@@ -3061,14 +3061,16 @@ before it writes anything. Press <code>p</code> to type the path of another fold
 <p>Write down the passphrase. tasqx proposes six random words. Press Enter to use them,
 or <code>o</code> to type your own, of several words. tasqx encrypts everything with it before it
 goes to the folder. <strong>Keep it somewhere safe,</strong> and not only on this computer. Without
-it nobody can read the copy in the folder.</p>
+it nobody can read the copy in the folder. The six words are on a page of their own.
+They are gone when you leave it, also from the history of your terminal.</p>
 </li>
 <li>
 <p>Sync:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx sync</span></code></pre></div></div></li>
 <li>
-<p>Do the same on the other computer, and choose the same folder. tasqx sees the copy
-that is there, and asks for its passphrase. Type the <strong>same passphrase</strong>.</p>
+<p>Wait until the cloud app has brought that copy to the other computer. Then do the
+same there, and choose the same folder. tasqx sees the copy that is there, and asks
+for its passphrase. Type the <strong>same passphrase</strong>.</p>
 </li>
 </ol>
 <p>From then on, run <code>tasqx sync</code> when you start and when you stop working.</p>
@@ -3079,18 +3081,26 @@ is. It does not search your disk. A second business account, or a cloud app it d
 know, is not in the list. Press <code>p</code> and type the path. If other files are in that
 folder, tasqx makes <code>tasqx-sync</code> in it. There is no iCloud Drive on Linux.</li>
 <li><strong>tasqx cannot write in it.</strong> Setup says why and asks again.</li>
+<li><strong>There is a copy right in your cloud folder,</strong> and not in <code>tasqx-sync</code>. An earlier setup
+by path can have put it there. Setup says so. Press Enter to use it.</li>
 <li><strong>The copy is not completely on this computer yet.</strong> Some cloud apps keep a file online
-until you open it. Setup waits a minute at most, and then says what is missing. See that
-the cloud app runs and is signed in, let it finish, and try again. <code>tasqx sync</code> also
-stops then, and does not write over the copy.</li>
+until you open it. Setup waits a minute at most, and then says what is missing. Press
+Esc to stop the wait. See that the cloud app runs and is signed in, let it finish, and
+try again. <code>tasqx sync</code> also stops then, and does not write over the copy.</li>
+<li><strong>The cloud app has finished, and the file <code>HEAD</code> is still not there.</strong> Look for it in the
+deleted files of your cloud app, and put it back. If you cannot, empty the folder and
+run <code>tasqx sync</code> on every computer. Each has its own complete copy of the tasks.</li>
+<li><strong><code>tasqx sync</code> says that it cannot decrypt the copy.</strong> Two computers that you set up at
+the same time each have their own passphrase. Run <code>tasqx sync setup</code> again on the second
+one, and type the passphrase of the first.</li>
 </ul>
 <p>tasqx cannot see if you are signed in to the cloud app. If you are not, the folder stays
 on this computer only.</p>
 <h3 id="wiki-syncing-between-machines--when-two-computers-write-at-the-same-moment">When two computers write at the same moment</h3>
-<p>If two computers write at the same moment, Dropbox or Syncthing can make a second copy
-of the shared file. The next <code>tasqx sync</code> reads both copies and merges them. It removes
-the extra copy when it sends a new version. If nothing changed, nothing is sent, and the
-copy stays until a later sync sends something.</p>
+<p>If two computers write at the same moment, OneDrive, Dropbox, iCloud Drive or Syncthing
+can make a second copy of the shared file. The next <code>tasqx sync</code> reads both copies and
+merges them. It removes the extra copy when it sends a new version. If nothing changed,
+nothing is sent, and the copy stays until a later sync sends something.</p>
 <h2 id="wiki-syncing-between-machines--cloudflare-r2--step-by-step">Cloudflare R2, step by step</h2>
 <p>Use this if you have no shared folder. The connector is <code>tasqx-remote-r2</code>.</p>
 <ol>
