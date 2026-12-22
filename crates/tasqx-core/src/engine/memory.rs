@@ -19,6 +19,7 @@ mod list;
 mod match_expr;
 mod meaning;
 mod origin_check;
+mod origin_probe;
 mod refresh;
 mod remove;
 mod search;

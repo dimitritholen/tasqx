@@ -15,7 +15,7 @@ pub(super) const MEMORY_FILES: &[ParamDoc] = &[
         "path",
         "string",
         "",
-        "In place of <code>docs</code>: the absolute path of a folder, or of one <code>.md</code> file, on the computer tasqx runs on. tasqx reads the files itself, by the rules of <code>tasqx memory import</code>: the <code>.md</code> files directly in the folder, with the source and origin of each filled in. A file outside a git repository is keyed on its whole path. At most 2,000 files and 64 MiB; a folder over a limit is refused. When a file cannot be imported nothing is, and <code>error.data.failed</code> lists each as <code>{path, reason}</code>. Give <code>docs</code> or <code>path</code>, not both. No MCP tool and no board call takes it (D357).",
+        "In place of <code>docs</code>: the absolute path of a folder, or of one <code>.md</code> file, on the computer tasqx runs on. tasqx reads the files itself, by the rules of <code>tasqx memory import</code>: the <code>.md</code> files directly in the folder, with the source and origin of each filled in. A file outside a git repository is keyed on its whole path; when no doc has a file's key and exactly one was imported from that same file, that doc is the one updated, and it keeps its <code>source</code>. At most 2,000 files and 64 MiB; reading stops at a limit and the folder is refused. When a file cannot be imported nothing is, and <code>error.data.failed</code> lists each as <code>{path, reason}</code>. Give <code>docs</code> or <code>path</code>, not both. No MCP tool and no board call takes it (D357).",
     ),
     (
         "memory.import",

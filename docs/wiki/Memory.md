@@ -19,9 +19,8 @@ tasqx memory import docs/adr
 - Run it again when the files change. It replaces the old text and makes no copies.
 - If one file cannot be read, nothing is imported.
 - The [desktop app](Desktop-App.md) can do this too, under **Memory**. For a
-  folder outside a git repository, keep to one of the two: the app knows a file by
-  its whole path, and the command by the path from where you ran it, so the other
-  one would make a copy.
+  folder outside a git repository, do not run the command after you imported the
+  folder in the app: that can make copies. The other way round is fine.
 
 `--project work` puts the documents with a project. A document without a project is for
 every project.
@@ -33,7 +32,8 @@ tasqx memory import --refresh
 ```
 
 This looks at every document that came from a file, and reads the changed files again.
-If a file is gone, the document stays and the command names it. An agent with write
+If a file is gone or empty, the document stays as it was and the command names the
+file. An agent with write
 access does this by itself when its session starts.
 
 **Two copies of a repository.** tasqx knows a document by the name of the repository

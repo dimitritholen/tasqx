@@ -132,6 +132,27 @@ pub(super) fn existing_doc_by_source(
     Ok(found.into_iter().next())
 }
 
+/// The source and origin of the one doc each file was read into, by the
+/// file's path in one spelling; `None` where two docs came from one file.
+type KeysByOrigin = HashMap<String, Option<(String, String)>>;
+
+/// [`KeysByOrigin`] of the whole store, for an import by `path` (D357): it
+/// keys a file outside a repository on its whole path, and the CLI on the
+/// directory it ran in, so the key alone would make a second doc of the file.
+pub(super) fn keys_by_origin(conn: &Connection) -> Result<KeysByOrigin, ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT source, origin_path FROM docs WHERE source <> '' AND origin_path IS NOT NULL",
+    )?;
+    let mut keys = KeysByOrigin::new();
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))? {
+        let (source, origin) = row?;
+        keys.entry(crate::memory_doc::absolute(std::path::Path::new(&origin)))
+            .and_modify(|key| *key = None)
+            .or_insert(Some((source, origin)));
+    }
+    Ok(keys)
+}
+
 /// `cols` of every doc whose source names the same document as `source`
 /// (D340), the one stored under exactly `source` first. One lookup on the
 /// D174 index per spelling, so every door that asks which doc a source names

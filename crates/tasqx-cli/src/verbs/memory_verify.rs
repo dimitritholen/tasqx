@@ -123,6 +123,39 @@ pub(crate) fn run_memory_verify(
     Ok((json!({ "root": top, "docs": docs }), text))
 }
 
+/// A line per file `memory.refresh` read and did not take the text of (D357).
+fn not_taken(ctx: &Ctx, failed: &[Value]) -> String {
+    let field = |doc: &Value, k: &str| render::san(doc[k].as_str().unwrap_or("?"));
+    failed
+        .iter()
+        .map(|doc| {
+            let (file, why) = (field(doc, "origin_path"), field(doc, "reason"));
+            render::note_line(
+                ctx,
+                &format!("{file} was not taken: {why} — the doc is kept"),
+            )
+        })
+        .collect()
+}
+
+/// The last line of a refresh: how many docs went which way. Files that were
+/// not taken are counted only when there are any (D357).
+fn counts_line(result: &Value) -> String {
+    let n = |key: &str| result[key].as_u64().unwrap_or(0);
+    let rows = |key: &str| result[key].as_array().map_or(0, Vec::len);
+    let failed = match rows("failed") {
+        0 => String::new(),
+        n => format!(", {n} not taken"),
+    };
+    format!(
+        "{} checked, {} refreshed, {} unchanged, {} missing{failed}\n",
+        n("checked"),
+        rows("refreshed"),
+        n("unchanged"),
+        rows("missing"),
+    )
+}
+
 /// `tasqx memory import --refresh` (#789): the sweep over what is already
 /// imported, rather than a directory read again.
 ///
@@ -185,13 +218,7 @@ pub(crate) fn run_memory_refresh(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
             ),
         ));
     }
-    let n = |key: &str| result[key].as_u64().unwrap_or(0);
-    text.push_str(&format!(
-        "{} checked, {} refreshed, {} unchanged, {} missing\n",
-        n("checked"),
-        refreshed.len(),
-        n("unchanged"),
-        missing.len(),
-    ));
+    text.push_str(&not_taken(ctx, &rows("failed")));
+    text.push_str(&counts_line(&result));
     Ok((result, text))
 }

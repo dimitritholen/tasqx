@@ -58,6 +58,11 @@ where the binaries, checksums and installers are.
   stop each other** (#280). A sync that came just as another one finished could
   fail with "Access is denied" on the folder's lock. It now tries again for a
   second.
+- **An empty file no longer empties its memory document** (D357). `tasqx memory
+  import --refresh`, and the refresh when an agent session starts, replaced the
+  text of a document with nothing when its file was empty at that moment. Now the
+  document stays as it was and the file is named. `memory.refresh` lists such
+  files under `failed`.
 - **Changes of two computers that synced to OneDrive at once are both kept**
   (D352). OneDrive then makes a second copy of the shared file, which sync did
   not know: the changes in it did not arrive, and a later sync could delete them

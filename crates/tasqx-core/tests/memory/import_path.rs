@@ -96,7 +96,7 @@ fn a_path_that_is_not_absolute_or_not_markdown_is_refused() {
     for (path, says) in [
         ("docs", "absolute"),
         (text.to_str().unwrap(), "neither"),
-        (fx.dir.join("gone").to_str().unwrap(), "cannot read"),
+        (fx.dir.join("gone").to_str().unwrap(), "it was not found"),
         (fx.dir.to_str().unwrap(), "no .md files"),
     ] {
         let err = call(&e, "memory.import", json!({ "path": path })).unwrap_err();
@@ -123,6 +123,7 @@ fn files_that_cannot_be_imported_are_all_named_and_nothing_is_stored() {
         assert!(err.message.contains(name), "{name}: {}", err.message);
     }
     let data = err.data.expect("the files, structured");
+    assert_eq!(data["failed"][0]["reason"], "it is not text in UTF-8");
     let failed: Vec<&str> = data["failed"]
         .as_array()
         .unwrap()
@@ -170,4 +171,63 @@ fn a_link_to_a_file_in_the_folder_is_skipped_and_named() {
     let skipped = &done["aliases_skipped"][0];
     assert_eq!(skipped["source"], done["docs"][0]["source"]);
     assert_eq!(skipped["via"], json!([link.to_str().unwrap()]));
+}
+
+/// D357: outside a repository the CLI keys a file on the directory it ran in,
+/// and `path` on the whole path. It is the same file, so it stays one doc,
+/// under the key it had.
+#[test]
+fn a_file_the_cli_imported_under_another_key_stays_one_doc() {
+    let e = engine();
+    let fx = OriginFixture::new("path-rekey");
+    let file = std::fs::canonicalize(fx.write("a.md", "# Alpha\n\nfirst")).unwrap();
+    let first = call(&e, "memory.import", json!({ "docs": [fx.doc(&file)] })).unwrap();
+    let same = import(&e, &fx.dir).unwrap();
+    assert_eq!((&same["unchanged"], doc_count(&e)), (&json!(1), json!(1)));
+    fx.write("a.md", "# Alpha\n\nfirst, edited");
+    let edited = import(&e, &fx.dir).unwrap();
+    assert_eq!((&edited["replaced"], doc_count(&e)), (&json!(1), json!(1)));
+    for key in ["id", "source"] {
+        assert_eq!(edited["docs"][0][key], first["docs"][0][key], "{edited}");
+    }
+}
+
+/// With two docs of one file there is no telling which is meant.
+#[test]
+fn a_file_two_docs_came_from_gets_a_doc_under_its_own_key() {
+    let e = engine();
+    let fx = OriginFixture::new("path-two");
+    let file = std::fs::canonicalize(fx.write("a.md", "# Alpha\n\nfirst")).unwrap();
+    let (one, mut two) = (fx.doc(&file), fx.doc(&file));
+    two["source"] = json!("other/a.md");
+    call(&e, "memory.import", json!({ "docs": [one, two] })).unwrap();
+    let done = import(&e, &fx.dir).unwrap();
+    assert_eq!((&done["unchanged"], doc_count(&e)), (&json!(0), json!(3)));
+}
+
+/// The CLI sends `docs`, and what it stores is as it was.
+#[test]
+fn a_batch_of_docs_is_not_matched_on_its_file() {
+    let e = engine();
+    let fx = OriginFixture::new("path-docs");
+    let file = std::fs::canonicalize(fx.write("a.md", "# Alpha\n\nfirst")).unwrap();
+    import(&e, &fx.dir).unwrap();
+    call(&e, "memory.import", json!({ "docs": [fx.doc(&file)] })).unwrap();
+    assert_eq!(doc_count(&e), json!(2));
+}
+
+/// A store holds the paths that older versions and other tools wrote.
+#[cfg(windows)]
+#[test]
+fn a_file_is_known_by_another_spelling_of_its_path() {
+    let e = engine();
+    let fx = OriginFixture::new("path-spelling");
+    let file = fx.write("a.md", "# Alpha\n\nfirst");
+    let mut doc = fx.doc(&file);
+    let canon = std::fs::canonicalize(&file).unwrap();
+    doc["origin_path"] = json!(canon.to_str().unwrap().trim_start_matches(r"\\?\"));
+    call(&e, "memory.import", json!({ "docs": [doc] })).unwrap();
+    fx.write("a.md", "# Alpha\n\nfirst, edited");
+    let done = import(&e, &fx.dir).unwrap();
+    assert_eq!((&done["replaced"], doc_count(&e)), (&json!(1), json!(1)));
 }

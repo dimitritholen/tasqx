@@ -2,7 +2,9 @@
 
 use super::doc_write::{upsert_doc, DocWrite};
 use super::import_request::{import_request, ImportRequest};
-use super::source_identity::{existing_doc_by_source, refuse_replace_from_another_file, Existing};
+use super::source_identity::{
+    existing_doc_by_source, keys_by_origin, refuse_replace_from_another_file, Existing,
+};
 use super::*;
 
 /// One entry of a batch, validated.
@@ -67,8 +69,17 @@ impl Engine {
             project: request.project.as_deref(),
         };
         let mut done = Tally::default();
+        // Only a `path` import looks for a file under another key.
+        let known = match &request.aliases {
+            Some(_) => keys_by_origin(&tx)?,
+            None => HashMap::new(),
+        };
         for entry in request.docs.iter() {
-            batch.land_entry(&Entry::read(entry)?, &mut done)?;
+            let mut entry = Entry::read(entry)?;
+            if existing_doc_by_source(&tx, entry.source.as_deref())?.is_none() {
+                entry.take_known_key(&known);
+            }
+            batch.land_entry(&entry, &mut done)?;
         }
         tx.commit()?;
         let mut answer = json!({
@@ -89,6 +100,16 @@ impl Engine {
 }
 
 impl Entry {
+    /// Go under the key of the one doc that was read from the same file, and
+    /// under that doc's own spelling of the path.
+    fn take_known_key(&mut self, known: &HashMap<String, Option<(String, String)>>) {
+        let origin = self.origin_path.as_deref().map(std::path::Path::new);
+        let key = origin.and_then(|file| known.get(&crate::memory_doc::absolute(file))?.clone());
+        if let Some((source, origin)) = key {
+            (self.source, self.origin_path) = (Some(source), Some(origin));
+        }
+    }
+
     fn read(entry: &Value) -> Result<Self, ApiError> {
         let dv = import_shape("", "doc", entry)?;
         import_keys(

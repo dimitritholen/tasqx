@@ -131,3 +131,33 @@ fn memory_import_refuses_in_the_same_words() {
     let (code, out, _) = it.import(&["docs/notes.txt"]);
     assert_eq!((code, out.as_str()), (0, "Imported 1 doc(s) into memory\n"));
 }
+
+/// D357: a file that an editor or a sync tool left empty for a moment took the
+/// text of its doc with it.
+#[test]
+fn memory_import_refresh_keeps_the_doc_of_an_empty_file_and_names_it() {
+    let it = Importer::new("memory-import-output-emptied");
+    it.write("docs/a.md", b"# Alpha\n\nbody\n");
+    let id = it.json()["docs"][0]["id"].as_str().expect("id").to_string();
+    it.write("docs/a.md", b"");
+    let (code, out, err) = it.import(&["--refresh"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let file = std::path::Path::new("docs").join("a.md");
+    assert!(
+        out.contains(&format!(
+            "{} was not taken: it has no text — the doc is kept\n",
+            file.display()
+        )),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("1 checked, 0 refreshed, 0 unchanged, 0 missing, 1 not taken\n"),
+        "{out}"
+    );
+    let doc = bin(it.tag, &it.home)
+        .args(["memory", "show", &id])
+        .output()
+        .expect("run tasqx");
+    let shown = String::from_utf8_lossy(&doc.stdout);
+    assert!(shown.contains("Alpha") && shown.contains("body"), "{shown}");
+}

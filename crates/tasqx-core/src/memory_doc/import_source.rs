@@ -84,7 +84,8 @@ fn in_repository(canon: &Path) -> Option<String> {
     Some(led_by(&repo_dir(&toplevel), rel))
 }
 
-fn absolute(canon: &Path) -> String {
+/// An absolute path in the one spelling that two names of a file share (D340).
+pub(crate) fn absolute(canon: &Path) -> String {
     source_identity(&slash_joined(canon)).into_owned()
 }
 

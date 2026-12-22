@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::import_source::{canonical, import_source_anywhere};
+use super::read::{in_plain_words, read_doc_within, NotRead};
 use super::{import_source, read_doc, unix_seconds};
 use crate::ApiError;
 
@@ -32,11 +33,12 @@ type Sourced = (PathBuf, String);
 /// Pure I/O, no store access, so the whole failure surface of an import is
 /// exhausted before anything is written.
 pub fn memory_docs_from_path(path: &str) -> Result<(Vec<Value>, Vec<AliasGroup>), ApiError> {
-    let (winners, aliases) = collapse_aliases(keyed(markdown_files(path)?, import_source));
+    let files = markdown_files(path, usize::MAX, ToString::to_string)?;
+    let (winners, aliases) = collapse_aliases(keyed(files, import_source));
     let docs = winners
         .iter()
-        .map(|(file, source)| file_doc(file, source))
-        .collect::<Result<_, _>>()?;
+        .map(|(file, source)| Ok(file_doc(file, source, read_doc(file)?)))
+        .collect::<Result<_, ApiError>>()?;
     Ok((docs, aliases))
 }
 
@@ -67,7 +69,7 @@ pub(crate) fn docs_under_path(
              than the one you mean"
         )));
     }
-    let files = markdown_files(path)?;
+    let files = markdown_files(path, limits.files.saturating_add(1), in_plain_words)?;
     if let [file] = files.as_slice() {
         if !(file.is_file() && is_markdown(file)) {
             return Err(ApiError::bad_request(format!(
@@ -76,53 +78,36 @@ pub(crate) fn docs_under_path(
         }
     }
     if files.len() > limits.files {
-        return Err(over_limit(path, files.len(), "files", limits.files as u64));
+        return Err(over_limit(path, "files", limits.files as u64));
     }
     let (winners, aliases) = collapse_aliases(keyed(files, import_source_anywhere));
-    let bytes = winners
-        .iter()
-        .filter_map(|(file, _)| std::fs::metadata(file).ok())
-        .fold(0u64, |sum, meta| sum.saturating_add(meta.len()));
-    if bytes > limits.bytes {
-        return Err(over_limit(path, bytes, "bytes", limits.bytes));
-    }
     Ok((every_doc(&winners, path, limits.bytes)?, aliases))
 }
 
-fn over_limit(path: &str, found: impl std::fmt::Display, unit: &str, limit: u64) -> ApiError {
+fn over_limit(path: &str, unit: &str, limit: u64) -> ApiError {
     ApiError::bad_request(format!(
-        "nothing was imported: {path} holds {found} {unit} of markdown, and one import takes \
-         at most {limit} — import a smaller folder"
+        "nothing was imported: {path} holds more than {limit} {unit} of markdown, the most \
+         that one import takes — import a smaller folder"
     ))
 }
 
-/// Each of `files` as a doc, or one refusal naming all that cannot be. The
-/// text is held to `limit` as well: a file can grow after it was measured.
-pub(crate) fn every_doc(files: &[Sourced], path: &str, limit: u64) -> Result<Vec<Value>, ApiError> {
+/// Each of `files` as a doc, or one refusal naming all that cannot be. No
+/// more than `limit` bytes are read in all, and one more to know it.
+fn every_doc(files: &[Sourced], path: &str, limit: u64) -> Result<Vec<Value>, ApiError> {
     let mut docs = Vec::with_capacity(files.len());
-    let mut read = 0u64;
     let mut failed = Vec::new();
+    let mut left = limit;
     for (file, source) in files {
-        match file_doc(file, source) {
-            Ok(doc) if is_blank(&doc["body"]) => failed.push((file, "it has no text".to_string())),
-            Ok(doc) => {
-                read += doc["body"].as_str().map_or(0, |text| text.len() as u64);
-                if read > limit {
-                    return Err(over_limit(path, read, "bytes", limit));
-                }
-                docs.push(doc);
-            }
-            Err(e) => failed.push((file, e.message)),
+        match read_doc_within(file, &mut left) {
+            Ok(read) => docs.push(file_doc(file, source, read)),
+            Err(NotRead::Unfit(why)) => failed.push((file, why)),
+            Err(NotRead::TooLarge) => return Err(over_limit(path, "bytes", limit)),
         }
     }
     if failed.is_empty() {
         return Ok(docs);
     }
     Err(cannot_import(&failed))
-}
-
-fn is_blank(body: &Value) -> bool {
-    body.as_str().is_none_or(|text| text.trim().is_empty())
 }
 
 /// How many files a refusal spells out before it counts the rest; its `data`
@@ -166,9 +151,14 @@ fn keyed(files: Vec<PathBuf>, key: impl Fn(&Path) -> String) -> Vec<Sourced> {
 }
 
 /// The files an import of `path` reads: itself, or the markdown files directly
-/// in the directory, sorted.
-fn markdown_files(path: &str) -> Result<Vec<PathBuf>, ApiError> {
-    let unreadable = |e: std::io::Error| ApiError::bad_request(format!("cannot read {path}: {e}"));
+/// in the directory, sorted. Listing stops at `most`; `why` words an error.
+fn markdown_files(
+    path: &str,
+    most: usize,
+    why: fn(&std::io::Error) -> String,
+) -> Result<Vec<PathBuf>, ApiError> {
+    let unreadable =
+        |e: std::io::Error| ApiError::bad_request(format!("cannot read {path}: {}", why(&e)));
     if !std::fs::metadata(path).map_err(unreadable)?.is_dir() {
         return Ok(vec![PathBuf::from(path)]);
     }
@@ -177,6 +167,7 @@ fn markdown_files(path: &str) -> Result<Vec<PathBuf>, ApiError> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|file| file.is_file() && is_markdown(file))
+        .take(most)
         .collect();
     if found.is_empty() {
         return Err(ApiError::bad_request(format!(
@@ -247,9 +238,8 @@ fn collapse_aliases(sourced: Vec<Sourced>) -> (Vec<Sourced>, Vec<AliasGroup>) {
     (winners, aliases)
 }
 
-/// One file as a `memory.import` entry.
-fn file_doc(file: &Path, source: &str) -> Result<Value, ApiError> {
-    let (title, body) = read_doc(file)?;
+/// One file as a `memory.import` entry, from what was read of it.
+fn file_doc(file: &Path, source: &str, (title, body): (String, String)) -> Value {
     let mut doc = json!({
         "title": title,
         "body": body,
@@ -272,5 +262,5 @@ fn file_doc(file: &Path, source: &str) -> Result<Value, ApiError> {
             doc["origin_mtime"] = json!(secs);
         }
     }
-    Ok(doc)
+    doc
 }

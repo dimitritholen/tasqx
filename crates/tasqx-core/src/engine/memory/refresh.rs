@@ -1,19 +1,8 @@
 //! `memory.refresh`: read changed origin files again.
 
 use super::doc_write::{upsert_doc, DocWrite};
+use super::origin_probe::{OriginDoc, OriginFile};
 use super::*;
-
-/// A doc that names an origin file, as `memory.refresh` reads it back.
-struct OriginDoc {
-    id: String,
-    source: Option<String>,
-    rev: i64,
-    title: String,
-    body: String,
-    origin_path: String,
-    origin_mtime: Option<i64>,
-    origin_size: Option<i64>,
-}
 
 /// Every doc that names an origin file, or only the one called `id`, in the
 /// order `memory.refresh` reports them.
@@ -68,30 +57,26 @@ fn refuse_if_moved(probed: &[OriginDoc], held: &[OriginDoc]) -> Result<(), ApiEr
     ))
 }
 
-/// What `memory.refresh` found on disk for one [`OriginDoc`].
-struct OriginProbe {
-    /// [`rekey_target`]'s answer.
-    rekey: Option<String>,
-    /// `None` when the file is gone or unreadable, `Some(None)` when it still
-    /// matches the doc, and the fresh title, body and metadata when it changed.
-    file: Option<Option<(String, String, Option<std::fs::Metadata>)>>,
-}
-
-/// D257: the D203 key for `d`'s file when `d.source` is a strict path-suffix
-/// of it — a legacy spelling of the same file — and `None` otherwise (a
-/// source set by hand to something unrelated, a missing file, or a file
-/// outside any git work tree, whose key would depend on the process's cwd).
-fn rekey_target(d: &OriginDoc) -> Option<String> {
-    let src = d.source.as_deref().filter(|s| !s.is_empty())?;
-    let file = std::path::Path::new(&d.origin_path);
-    // Opened, not just stat'ed: a matching mtime and size skip the read in
-    // `origin_changed`, so an unreadable file would otherwise be re-keyed.
-    std::fs::File::open(file).ok()?;
-    crate::memory_doc::git_toplevel(&std::fs::canonicalize(file).ok()?)?;
-    let key = crate::memory_doc::import_source(file);
-    key.strip_suffix(src)
-        .filter(|head| head.ends_with('/'))
-        .map(|_| key.clone())
+/// Give `d` the D203 key, its text left as it is (D257).
+fn rekey(tx: &Transaction, ts: &str, d: &OriginDoc, source: Option<&str>) -> Result<(), ApiError> {
+    let new_rev = d.rev + 1;
+    tx.execute(
+        "UPDATE docs SET source = ?1, rev = ?2, modified = ?3 WHERE id = ?4",
+        params![source, new_rev, ts, d.id],
+    )?;
+    insert_event(
+        tx,
+        Entity::Doc,
+        &d.id,
+        "memory.update",
+        &json!({
+            "title": &d.title,
+            "source": source,
+            "via": "memory.refresh",
+            "rev": new_rev,
+        }),
+    )?;
+    Ok(())
 }
 
 impl Engine {
@@ -114,6 +99,9 @@ impl Engine {
     /// volume, and a sweep that removed knowledge for either would be a data
     /// loss nobody asked for. Retiring the doc stays `tasqx memory rm`, a
     /// human act.
+    ///
+    /// A file with no text in it does not empty its doc: it is reported under
+    /// `failed` with the reason, and the doc keeps its title and body (D357).
     ///
     /// Every file is read before the write transaction opens, so a hung
     /// `open()` holds no write lock. Inside it the docs are read again: if any
@@ -138,6 +126,7 @@ impl Engine {
         let checked = docs.len();
         let mut refreshed = Vec::new();
         let mut missing = Vec::new();
+        let mut failed = Vec::new();
         let mut unchanged = 0i64;
         let mut rekeyed = Vec::new();
         let mut rekey_blocked = Vec::new();
@@ -170,7 +159,10 @@ impl Engine {
                     }
                 }
             }
-            if probe.file.is_some() {
+            if matches!(
+                probe.file,
+                OriginFile::Unchanged | OriginFile::Changed { .. }
+            ) {
                 match rekey_note {
                     Some((true, v)) => rekeyed.push(v),
                     Some((false, v)) => rekey_blocked.push(v),
@@ -178,34 +170,19 @@ impl Engine {
                 }
             }
             match probe.file {
-                None => missing.push(json!({
-                    "id": d.id,
-                    "source": d.source,
-                    "origin_path": d.origin_path,
-                })),
-                Some(None) => {
+                OriginFile::Missing => missing.push(d.named()),
+                OriginFile::Blank => {
+                    let mut row = d.named();
+                    row["reason"] = json!(crate::memory_doc::NO_TEXT);
+                    failed.push(row);
+                }
+                OriginFile::Unchanged => {
                     unchanged += 1;
                     if rekey_pending && !dry_run {
-                        let new_rev = d.rev + 1;
-                        tx.execute(
-                            "UPDATE docs SET source = ?1, rev = ?2, modified = ?3 WHERE id = ?4",
-                            params![source, new_rev, ts, d.id],
-                        )?;
-                        insert_event(
-                            &tx,
-                            Entity::Doc,
-                            &d.id,
-                            "memory.update",
-                            &json!({
-                                "title": &d.title,
-                                "source": &source,
-                                "via": "memory.refresh",
-                                "rev": new_rev,
-                            }),
-                        )?;
+                        rekey(&tx, &ts, d, source.as_deref())?;
                     }
                 }
-                Some(Some((title, body, meta))) => {
+                OriginFile::Changed { title, body, meta } => {
                     if !dry_run {
                         upsert_doc(
                             &tx,
@@ -240,36 +217,10 @@ impl Engine {
             "checked": checked,
             "refreshed": refreshed,
             "missing": missing,
+            "failed": failed,
             "unchanged": unchanged,
             "rekeyed": rekeyed,
             "rekey_blocked": rekey_blocked,
         }))
-    }
-
-    /// Everything `memory.refresh` needs from the filesystem for `d`, read
-    /// while no transaction is open: the D257 re-key target, and the file as
-    /// [`Engine::origin_changed`] finds it.
-    fn probe_origin(&self, d: &OriginDoc) -> Result<OriginProbe, ApiError> {
-        let rekey = rekey_target(d);
-        let file = match self.origin_changed(
-            &d.origin_path,
-            d.origin_mtime,
-            d.origin_size,
-            &d.title,
-            &d.body,
-        ) {
-            None => None,
-            Some(false) => Some(None),
-            Some(true) => {
-                let path = std::path::Path::new(&d.origin_path);
-                let (title, body) = crate::memory_doc::read_doc(path)?;
-                // Read AFTER the file, not before: the numbers have to
-                // describe the bytes just stored, or the next sweep
-                // compares a fresh doc against a stale stamp and
-                // refreshes it again forever.
-                Some(Some((title, body, std::fs::metadata(path).ok())))
-            }
-        };
-        Ok(OriginProbe { rekey, file })
     }
 }
