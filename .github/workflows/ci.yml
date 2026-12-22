@@ -369,7 +369,7 @@ jobs:
   # branch that split the sweep into shards (tasqx #282).
   #
   #   289 mutants tested in 27m on 10 shards: 1 missed, 272 caught, 16 unviable, 0 timeouts
-  #   MISSED crates/tasqx-core/src/filter/overdue.rs `overdue_at`: replace < with <= — tasqx #301
+  #   MISSED crates/tasqx-core/src/filter/overdue.rs `overdue_at`: replace < with <= — closed since by tasqx #301
   #
   # The survivor is recorded by FUNCTION, not by the `file:line:col` cargo-
   # mutants prints, because `a_surviving_mutant_is_recorded_where_it_still_lives`
@@ -381,7 +381,8 @@ jobs:
   #      mutation-verified: the parenthesised-filter precedence inversion
   #      (filter/parser.rs `parse_and`) and the non-strict `due.before`/`due.after`
   #      boundary. Neither was found by review or by 299 passing tests.
-  #   2. NOT DONE: one survivor, a real gap, is tasqx #301. The two equivalent
+  #   2. DONE, not swept again yet: the one survivor was a real gap, and a test
+  #      closed it after that sweep (tasqx #301). The two equivalent
   #      mutants are suppressed via `exclude_re` in .cargo/mutants.toml, each
   #      with a justification, so a survivor here means something real rather
   #      than known noise.

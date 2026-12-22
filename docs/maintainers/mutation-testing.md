@@ -144,7 +144,8 @@ included, and 3 h 51 m of runner time together.
 289 mutants tested in 27m on 10 shards: 1 missed, 272 caught, 16 unviable, 0 timeouts
 ```
 
-The one missed mutant is a real gap, tracked as tasqx #301. The two
+The one missed mutant was a real gap. A test closed it after that sweep (tasqx
+#301), so the next one should not report it. The two
 equivalent mutants are suppressed via `exclude_re` in `.cargo/mutants.toml` —
 legitimate only because they are provably unkillable, not merely hard to test.
 Anything that is merely hard to test belongs in this table, not in the config.
@@ -169,7 +170,7 @@ in `tasqx-core`'s `lib.rs` — checked against the source by a test.
 
 | Location | Mutation | Verdict |
 | --- | --- | --- |
-| `filter/overdue.rs` `overdue_at` | `<` → `<=` on a deadline with a time | **MISSED, a real gap: tasqx #301.** A deadline with a time is missed once that instant passes, so a task due at exactly now is not overdue yet. Under `<=` it is, on every surface that reads this rule. No test asks at the exact instant. |
+| `filter/overdue.rs` `overdue_at` | `<` → `<=` on a deadline with a time | **MISSED in the sweep above, closed since (tasqx #301).** A deadline with a time is missed once that instant passes, so a task due at exactly now is not overdue yet. Under `<=` it is, on every surface that reads this rule. No test asked at the exact instant; `a_date_only_deadline_is_due_by_the_end_of_its_day` now does. |
 | `filter/parser.rs` `parse_and` | `and` keyword guard → `false` | Equivalent. Without the guard an explicit `and` falls through to `parse_term`, matches no predicate prefix, and becomes `Pred::Always` — the identity of the enclosing `And`. `eval`'s `.all()` is unchanged, and `constrains_status`'s `.any()` reads `Pred::Always` as false either way. |
 | `remind.rs` `spec_to_string` | `<` → `<=` | Equivalent. The two operators differ only at `secs == 0`, and that is exactly the input where `sign` is never read: the next lines compute `n = secs.abs()` and return the literal `"+0s"` before `sign` reaches any `format!`. |
 | `filter/parser.rs` `parse_or`, `parse_and`, `parse_term` | `pos += 1` → `-=` / `*=` | Uninteresting: caught in CI, where the memory limit aborts it, and a TIMEOUT without that limit. The parser's cursor stops advancing and it loops forever. Non-termination is loud and immediately diagnosable, unlike every other finding here — a test for it would be a hang with a stopwatch. Worth knowing that loop termination rests entirely on monotonic `pos` advance. |
