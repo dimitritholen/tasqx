@@ -95,8 +95,8 @@ pub(super) fn describe_connector(
 /// color. The line lands in a ratatui span, which draws an SGR escape as
 /// literal text (`[1msynced[0m`), so the terminal's caps must not reach it.
 /// Then the words for each task the sync gave another number, all of them: the
-/// screen scrolls. A sync that failed gives both as well, its own first line
-/// being what went wrong.
+/// screen scrolls. A sync that failed gives both as well, the first being what
+/// went wrong.
 pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<SyncSaid, SyncSaid> {
     let plain = Ctx::new(ctx.theme.clone(), Caps::PLAIN).with_cols(ctx.cols);
     let first = |text: &str| text.lines().next().unwrap_or("synced").to_string();
@@ -104,9 +104,28 @@ pub(super) fn sync_now(be: &mut Backend, ctx: &Ctx) -> Result<SyncSaid, SyncSaid
         Ok((result, text)) => Ok((first(&text), render::renumbered_words(&result))),
         Err(e) => {
             let moved = e.data.as_ref().map(render::renumbered_words);
-            Err((first(&e.message), moved.unwrap_or_default()))
+            let said = match sync::store_path(be) {
+                Ok(store) => why_first(&e.message, &sync::state_path(&store)),
+                Err(_) => e.message,
+            };
+            Err((said, moved.unwrap_or_default()))
         }
     }
+}
+
+/// A failed sync's words for the footer, which cuts them in a small window:
+/// when `state` could not be written, why comes before any path. The reason
+/// is the system's own, and ends in its number.
+pub(super) fn why_first(message: &str, state: &std::path::Path) -> String {
+    let path = render::san(&state.to_string_lossy());
+    let Some((_, why)) = message.split_once(&format!("cannot write {path}: ")) else {
+        return message.to_string();
+    };
+    let number = why.find("(os error ").unwrap_or(why.len());
+    let end = why[number..]
+        .find(')')
+        .map_or(why.len(), |i| number + i + 1);
+    format!("cannot write the sync state: {}. {message}", &why[..end])
 }
 
 /// One line for the footer, and the words for each renumbered task.

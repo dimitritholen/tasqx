@@ -3099,8 +3099,8 @@ later, run <code>tasqx sync --status</code>. It keeps the last time that this ha
 <code>tasqx sync --status --json</code> lists all of them, each with the title it has now.</p>
 <p>If a sync changes a number and then fails, its error says so, and the status names the
 tasks. If tasqx cannot write that down, for example because another program holds the
-file <code>tasks.db.sync.json</code>, the error itself names every task and gives the reason. Note
-the new numbers then: the status does not have them. If the computer stops in the short
+file <code>tasks.db.sync.json</code>, the error gives the reason and names every task that the
+status does not have. Note those numbers then. If the computer stops in the short
 moment between the change and the note of it, nothing names those tasks.</p>
 <p>If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.</p>

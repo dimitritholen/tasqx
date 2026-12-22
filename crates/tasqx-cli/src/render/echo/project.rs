@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::render::echo::card::{on_terminal, outcome};
 use crate::render::echo::fact::{quiet, Fact};
 use crate::render::echo::fit::{fit_facts, join, pack, Give, FACT_GAP};
-use crate::render::{s, san, width};
+use crate::render::{s, san, width, wrap_words};
 use crate::theme::Ctx;
 use crate::tui::browser::wrap_body;
 
@@ -64,11 +64,16 @@ pub fn note_line(ctx: &Ctx, text: &str) -> String {
     }
     let indent = width("note: ");
     let mut out = String::new();
-    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    for (i, l) in wrap_body(&words, ctx.cols.saturating_sub(indent).max(12))
-        .iter()
-        .enumerate()
-    {
+    let room = ctx.cols.saturating_sub(indent).max(12);
+    // `wrap_words` gives a word that is too wide a line of its own.
+    let fitted = wrap_words(text, room).into_iter().flat_map(|line| {
+        if width(&line) > room {
+            wrap_body(&line, room)
+        } else {
+            vec![line]
+        }
+    });
+    for (i, l) in fitted.enumerate() {
         if i == 0 {
             out.push_str(&format!("{label} {l}\n"));
         } else {
