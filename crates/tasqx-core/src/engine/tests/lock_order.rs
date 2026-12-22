@@ -1,5 +1,14 @@
 //! Every mutation takes the write lock before it reads what it decides on.
 
+/// The handlers that lock in a fn they call, each named here so a new
+/// delegation is a decision someone writes down.
+const DELEGATES: &[(&str, &str)] = &[
+    ("memory_import", "import_batch"),
+    ("task_add", "task_add_within"),
+    ("task_start", "task_start_via"),
+    ("task_done", "task_done_inner"),
+];
+
 #[test]
 fn every_mutation_locks_before_authoritative_reads() {
     let handlers = [
@@ -31,17 +40,7 @@ fn every_mutation_locks_before_authoritative_reads() {
         "token_add",
         "token_attribute",
     ];
-    let early = reads_before_lock(
-        crate::engine_sources::read(),
-        &handlers,
-        // The handlers that lock in a fn they call, each named here so
-        // a new delegation is a decision someone writes down.
-        &[
-            ("task_add", "task_add_within"),
-            ("task_start", "task_start_via"),
-            ("task_done", "task_done_inner"),
-        ],
-    );
+    let early = reads_before_lock(crate::engine_sources::read(), &handlers, DELEGATES);
     assert!(
         early.is_empty(),
         "a mutation performs an authoritative read before begin_mutation:\n{}",

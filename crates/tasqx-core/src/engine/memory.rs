@@ -13,6 +13,7 @@ mod fusion;
 mod get;
 mod hit_rows;
 mod import;
+mod import_request;
 mod lexical;
 mod list;
 mod match_expr;
@@ -37,6 +38,7 @@ mod match_expr_tests;
 mod search_tests;
 
 pub(super) use doc_write::{delete_doc, insert_new_doc, NewDoc};
+pub(crate) use import_request::import_request;
 pub(super) use match_expr::content_words;
 pub use search_params::{MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES};
 pub use session_rulings::{SessionDoc, SessionRulings};

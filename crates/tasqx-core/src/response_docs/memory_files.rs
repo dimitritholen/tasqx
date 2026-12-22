@@ -1,6 +1,6 @@
 //! Memory docs that come from files: `memory.import` and `memory.refresh`.
 
-use super::{f, n, FieldDoc, MethodShape};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// `memory.import`'s result.
 pub const R_MEMORY_IMPORT: &[FieldDoc] = &[
@@ -20,6 +20,11 @@ pub const R_MEMORY_IMPORT: &[FieldDoc] = &[
         "replaced_docs",
         "array",
         "One row per existing doc the batch replaced in place, naming the title it had before — always present, empty when nothing was replaced (#972).",
+    ),
+    o(
+        "aliases_skipped",
+        "array",
+        "Only when the call gave a `path`: the links in the folder that lead to a file already in the batch, and so are no doc of their own. One `{source, via}` per file, with the links in `via`; empty when there were none (D357).",
     ),
 ];
 

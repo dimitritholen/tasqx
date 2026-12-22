@@ -159,3 +159,28 @@ fn frames_queued_before_shutdown_are_flushed_not_discarded() {
     server.join().expect("connection thread");
     cleanup(&socket);
 }
+
+/// D357: an import by path does its file work before it asks for the engine
+/// lock, so one that is refused over its files answers while another client
+/// holds the store.
+#[test]
+fn an_import_reads_its_folder_while_another_call_holds_the_engine() {
+    let socket = client_test_socket("import-before-lock");
+    let sh = shared(Engine::open_in_memory().unwrap());
+    let server = serve_one_conn(&socket, sh.clone());
+    let mut conn = try_connect(&socket).expect("connect");
+    let gone = std::env::temp_dir().join("tasqx-import-before-lock-no-such-folder");
+
+    let held = lock_recover(&sh.engine);
+    let answer = with_deadline("memory.import of a missing folder", move || {
+        let answer = conn.request("memory.import", &json!({ "path": gone.to_str().unwrap() }));
+        drop(conn);
+        answer
+    });
+    drop(held);
+    let answer = answer.expect("the refusal arrives while the lock is held");
+    assert_eq!(answer["error"]["code"], "bad_request", "{answer}");
+    sh.shutdown.store(true, Ordering::Relaxed);
+    let _ = server.join();
+    cleanup(&socket);
+}

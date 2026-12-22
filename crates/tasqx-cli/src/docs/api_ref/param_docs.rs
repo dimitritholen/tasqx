@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 mod knowledge;
+mod memory_files;
 mod store;
 mod work;
 
@@ -25,5 +26,12 @@ type ParamDoc = (
 /// from the schema an agent already reads, and a row added here for one of
 /// those would be a second description of a key that has one, which
 /// `the_fallback_table_covers_only_what_no_schema_does` refuses.
-pub(super) static PARAM_DOCS: LazyLock<Vec<ParamDoc>> =
-    LazyLock::new(|| [work::WORK, store::STORE, knowledge::KNOWLEDGE].concat());
+pub(super) static PARAM_DOCS: LazyLock<Vec<ParamDoc>> = LazyLock::new(|| {
+    [
+        work::WORK,
+        store::STORE,
+        knowledge::KNOWLEDGE,
+        memory_files::MEMORY_FILES,
+    ]
+    .concat()
+});

@@ -23,6 +23,7 @@ mod refs_tests;
 #[cfg(test)]
 mod verify_tests;
 
+pub(crate) use import_files::{docs_under_path, PATH_LIMITS};
 pub use import_files::{memory_docs_from_path, AliasGroup};
 pub use import_source::import_source;
 pub(crate) use import_source::{git_toplevel, repo_dir};

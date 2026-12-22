@@ -209,7 +209,11 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// D241: `memory_add` lands its doc through `insert_new_doc`, the write
 /// `note.promote` shares. D291: `task_claim` and `task_start`'s `claim`
 /// share `claim_within`, which writes the lease through `write_claim`.
-const EVENT_VIA_HELPER: [&str; 6] = [
+/// D357: `memory.import` lands each entry through `land_entry`, which writes a
+/// new or changed one through `write_entry`, and that through `upsert_doc`.
+const EVENT_VIA_HELPER: [&str; 8] = [
+    "land_entry(",
+    "write_entry(",
     "upsert_doc(",
     "write_claim(",
     "claim_within(",

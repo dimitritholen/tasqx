@@ -1,18 +1,34 @@
 //! The JSON envelope around a call: read the request, check its version and
 //! actor, dispatch it, and answer in the one shape every surface shares.
 
+use std::ops::Deref;
+
 use serde_json::{json, Map, Value};
 
-use super::{dispatch, API_VERSION};
-use crate::engine::Engine;
+use super::{check_params, dispatch, API_VERSION};
+use crate::engine::{import_request, Engine};
 use crate::error::{ApiError, ErrorBody};
 use crate::types::ApiRequest;
+
+#[cfg(test)]
+mod tests;
 
 /// Parse one request envelope, dispatch it, and build the response envelope.
 /// This is the whole stdio one-shot transport: one request in, one response
 /// out. Never returns Err — transport/validation failures become error
 /// envelopes so the caller always has a well-formed response to emit.
 pub fn handle_envelope(engine: &Engine, input: &str) -> Value {
+    handle_envelope_taking(input, || engine)
+}
+
+/// [`handle_envelope`] for an engine that is shared (D357): `engine` is called
+/// only when the call needs the store. What a daemon passes takes its engine
+/// lock, so the files a `memory.import` names are read before that, and a slow
+/// or large folder holds up nobody else.
+pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
+    input: &str,
+    engine: impl FnOnce() -> E,
+) -> Value {
     let Envelope { req, actor } = match serde_json::from_str(input) {
         Ok(r) => r,
         Err(e) => {
@@ -47,10 +63,24 @@ pub fn handle_envelope(engine: &Engine, input: &str) -> Value {
         }
     };
     let params = req.params.unwrap_or_else(|| json!({}));
-    match crate::storage::as_actor(actor, || dispatch(engine, &req.method, &params)) {
+    match crate::storage::as_actor(actor, || run(&req.method, &params, engine)) {
         Ok(result) => success_envelope(id, result),
         Err(e) => error_envelope(id, &e),
     }
+}
+
+/// Run one call, taking the engine as late as the method allows.
+fn run<E: Deref<Target = Engine>>(
+    method: &str,
+    params: &Value,
+    engine: impl FnOnce() -> E,
+) -> Result<Value, ApiError> {
+    if method != "memory.import" {
+        return dispatch(&engine(), method, params);
+    }
+    check_params(method, params)?;
+    let request = import_request(params)?;
+    engine().import_batch(&request)
 }
 
 /// The wire envelope: [`ApiRequest`] plus the optional `actor` (#638, D232),

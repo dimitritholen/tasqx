@@ -15,14 +15,14 @@ struct OriginDoc {
     origin_size: Option<i64>,
 }
 
-/// Every doc that names an origin file, in the order `memory.refresh`
-/// reports them.
-fn origin_docs(conn: &Connection) -> Result<Vec<OriginDoc>, ApiError> {
+/// Every doc that names an origin file, or only the one called `id`, in the
+/// order `memory.refresh` reports them.
+fn origin_docs(conn: &Connection, id: Option<&str>) -> Result<Vec<OriginDoc>, ApiError> {
     let mut stmt = conn.prepare(
         "SELECT id, source, rev, title, body, origin_path, origin_mtime, origin_size \
-         FROM docs WHERE origin_path IS NOT NULL ORDER BY created, id",
+         FROM docs WHERE origin_path IS NOT NULL AND (?1 IS NULL OR id = ?1) ORDER BY created, id",
     )?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map([id], |r| {
         Ok(OriginDoc {
             id: r.get(0)?,
             source: r.get(1)?,
@@ -35,6 +35,37 @@ fn origin_docs(conn: &Connection) -> Result<Vec<OriginDoc>, ApiError> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Why the doc called `id` cannot be refreshed: there is none, or it names no
+/// file to read (D357).
+fn no_origin(conn: &Connection, id: &str) -> Result<ApiError, ApiError> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM docs WHERE id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(if exists {
+        ApiError::bad_request(format!(
+            "memory doc {id} was not imported from a file, so there is nothing to refresh it from"
+        ))
+    } else {
+        ApiError::not_found(format!("no memory doc with id {id}"), None)
+    })
+}
+
+/// Refuse a refresh whose docs are no longer the ones it read the files of.
+fn refuse_if_moved(probed: &[OriginDoc], held: &[OriginDoc]) -> Result<(), ApiError> {
+    let revs = |docs: &[OriginDoc]| -> Vec<(String, i64)> {
+        docs.iter().map(|d| (d.id.clone(), d.rev)).collect()
+    };
+    if revs(probed) == revs(held) {
+        return Ok(());
+    }
+    Err(ApiError::conflict(
+        "a doc with an origin file changed while memory.refresh was reading the files \
+         — nothing was refreshed; run the refresh again",
+    ))
 }
 
 /// What `memory.refresh` found on disk for one [`OriginDoc`].
@@ -67,7 +98,8 @@ impl Engine {
     /// `memory.refresh` — re-read every doc whose origin file changed, and
     /// name the ones whose file is gone.
     ///
-    /// Params: `dry_run` (default false) does every check and writes nothing.
+    /// Params: `dry_run` (default false) does every check and writes nothing;
+    /// `id` looks at that one doc and no other (D357).
     ///
     /// Only docs holding an `origin_path` are looked at, so a doc written by
     /// `memory.add` — no file behind it — is never touched and never counted.
@@ -90,24 +122,18 @@ impl Engine {
     pub fn memory_refresh(&self, p: &Value) -> Result<Value, ApiError> {
         let dry_run = opt_bool(p, "dry_run")?.unwrap_or(false);
         let ts = now();
-        let docs = origin_docs(&self.conn)?;
+        let id = opt_str_nonempty(p, "id")?;
+        let docs = origin_docs(&self.conn, id.as_deref())?;
+        if let (Some(id), true) = (&id, docs.is_empty()) {
+            return Err(no_origin(&self.conn, id)?);
+        }
         let probes = docs
             .iter()
             .map(|d| self.probe_origin(d))
             .collect::<Result<Vec<_>, _>>()?;
 
         let tx = self.begin_mutation()?;
-        let held_now: Vec<(String, i64)> = origin_docs(&tx)?
-            .into_iter()
-            .map(|d| (d.id, d.rev))
-            .collect();
-        let probed: Vec<(String, i64)> = docs.iter().map(|d| (d.id.clone(), d.rev)).collect();
-        if held_now != probed {
-            return Err(ApiError::conflict(
-                "a doc with an origin file changed while memory.refresh was reading the files \
-                 — nothing was refreshed; run the refresh again",
-            ));
-        }
+        refuse_if_moved(&docs, &origin_docs(&tx, id.as_deref())?)?;
 
         let checked = docs.len();
         let mut refreshed = Vec::new();

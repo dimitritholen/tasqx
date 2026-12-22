@@ -20908,3 +20908,42 @@ for years after one jump ahead. **Accepted limit:** 0.18.0
 and older prune as before, so every computer needs this version.
 
 **Where:** `crates/tasqx-remote-dir/src/{unnamed,history}.rs`.
+### D357 — The engine can read a folder for `memory.import`, before it takes the store, and only for a caller on the same computer (task #118; extends D174, D180, D203 and D221)
+
+**Problem.** `memory.import` took the text of the docs, and only the CLI had a
+reader for a folder. The desktop app has no file access of its own, so it could
+not import. Letting the web view read files would give a page that shows text
+from anywhere the reach of every file its user has. Sending the text would not do
+either: a request to the daemon stops at 1 MiB.
+
+**Decision.** `memory.import` takes `path` in place of `docs`: an absolute path of
+a folder or of one `.md` file. The CLI's reader moved to `tasqx_core::memory_doc`
+and both use it, so which files count, how a source is keyed and what a link does
+are the same rules. A link that leads out of the folder is followed, as the CLI
+always did.
+
+- **The files are read before the store is taken.** The daemon holds one lock for
+  the engine during a call. For this method it checks the params and reads the
+  files first and takes the lock after, so a slow or large folder holds up no
+  other client. The write is one transaction, all or nothing, as it was.
+- **A limit for `path` only:** 2,000 files and 64 MiB, refused with the limit in
+  the words. The CLI, which sends `docs`, has no limit of its own.
+- **Names, never content.** When files cannot be imported, the refusal names all
+  of them, and `error.data.failed` lists each with the reason. No text out of a
+  file is in an error or in the answer.
+- **Local callers only.** The daemon's socket is local. `memory.import` has no MCP
+  tool, no MCP tool takes a `path`, and the board's list of methods does not have
+  it. Tests hold all of these.
+
+**One difference with the CLI.** Outside a git repository the CLI keys a file on
+its path from the current directory. The daemon's directory is not the caller's,
+so `path` keys such a file on its whole path. A folder outside git that was
+imported with the CLI from the directory above it, and is imported in the desktop
+app later, gives a second doc for each file.
+
+**`memory.refresh` takes an `id`,** and then looks at that one doc. Importing its
+file again would not do for this: under the other key above it makes a second doc.
+
+**An edit of a doc that came from a file** stays until that file changes or is
+imported again; then the doc takes the title and the text of the file. That was
+already so (D180, D221). The desktop app says it in the form.

@@ -61,18 +61,31 @@ pub(crate) fn repo_dir(toplevel: &Path) -> std::path::PathBuf {
 /// either platform names the same doc (task #784).
 pub fn import_source(file: &std::path::Path) -> String {
     let canon = canonical(file);
-    if let Some(toplevel) = git_toplevel(&canon) {
-        if let Ok(rel) = canon.strip_prefix(&toplevel) {
-            return led_by(&repo_dir(&toplevel), rel);
+    in_repository(&canon).unwrap_or_else(|| {
+        let cwd = std::env::current_dir().and_then(std::fs::canonicalize);
+        match cwd.as_deref().map(|cwd| (cwd, canon.strip_prefix(cwd))) {
+            Ok((cwd, Ok(rel))) => led_by(cwd, rel),
+            _ => absolute(&canon),
         }
-    }
-    if let Ok(cwd) = std::env::current_dir().and_then(std::fs::canonicalize) {
-        if let Ok(rel) = canon.strip_prefix(&cwd) {
-            return led_by(&cwd, rel);
-        }
-    }
-    let absolute = slash_joined(&canon);
-    source_identity(&absolute).into_owned()
+    })
+}
+
+/// [`import_source`] without its second case (D357): what a daemon keys a
+/// file under, whose current directory is not the caller's.
+pub(crate) fn import_source_anywhere(file: &Path) -> String {
+    let canon = canonical(file);
+    in_repository(&canon).unwrap_or_else(|| absolute(&canon))
+}
+
+/// `canon` under the name of the repository it is in, when it is in one.
+fn in_repository(canon: &Path) -> Option<String> {
+    let toplevel = git_toplevel(canon)?;
+    let rel = canon.strip_prefix(&toplevel).ok()?;
+    Some(led_by(&repo_dir(&toplevel), rel))
+}
+
+fn absolute(canon: &Path) -> String {
+    source_identity(&slash_joined(canon)).into_owned()
 }
 
 /// `rel`, `/`-joined, under `dir`'s last component — or bare when `dir` has

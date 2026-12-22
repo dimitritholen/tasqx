@@ -17,6 +17,8 @@ mod fts_index;
 mod hybrid;
 #[path = "memory/import.rs"]
 mod import;
+#[path = "memory/import_path.rs"]
+mod import_path;
 #[path = "memory/list.rs"]
 mod list;
 #[path = "memory/modes.rs"]

@@ -4,7 +4,7 @@
 use crate::common::{call, engine};
 use crate::support::{assert_fts_intact, doc_state, OriginFixture};
 use serde_json::json;
-use tasqx_core::Engine;
+use tasqx_core::{Engine, ErrorCode};
 
 /// #789/D180: the point of recording an origin. A file edited after it was
 /// imported is re-read and the doc rewritten in place — same id, new body,
@@ -390,4 +390,46 @@ fn memory_refresh_rekeys_and_rereads_in_one_revision_when_the_file_also_changed(
     assert_eq!(got["source"], "projx/README.md", "{got}");
     assert_eq!(got["_rev"].as_i64().unwrap(), before + 1, "{got}");
     assert!(got["body"].as_str().unwrap().contains("edited"), "{got}");
+}
+
+/// D357: one doc is refreshed without touching the others, so a person who
+/// asks for one file does not get the text of every other one.
+#[test]
+fn memory_refresh_of_one_doc_leaves_the_others_as_they_are() {
+    let e = engine();
+    let fx = OriginFixture::new("one");
+    let (a, b) = (
+        fx.write("a.md", "# A\n\none"),
+        fx.write("b.md", "# B\n\none"),
+    );
+    let docs = json!({ "docs": [fx.doc(&a), fx.doc(&b)] });
+    let done = call(&e, "memory.import", docs).unwrap();
+    let id = |i: usize| done["docs"][i]["id"].as_str().unwrap().to_string();
+    fx.write("a.md", "# A\n\none, edited");
+    fx.write("b.md", "# B\n\none, edited");
+
+    let out = call(&e, "memory.refresh", json!({ "id": id(0) })).unwrap();
+    assert_eq!(out["checked"], 1, "{out}");
+    assert_eq!(out["refreshed"][0]["id"], json!(id(0)));
+    assert_eq!(
+        doc_state(&e, &id(1))[1],
+        "# B\n\none",
+        "b was not asked for"
+    );
+}
+
+#[test]
+fn memory_refresh_of_a_doc_without_a_file_or_an_unknown_one_says_so() {
+    let e = engine();
+    let doc = call(&e, "memory.add", json!({ "title": "t", "body": "b" })).unwrap();
+    let own = call(&e, "memory.refresh", json!({ "id": doc["id"] })).unwrap_err();
+    assert_eq!(own.code, ErrorCode::BadRequest);
+    assert!(own.message.contains("not imported from a file"), "{own}");
+    let none = call(
+        &e,
+        "memory.refresh",
+        json!({ "id": "01900000-0000-7000-8000-000000000000" }),
+    )
+    .unwrap_err();
+    assert_eq!(none.code, ErrorCode::NotFound);
 }

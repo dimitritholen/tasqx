@@ -196,6 +196,23 @@ fn a_write_method_outside_the_allowlist_is_refused() {
     assert_eq!(events(&r.socket).len(), before, "the store did not change");
 }
 
+/// D357: a browser cannot have the daemon read a folder, and is not told
+/// whether there is one.
+#[test]
+fn a_browser_cannot_have_a_folder_imported() {
+    let r = rig();
+    let dir = std::env::temp_dir().join(format!("tasqx-board-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.md"), "# Secret\n\nhunter2").unwrap();
+    let before = events(&r.socket).len();
+    let real = write(r.port, "memory.import", json!({ "path": dir }));
+    let gone = write(r.port, "memory.import", json!({ "path": dir.join("gone") }));
+    assert_eq!((real.status, gone.status), (403, 403), "{}", real.body);
+    assert_eq!(real.body, gone.body);
+    assert_eq!(events(&r.socket).len(), before, "the store did not change");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Inside the allowlist, a param or a `set` field the board never sends is
 /// refused, so `task.done {force}` or `task.modify {set:{title}}` cannot ride
 /// in on a listed method.

@@ -602,9 +602,8 @@ crates/tasqx-core/src/engine/memory/add.rs	lines	52	impl Engine::memory_add
 crates/tasqx-core/src/engine/memory/doc_write.rs	lines	41	upsert_doc
 crates/tasqx-core/src/engine/memory/get.rs	lines	67	impl Engine::memory_get
 crates/tasqx-core/src/engine/memory/hit_rows.rs	lines	48	impl Engine::hit_row
-crates/tasqx-core/src/engine/memory/import.rs	lines	124	impl Engine::memory_import
 crates/tasqx-core/src/engine/memory/list.rs	lines	102	impl Engine::memory_list
-crates/tasqx-core/src/engine/memory/refresh.rs	lines	122	impl Engine::memory_refresh
+crates/tasqx-core/src/engine/memory/refresh.rs	lines	116	impl Engine::memory_refresh
 crates/tasqx-core/src/engine/memory/search.rs	lines	42	impl Engine::memory_search
 crates/tasqx-core/src/engine/memory/search_fused.rs	lines	138	impl Engine::search_fused
 crates/tasqx-core/src/engine/memory/search_tests.rs	lines	59	a_docs_heavy_page_stages_only_what_its_file_checks_need
@@ -681,7 +680,6 @@ crates/tasqx-core/src/engine/tests/event_log.rs	lines	44	event_list_from_bounds_
 crates/tasqx-core/src/engine/tests/list_sort.rs	lines	59	compare_by_created_and_modified_strip_terminator_before_comparing
 crates/tasqx-core/src/engine/tests/list_sort.rs	lines	55	compare_by_never_calls_two_distinct_tasks_equal
 crates/tasqx-core/src/engine/tests/list_sort.rs	lines	46	compare_by_places_a_missing_value_last_in_both_directions
-crates/tasqx-core/src/engine/tests/lock_order.rs	lines	43	every_mutation_locks_before_authoritative_reads
 crates/tasqx-core/src/engine/tests/lock_order.rs	lines	43	reads_before_lock
 crates/tasqx-core/src/engine/tokens/add.rs	lines	88	impl Engine::token_add
 crates/tasqx-core/src/engine/tokens/attribute.rs	lines	76	impl Engine::token_attribute

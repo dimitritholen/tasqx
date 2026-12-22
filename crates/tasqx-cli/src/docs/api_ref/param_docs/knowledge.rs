@@ -269,25 +269,4 @@ pub(super) const KNOWLEDGE: &[ParamDoc] = &[
         "750",
         "How many edges the answer may carry, 1 to 5,000. Applied after the edges whose endpoints were cut have already gone; <code>omitted_edges</code> says how many were left out.",
     ),
-    (
-        "memory.import",
-        "docs",
-        "array of object",
-        "",
-        "The documents to store, each <code>{title, body, source?}</code>. One transaction: same <code>source</code> replaces in place, keeping the doc's id and creation date (D143); a batch naming one <code>source</code> twice is refused whole (D174). A doc may also carry <code>origin_path</code> (the absolute path of the file it was read from), <code>origin_mtime</code> (that file's modification time in unix seconds) and <code>origin_size</code> (its size in bytes) — all optional, stored as given and overwritten on every re-import, never used as identity (D180). A replace whose stored doc recorded a different <code>origin_path</code> that still exists is refused whole with <code>conflict</code>, naming the doc and both files (D203); every doc a replace did overwrite is named under <code>replaced_docs</code>. A doc whose title and body already match the stored one is left alone (no new <code>rev</code>, no event) and counted under <code>unchanged</code> (#86).",
-    ),
-    (
-        "memory.import",
-        "project",
-        "string",
-        "",
-        "Scopes every doc in the batch (#657) — one value for the whole import, not per-doc. Omitted, a new doc lands global and an existing one (a re-import) keeps whatever scope it already had, like <code>standing</code>; named, it MOVES an existing doc's scope on re-import.",
-    ),
-    (
-        "memory.refresh",
-        "dry_run",
-        "boolean",
-        "false",
-        "Check every doc and report, without writing anything. The same answer the real sweep would give — which docs would be re-read, which files are gone — so it can be looked at before a store full of documents is rewritten.",
-    ),
 ];
