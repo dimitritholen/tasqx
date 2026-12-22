@@ -136,7 +136,9 @@ impl Person for AtTerminal {
     }
 
     fn passphrase_twice(&mut self) -> Result<(String, String), ApiError> {
-        passphrase_twice()
+        let typed = passphrase_twice()?;
+        self.say("\n");
+        Ok(typed)
     }
 }
 
