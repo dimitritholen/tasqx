@@ -20703,13 +20703,20 @@ facts: which task or note came with which number, and which task went into which
 What there is to say is decided from the store at the moment it is said. A task is
 followed through its folds only while the store does not have it: one that is here
 again is itself the answer, and its fold is not named. A number that leads to
-nothing, because the task was deleted for good, gets no line. #9 folded into #7, and #7 into #4 by a later
-snapshot, is `#9 duplicated #4`, next to a line for #7. A task that came in as #3,
-was given #6 here and was then folded into #5 is one move from #3 to #5 under
-`renumbered`: nobody can have noted #6. A task that ends on the number it came with
+nothing, because the task was deleted for good, gets no line. #9 folded into #7, and
+#7 into #4 by a later snapshot, is `#9 duplicated #4`, next to a line for #7. A task
+that came in as #3, was given #6 here and was then folded into #5 is one move from #3
+to #5 under `renumbered`: nobody can have noted #6. That #6 is ours only until the
+fold. When a later snapshot brings the same task as #6, another machine has it under
+that number, and it is named. A task that ends on the number it came with
 is not named. `import` reports one merge. Where nothing has the first number any
 more, both say `was taken here` for `is taken here`, and the entry in `sync --json`
 has `taken: false`.
+A dependency that a fold dropped is followed by id as well: `store.import` answers
+`dropped_dependency_ids` beside `dropped_dependencies`, in the same order, because by
+the end something else can have the number. One that leads nowhere, or whose id the
+record does not have, is `null` in `sync --json`, and the line says only that a
+dependency was dropped.
 (4) `--json` holds them as `notes_renumbered` and `deduplicated`, in the shapes of
 `store.import`. Each key is absent when it has nothing, so an answer that changed
 no number is what it was.
@@ -20725,7 +20732,10 @@ and adds to them, a merge that says the same again adds nothing, and only a sync
 that finishes closes the record. After that a later sync that changes a number
 replaces it, as D349 says. The sync that goes on prints what is new or has moved
 since; the status names all of it. A number that the unfinished run gave out can
-have been noted, so it is named when it goes.
+have been noted, so it is named when it goes. A fold that is not named and only leads
+from one task to another is kept once for each task, however often a retry replays it,
+and `renumbered_at` changes only when what there is to say does. The open record has no
+other limit in age or size.
 
 **Why.** A number may be all that somebody wrote down. After a sync "note 3" opened
 another note, and the #2 of a repeating task opened nothing, and `sync` had said

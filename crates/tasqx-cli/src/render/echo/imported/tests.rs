@@ -136,6 +136,8 @@ fn imported_names_every_folded_occurrence() {
                   "status": "pending", "dropped_dependencies": [] },
                 { "kept": 8, "dropped": 10, "spawned_from": null, "dropped_status": "done",
                   "status": "done", "dropped_dependencies": [4, 5] },
+                { "kept": 11, "dropped": 12, "dropped_dependencies": [null] },
+                { "kept": 13, "dropped": 14, "dropped_dependencies": [null, 4] },
             ],
         }),
     );
@@ -151,6 +153,12 @@ fn imported_names_every_folded_occurrence() {
         ),
         "{out}"
     );
+    for says in [
+        "kept #11; dropped a dependency (it would close a cycle)\n",
+        "kept #13; dropped its dependency on #4, another task (it would close a cycle)\n",
+    ] {
+        assert!(out.contains(says), "{says} not in {out}");
+    }
 }
 
 /// Task #251: a note's number may be all somebody wrote down, so a note that

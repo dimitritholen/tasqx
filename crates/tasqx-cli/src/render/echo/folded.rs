@@ -25,18 +25,23 @@ pub(super) fn fold_words(fold: &Value) -> String {
             s(fold, "status")
         ));
     }
-    let edges = dropped_edges(fold);
-    if !edges.is_empty() {
-        text.push_str(&format!(
-            "; dropped its dependency on {} (it would close a cycle)",
-            edges.join(", ")
-        ));
+    if let Some(dropped) = dropped_edges(fold) {
+        text.push_str(&format!("; dropped {dropped} (it would close a cycle)"));
     }
     text
 }
 
-fn dropped_edges(fold: &Value) -> Vec<String> {
-    let edges = fold.get("dropped_dependencies").and_then(Value::as_array);
-    let numbers = edges.into_iter().flatten().filter_map(Value::as_i64);
-    numbers.map(|n| format!("#{n}")).collect()
+/// The dependencies that went, each by its number. One without a number is on a
+/// task that `sync` could not follow (D355).
+fn dropped_edges(fold: &Value) -> Option<String> {
+    let edges = fold.get("dropped_dependencies")?.as_array()?;
+    let numbers = edges.iter().filter_map(Value::as_i64);
+    let mut on: Vec<_> = numbers.map(|n| format!("#{n}")).collect();
+    match (on.len(), edges.len()) {
+        (_, 0) => return None,
+        (0, _) => return Some("a dependency".to_string()),
+        (named, all) if named < all => on.push("another task".to_string()),
+        _ => {}
+    }
+    Some(format!("its dependency on {}", on.join(", ")))
 }

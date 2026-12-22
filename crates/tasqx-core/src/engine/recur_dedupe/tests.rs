@@ -418,6 +418,7 @@ fn a_fold_that_would_close_a_cycle_drops_the_edge() {
         json!([x["short_id"]]),
         "{res}"
     );
+    assert_eq!(fold["dropped_dependency_ids"], json!([x_id]), "{res}");
     import(&b, &a, true);
     for e in [&a, &b] {
         let kept = e.task_get(&json!({ "ref": c_a })).expect("survivor");

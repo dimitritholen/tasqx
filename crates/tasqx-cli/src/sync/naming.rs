@@ -16,17 +16,8 @@ use super::facts::Facts;
 /// Every line there is for `facts`, with the title each task has now and each
 /// note's first words.
 pub(super) fn lines(be: &mut Backend, facts: &Facts) -> Changed {
-    with_store(be, facts, |names| names.lines())
-}
-
-/// Whether there is a line at all, without looking for the rest of them.
-pub(super) fn any(be: &mut Backend, facts: &Facts) -> bool {
-    with_store(be, facts, |names| names.any())
-}
-
-fn with_store<T>(be: &mut Backend, facts: &Facts, then: impl FnOnce(&mut Names) -> T) -> T {
     let ask = &mut |method: &str, params: &Value| be.call(method, params);
-    then(&mut Names { facts, ask })
+    Names { facts, ask }.lines()
 }
 
 #[derive(Clone, Copy)]
@@ -96,13 +87,6 @@ impl Names<'_> {
         }
     }
 
-    fn any(&mut self) -> bool {
-        let Changed { tasks, notes, .. } = &self.facts.0;
-        tasks.iter().any(|m| self.moved(Kind::Task, m).is_some())
-            || notes.iter().any(|m| self.moved(Kind::Note, m).is_some())
-            || self.facts.noted_folds().any(|f| self.fold(f).is_some())
-    }
-
     fn moved(&mut self, kind: Kind, moved: &Value) -> Option<Value> {
         let end = self.follow(kind, &moved["id"], &moved["to"]);
         self.now_at(kind, &moved["from"], end)
@@ -155,27 +139,26 @@ impl Names<'_> {
                 line["kept_id"] = id;
             }
         }
-        let edges = fold["dropped_dependencies"]
-            .as_array()
-            .into_iter()
-            .flatten();
-        line["dropped_dependencies"] = edges.map(|n| self.number_now(n)).collect();
+        self.edges(fold, &mut line);
         (line["kept"] != *dropped).then_some(Line::Folded(line))
     }
 
-    /// The number of the task that was `number` when a merge said so.
-    fn number_now(&mut self, number: &Value) -> Value {
-        let mut folds = self.facts.0.folds.iter();
-        let Some(fold) = folds.find(|f| f["dropped"] == *number) else {
-            return number.clone();
-        };
-        if !matches!(self.look(Kind::Task, number), Row::Gone) {
-            return number.clone();
-        }
-        match self.follow(Kind::Task, &fold["dropped_id"], number) {
-            End::At(row) => row["short_id"].clone(),
-            End::Said { number, .. } => number,
-            End::Nowhere => number.clone(),
+    /// Name each dependency the fold dropped by where its task is now. One that
+    /// leads nowhere, or whose id an older record does not have, is `null`: that
+    /// it was dropped is still so, but its number can be another task's.
+    fn edges(&mut self, fold: &Value, line: &mut Value) {
+        let numbers = fold["dropped_dependencies"].as_array();
+        let ids = &fold["dropped_dependency_ids"];
+        for (i, number) in numbers.into_iter().flatten().enumerate() {
+            let end = match &ids[i] {
+                Value::String(_) => self.follow(Kind::Task, &ids[i], number),
+                _ => End::Nowhere,
+            };
+            line["dropped_dependencies"][i] = match end {
+                End::At(row) => row["short_id"].clone(),
+                End::Said { number, .. } => number,
+                End::Nowhere => Value::Null,
+            };
         }
     }
 

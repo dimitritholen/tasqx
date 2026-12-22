@@ -14,10 +14,13 @@ use serde_json::{json, Value};
 use super::changed::Changed;
 
 /// On a fold: this sync gave out the dropped number itself, so nobody can have
-/// noted it. The fold still leads from one task to the other.
+/// noted it. The fold still leads from one task to the other, for which one is
+/// enough: each replay of it can give the copy another number.
 const GIVEN: &str = "given";
 
-/// The numbers one run of `sync` gave out, each with the task it went to.
+/// The numbers one run of `sync` gave out, each with the task that has it. A
+/// fold ends that: the same task with the same number after it has the number on
+/// another machine, where somebody can have noted it.
 pub(super) type Given = HashSet<(Value, Value)>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,27 +44,27 @@ impl Facts {
         notes.iter().for_each(|m| moved(&mut self.0.notes, m));
         for fold in &folds {
             let own = (fold["dropped_id"].clone(), fold["dropped"].clone());
-            self.fold(fold, given.contains(&own));
+            self.fold(fold, given.remove(&own));
         }
     }
 
     fn fold(&mut self, fold: &Value, given: bool) {
         let folds = &mut self.0.folds;
-        let same = |f: &&mut Value| ["dropped_id", "dropped"].iter().all(|k| f[k] == fold[k]);
-        match folds.iter_mut().find(same) {
-            Some(known) if !given => unmark(known),
-            Some(_) => {}
-            None => {
-                let mut new = fold.clone();
-                if given {
-                    new[GIVEN] = json!(true);
-                }
-                folds.push(new);
+        let gone = |f: &Value| f["dropped_id"] == fold["dropped_id"];
+        let known = |f: &Value| gone(f) && (given || f["dropped"] == fold["dropped"]);
+        if let Some(hidden) = folds.iter_mut().find(|f| gone(f) && f[GIVEN] == true) {
+            if !given {
+                name(hidden, &fold["dropped"]);
             }
+        } else if !folds.iter().any(known) {
+            let mut new = fold.clone();
+            if given {
+                new[GIVEN] = json!(true);
+            }
+            folds.push(new);
         }
         // A task that came back can go into another one the next time.
-        let gone = |f: &&mut Value| f["dropped_id"] == fold["dropped_id"];
-        for known in folds.iter_mut().filter(gone) {
+        for known in folds.iter_mut().filter(|f| gone(f)) {
             known["kept_id"] = fold["kept_id"].clone();
             known["kept"] = fold["kept"].clone();
         }
@@ -78,7 +81,9 @@ impl Facts {
     }
 }
 
-fn unmark(fold: &mut Value) {
+/// The fold that only led the way took a number somebody can have noted.
+fn name(fold: &mut Value, dropped: &Value) {
+    fold["dropped"] = dropped.clone();
     if let Some(fold) = fold.as_object_mut() {
         fold.remove(GIVEN);
     }

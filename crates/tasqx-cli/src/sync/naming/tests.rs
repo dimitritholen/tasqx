@@ -49,10 +49,7 @@ impl Store<'_> {
 
     fn say(&self, facts: &Facts) -> Changed {
         let ask = &mut |method: &str, params: &Value| self.call(method, params);
-        let mut names = Names { facts, ask };
-        let lines = names.lines();
-        assert_eq!(names.any(), !lines.is_empty(), "{lines:?}");
-        lines
+        Names { facts, ask }.lines()
     }
 }
 
@@ -225,14 +222,59 @@ fn a_number_nothing_has_in_the_end_is_marked_as_free() {
     assert_eq!(said.tasks[0].get("taken"), None);
 }
 
-/// A dependency the fold dropped can be on a task that was folded as well.
+/// A dependency the fold dropped can be on a task that was folded as well, and
+/// something else can have its number. One on a task that is gone has none.
 #[test]
 fn a_dropped_dependency_has_the_number_of_the_task_it_was_on() {
     let mut first = fold(9, 7);
-    first["dropped_dependencies"] = json!([3, 8]);
+    first["dropped_dependencies"] = json!([3, 8, 5]);
+    first["dropped_dependency_ids"] = json!(["x3", "x8", "x5"]);
     let merges = [json!({ "deduplicated": [first] }), folded(3, 2)];
-    let said = holds(&[("x7", 7), ("x2", 2), ("x8", 8)]).after(&merges);
-    assert_eq!(said.folds[0]["dropped_dependencies"], json!([2, 8]));
+    let store = [("x7", 7), ("x2", 2), ("x8", 8), ("new", 3), ("other", 5)];
+    let said = holds(&store).after(&merges);
+    assert_eq!(said.folds[0]["dropped_dependencies"], json!([2, 8, null]));
+}
+
+/// An older record says only the number, which leads nowhere for certain.
+#[test]
+fn a_dropped_dependency_without_an_id_has_no_number() {
+    let mut first = fold(9, 7);
+    first["dropped_dependencies"] = json!([3]);
+    let said = holds(&[("x7", 7), ("x3", 3)]).after(&[json!({ "deduplicated": [first] })]);
+    assert_eq!(said.folds[0]["dropped_dependencies"], json!([null]));
+}
+
+/// Review round 2: #6 was this sync's own until the fold. The same task that
+/// comes with #6 after that has it on another machine.
+#[test]
+fn a_number_that_comes_back_from_another_machine_is_named() {
+    let said = holds(&[("own", 3), ("x5", 5)]).after(&[moved_and_folded(), folded(6, 5)]);
+    assert_eq!((moves(&said), folds(&said)), (vec![(3, 5)], vec![(6, 5)]));
+}
+
+/// A replayed copy gets another number each time, which nobody sees.
+#[test]
+fn a_fold_that_only_leads_the_way_is_kept_once() {
+    let (mut facts, mut given) = (Facts::default(), Given::new());
+    let replay = |number: i64, kept: i64| {
+        let mut fold = fold(number, kept);
+        fold["dropped_id"] = json!("x");
+        json!({ "renumbered": [moved("x", 3, number)], "deduplicated": [fold] })
+    };
+    for (number, kept) in [(6, 5), (7, 5), (8, 4)] {
+        facts.add(&replay(number, kept), &mut given);
+    }
+    assert_eq!(facts.0.folds.len(), 1, "{facts:?}");
+    let store = holds(&[("own", 3), ("x4", 4)]);
+    assert_eq!(moves(&store.say(&facts)), [(3, 4)]);
+    // One that has to be named leads the way as well.
+    facts.add(
+        &json!({ "deduplicated": [replay(9, 4)["deduplicated"][0]] }),
+        &mut given,
+    );
+    facts.add(&replay(10, 4), &mut given);
+    assert_eq!(facts.0.folds.len(), 1, "{facts:?}");
+    assert_eq!(folds(&store.say(&facts)), [(9, 4)]);
 }
 
 #[test]
