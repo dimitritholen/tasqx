@@ -180,6 +180,70 @@ describe('the open tasks of a project', () => {
   });
 });
 
+describe('a yes that is still being checked', () => {
+  const COUNTS = { groups: [{ project: 'alpha', count: 3, overdue: 1 }] };
+
+  /** Archive alpha confirmed, with the counts it is compared with not in yet. */
+  async function checking(daemon = three()) {
+    const it = await onProjects(daemon);
+    await it.user.click(button('Archive alpha'));
+    await waitFor(() => expect(within(question('alpha')).getByRole('button', { name: 'Archive' })).toBeEnabled());
+    const answer = held(COUNTS);
+    const reports = it.transport.script['report.summary'];
+    it.transport.script['report.summary'] = (params: Record<string, unknown>) => (params['filter'] === 'status:done' ? { groups: [] } : answer.reply());
+    await confirm(it, 'alpha');
+    const release = async () => {
+      it.transport.script['report.summary'] = reports!;
+      await answer.release();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    };
+    return { it, release };
+  }
+
+  it.each([
+    ['Keep', (it: Harness) => it.user.click(within(question('alpha')).getByRole('button', { name: 'Keep' }))],
+    ['Escape', (it: Harness) => it.user.keyboard('{Escape}')],
+    ['another screen', () => act(async () => void (window.location.hash = '#/settings'))],
+  ])('is taken back by %s', async (_, close) => {
+    const { it, release } = await checking();
+    await close(it);
+    await release();
+    expect(sentTo(it, 'project.archive')).toEqual([]);
+    expect(it.store.getState().paneWrites).toEqual({});
+  });
+
+  it('does not hold for a default that was set since, before the list on screen says so', async () => {
+    const daemon = three();
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'beta' }));
+    const { it, release } = await checking(daemon);
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'alpha' }));
+    await release();
+    expect(sentTo(it, 'project.archive')).toEqual([]);
+  });
+
+  it('does not hold for a question that changed on screen since', async () => {
+    const daemon = three();
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'beta' }));
+    const { it, release } = await checking(daemon);
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'alpha' }));
+    await elsewhere(it, 'use');
+    expect(question('alpha')).toHaveTextContent('It is your default project');
+    await release();
+    expect(sentTo(it, 'project.archive')).toEqual([]);
+    expect(within(question('alpha')).getByRole('button', { name: 'I have read it' })).toBeInTheDocument();
+  });
+
+  it('sends nothing for a project that was archived elsewhere meanwhile, and says so', async () => {
+    const daemon = three();
+    const { it, release } = await checking(daemon);
+    daemon.projects = daemon.projects.map((each) => (each.name === 'alpha' ? { ...each, archived: true, default: false } : each));
+    await elsewhere(it, 'archive');
+    await release();
+    expect(sentTo(it, 'project.archive')).toEqual([]);
+    expect(await screen.findByText('alpha is archived already; it was not archived from here.')).toBeInTheDocument();
+  });
+});
+
 describe('an answer that something newer overtook', () => {
   it('does not say that a project is the default when another one is by now', async () => {
     const daemon = three();

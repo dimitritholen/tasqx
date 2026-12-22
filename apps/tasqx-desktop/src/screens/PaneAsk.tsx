@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
+import { ApiError } from '../api/envelope';
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
 import type { Press } from './paneFocus';
@@ -104,8 +105,37 @@ export interface PaneAskProps {
   keepLabel?: string;
   /** Said once it is done, unless `send` answers something better, or null: then there is nothing to say of it any more. */
   done: string;
-  send: () => Promise<string | null | void>;
+  /** Whatever it waits for first, it calls `still` in the step that sends the write. */
+  send: (still: Still) => Promise<string | null | void>;
   children: ReactNode;
+}
+
+/** Throws unless the question that was answered is open and still says what the answer was to. */
+export type Still = () => void;
+
+/** The question was closed before its write was sent: there is nothing to send, and nothing to say. */
+class TakenBack extends Error {}
+
+/** Holds a yes to the question it was given to: `yes` runs `send` with a `still` for the question as it is at the press. */
+function useYes({ ask, subject = '', done, send }: PaneAskProps): () => Promise<void> {
+  const question = ask.question!;
+  const open = useRef<{ question: Question; subject: string } | null>(null);
+  useLayoutEffect(() => {
+    open.current = { question, subject };
+    return () => void (open.current = null);
+  }, [question, subject]);
+  return async () => {
+    const still = () => {
+      if (open.current?.question !== question) throw new TakenBack();
+      if (open.current.subject !== subject) throw new ApiError('conflict', 'it changed since it was read');
+    };
+    try {
+      const said = await send(still);
+      ask.finish(question, said === undefined ? done : said);
+    } catch (err) {
+      if (!(err instanceof TakenBack)) throw err;
+    }
+  };
 }
 
 /** Whether the question still says what the reader was shown. The first it has to say is no change. */
@@ -132,17 +162,14 @@ function useKeepFocus(changed: boolean): RefObject<HTMLButtonElement | null> {
   return keep;
 }
 
-export function PaneAsk({ ask, label, subject = '', waiting, method, verb, keepLabel = 'Keep', done, send, children }: PaneAskProps) {
+export function PaneAsk(props: PaneAskProps) {
+  const { ask, label, subject = '', waiting, method, verb, keepLabel = 'Keep', children } = props;
   const { can } = useWrites();
   const { changed, readAgain } = useSubject(subject, waiting !== undefined);
   const keep = useKeepFocus(changed);
   const why = useId();
   const { busy, error, run } = ask.write;
-  const question = ask.question!;
-  async function yes(): Promise<void> {
-    const said = await send();
-    ask.finish(question, said === undefined ? done : said);
-  }
+  const yes = useYes(props);
 
   return (
     <div className="pane-ask" role="group" aria-label={label} onKeyDown={inlineKeys(ask.keep)}>

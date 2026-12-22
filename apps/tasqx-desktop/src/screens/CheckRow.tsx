@@ -4,7 +4,7 @@ import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { checkSeen, evidenceOf, MarkForm } from './MarkForm';
 import { PaneAsk } from './PaneAsk';
-import type { Ask } from './PaneAsk';
+import type { Ask, Still } from './PaneAsk';
 import { usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
 import type { Disclosure, Press } from './paneFocus';
@@ -57,8 +57,8 @@ function CheckMark({ check, extra, onToggle, disabled }: CheckMarkProps) {
 
 function RemoveCheck({ task, check, extra, ask }: CheckRowProps) {
   const { store } = useStore();
-  async function send(): Promise<void> {
-    await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, checkSeen(check.id)));
+  async function send(still: Still): Promise<void> {
+    await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, checkSeen(check.id), still));
   }
   return (
     <PaneAsk

@@ -27,12 +27,14 @@ export interface Guard {
   rev: number;
   /** Whether a newer copy still holds what the reader saw: then the write goes ahead on it. */
   same: (now: TaskDetail) => boolean;
+  /** Throws when the reader has taken it back: asked right before each time it is sent. */
+  still?: () => void;
 }
 
 /** A guard on the part of `task` the reader was shown. */
-export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | undefined): Guard {
+export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | undefined, still?: () => void): Guard {
   const shown = seen(task);
-  return { id: task.id, rev: task._rev, same: (now) => shown !== undefined && seen(now) === shown };
+  return { id: task.id, rev: task._rev, same: (now) => shown !== undefined && seen(now) === shown, still };
 }
 
 /** What this needs of the store it is part of. */
@@ -240,6 +242,7 @@ export class OpenTask {
       if (now._rev !== rev && !guard.same(now)) throw new ApiError('conflict', 'it changed since it was read');
     }
     for (;;) {
+      guard?.still?.();
       try {
         const result = await client.request<T>(method, compared ? { ...params, expected_rev: rev } : params);
         this.fields.acknowledge(id);

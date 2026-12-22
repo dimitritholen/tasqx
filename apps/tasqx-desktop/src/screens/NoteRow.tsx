@@ -9,7 +9,7 @@ import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { EDIT, NoteEditor, noteSeen } from './NoteEditor';
 import { PaneAsk } from './PaneAsk';
-import type { Ask } from './PaneAsk';
+import type { Ask, Still } from './PaneAsk';
 import { usePaneText } from './PaneField';
 import { excerpt } from './paneNames';
 import { ItemButton } from './paneParts';
@@ -103,9 +103,9 @@ function MoveNote({ task, note, name, ask, focus, onClose }: MoveNoteProps) {
 
 function RemoveNote({ task, note, name, ask }: NoteProps) {
   const { store } = useStore();
-  async function send(): Promise<void> {
+  async function send(still: Still): Promise<void> {
     const params = { ref: task.id, annotation_id: note.id };
-    await store.task.write(task.id, 'annotation.remove', params, guardOn(task, noteSeen(note.id)));
+    await store.task.write(task.id, 'annotation.remove', params, guardOn(task, noteSeen(note.id), still));
   }
   return (
     <PaneAsk

@@ -183,6 +183,19 @@ describe('taking off a blocker', () => {
     expect(calls(it, 'dependency.remove')).toEqual([]);
   });
 
+  it('is not taken off when the question was closed while both tasks were read again', async () => {
+    const { script } = setUp({ short_id: 2 });
+    const it = await open(script);
+    await inPane().findByRole('button', { name: 'Remove dependency: blocked by #5 Set the prices' });
+    const get = it.transport.script['task.get'] as (params: Record<string, unknown>) => unknown;
+    const wire = held();
+    it.transport.script['task.get'] = (params: Record<string, unknown>) => (params['ref'] === 'uuid-5' ? wire.answer() : get(params));
+    await press(it);
+    await it.user.click(button('Keep'));
+    await wire.release(taskDetail({ short_id: 5, title: 'Set the prices' }));
+    expect(calls(it, 'dependency.remove')).toEqual([]);
+  });
+
   it('that was renamed since it was shown removes nothing', async () => {
     const { script, blocker } = setUp({ short_id: 2 });
     const it = await open(script);
