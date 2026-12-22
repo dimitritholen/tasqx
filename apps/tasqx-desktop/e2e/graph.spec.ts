@@ -120,11 +120,12 @@ async function labelAt(page: Page): Promise<{ left: number; top: number }> {
 }
 
 /** Open the graph of one node with nothing linked to it, which is drawn in the middle. */
-async function openAlone(page: Page, title: string): Promise<void> {
+async function openAlone(page: Page, title: string): Promise<string> {
   const { id } = world.app.json<{ id: string }>('memory', 'add', title, 'Linked to nothing');
   await world.app.open(page, `#/graph?root=memory:${id}`);
   test.skip(!(await page.getByRole('button', { name: 'List view' }).isEnabled()), 'no WebGL in this browser');
   await expect(page.getByTestId('graph-canvas').locator('canvas').first()).toBeAttached();
+  return id;
 }
 
 for (const size of [{ width: 1280, height: 800 }, { width: 640, height: 480 }]) {
@@ -151,6 +152,37 @@ for (const size of [{ width: 1280, height: 800 }, { width: 640, height: 480 }]) 
     await expect(inspector(page).getByRole('heading', { level: 2, name: `Alone at ${size.width}` })).toBeVisible();
   });
 }
+
+test('a click on the empty canvas clears the selection and shows what waited, and a drag that ends there does not', async ({ page }) => {
+  const id = await openAlone(page, 'Alone selected');
+  const news = page.getByText('The graph has changed since it was drawn.');
+  const heading = inspector(page).getByRole('heading', { level: 2, name: 'Alone selected' });
+  const at = async (dx: number, dy: number): Promise<[number, number]> => {
+    const canvas = page.getByTestId('graph-canvas');
+    await canvas.scrollIntoViewIfNeeded();
+    const box = (await canvas.boundingBox())!;
+    return [box.x + box.width / 2 + dx, box.y + box.height / 2 + dy];
+  };
+  await page.mouse.click(...(await at(0, 0)));
+  await expect(heading).toBeVisible();
+  world.app.cli('memory', 'update', id, '--title', 'Alone renamed');
+  await expect(news).toBeVisible();
+
+  // Quick: Sigma hears of one move, and calls it a click.
+  await page.mouse.move(...(await at(-150, -60)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(-100, -60)));
+  await page.mouse.up();
+  await page.waitForTimeout(ZOOM_MS);
+  await expect(heading).toBeVisible();
+  await expect(news).toBeVisible();
+
+  await page.mouse.click(...(await at(-150, -60)));
+  await expect(inspector(page)).toBeHidden();
+  await expect(news).toBeHidden();
+  await page.getByRole('button', { name: 'List view' }).click();
+  await expect(node(page, 'Alone renamed')).toHaveAttribute('aria-selected', 'false');
+});
 
 test('a wheel turn that brings the drawing under the pointer does not zoom it', async ({ page }) => {
   await openAlone(page, 'Alone above');

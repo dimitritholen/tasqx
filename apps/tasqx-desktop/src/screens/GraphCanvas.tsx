@@ -39,6 +39,8 @@ export interface GraphCanvasProps {
   theme: string;
   onNode(id: string): void;
   onEdge(id: string): void;
+  /** A click on the canvas where there is nothing. */
+  onStage(): void;
   onExpand(id: string): void;
   onHoverEdge(id: string | null): void;
   /** The reader drags, pans or zooms, or stopped. */

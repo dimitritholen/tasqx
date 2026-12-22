@@ -69,7 +69,26 @@ function edgeReducer({ props, palette }: Live) {
   };
 }
 
+/** How far the pointer may go between a press and its release for a click: a hand is not quite still. */
+const CLICK_SLACK_PX = 4;
+
+/**
+ * Tell `onStage` of a click on the canvas where there is nothing. A drag that
+ * ends there is none, wherever it began. Sigma goes by the number of moves, so
+ * a quick drag is a click to it.
+ */
+function listenToStage(sigma: Renderer, onStage: () => void): void {
+  let pressed: { x: number; y: number } | null = null;
+  const press = ({ event }: { event: { x: number; y: number } }) => void (pressed = { x: event.x, y: event.y });
+  for (const down of ['downNode', 'downEdge', 'downStage'] as const) sigma.on(down, press);
+  sigma.on('clickStage', ({ event }) => {
+    const isDrag = pressed !== null && Math.hypot(event.x - pressed.x, event.y - pressed.y) > CLICK_SLACK_PX;
+    if (!isDrag) onStage();
+  });
+}
+
 function listen(sigma: Renderer, { props }: Live): void {
+  listenToStage(sigma, () => props.current.onStage());
   sigma.on('clickNode', ({ node }) => props.current.onNode(node));
   sigma.on('clickEdge', ({ edge }) => props.current.onEdge(edge));
   sigma.on('doubleClickNode', (event) => {

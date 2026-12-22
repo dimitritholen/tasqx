@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { MutableRefObject } from 'react';
 
 import type { GraphEdgeRow, GraphNodeRow } from '../api/types';
+import { useEscapeFallback } from '../shell/pane';
 import { useTheme } from '../shell/theme';
 import type { GraphData, GraphModel } from '../state/graph';
 import type { GraphCamera } from '../state/graphViews';
@@ -51,6 +52,7 @@ function Stage({ graph, drawn, camera, onFailed }: { graph: GraphModel; drawn: D
         theme={theme}
         onNode={(id) => store.graph.select({ kind: 'node', id })}
         onEdge={(id) => store.graph.select({ kind: 'edge', id })}
+        onStage={() => store.graph.select(null)}
         onExpand={(id) => void store.graph.expand(id)}
         onHoverEdge={setHoverEdge}
         onMoving={(moving) => store.graph.move(moving)}
@@ -81,6 +83,18 @@ function List({ data, drawn }: { data: GraphData; drawn: Drawn }) {
   );
 }
 
+/** The last thing Esc does on this screen: it clears the selection, and what waited behind that is shown (D350). */
+function useDeselect(): void {
+  const { store } = useStore();
+  useEscapeFallback(
+    useCallback(() => {
+      if (store.getState().graphSelection === null) return false;
+      store.graph.select(null);
+      return true;
+    }, [store]),
+  );
+}
+
 /** The loaded neighbourhood, as a canvas or as the two lists. */
 export function GraphBody({ data, graph, drawn, limit, camera, canvas }: {
   data: GraphData;
@@ -90,6 +104,7 @@ export function GraphBody({ data, graph, drawn, limit, camera, canvas }: {
   camera: CameraHold;
   canvas: { shown: boolean; missing: string | null; onFailed: (reason: string) => void };
 }) {
+  useDeselect();
   return (
     <div className="graph-body">
       {data.truncated && <Truncated data={data} limit={limit} />}
