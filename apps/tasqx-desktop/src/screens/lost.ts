@@ -1,7 +1,9 @@
+import type { ApiError } from '../api/envelope';
 import type { EditField, TaskDraft } from '../state/edit';
 import { EDIT_LABELS } from '../state/edit';
 import type { FormDraft } from '../state/forms';
 import { FORM, paneKey, sameText } from '../state/paneFields';
+import { ACTIONS } from '../state/openTask';
 import { projectChange } from '../state/lostWrites';
 import type { PaneText, PaneWrite } from '../state/paneFields';
 import { selectRowById } from '../state/store';
@@ -36,6 +38,13 @@ function changeTo(store: DashboardStore, id: string): string {
 /** The writes to the store open now that got no answer, in words, by the key that ends each. */
 export const unansweredNames = (store: DashboardStore): [key: string, name: string][] =>
   Object.entries(store.getState().unanswered).map(([key, what]) => [key, what === true ? changeTo(store, key) : what]);
+
+/** The refusals of a press on a task (D368), in words, by its uuid: the pane shows that of its own task. */
+export const refusedPresses = (store: DashboardStore): { id: string; name: string; error: ApiError }[] =>
+  Object.entries(store.getState().paneWrites).flatMap(([key, { error }]) => {
+    const id = key.split(':', 1)[0]!;
+    return error === null || key !== paneKey(id, ACTIONS) ? [] : [{ id, name: changeTo(store, id), error }];
+  });
 
 /** The writes to other stores that got no answer, in words, and the label of the store each went to: only there can it be checked (D336). */
 export const unansweredElsewhere = ({ elsewhere }: DashboardState): { key: string; name: string; label: string }[] =>

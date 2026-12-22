@@ -272,10 +272,10 @@ describe('task actions', () => {
 
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
     expect(writes.slice(-4)).toEqual([
-      { method: 'task.start', params: { ref: 'uuid-2' } },
-      { method: 'task.stop', params: { ref: 'uuid-2' } },
-      { method: 'task.done', params: { ref: 'uuid-2' } },
-      { method: 'task.reopen', params: { ref: 'uuid-2' } },
+      { method: 'task.start', params: { ref: 'uuid-2', expected_rev: 7 } },
+      { method: 'task.stop', params: { ref: 'uuid-2', expected_rev: 8 } },
+      { method: 'task.done', params: { ref: 'uuid-2', expected_rev: 9 } },
+      { method: 'task.reopen', params: { ref: 'uuid-2', expected_rev: 10 } },
     ]);
     expect(it.store.getState().selected.data?._rev).toBe(11);
   });

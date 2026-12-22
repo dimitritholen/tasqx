@@ -217,7 +217,7 @@ export function TasksScreen() {
           if (!rowActionsFocused(sel) || pressPaneKey('s')) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
-          void store.task.press(row.id, row.status === 'active' ? 'task.stop' : 'task.start');
+          void store.task.press(row, row.status === 'active' ? 'task.stop' : 'task.start');
         },
       },
       {
@@ -226,7 +226,7 @@ export function TasksScreen() {
           if (!rowActionsFocused(sel) || pressPaneKey('d')) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
-          void store.task.press(row.id, 'task.done');
+          void store.task.press(row, 'task.done');
         },
       },
     ],

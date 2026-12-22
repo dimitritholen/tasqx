@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { TaskDetail } from '../api/types';
 import { clock, dueDay, elapsed, isOverdue } from '../state/due';
 import { relativeTime } from '../state/relative';
+import { ACTIONS } from '../state/openTask';
 import { stalledFacts, stalledOf } from '../state/stalled';
 import { selectRowById, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
@@ -107,10 +108,10 @@ interface HeaderProps {
 function TaskActions({ task, more: items, triage }: HeaderProps) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
-  const { busy, error } = useWrite(task.id, 'actions');
+  const { busy, error } = useWrite(task.id, ACTIONS);
   const id = task.short_id;
   const action = (method: string, looks: Omit<ActionProps, 'onPress' | 'busy'>) =>
-    offers(method) && <Action key={method} {...looks} busy={busy} onPress={() => void store.task.press(task.id, method)} />;
+    offers(method) && <Action key={method} {...looks} busy={busy} onPress={() => void store.task.press(task, method)} />;
 
   return (
     <div data-focus-group="actions">

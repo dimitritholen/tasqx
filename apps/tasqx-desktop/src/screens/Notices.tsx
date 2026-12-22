@@ -6,8 +6,10 @@ import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { LeftText } from './LeftText';
 import { storeOf } from '../state/draftOwner';
+import { ACTIONS } from '../state/openTask';
 import { StoreName } from './StoreName';
-import { typedElsewhere, unansweredElsewhere, unansweredNames } from './lost';
+import { refusedPresses, typedElsewhere, unansweredElsewhere, unansweredNames } from './lost';
+import { Refusal } from './paneParts';
 
 /** The task whose own pane is on screen: that says itself what of it got no answer. One that could not be read shows nothing of it. */
 function useTaskShown(): string | null {
@@ -36,6 +38,23 @@ function UnansweredNotice() {
         </Button>
       ) : null}
     </div>
+  ));
+}
+
+/** What a key on a row or the running card asked for and did not get, where no pane shows it (D368). */
+function PressRefused() {
+  const { store } = useStore();
+  const shown = useTaskShown();
+  const refused = refusedPresses(store).filter(({ id }) => id !== shown);
+  return refused.map(({ id, name, error }) => (
+    <Refusal error={error} key={id}>
+      <p>{`Refused: ${name}.`}</p>
+      <div className="edit-buttons">
+        <Button size="sm" aria-label={`Dismiss the refusal of ${name}`} onClick={() => store.fields.settle(id, ACTIONS)}>
+          Dismiss
+        </Button>
+      </div>
+    </Refusal>
   ));
 }
 
@@ -82,6 +101,7 @@ export function Notices() {
     <>
       <UnansweredNotice />
       <UnansweredElsewhere />
+      <PressRefused />
       <TypedElsewhere />
       <UpdateNotice />
     </>
