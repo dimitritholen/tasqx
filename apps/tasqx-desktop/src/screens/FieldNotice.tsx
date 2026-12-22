@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
 import { Button } from '../ui/primitives';
@@ -19,6 +19,8 @@ interface FieldNoticeProps {
   field: RefObject<HTMLTextAreaElement | null>;
   error: ApiError | null;
   reading?: Reading;
+  /** What it is now: above the button that says it was read, so that nobody says so of what was not on screen. */
+  children?: ReactNode;
 }
 
 /**
@@ -26,7 +28,7 @@ interface FieldNoticeProps {
  * its field. It comes into view for someone who is in the form; if not
  * everything fits, what has the focus does.
  */
-export function FieldNotice({ field, error, reading }: FieldNoticeProps) {
+export function FieldNotice({ field, error, reading, children }: FieldNoticeProps) {
   const notice = useRef<HTMLDivElement>(null);
   const changed = reading?.changed === true;
   useEffect(() => {
@@ -48,6 +50,7 @@ export function FieldNotice({ field, error, reading }: FieldNoticeProps) {
       {changed && (
         <div className="edit-notice">
           <ChangedWhileReading />
+          {children}
           <div className="edit-buttons">
             <Button size="sm" onClick={confirm}>
               {HAVE_READ_IT}

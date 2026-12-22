@@ -1,21 +1,27 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { importCounts, plainPath, refreshCounts, whySkipped } from '../state/memoryFiles';
+import { importCounts, notTaken, plainPath, refreshCounts, whySkipped } from '../state/memoryFiles';
 import type { ImportResult, RefreshResult } from '../state/memoryFiles';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 
-/** How many rows are spelled out before the rest is counted. */
+/** How many rows are there before the reader asks for the rest. */
 const SHOWN = 20;
 
-/** The first rows of a list that can be as long as a folder is full. */
+/** The first rows of a list that can be as long as a folder is full, and all of them on a press. */
 export function Some<Item>({ of, row }: { of: Item[]; row: (item: Item) => ReactNode }) {
+  const [all, setAll] = useState(false);
   if (of.length === 0) return null;
   return (
-    <ul className="memory-names">
-      {of.slice(0, SHOWN).map(row)}
-      {of.length > SHOWN && <li>{`and ${of.length - SHOWN} more`}</li>}
-    </ul>
+    <>
+      <ul className="memory-names">{(all ? of : of.slice(0, SHOWN)).map(row)}</ul>
+      {of.length > SHOWN && (
+        <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>
+          {all ? `Show the first ${SHOWN}` : `Show all ${of.length}`}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -59,6 +65,8 @@ function Refreshed({ result }: { result: RefreshResult }) {
       <Some of={result.refreshed} row={({ id, source }) => <li key={id}><OpenDoc id={id} name={source ?? id} /></li>} />
       {result.missing.length > 0 && <p>These files could not be read. Their documents stay as they were:</p>}
       <Some of={result.missing} row={({ id, origin_path }) => <li key={id}><OpenDoc id={id} name={plainPath(origin_path)} /></li>} />
+      {notTaken(result).length > 0 && <p>These files were not taken. Their documents stay as they were:</p>}
+      <Some of={notTaken(result)} row={({ id, origin_path, reason }) => <li key={id}><OpenDoc id={id} name={plainPath(origin_path)} />{`: ${reason}`}</li>} />
       {result.rekeyed.length > 0 && <p>The source of these now starts with the name of their repository:</p>}
       <Some of={result.rekeyed} row={({ id, from, to }) => <li key={id} className="mono">{`${from} → ${to}`}</li>} />
       {result.rekey_blocked.length > 0 && <p>These keep their old source, because another document has the new one:</p>}

@@ -16,6 +16,8 @@ export interface RefreshResult {
   checked: number;
   refreshed: { id: string; source: string | null }[];
   missing: { id: string; source: string | null; origin_path: string }[];
+  /** Read, and not taken: a file without text. A daemon from before it was told apart has none. */
+  failed?: { id: string; source: string | null; origin_path: string; reason: string }[];
   unchanged: number;
   rekeyed: { id: string; from: string; to: string }[];
   rekey_blocked: { id: string; from: string; to: string }[];
@@ -51,16 +53,23 @@ export function whySkipped(result: ImportResult): string | null {
   return why.length === 0 ? null : `Skipped: ${why.join(', ')}.`;
 }
 
-export function refreshCounts({ checked, refreshed, missing, unchanged }: RefreshResult): string {
+export const notTaken = ({ failed }: RefreshResult) => failed ?? [];
+
+export function refreshCounts(result: RefreshResult): string {
+  const { checked, refreshed, missing, unchanged } = result;
   if (checked === 0) return 'No document in memory was imported from a file.';
-  const files = missing.length === 0 ? '' : `, ${missing.length} not found`;
+  const kept = notTaken(result).length;
+  const files = `${missing.length === 0 ? '' : `, ${missing.length} not found`}${kept === 0 ? '' : `, ${kept} not taken`}`;
   return `${refreshed.length} changed, ${unchanged} the same${files}, of ${checked} from a file.`;
 }
 
 /** What a refresh of one doc did. */
-export function refreshedOne({ refreshed, missing, rekeyed, rekey_blocked }: RefreshResult): string {
+export function refreshedOne(result: RefreshResult): string {
+  const { refreshed, missing, rekeyed, rekey_blocked } = result;
   const gone = missing[0];
   if (gone !== undefined) return `${plainPath(gone.origin_path)} could not be read. The document stays as it was.`;
+  const empty = notTaken(result)[0];
+  if (empty !== undefined) return `${plainPath(empty.origin_path)} was not taken: ${empty.reason}. The document stays as it was.`;
   const text = refreshed.length > 0 ? 'The file had changed. The document was given its text.' : 'The file did not change since it was last read, so the text is the same.';
   const [moved, kept] = [rekeyed[0], rekey_blocked[0]];
   if (moved !== undefined) return `${text} Its source is ${moved.to} now.`;

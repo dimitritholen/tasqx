@@ -92,35 +92,35 @@ function GoneDoc({ doc }: { doc: MemoryDoc }) {
   );
 }
 
-function Body({ doc, label }: { doc: MemoryDoc; label: string }) {
+function Body({ doc }: { doc: MemoryDoc }) {
   return (
     <section className="inspector-section" aria-labelledby="memory-body">
-      <h3 id="memory-body">{label}</h3>
+      <h3 id="memory-body">Body</h3>
       {/* Untrusted text, never HTML: the same rule TaskInspector's notes follow. */}
       <p className="note-body">{doc.body}</p>
     </section>
   );
 }
 
-/** The doc to read, or the form that changes it; the stored text stands under the form once that is not what it was opened on. */
+/** The doc to read, or the form that changes it. */
 function DocText({ doc }: { doc: MemoryDoc }) {
   const { state } = useStore();
-  const draft = draftOf(state.forms, doc.id);
-  const editing = useDisclosure(draft !== undefined);
+  const editing = useDisclosure(draftOf(state.forms, doc.id) !== undefined);
   const [said, say] = useState('');
-  const [openedOn, setOpenedOn] = useState(draft?.rev ?? doc._rev);
-  if (!editing.open && openedOn !== doc._rev) setOpenedOn(doc._rev);
-  // A draft that was put away and opened again is still on the revision its writer read.
-  const moved = openedOn !== doc._rev || (draft?.rev ?? doc._rev) !== doc._rev;
   return (
     <>
       <DocActions doc={doc} editing={editing} say={say} />
       <p className="pane-said" role="status">
         {said}
       </p>
-      {editing.open && <DocForm doc={doc} byHand={editing.byHand} onClose={editing.close} onSaved={say} />}
-      {(!editing.open || moved) && <Body doc={doc} label={editing.open ? 'Stored now' : 'Body'} />}
-      {!editing.open && <DocReferences doc={doc} />}
+      {editing.open ? (
+        <DocForm doc={doc} byHand={editing.byHand} onClose={editing.close} onSaved={say} />
+      ) : (
+        <>
+          <Body doc={doc} />
+          <DocReferences doc={doc} />
+        </>
+      )}
     </>
   );
 }
@@ -144,7 +144,7 @@ export function DocInspector({ onChanged }: { onChanged: () => void }) {
       </header>
       <DocFacts doc={doc} />
       {isGone ? <GoneDoc doc={doc} /> : <DocText key={doc.id} doc={doc} />}
-      {isGone && <Body doc={doc} label="Body" />}
+      {isGone && <Body doc={doc} />}
       <BackLinks links={links} />
       {!isGone && <RemoveConfirm label="Remove document" busy={removing !== null} onConfirm={() => void remove(doc.id, () => store.openMemory.remove(doc.id))} />}
       <Refusal error={refused} />
