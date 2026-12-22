@@ -1,4 +1,8 @@
+import { resolve } from 'node:path';
+
 import { defineConfig, devices } from '@playwright/test';
+
+import { APP_DIR } from '../harness';
 
 /**
  * The pictures of the Desktop app page, not a test suite: `npm run captures`.
@@ -6,6 +10,7 @@ import { defineConfig, devices } from '@playwright/test';
  * so the files are written in a fixed order.
  */
 export default defineConfig({
+  metadata: { images: resolve(APP_DIR, '..', '..', 'docs', 'wiki', 'img') },
   testDir: '.',
   testMatch: 'captures.spec.ts',
   globalSetup: '../global-setup.ts',
