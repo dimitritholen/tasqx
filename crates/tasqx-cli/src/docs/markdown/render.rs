@@ -12,13 +12,17 @@ use crate::docs::grid;
 use crate::docs::parts::slug;
 use crate::html::esc;
 
-/// The boxes a page may open with `<!-- open: NAME -->`.
-const BOXES: [&str; 5] = [
+/// The boxes a page may open with `<!-- open: NAME -->`. `session` is the home
+/// page's first commands, which the script plays as if typed; `acts` its two
+/// links and `facts` what sets tasqx apart.
+const BOXES: [&str; 7] = [
     "start",
-    "start-task",
     "start-install",
     "start-agent",
     "tabs",
+    "acts",
+    "session",
+    "facts",
 ];
 
 /// Render one file: its `# ` heading as text, and the HTML under it.

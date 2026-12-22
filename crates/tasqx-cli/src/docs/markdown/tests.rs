@@ -244,6 +244,23 @@ fn a_comment_can_ask_for_a_block_and_open_a_box() {
     assert_has(&html, &["<div class=\"start\">", "<p>In it.</p>", "</div>"]);
 }
 
+/// A step of the home page's session: the capture, then a note in plain words
+/// under it, inside the list item it belongs to.
+#[test]
+fn a_captured_step_keeps_its_note_under_it() {
+    let step = "1. <!-- fixture: first-init -->\n   ```console\n   $ tasqx init work\n   ```\n\n   A note.";
+    let html = body(&format!(
+        "<!-- open: session -->\n\n{step}\n\n<!-- close -->"
+    ));
+    let item = html.split_once("<li>").expect("a step").1;
+    let (term, rest) = item
+        .split_once("<p>A note.</p>")
+        .expect("a note in the step");
+    assert!(html.contains("<div class=\"session\">\n<ol>"), "{html}");
+    assert_eq!(term.matches("class=\"term\"").count(), 1, "{term}");
+    assert!(rest.trim_start().starts_with("</li>"), "{rest}");
+}
+
 #[test]
 #[should_panic(expected = "a box is left open")]
 fn a_box_nobody_closes_stops_the_build() {

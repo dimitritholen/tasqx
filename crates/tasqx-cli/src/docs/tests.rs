@@ -219,3 +219,38 @@ fn the_store_is_where_the_guide_says() {
     assert!(written.ends_with(&*below.to_string_lossy()), "{below:?}");
     assert!(page("wiki-exit-codes-and-files").contains(written));
 }
+
+/// The home page's session is the four first commands as they were captured,
+/// each with a note in words under it, so it cannot drift from the binary.
+#[test]
+fn the_home_page_plays_the_first_four_commands_from_their_captures() {
+    let home = page("overview");
+    let session = home
+        .split_once("<div class=\"session\">")
+        .expect("a session on the home page")
+        .1;
+    let steps: Vec<&str> = session.split("<li>").skip(1).take(4).collect();
+    let commands = [
+        ("tasqx init work", "first-init"),
+        (
+            "tasqx add 'Ship the pricing page due:friday !high +web'",
+            "first-add",
+        ),
+        ("tasqx next", "first-next"),
+        ("tasqx done 1", "first-done"),
+    ];
+    assert_eq!(steps.len(), commands.len(), "{session:.400}");
+    for (step, (cmd, name)) in steps.iter().zip(commands) {
+        let captured = super::term::term_screen(cmd, name);
+        let (before, note) = step.split_once(&captured).expect("the captured screen");
+        assert!(
+            before.trim().is_empty(),
+            "{name}: something above the screen"
+        );
+        let note = note.trim_start();
+        assert!(
+            note.starts_with("<p>") && note.contains("</p>"),
+            "{name}: no note under the screen"
+        );
+    }
+}
