@@ -78,7 +78,9 @@ vi.mock('sigma', () => ({
 
     refresh() {}
 
-    setSetting() {}
+    setSettings(settings: Record<string, unknown>) {
+      Object.assign(this.settings, settings);
+    }
   },
 }));
 
@@ -202,6 +204,27 @@ test('tells when the reader starts to move it and when it has come to rest', asy
     expect(p.onMoving).toHaveBeenLastCalledWith(false);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test('another theme recolours the labels of the nodes and of the edges', async () => {
+  const style = document.documentElement.style;
+  const paint = (text: string, muted: string) => {
+    style.setProperty('--color-text', text);
+    style.setProperty('--color-muted', muted);
+  };
+  paint('#eeeeee', '#aaaaaa');
+  try {
+    const p = props();
+    const view = render(<GraphCanvas {...p} />);
+    await waitFor(() => expect(sigmas).toHaveLength(1));
+    expect(sigmas[0]!.settings).toMatchObject({ labelColor: { color: '#eeeeee' }, edgeLabelColor: { color: '#aaaaaa' } });
+    paint('#111111', '#444444');
+    view.rerender(<GraphCanvas {...p} theme="light" />);
+    expect(sigmas[0]!.settings).toMatchObject({ labelColor: { color: '#111111' }, edgeLabelColor: { color: '#444444' } });
+  } finally {
+    style.removeProperty('--color-text');
+    style.removeProperty('--color-muted');
   }
 });
 

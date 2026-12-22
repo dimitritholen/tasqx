@@ -5,6 +5,7 @@ import type { GraphNodeType } from '../api/types';
 import { isMac } from '../platform';
 import type { EdgeAttrs, NodeAttrs } from '../state/graph';
 import type { GraphCanvasProps } from './GraphCanvas';
+import { drawNodeBox } from './graphNodeBox';
 
 /** What Sigma is told: its settings, its colours, and who hears of a click or a gesture. */
 
@@ -18,6 +19,9 @@ export interface Palette {
   purple: string;
   warning: string;
   success: string;
+  /** The box behind the label of a selected or hovered node, and its edge. */
+  raised: string;
+  outline: string;
 }
 
 export function readPalette(): Palette {
@@ -30,6 +34,8 @@ export function readPalette(): Palette {
     purple: token('--color-purple', '#BF5AF2'),
     warning: token('--color-warning', '#FFD60A'),
     success: token('--color-success', '#32D74B'),
+    raised: token('--bg-raised', '#1A2A33'),
+    outline: token('--border-control', '#6A8291'),
   };
 }
 
@@ -119,6 +125,17 @@ export function guardWheel(element: HTMLElement): () => void {
   return () => element.removeEventListener('wheel', onWheel, { capture: true });
 }
 
+/** The colours Sigma keeps as settings; it asks for all others on every frame. */
+function labelColors(palette: Palette) {
+  return { labelColor: { color: palette.text }, edgeLabelColor: { color: palette.muted } };
+}
+
+/** Draw in the colours of `palette` from now on. */
+export function recolour(sigma: Renderer, palette: Palette): void {
+  sigma.setSettings(labelColors(palette));
+  sigma.refresh();
+}
+
 /** Sigma, imported when the first canvas mounts, or null when `wanted` says it is not needed any more. */
 export async function createRenderer(element: HTMLElement, live: Live, wanted: () => boolean): Promise<Renderer | null> {
   const [{ default: SigmaClass }, { EdgeDashedProgram, EdgeLineProgram }] = await Promise.all([import('sigma'), import('./graphEdgeProgram')]);
@@ -130,8 +147,8 @@ export async function createRenderer(element: HTMLElement, live: Live, wanted: (
     enableEdgeEvents: true,
     defaultEdgeType: 'line',
     edgeProgramClasses: { line: EdgeLineProgram, dashed: EdgeDashedProgram },
-    labelColor: { color: live.palette.current.text },
-    edgeLabelColor: { color: live.palette.current.muted },
+    ...labelColors(live.palette.current),
+    defaultDrawNodeHover: (context, data, settings) => drawNodeBox(context, data, { palette: live.palette.current, settings }),
     nodeReducer: nodeReducer(live),
     edgeReducer: edgeReducer(live),
   });
