@@ -27,6 +27,7 @@ mod filters;
 mod json_api;
 mod memory_docs;
 mod memory_import;
+mod memory_import_output;
 mod memory_import_source;
 mod memory_search;
 mod memory_staleness;

@@ -33,7 +33,7 @@
 //!  * [`board`]     — the read-only browser kanban behind `tasqx board`: loopback, token, Origin, SSE.
 //!  * [`embed`]     — the static text-embedding model behind memory search (D196).
 //!  * [`frontmatter`] — the minimal YAML-frontmatter reader for memory docs.
-//!  * [`memory_doc`] — one markdown file read into a memory doc's title and body.
+//!  * [`memory_doc`] — markdown files read into memory docs.
 //!  * [`sugar`]     — the recogniser for the CLI's inline capture sugar (D169).
 //!  * [`remote`]    — the storage-connector protocol and its runner (D198).
 //!  * [`atomic_file`] — replace a file whole: temp file, fsync, rename.

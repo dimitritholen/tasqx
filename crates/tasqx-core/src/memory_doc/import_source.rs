@@ -105,6 +105,6 @@ fn slash_joined(rel: &std::path::Path) -> String {
 
 /// `file`'s canonical absolute path, or the path as given when the filesystem
 /// cannot answer (a broken symlink, a race with an editor).
-fn canonical(file: &Path) -> std::path::PathBuf {
+pub(super) fn canonical(file: &Path) -> std::path::PathBuf {
     std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
 }

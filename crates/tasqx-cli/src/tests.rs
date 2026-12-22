@@ -7,7 +7,6 @@ mod config_verb;
 mod dashboard;
 mod docs_open;
 mod mcp_stdio;
-mod memory_import;
 mod pick;
 mod report;
 mod settings_screen;
