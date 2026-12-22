@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{add, call, engine};
+use common::{add, call, engine, untimed};
 use serde_json::{json, Value};
 use tasqx_core::{Engine, ErrorCode};
 
@@ -240,10 +240,10 @@ fn replaying_an_event_changes_nothing_the_second_time() {
         let branch = format!("task/{a}-r");
         let extra = json!({ "pr": PR, "sha": "c0ffee" });
         assert_eq!(event(&e, kind, &branch, extra.clone())["changed"], true);
-        let before = (get(&e, a), events(&e, a).len());
+        let before = (untimed(get(&e, a)), events(&e, a));
         let again = event(&e, kind, &branch, extra);
         assert_eq!(again["changed"], false, "{kind}: {again}");
-        assert_eq!((get(&e, a), events(&e, a).len()), before, "{kind}");
+        assert_eq!((untimed(get(&e, a)), events(&e, a)), before, "{kind}");
     }
 }
 

@@ -68,6 +68,17 @@ pub fn pin_clock(at: &str) {
     );
 }
 
+/// A `task.get` answer without `tracked`, the one field that follows the clock.
+///
+/// For a test that compares two reads of a task whose timer may run: `tracked`
+/// moves when a second passes between them. What it is computed from stays in the
+/// comparison: `active_since` here, and the events when the test reads them.
+pub fn untimed(mut task: Value) -> Value {
+    let fields = task.as_object_mut().expect("a task is an object");
+    fields.remove("tracked").expect("task.get answers tracked");
+    task
+}
+
 /// Every text block of a tool's answer, the bytes the response budget counts.
 pub fn text_of(result: &Value) -> String {
     result["result"]["content"]
