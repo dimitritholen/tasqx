@@ -1,21 +1,11 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import type { Harness } from '../test/harness';
-import { button, daemonOf, elsewhere, held, onProjects, row, sentTo, showArchived, three } from '../test/projects';
-import { COUNT_LIMIT_MS } from './projectCounts';
-import { fails, project, PROJECT_CAPABILITIES, SCRIPTED_CAPABILITIES } from '../test/scripted';
+import { button, confirm, daemonOf, elsewhere, held, onProjects, question, row, sentTo, showArchived, three } from '../test/projects';
+import { fails, project, SCRIPTED_CAPABILITIES } from '../test/scripted';
 
 /** The default project, and archiving, from the Projects screen (#106). */
-
-const question = (name: string) => screen.getByRole('group', { name: `Archive ${name}` });
-
-/** The answer that the question about `name` waits with until it knows what it says. */
-async function confirm(it: Harness, name: string): Promise<void> {
-  const archive = within(question(name)).getByRole('button', { name: 'Archive' });
-  await waitFor(() => expect(archive).toBeEnabled());
-  await it.user.click(archive);
-}
 
 describe('the default project', () => {
   it('moves to another one, says what it was, and leaves the focus on the row', async () => {
@@ -106,95 +96,6 @@ describe('archiving', () => {
     expect(await screen.findByText(/What you sent got no answer: a change to project “alpha”/)).toBeInTheDocument();
     // In words and not by its id: with another store open there is no project to look it up by.
     expect(it.store.getState().unanswered).toEqual({ 'project-alpha': 'a change to project “alpha”' });
-  });
-});
-
-describe('the open tasks of a project', () => {
-  const yes = () => within(question('alpha')).getByRole('button', { name: 'Archive' });
-  const again = 'It changed while you were reading.';
-
-  /** The counts of the projects, answered by `count`; every other report as before. */
-  const counting = (count: () => unknown) => ({ 'report.summary': (params: Record<string, unknown>) => (params['group_by'] === 'project' ? count() : { groups: [] }) });
-
-  it('are no number while they are read, and archiving waits for them', async () => {
-    const answer = held({ groups: [{ project: 'alpha', count: 3, overdue: 1 }] });
-    const it = await onProjects(three(), counting(answer.reply));
-    expect(row('alpha')).not.toHaveTextContent(/open|done|\d/);
-    await it.user.click(button('Archive alpha'));
-    expect(yes()).toBeDisabled();
-    expect(yes()).toHaveAccessibleDescription('Its open tasks are being counted. Archive waits for that.');
-    await answer.release();
-    await waitFor(() => expect(yes()).toBeEnabled());
-    expect(question('alpha')).toHaveTextContent('left in it');
-    expect(question('alpha')).not.toHaveTextContent(again);
-    expect(question('alpha')).not.toHaveTextContent('being counted');
-  });
-
-  it('that cannot be read are said to be so, and it can be archived knowing that', async () => {
-    const it = await onProjects(three(), counting(() => fails('internal', 'no')));
-    expect(await screen.findByText('Could not count the tasks: internal')).toBeInTheDocument();
-    expect(row('alpha')).not.toHaveTextContent(/open|done|\d/);
-    await it.user.click(button('Archive alpha'));
-    expect(question('alpha')).toHaveTextContent('How many open tasks it has could not be read.');
-    await confirm(it, 'alpha');
-    await waitFor(() => expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]));
-  });
-
-  it('that never come are given up after a few seconds, also on the yes', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const it = await onProjects(three(), counting(() => new Promise(() => {})));
-      fireEvent.click(button('Archive alpha'));
-      expect(yes()).toBeDisabled();
-      await act(() => vi.advanceTimersByTimeAsync(COUNT_LIMIT_MS + 100));
-      expect(question('alpha')).toHaveTextContent('How many open tasks it has could not be read.');
-      expect(yes()).toBeEnabled();
-      fireEvent.click(yes());
-      await act(() => vi.advanceTimersByTimeAsync(COUNT_LIMIT_MS + 100));
-      expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('are read again on the yes, and one that became late since is asked about first', async () => {
-    const daemon = three();
-    const it = await onProjects(daemon);
-    await it.user.click(button('Archive alpha'));
-    await waitFor(() => expect(yes()).toBeEnabled());
-    // A deadline that passes sends no event.
-    daemon.open['alpha'] = { count: 3, overdue: 2 };
-    await confirm(it, 'alpha');
-    await waitFor(() => expect(question('alpha')).toHaveTextContent(again));
-    expect(question('alpha')).toHaveTextContent('3 open tasks left in it, 2 overdue');
-    expect(row('alpha')).toHaveTextContent('3 open');
-    expect(sentTo(it, 'project.archive')).toEqual([]);
-    await it.user.click(within(question('alpha')).getByRole('button', { name: 'I have read it' }));
-    await confirm(it, 'alpha');
-    await waitFor(() => expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]));
-  });
-
-  it('that cannot be read again on the yes are said to be so before anything is archived', async () => {
-    const it = await onProjects(three());
-    await it.user.click(button('Archive alpha'));
-    await waitFor(() => expect(yes()).toBeEnabled());
-    Object.assign(it.transport.script, counting(() => fails('internal', 'no')));
-    await confirm(it, 'alpha');
-    await waitFor(() => expect(question('alpha')).toHaveTextContent('How many open tasks it has could not be read.'));
-    expect(question('alpha')).toHaveTextContent(again);
-    expect(sentTo(it, 'project.archive')).toEqual([]);
-  });
-
-  it('are not asked of one store to archive the project of that name in another', async () => {
-    const it = await onProjects(three());
-    await it.user.click(button('Archive alpha'));
-    await waitFor(() => expect(yes()).toBeEnabled());
-    const answer = held({ groups: [{ project: 'alpha', count: 3, overdue: 1 }] });
-    Object.assign(it.transport.script, counting(answer.reply));
-    await confirm(it, 'alpha');
-    act(() => it.store.fields.onStore({ connection: 'another' } as never, PROJECT_CAPABILITIES));
-    await answer.release();
-    expect(sentTo(it, 'project.archive')).toEqual([]);
   });
 });
 

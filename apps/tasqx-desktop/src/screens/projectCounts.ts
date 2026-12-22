@@ -85,13 +85,14 @@ export function useProjectCounts(): ProjectCounts {
     });
     still();
     if (store.fields.live().owner !== owner) throw new ApiError('conflict', 'another store was opened; nothing was archived');
-    // Where nothing can be read the reader said yes to that, and the last list is what there is.
-    const now = (projects ?? (count === 'unreadable' ? store.getState().projects.data : [])).find(({ id }) => id === project.id);
+    // Only the counts may be unknown with the reader's yes: the question does not say that the default may be, too.
+    if (projects === null) throw new ApiError('unavailable', 'the project could not be read again; nothing was archived');
+    const now = projects.find(({ id }) => id === project.id);
     if (now !== undefined && archiveSubject(now, count) === shown) return;
     // The question shows what was read here, and then asks again.
     await store.reads.run(SLOT, () => counts);
     still();
-    throw new ApiError('conflict', 'it changed or could not be read again; nothing was archived');
+    throw new ApiError('conflict', 'it changed since it was read; nothing was archived');
   }
 
   return { read, last, counted: (project) => (read.error === null ? (last(project) ?? 'reading') : 'unreadable'), check };
