@@ -112,6 +112,12 @@ pub(super) fn field(key: &str, secret: bool) -> remote::Field {
     }
 }
 
+fn type_keys(a: &mut App, keys: &str) {
+    for c in keys.chars() {
+        a.on_key(press(KeyCode::Char(c)));
+    }
+}
+
 /// One screen in each mode, prepared so every key has somewhere to go:
 /// off both ends of the list, a picker one value in, a connector list one
 /// name in, a form, and the disconnect question.
@@ -123,9 +129,7 @@ pub(super) fn in_mode(mode: &str) -> App {
     };
     match mode {
         "browse" => {
-            a.on_key(press(KeyCode::Char('j')));
-            a.on_key(press(KeyCode::Char('j')));
-            a.on_key(press(KeyCode::Char('k')));
+            type_keys(&mut a, "jjk");
         }
         "pick" => {
             a.selected = a.theme_row.unwrap();
@@ -161,6 +165,8 @@ pub(super) fn in_mode(mode: &str) -> App {
             a.on_key(press(KeyCode::Char('j')));
             draw_at(&a, 40, 12);
         }
+        "renumbered" => a = super::renumbered::tests::opened(40),
+        "renumbered whole" => a = super::renumbered::tests::opened(1),
         m => panic!("no mode {m}"),
     }
     a
@@ -190,19 +196,6 @@ pub(super) fn connected(name: &str) -> SyncInfo {
         key_file: true,
         ..SyncInfo::default()
     }
-}
-
-/// Under `tui::FLOOR` the screen draws the "window too small" lines and
-/// nothing else (owner ruling 2026-12-20).
-#[test]
-fn under_the_floor_the_screen_says_the_window_is_too_small() {
-    let a = app();
-    let text = all_text(&draw_at(&a, 60, 11));
-    assert!(
-        text.contains("window too small") && text.contains("60x11 · needs 40x12"),
-        "{text}"
-    );
-    assert!(!all_text(&draw_at(&a, 60, 12)).contains("too small"));
 }
 
 /// Up/Down must clamp, not wrap and not underflow. `selected - 1` at the top
@@ -477,7 +470,7 @@ fn ctrl_c_quits_from_every_mode() {
         Some(Action::Quit),
         "ctrl-c must escape the picker too"
     );
-    for mode in ["sync pick", "form", "confirm"] {
+    for mode in ["sync pick", "form", "confirm", "renumbered"] {
         assert_eq!(in_mode(mode).on_key(ctrl_c), Some(Action::Quit), "{mode}");
     }
 }
@@ -530,31 +523,6 @@ fn a_shadowed_save_names_what_was_written_and_what_wins() {
         a.status,
         "saved slate-light to config.toml, but $TASQX_THEME still wins: theme.name = mono"
     );
-}
-
-/// No Unicode, no `…`, `·` or `▏` either, in any mode.
-#[test]
-fn every_mode_is_ascii_on_an_ascii_terminal() {
-    let ascii = Caps {
-        depth: ColorDepth::Ansi16,
-        ansi: true,
-        unicode: false,
-    };
-    for mode in ["browse", "pick", "sync pick", "form", "form end", "confirm"] {
-        let mut a = in_mode(mode);
-        if mode == "browse" {
-            a.warn(config::store_home_message(
-                config::find("default_project").unwrap(),
-            ));
-        }
-        for (w, h) in [(40, 12), (56, 16), (80, 24)] {
-            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-            term.draw(|f| render(&a, &theme::load("slate", None), &ascii, f))
-                .unwrap();
-            let text = all_text(term.backend().buffer());
-            assert!(text.is_ascii(), "{mode} {w}x{h}:\n{text}");
-        }
-    }
 }
 
 /// Ctrl+Y is not `y`: neither with Ctrl nor with Alt does a key of the

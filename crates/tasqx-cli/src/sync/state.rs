@@ -9,6 +9,7 @@ use tasqx_core::ApiError;
 use crate::backend::Backend;
 
 use super::io_error;
+use super::renumbered::Renumbered;
 
 /// The store the backend writes to. Through a daemon that is the daemon's
 /// file, which only the daemon can name (`core.capabilities.store`, D74) —
@@ -55,12 +56,14 @@ pub(super) fn journal_path(store: &Path) -> PathBuf {
 }
 
 /// This store's remote and its last successful sync. `sync setup` writes the
-/// connector with no version; a sync fills the other two in.
+/// connector with no version; a sync fills the other two in, and `renumbered`
+/// when it gave tasks another number, which stays until another sync does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct State {
     pub(crate) connector: String,
     pub(crate) version: Option<String>,
     pub(crate) synced_at: Option<String>,
+    pub(crate) renumbered: Option<Renumbered>,
 }
 
 /// The state, or `None` when there is no state file. A file that cannot be
@@ -84,6 +87,7 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
             .ok_or_else(|| corrupt("no valid `connector`"))?,
         version: field("version"),
         synced_at: field("synced_at"),
+        renumbered: Renumbered::read(&v),
     }))
 }
 
@@ -99,11 +103,12 @@ pub(super) fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, ApiError> 
 
 /// Write the state whole or not at all.
 pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
-    let body = json!({
+    let mut body = json!({
         "connector": state.connector,
         "version": state.version,
         "synced_at": state.synced_at,
     });
+    Renumbered::put(state.renumbered.as_ref(), &mut body);
     tasqx_core::atomic_file::write_atomic(path, format!("{body:#}\n").as_bytes(), None)
         .map_err(io_error(format!("cannot write {}", path.display())))
 }
@@ -171,6 +176,7 @@ mod tests {
             connector: "dir".into(),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
+            renumbered: Renumbered::now(vec![json!({"id": "t", "from": 1, "to": 2})]),
         };
         write_state(&path, &s).unwrap();
         assert_eq!(read_state(&path).unwrap(), Some(s));
@@ -178,6 +184,7 @@ mod tests {
             connector: "r2".into(),
             version: None,
             synced_at: None,
+            renumbered: None,
         };
         write_state(&path, &set_up_only).unwrap();
         assert_eq!(read_state(&path).unwrap(), Some(set_up_only));

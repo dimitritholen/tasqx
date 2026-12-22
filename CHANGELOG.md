@@ -8,6 +8,10 @@ where the binaries, checksums and installers are.
 
 ### Added
 
+- **`tasqx sync` names every task that got another number on this machine**
+  (D349): the old number, the title and the new number, as `import --merge`
+  does. `sync --status` keeps the last ones, `--json` lists them all, and
+  "sync now" in `config edit` shows them too.
 - **`event.list` takes `ops`** (D339): only events of these operations, such as
   `["done", "reopen"]`. The burndown reads its closes and reopens this way, so
   tags and notes no longer take up its page.

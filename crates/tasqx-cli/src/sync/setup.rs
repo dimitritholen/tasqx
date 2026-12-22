@@ -109,6 +109,8 @@ pub(crate) fn apply_setup(
     // this one pointed at another folder or bucket, starts with none, since
     // that version names a different remote.
     let unchanged = journal.connector_unchanged().map_err(|e| journal.fail(e))?;
+    // What a sync renumbered is about this store, whatever its remote.
+    let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
     let (version, synced_at) = match old {
         Some(old) if old.connector == name && unchanged => (old.version, old.synced_at),
         _ => (None, None),
@@ -118,6 +120,7 @@ pub(crate) fn apply_setup(
         connector: name.to_string(),
         version,
         synced_at,
+        renumbered,
     };
     write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;
     journal.finish()

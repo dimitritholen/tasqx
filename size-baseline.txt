@@ -111,7 +111,7 @@ crates/tasqx-cli/src/render/detail/rows.rs	lines	173	detail_rows
 crates/tasqx-cli/src/render/detail/test_support.rs	lines	44	detail_matrix
 crates/tasqx-cli/src/render/echo/card.rs	lines	86	draw
 crates/tasqx-cli/src/render/echo/fit/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
-crates/tasqx-cli/src/render/echo/imported.rs	lines	172	imported
+crates/tasqx-cli/src/render/echo/imported.rs	lines	157	imported
 crates/tasqx-cli/src/render/echo/links.rs	lines	52	dep_changed
 crates/tasqx-cli/src/render/echo/links.rs	args	6	dep_changed
 crates/tasqx-cli/src/render/echo/links.rs	args	6	tag_changed
@@ -303,8 +303,8 @@ crates/tasqx-cli/src/tui/printed.rs	nesting	4	painted_line
 crates/tasqx-cli/src/tui/printed/tests.rs	nesting	4	every_role_crosses_into_the_screen_as_the_style_it_was_painted
 crates/tasqx-cli/src/tui/restore/tests.rs	lines	41	a_real_signal_reaches_the_restore_before_the_process_would_die
 crates/tasqx-cli/src/tui/search_line.rs	lines	42	search_spans
-crates/tasqx-cli/src/tui/settings.rs	file	480
-crates/tasqx-cli/src/tui/settings/keys.rs	file	370
+crates/tasqx-cli/src/tui/settings.rs	file	424
+crates/tasqx-cli/src/tui/settings/keys.rs	file	358
 crates/tasqx-cli/src/tui/settings/keys/tests.rs	lines	52	the_strip_offers_what_can_run_and_drops_whole_hints
 crates/tasqx-cli/src/tui/settings/list_page.rs	lines	146	settings_page
 crates/tasqx-cli/src/tui/settings/list_page.rs	nesting	5	settings_page
@@ -314,9 +314,8 @@ crates/tasqx-cli/src/tui/settings/list_page/tests.rs	lines	42	the_open_list_alwa
 crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	a_long_value_never_touches_its_source
 crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	4	the_help_stands_under_the_selected_setting_and_sync_apart
 crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	the_open_list_always_shows_the_value_in_force
-crates/tasqx-cli/src/tui/settings/screen.rs	file	392
 crates/tasqx-cli/src/tui/settings/screen.rs	lines	110	render
-crates/tasqx-cli/src/tui/settings/sync.rs	file	536
+crates/tasqx-cli/src/tui/settings/sync.rs	file	527
 crates/tasqx-cli/src/tui/settings/sync.rs	lines	69	impl App::on_key_sync_form
 crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	45	submitting_checks_the_passphrase_locally_before_asking_the_caller
 crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	43	y_answers_only_once_every_consequence_was_on_screen
@@ -469,7 +468,7 @@ crates/tasqx-cli/tests/setup/mcp_registration.rs	lines	42	list_reads_the_mcp_reg
 crates/tasqx-cli/tests/show_brief_card.rs	lines	49	next_card_reads_the_full_task_via_task_get
 crates/tasqx-cli/tests/show_brief_card.rs	lines	44	why_card_prints_the_card_then_the_arithmetic
 crates/tasqx-cli/tests/skill_workflow.rs	lines	50	word
-crates/tasqx-cli/tests/sync.rs	file	659
+crates/tasqx-cli/tests/sync.rs	file	624
 crates/tasqx-cli/tests/sync.rs	lines	45	two_stores_converge_through_the_folder_remote
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	57	a_daemon_routed_recompute_surfaces_the_in_process_refusal_verbatim
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	50	dry_run_is_the_default_and_apply_is_the_only_way_to_write

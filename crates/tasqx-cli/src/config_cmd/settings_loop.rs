@@ -6,7 +6,7 @@ use tasqx_core::{remote, ErrorCode};
 use crate::backend::Backend;
 use crate::config_cmd::edit::{apply_save, frame_theme, frame_theme_name, FrameTheme};
 use crate::config_cmd::sync_section::{
-    describe_connector, disconnect_sync, submit_sync_setup, sync_info, sync_now_line,
+    describe_connector, disconnect_sync, submit_sync_setup, sync_info, sync_now,
 };
 use crate::config_cmd::themes::themes_dir;
 use crate::config_cmd::values::theme_problem;
@@ -226,8 +226,8 @@ pub(crate) fn settings_loop<T: tui::Term>(
                 // (`sync::apply_setup`), and only it can be about a field.
                 Err(e) => app.sync_setup_failed(e.message, e.code == ErrorCode::BadRequest),
             },
-            Some(tui::settings::Action::SyncNow) => match sync_now_line(be, ctx) {
-                Ok(one_line) => app.sync_now_done(sync_info(be), one_line),
+            Some(tui::settings::Action::SyncNow) => match sync_now(be, ctx) {
+                Ok((said, moved)) => app.sync_now_done(sync_info(be), said, moved),
                 Err(e) => app.sync_now_failed(e.message),
             },
             Some(tui::settings::Action::SyncAsk) => app.ask_disconnect(sync_info(be)),

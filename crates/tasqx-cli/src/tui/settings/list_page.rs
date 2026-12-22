@@ -4,7 +4,8 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::screen::{Listing, Look, Page};
+use super::listing::{Listing, Look};
+use super::screen::Page;
 use super::{App, Mode, Row};
 use crate::columns::{self, Column};
 use crate::config::{Home, Kind, Setting};

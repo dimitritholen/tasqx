@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::backend::Backend;
 use crate::config_cmd::edit::{build_row, frame_theme};
 use crate::config_cmd::sync_section::{
-    describe_connector, disconnect_sync, submit_sync_setup, sync_now_line,
+    describe_connector, disconnect_sync, submit_sync_setup, sync_now,
 };
 use crate::config_cmd::values::theme_problem;
 use crate::theme::Ctx;
@@ -173,7 +173,7 @@ fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
             unicode: true,
         },
     );
-    let line = sync_now_line(&mut be, &colour).expect("sync now");
+    let (line, _) = sync_now(&mut be, &colour).expect("sync now");
     assert!(line.starts_with("synced"), "{line:?}");
     assert!(!line.contains('\x1b'), "{line:?}");
 }
@@ -255,7 +255,7 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
         remote.to_string_lossy().into_owned(),
     )]);
     submit_sync_setup(&mut be, "dir", values, &[], "correct horse".into()).expect("set up");
-    sync_now_line(&mut be, &ctx).expect("sync once, so the remote holds a snapshot");
+    sync_now(&mut be, &ctx).expect("sync once, so the remote holds a snapshot");
 
     let watched = |dir: &std::path::Path| {
         let mut all = bytes_under(&dir.join("remote"));

@@ -16,6 +16,7 @@ fn every_mode_s_key_table_and_its_handler_agree() {
         (
             (a.selected, a.mode.clone(), a.status.clone()),
             (a.help_open(), a.question.scroll.get()),
+            format!("{:?}", a.mode),
         )
     };
     use crate::tui::testing::Input;
@@ -27,6 +28,8 @@ fn every_mode_s_key_table_and_its_handler_agree() {
         ("form end", FORM_LAST_KEYS, Input::Text),
         ("confirm", CONFIRM_KEYS, Input::Any),
         ("confirm unread", CONFIRM_UNREAD_KEYS, Input::Any),
+        ("renumbered", RENUMBERED_KEYS, Input::Keys),
+        ("renumbered whole", RENUMBERED_WHOLE_KEYS, Input::Keys),
     ] {
         let a = in_mode(mode);
         let names = |t: &[Key]| t.iter().map(|k| k.keys).collect::<Vec<_>>();
@@ -109,7 +112,7 @@ fn the_strip_offers_what_can_run_and_drops_whole_hints() {
 /// open picker and the preview as they were, and saves nothing.
 #[test]
 fn closing_the_help_restores_the_screen_behind_it() {
-    for mode in ["browse", "pick", "sync pick"] {
+    for mode in ["browse", "pick", "sync pick", "renumbered"] {
         let mut a = in_mode(mode);
         let before = (
             a.selected,

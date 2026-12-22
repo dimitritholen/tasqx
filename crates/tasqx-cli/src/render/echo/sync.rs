@@ -6,12 +6,14 @@ use serde_json::Value;
 use crate::render::echo::card::outcome;
 use crate::render::echo::fact::{attach, quiet, Fact};
 use crate::render::echo::project::record;
+use crate::render::echo::renumbered::{last_renumbered, renumbered_in_sync};
 use crate::render::{day_ago, s, san};
 use crate::theme::Ctx;
 
 /// `tasqx sync` (D201): what the merges brought in, then where the remote now
 /// stands. Only non-zero counts print (rule 8); with none, `nothing new here`
-/// says the pull was looked at rather than skipped.
+/// says the pull was looked at rather than skipped. A note follows for each task
+/// that got another number here.
 pub fn synced(ctx: &Ctx, result: &Value) -> String {
     let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0);
     let version = crate::sync::short_version(&s(result, "version"));
@@ -50,7 +52,7 @@ pub fn synced(ctx: &Ctx, result: &Value) -> String {
     if attempts > 1 {
         droppable.push(Fact::detail(ctx, &format!("on attempt {attempts}")));
     }
-    record(ctx, None, fixed, droppable)
+    record(ctx, None, fixed, droppable) + &renumbered_in_sync(ctx, result)
 }
 
 /// `tasqx sync --status`: the connector, and when this store last synced
@@ -99,7 +101,7 @@ pub fn sync_status(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             fixed.push(Fact::detail(ctx, &version));
         }
     }
-    record(ctx, None, fixed, Vec::new())
+    record(ctx, None, fixed, Vec::new()) + &last_renumbered(ctx, result, now)
 }
 
 /// `tasqx sync setup` (D201): which connector took the settings, and where

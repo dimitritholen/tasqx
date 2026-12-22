@@ -42,6 +42,7 @@ mod links;
 mod modified;
 mod notes;
 mod project;
+mod renumbered;
 mod sync;
 #[cfg(test)]
 mod test_support;
@@ -57,6 +58,7 @@ pub use notes::{budget_note, checks_note, export_note, forced_note, similar_note
 pub use project::{
     default_switched, note_line, project_archived, project_created, project_unarchived,
 };
+pub use renumbered::renumbered_words;
 pub use sync::{sync_set_up, sync_status, synced};
 pub use undone::undone;
 

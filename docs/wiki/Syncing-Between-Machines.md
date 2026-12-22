@@ -75,6 +75,19 @@ Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
 synced   1 new task   pushed 491ee175
 ```
 
+If a task got another number on this computer, `sync` names it below that line, with
+the old number, the title and the new number:
+
+```text
+synced   1 new task   pushed 491ee175
+note: renumbered: #7 is taken here, so task "Call the dentist" is now #12
+```
+
+It names ten tasks at most, and then says how many more there are. To read them again
+later, run `tasqx sync --status`. It keeps the last time that this happened.
+`tasqx sync --status --json` lists all of them. If a sync changes a number and then
+fails, its error says so, and the status names the tasks.
+
 If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.
 
@@ -102,8 +115,10 @@ Agents cannot sync. There is no MCP tool for it.
 - **Tracked time** of both sides is added up.
 - **You finished the same repeating task on both.** You get one next task, not two.
 - **A new task can get another number.** If both computers made a task 7, one of them
-  gets a new number on the other computer. So task 7 here can be task 12 there. Look at
-  the title before you use a number you wrote down elsewhere.
+  gets a new number on the other computer. So task 7 here can be task 12 there.
+  [`tasqx sync` names each one](#tasqx-sync). The tasks you made on this computer keep
+  their numbers here. Look at the title before you use a number you wrote down
+  elsewhere.
 
 ## `config edit`'s Sync section
 
@@ -115,6 +130,9 @@ line about sync, with these keys:
 | `c` | Choose a connector and fill in its settings |
 | `s` | Sync now |
 | `d` | Stop syncing on this computer. It asks first |
+
+If a sync gives tasks another number, the screen lists all of them. `j` and `k` scroll,
+and `esc` goes back to the settings.
 
 `d` removes two files on this computer: the record of the connection and the
 passphrase file, `tasks.db.sync.key`. **Write the passphrase down before you press
