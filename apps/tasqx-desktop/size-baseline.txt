@@ -36,7 +36,7 @@ src/state/charts.ts	params	5	squarify
 src/state/due.test.ts	params	5	at
 src/state/graph.ts	file	375
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	551
+src/state/store.ts	file	529
 src/styles/components.css	file	451
 src/styles/shell.css	file	849
 vite-plugins/daemonBridge.ts	lines	64	attachEvents

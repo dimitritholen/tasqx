@@ -95,7 +95,7 @@ export function pressPaneKey(key: string): boolean {
 }
 
 /**
- * `e` and `a` with focus in the pane or on the row of the task it shows; `s`
+ * `e` and `a`, and on a proposal `y`, `x` and `u`, with focus in the pane or on the row of the task it shows; `s`
  * and `d` in the pane too, except on Tasks, whose list answers them already.
  */
 export function usePaneKeys(root: RefObject<HTMLElement | null>, task: string): void {
@@ -103,7 +103,9 @@ export function usePaneKeys(root: RefObject<HTMLElement | null>, task: string): 
   const bindings = useMemo(() => {
     const bind = (keys: string, fromRow: boolean) => ({
       keys,
-      run: () => {
+      run: (event: globalThis.KeyboardEvent) => {
+        // Held down it is still the one press: the next task is not what it was for.
+        if (event.repeat) return;
         const pane = root.current;
         const active = document.activeElement;
         if (pane === null || active === null) return;
@@ -111,7 +113,7 @@ export function usePaneKeys(root: RefObject<HTMLElement | null>, task: string): 
         if (here || (fromRow && active.matches(`[role="row"][data-task-id="${task}"]`))) press(pane, keys);
       },
     });
-    return [bind('e', true), bind('a', true), ...(screen === 'tasks' ? [] : [bind('s', false), bind('d', false)])];
+    return [...['e', 'a', 'y', 'x', 'u'].map((key) => bind(key, true)), ...(screen === 'tasks' ? [] : [bind('s', false), bind('d', false)])];
   }, [root, screen, task]);
   useShortcuts(bindings);
 }

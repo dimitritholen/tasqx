@@ -31,6 +31,8 @@ const FIELDS: Record<string, string> = {
   link: 'what to link it to',
   evidence: 'evidence for a check',
   'edit-note': 'an edit of an annotation',
+  decline: 'a reason to decline',
+  duplicate: 'what it is a duplicate of',
   'move-note': 'where to move an annotation',
 };
 

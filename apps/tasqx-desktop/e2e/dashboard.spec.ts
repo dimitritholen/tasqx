@@ -51,7 +51,9 @@ test('every tile opens a list of exactly the tasks it counted', async ({ page })
     await expect(tile).toBeVisible();
     const counted = Number((await tile.getAttribute('aria-label'))!.split(' ')[0]);
     await tile.click();
-    await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', String(counted + 1));
+    const grid = page.getByRole('grid', { name: label === 'Triage' ? 'Proposals' : 'Tasks' });
+    if (label === 'Triage') await expect(grid.getByRole('row')).toHaveCount(counted + 1);
+    else await expect(grid).toHaveAttribute('aria-rowcount', String(counted + 1));
   }
 });
 

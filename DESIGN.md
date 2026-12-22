@@ -20642,3 +20642,30 @@ protocol (D198) has no verb that asks what a remote holds.
 
 **Where:** `crates/tasqx-cli/src/sync/{asking,guided,looking,cloud_folders,copy_folder,copy_folder/reading,secret_screen,word_passphrase,prompt}.rs`,
 `crates/tasqx-remote-dir/src/{head,copies,history,pull}.rs`.
+
+### D353 — The desktop's triage inbox is a list beside the task pane, the decisions are the pane's, and only the reader's own decision moves the selection (task #110; builds on D238, D307, D329 and D350)
+
+**Decision.** `#/triage` lists what `task.triage_list` answers, oldest first, with
+who filed it and the task it was found on. The Triage view in the sidebar, the
+tile on the dashboard and `g i` open it. It is not a tenth item in the sidebar: it
+is a saved view that has a screen of its own instead of a filter.
+
+The decisions are in the head of the task pane, in the place of the timer and
+Done, which the daemon refuses for a proposal. So a proposal is read whole where
+it is decided on, and has the same three buttons on every screen that opens it.
+`y` accepts, `x` declines and `u` marks a duplicate, from the row or the pane; a
+key that is held down decides once. The reason for a decline is optional, as on
+the command line. A duplicate names its task the way a link does (D329).
+
+**What is decided is what was read.** `task.triage_list` answers numbers and no
+revision, so a decision takes the UUID and the revision of the task in the pane,
+and a row takes the keys only once its task is loaded there. A proposal that
+changed since is read again and nothing is decided. One decision is out at a time
+for a proposal, over the three kinds.
+
+**The selection moves for the reader's own decision only.** After it the list is
+read again and the proposal that follows is selected and has the focus, if the
+reader is still on the one decided on, in the same store. When somebody else
+handled a proposal the pane stays and says how, from the event log, with a button
+to the next one. A key pressed at that moment would otherwise decide on a
+proposal the reader never saw. A reason that was typed is kept, to copy.

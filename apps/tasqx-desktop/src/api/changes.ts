@@ -22,8 +22,10 @@ import type { TaskChangedData } from './envelope';
  *   note on a task and that task's title and project, or a link
  * - `graph`: the neighbourhood on the Graph screen: a node, when it was last
  *   modified, or an edge
+ * - `triage`: the inbox: which tasks are proposals, their titles, and the task
+ *   each was found on, which is a link
  */
-export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes' | 'charts' | 'activity' | 'reports' | 'memory' | 'graph';
+export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes' | 'charts' | 'activity' | 'reports' | 'memory' | 'graph' | 'triage';
 
 /** What is counted on a task itself: its `modified` stays. */
 const COUNTED: readonly Stale[] = ['page', 'detail', 'activity'];
@@ -38,7 +40,7 @@ const TIMER: readonly Stale[] = [...CHARTED, 'counts', 'reports'];
 /** A blocker: other tasks move with it. */
 const BLOCKER: readonly Stale[] = ['page', 'counts', 'open', 'charts', 'activity', 'graph'];
 /** A status: other tasks move with it, and totals. */
-const REACHES_OTHERS: readonly Stale[] = [...BLOCKER, 'reports'];
+const REACHES_OTHERS: readonly Stale[] = [...BLOCKER, 'reports', 'triage'];
 /** A whole task, or its title and project: its notes are found under those. */
 const WHOLE_TASK: readonly Stale[] = [...REACHES_OTHERS, 'memory'];
 const NOTES: readonly Stale[] = ['notes', 'activity'];
@@ -46,6 +48,8 @@ const NOTES: readonly Stale[] = ['notes', 'activity'];
 const WHOLE_PROJECT: readonly Stale[] = ['projects', 'page', 'counts', 'charts', 'activity', 'reports'];
 /** The open task's pane names the documents it is linked to. */
 const DOCUMENT: readonly Stale[] = ['open', 'activity', 'memory', 'graph'];
+/** A link: also the one that says which task a proposal was found on. */
+const LINKED: readonly Stale[] = [...DOCUMENT, 'triage'];
 /** Known, and only the activity panel shows it. */
 const LOGGED: readonly Stale[] = ['activity'];
 
@@ -111,8 +115,8 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
     'memory.update': DOCUMENT,
   },
   link: {
-    'link.add': DOCUMENT,
-    'link.remove': DOCUMENT,
+    'link.add': LINKED,
+    'link.remove': LINKED,
   },
 };
 

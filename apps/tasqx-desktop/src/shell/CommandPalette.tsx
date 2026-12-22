@@ -11,6 +11,7 @@ export type Command = { id: string; title: string; hint?: string; run: () => voi
 export const SCREEN_TITLES: Record<Screen, string> = {
   dashboard: 'Dashboard',
   tasks: 'Tasks',
+  triage: 'Triage',
   projects: 'Projects',
   memory: 'Memory',
   notes: 'Notes',
@@ -23,6 +24,7 @@ export const SCREEN_TITLES: Record<Screen, string> = {
 const SCREEN_HINTS: Partial<Record<Screen, string>> = {
   dashboard: 'g d',
   tasks: 'g t',
+  triage: 'g i',
   projects: 'g p',
   memory: 'g m',
   notes: 'g n',

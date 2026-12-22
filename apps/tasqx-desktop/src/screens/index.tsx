@@ -17,6 +17,7 @@ export { ProjectsScreen } from './ProjectsScreen';
 export { ReportsScreen } from './ReportsScreen';
 export { TaskInspector } from './TaskInspector';
 export { TasksScreen } from './TasksScreen';
+export { TriageScreen } from './TriageScreen';
 
 /** `connection` is the real connection panel once the API client is wired in. */
 export function SettingsScreen({ connection }: { connection?: ReactNode }) {

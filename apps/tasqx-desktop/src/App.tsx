@@ -34,6 +34,7 @@ import {
   SettingsScreen,
   TaskInspector,
   TasksScreen,
+  TriageScreen,
 } from './screens';
 import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
@@ -47,6 +48,7 @@ import { ScreenBoundary } from './ui/primitives';
 const SCREEN_VIEWS: Record<Screen, ComponentType<{ connection?: ReactNode }>> = {
   dashboard: DashboardScreen,
   tasks: TasksScreen,
+  triage: TriageScreen,
   projects: ProjectsScreen,
   memory: MemoryScreen,
   notes: NotesScreen,
@@ -232,6 +234,7 @@ function paneKey(screen: Screen, state: DashboardState): string | null {
       return state.selectedNote?.id ?? null;
     case 'graph':
       return state.graphSelection?.id ?? null;
+    case 'triage':
     case 'charts':
       // A chart selects through the store, so its selection is the route's.
       return state.route.sel === null ? null : String(state.route.sel);

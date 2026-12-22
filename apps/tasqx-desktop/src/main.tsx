@@ -23,6 +23,7 @@ import './styles/screens/graph.css';
 import './styles/screens/reports.css';
 import './styles/screens/chart-views.css';
 import './styles/screens/notes.css';
+import './styles/screens/triage.css';
 import './styles/pane.css';
 import './styles/pane-lists.css';
 import './styles/pane-controls.css';

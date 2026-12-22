@@ -1,5 +1,5 @@
 import { BLOCKED_FILTER, WORKING_FILTER } from '../api/baseline';
-import type { Query } from '../shell/router';
+import type { Query, Screen } from '../shell/router';
 import { doneFilter } from '../state/days';
 import { DEFAULT_ROUTE } from '../state/store';
 import type { Cards } from '../state/store';
@@ -9,7 +9,7 @@ import type { Cards } from '../state/store';
  * and in the filter field's picker. A count shows only where a read already
  * supplies one (the summary's cards); Today has none, so it shows none.
  */
-export type SavedViewDef = { id: string; label: string; filter: string; count?: keyof Cards };
+export type SavedViewDef = { id: string; label: string; filter: string; count?: keyof Cards; /** Its own screen, where it has one: the sidebar opens that. */ screen?: Screen };
 
 /** The tile, the sidebar, the picker and the palette say it alike (D328). */
 export const DONE_LABEL = 'Done, last 7 days';
@@ -18,7 +18,7 @@ export const SAVED_VIEWS: SavedViewDef[] = [
   { id: 'working', label: 'Working', filter: WORKING_FILTER },
   { id: 'today', label: 'Today', filter: 'due.before:tomorrow @working' },
   { id: 'blocked', label: 'Blocked', filter: BLOCKED_FILTER, count: 'blocked' },
-  { id: 'triage', label: 'Triage', filter: 'status:triage', count: 'triage' },
+  { id: 'triage', label: 'Triage', filter: 'status:triage', count: 'triage', screen: 'triage' },
   {
     id: 'done-week',
     label: DONE_LABEL,
