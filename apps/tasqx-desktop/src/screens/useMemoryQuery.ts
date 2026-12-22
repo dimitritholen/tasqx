@@ -24,10 +24,14 @@ export function useMemoryQuery(filters: MemoryFilters): () => void {
     if (!live) return;
     // What changed while the screen was away.
     store.openMemory.catchUp();
-    return store.reads.watch('memory', () => {
+    const unwatch = store.reads.watch('memory', () => {
       void store.reloadMemoryResults();
       void store.openMemory.refresh();
     });
+    return () => {
+      unwatch();
+      store.openMemory.leave();
+    };
   }, [live, store]);
   return () => {
     if (live) void store.runMemoryQuery(filters);

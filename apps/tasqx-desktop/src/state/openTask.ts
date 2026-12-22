@@ -50,11 +50,13 @@ export interface TaskHost extends PaneHost {
 
 export class OpenTask {
   private reads = 0;
-  /** The newest read made for the pane; an answer to an older one says nothing (D307). */
+  /** The newest read that the pane has the answer of, or the one that asked for another task; an answer to an older one says nothing (D307, D350). */
   private paneRead = 0;
+  /** The read that the pane says it is loading; 0 for none. A refresh is behind the screen, so never one. */
+  private loader = 0;
   /** Every read before this one was of another store. */
   private dropped = 0;
-  /** The same per task, for its row on the page. */
+  /** The newest read that answered, per task, for its row on the page. */
   private readonly rowRead = new Map<string, number>();
   private readonly copies = new Map<string, TaskDetail>();
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
@@ -68,15 +70,16 @@ export class OpenTask {
 
   // --- Reads -----------------------------------------------------------------
 
-  /** The task the pane shows, unless the selection has moved on from it. */
   /** Another store is open (D336): no copy is of it, and no read on its way lands. */
   forget(): void {
     this.dropped = this.paneRead = ++this.reads;
+    this.loader = 0;
     this.asked = { task: '', size: 0 };
     this.rowRead.clear();
     this.copies.clear();
   }
 
+  /** The task the pane shows, unless the selection has moved on from it. */
   private open(): TaskDetail | null {
     const { route, selected } = this.host.read();
     return selected.data !== null && selected.data.short_id === route.sel ? selected.data : null;
@@ -100,6 +103,7 @@ export class OpenTask {
   /** Read whichever task has the selected number now. */
   async loadByNumber(shortId: number | null): Promise<void> {
     const read = (this.paneRead = ++this.reads);
+    this.loader = shortId === null ? 0 : read;
     if (shortId === null) return this.show(idle(null));
     this.show({ loading: true, error: null });
     try {
@@ -107,40 +111,33 @@ export class OpenTask {
       this.land(await this.get(this.client(), shortId, open?.annotations ?? []), read);
     } catch (err) {
       const error = toApiError(err);
-      if (read !== this.paneRead) return;
+      if (read !== this.loader) return;
+      this.loader = 0;
       if (error.code !== 'not_found') return this.show({ loading: false, error });
       this.show({ ...idle(null), error });
       this.edits.numberGone(shortId);
     }
   }
 
-  /** Re-read one task for its row and, if it is the one open, the pane. Throws what the daemon said. */
+  /**
+   * Re-read one task for its row and, if it is the one open, the pane. Throws
+   * what the daemon said. Any failure but "it is gone" says nothing of the
+   * task: the copy stays, the connection has its own word for it, and a read
+   * from before it still counts.
+   */
   async refreshById(id: string): Promise<TaskDetail> {
     const client = this.client();
     const read = ++this.reads;
-    const before = { row: this.rowRead.get(id) ?? 0, pane: this.paneRead };
-    this.rowRead.set(id, read);
     const open = this.open();
-    const mine = open?.id === id;
-    if (mine) this.paneRead = read;
     try {
-      const task = await this.get(client, id, mine ? open.annotations : [], this.asked.task === id ? this.asked.size : 0);
+      const task = await this.get(client, id, open?.id === id ? open.annotations : [], this.asked.task === id ? this.asked.size : 0);
       this.land(task, read);
       return task;
     } catch (err) {
       const error = toApiError(err);
       if (error.code === 'not_found') this.lost(id, read);
-      else this.failed(id, read, before);
       throw error;
     }
-  }
-
-  /** This read said nothing of the task: the copy stays, the connection has its own word for it, and a read from before it still counts. */
-  private failed(id: string, read: number, before: { row: number; pane: number }): void {
-    if (this.rowRead.get(id) === read) this.rowRead.set(id, before.row);
-    if (read !== this.paneRead) return;
-    this.paneRead = before.pane;
-    this.show({ loading: false });
   }
 
   /** `refreshById` where there is nobody to tell: after a write, after an event. */
@@ -163,15 +160,16 @@ export class OpenTask {
   async loadOlder(): Promise<void> {
     const open = this.open();
     if (open === null || open.annotations_next_offset === null) return;
-    const read = (this.paneRead = ++this.reads);
-    this.rowRead.set(open.id, read);
+    const read = (this.loader = ++this.reads);
     this.asked = { task: open.id, size: open.annotations.length + ANNOTATIONS_PAGE };
     this.show({ loading: true, error: null });
     try {
       this.land(await this.get(this.client(), open.id, open.annotations, this.asked.size), read);
     } catch (err) {
-      if (toApiError(err).code === 'not_found') this.lost(open.id, read);
-      else if (read === this.paneRead) this.show({ loading: false, error: toApiError(err) });
+      if (toApiError(err).code === 'not_found') return this.lost(open.id, read);
+      if (read !== this.loader) return;
+      this.loader = 0;
+      this.show({ loading: false, error: toApiError(err) });
     }
   }
 
@@ -201,7 +199,8 @@ export class OpenTask {
     const { sel } = this.host.read().route;
     if (task.short_id === sel) {
       this.paneRead = read;
-      this.show(landed(task));
+      if (this.loader <= read) this.loader = 0;
+      this.show({ ...landed(task), loading: this.loader !== 0 });
     } else if (this.open()?.id === task.id) {
       // It was given another number: the selected one names something else now, or nothing.
       void this.loadByNumber(sel);
@@ -214,8 +213,9 @@ export class OpenTask {
    */
   private lost(id: string, read: number): void {
     if (read < this.dropped || (this.rowRead.get(id) ?? 0) > read) return;
+    this.rowRead.set(id, read);
     this.edits.gone(id);
-    if (read === this.paneRead && this.open()?.id === id) void this.loadByNumber(this.host.read().route.sel);
+    if (read >= this.paneRead && this.open()?.id === id) void this.loadByNumber(this.host.read().route.sel);
   }
 
   private show(patch: Partial<DashboardState['selected']>): void {

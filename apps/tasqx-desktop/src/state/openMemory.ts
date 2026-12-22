@@ -117,6 +117,11 @@ export class OpenMemory {
     else void this.refresh();
   }
 
+  /** The screen is left: the read that is owed is for the next time it is opened. */
+  leave(): void {
+    this.owed = null;
+  }
+
   /** One more page of the task's notes. */
   async loadOlder(): Promise<void> {
     const { task } = this.host.read().memoryDetail.data;

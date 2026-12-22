@@ -166,6 +166,45 @@ describe('DashboardStore notes', () => {
     expect(store.getState().notes.data.notes).toHaveLength(100);
   });
 
+  it('keeps a page that answered well when the reload after it fails (#270)', async () => {
+    const [first, second] = [noteRow({ short_id: 2 }), noteRow({ short_id: 1 })];
+    const answers: ((value: unknown) => void)[] = [];
+    let hold = false;
+    const { store } = await connected({
+      'core.capabilities': NOTE_CAPABILITIES,
+      'note.list': () => (hold ? new Promise((resolve) => answers.push(resolve)) : noteList([first], { total: 2, next_offset: 1 })),
+    });
+    await store.runNotesQuery(DEFAULT_NOTE_FILTERS);
+    hold = true;
+    const more = store.loadMoreNotes();
+    const reload = store.reloadNotes();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]!(noteList([second], { total: 2, next_offset: null }));
+    await more;
+    expect(store.getState().notes.loading).toBe(true);
+    answers[1]!(fails('internal', 'disk full'));
+    await reload;
+    expect(store.getState().notes).toMatchObject({ loading: false, error: { code: 'internal' }, data: { nextOffset: null } });
+    expect(store.getState().notes.data.notes.map((note) => note.short_id)).toEqual([2, 1]);
+  });
+
+  it('adds no page of the notes before to another question', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    let hold = false;
+    const { store } = await connected({
+      'core.capabilities': NOTE_CAPABILITIES,
+      'note.list': () => (hold ? new Promise((resolve) => answers.push(resolve)) : noteList([noteRow({ short_id: 2 })], { total: 2, next_offset: 1 })),
+    });
+    await store.runNotesQuery(DEFAULT_NOTE_FILTERS);
+    hold = true;
+    const more = store.loadMoreNotes();
+    void store.runNotesQuery({ ...DEFAULT_NOTE_FILTERS, status: 'archived' });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]!(noteList([noteRow({ short_id: 1 })]));
+    await more;
+    expect(store.getState().notes).toMatchObject({ loading: true, data: { notes: [{ short_id: 2 }] } });
+  });
+
   it('a write to a note that answers late leaves the note that is open now', async () => {
     const answers: ((note: unknown) => void)[] = [];
     const held = () => new Promise((resolve) => answers.push(resolve));

@@ -1,4 +1,5 @@
 import { ApiClient } from '../api/client';
+import { note } from '../test/pane';
 import { EDIT_CAPABILITIES, fails, ScriptedTransport, taskDetail, taskList, taskRow } from '../test/scripted';
 import { DashboardStore } from './store';
 
@@ -6,10 +7,10 @@ import { DashboardStore } from './store';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** #2 open at rev 5; every later read waits in `answers`. */
-async function opened() {
+/** #2 open, at rev 5 unless it says otherwise; every later read waits in `answers`. */
+async function opened(open = taskDetail({ short_id: 2, _rev: 5 })) {
   const answers: ((value: unknown) => void)[] = [];
-  const transport = new ScriptedTransport({ 'core.capabilities': EDIT_CAPABILITIES, 'task.get': taskDetail({ short_id: 2, _rev: 5 }) });
+  const transport = new ScriptedTransport({ 'core.capabilities': EDIT_CAPABILITIES, 'task.get': open });
   const client = new ApiClient(transport);
   await client.connect();
   await client.loadCapabilities();
@@ -92,4 +93,66 @@ it('an older refusal does not take the draft from a task a newer read found', as
   await flush();
   expect(store.getState().drafts['uuid-2']?.gone).toBe(false);
   expect(answers).toHaveLength(2);
+});
+
+describe('"Show older" while a refresh is out (#270)', () => {
+  const [newest, older] = [note('n2', 'Newest'), note('n1', 'Older')];
+  const first = taskDetail({ short_id: 2, _rev: 5, annotations: [newest], annotations_total: 2, annotations_next_offset: 1 });
+  const whole = { ...first, annotations: [newest, older], annotations_next_offset: null };
+  const disk = () => fails('internal', 'disk full');
+
+  /** Both reads are out: "Show older" as the first answer, the refresh as the second. */
+  async function both() {
+    const it = await opened(first);
+    void it.store.task.loadOlder();
+    void it.store.task.refresh();
+    await vi.waitFor(() => expect(it.answers).toHaveLength(2));
+    const say = async (at: number, value: unknown) => {
+      it.answers[at]!(value);
+      await flush();
+    };
+    return { ...it, say, pane: () => it.store.getState().selected };
+  }
+
+  it('its notes are added, also when the refresh then fails', async () => {
+    const { say, pane } = await both();
+    await say(0, whole);
+    await say(1, disk());
+    expect(pane()).toMatchObject({ loading: false, error: null, data: { annotations: [{ id: 'n2' }, { id: 'n1' }] } });
+  });
+
+  it('its failure is said, until the refresh brings the notes', async () => {
+    const { say, pane } = await both();
+    await say(0, disk());
+    expect(pane()).toMatchObject({ loading: false, error: { code: 'internal' } });
+    await say(1, whole);
+    expect(pane()).toMatchObject({ loading: false, error: null, data: { annotations_next_offset: null } });
+  });
+
+  it('it is still loading when only the refresh failed', async () => {
+    const { say, pane } = await both();
+    await say(1, disk());
+    expect(pane().loading).toBe(true);
+    await say(0, whole);
+    expect(pane()).toMatchObject({ loading: false, data: { annotations_next_offset: null } });
+  });
+
+  it('its failure says nothing once the refresh has the notes', async () => {
+    const { say, pane } = await both();
+    await say(1, whole);
+    await say(0, disk());
+    expect(pane()).toMatchObject({ loading: false, error: null, data: { annotations_next_offset: null } });
+  });
+
+  it('of three reads the one that answers counts, when the others fail in any order', async () => {
+    for (const order of [[1, 2, 0], [2, 1, 0], [1, 0, 2], [2, 0, 1]]) {
+      const { store, answers, say, pane } = await both();
+      store.setTasks(taskList([taskRow({ short_id: 2 })]), 0);
+      void store.task.refresh();
+      await vi.waitFor(() => expect(answers).toHaveLength(3));
+      for (const at of order) await say(at, at === 0 ? { ...whole, title: 'Changed' } : disk());
+      expect(pane()).toMatchObject({ loading: false, error: null, data: { title: 'Changed', annotations_next_offset: null } });
+      expect(store.getState().tasks.data[0]?.title).toBe('Changed');
+    }
+  });
 });

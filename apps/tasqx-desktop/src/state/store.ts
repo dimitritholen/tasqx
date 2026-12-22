@@ -354,30 +354,28 @@ export class DashboardStore {
     await this.refreshOpenNote(client);
   }
 
-  /** The next `note.list` page, appended; a new filter meanwhile drops it, and so does a reload, which has it. */
+  /** The next `note.list` page, appended; a new filter meanwhile drops it, and so does a reload that answered first, which has it (D350). */
   async loadMoreNotes(): Promise<void> {
-    const { filters, nextOffset } = this.state.notes.data;
-    const client = this.client;
+    const [current, asked, client] = [this.state.notes.data, this.asked.notes, this.client];
+    const { filters, nextOffset } = current;
     if (filters === null || nextOffset === null || client === null) return;
     const seq = this.notesSeq;
-    this.notesReach = this.state.notes.data.notes.length + NOTES_PAGE;
+    this.notesReach = current.notes.length + NOTES_PAGE;
     this.startLoading('notes');
     try {
       const result = await client.request<NoteListResult>('note.list', noteListParams(filters, nextOffset));
-      if (seq !== this.notesSeq) return;
-      const current = this.state.notes.data;
+      if (this.state.notes.data !== current || this.asked.notes !== asked) return;
       // A note added between pages shifts the offset, so the next page can
       // repeat a row; a row skipped after a removal is set right by the next reload.
       const held = new Set(current.notes.map((note) => note.id));
       const added = result.notes.filter((note) => !held.has(note.id));
       this.setSlice('notes', {
         data: { ...current, notes: [...current.notes, ...added], total: result.total, nextOffset: result.next_offset },
-        loading: false,
-        error: null,
+        // The reload that is still out has its own end.
+        ...(seq === this.notesSeq ? { loading: false, error: null } : {}),
       });
     } catch (err) {
-      if (seq !== this.notesSeq) return;
-      this.fail('notes', err);
+      if (seq === this.notesSeq) this.fail('notes', err);
     }
   }
 
