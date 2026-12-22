@@ -5,7 +5,7 @@ import { ApiError } from '../api/envelope';
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
 import type { Press } from './paneFocus';
-import { ChangedWhileReading, NotTaken, Refusal } from './paneParts';
+import { ChangedWhileReading, HAVE_READ_IT, NotTaken, Refusal } from './paneParts';
 import { useUnanswered, useWrite, useWrites } from './paneWrites';
 
 /**
@@ -195,7 +195,7 @@ export function PaneAsk(props: PaneAskProps) {
               readAgain();
             }}
           >
-            I have read it
+            {HAVE_READ_IT}
           </Button>
         ) : (
           <Button
