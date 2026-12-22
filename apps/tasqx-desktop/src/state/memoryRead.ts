@@ -1,11 +1,9 @@
 import type { ApiClient } from '../api/client';
-import { toApiError } from '../api/envelope';
-import type { Link, LinkListResult, MemoryDoc, MemoryListResult, MemorySearchResult } from '../api/types';
+import type { MemoryListResult, MemorySearchResult } from '../api/types';
 import { applyMemoryFilters, MEMORY_PAGE, rowFromHit, rowFromListRow, type MemoryFilters } from './memory';
-import type { MemoryTaskHost } from './memoryTask';
 import type { MemoryResults } from './store';
 
-/** What the Memory screen reads: its list, and what is open beside it. */
+/** What the Memory screen lists. What is open beside it is `OpenMemory`'s. */
 
 type Found = Omit<MemoryResults, 'filters'>;
 
@@ -33,35 +31,4 @@ export async function readMemory(client: ApiClient, filters: MemoryFilters): Pro
   const query = filters.query.trim();
   const found = await (query === '' ? browse(client, filters) : search(client, query, filters.project));
   return { ...found, rows: applyMemoryFilters(found.rows, filters), filters };
-}
-
-/** The explicit links of an item, or null when they could not be read: an endpoint may not have them yet (D160). */
-export async function readLinks(client: ApiClient, ref: string): Promise<Link[] | null> {
-  try {
-    return (await client.request<LinkListResult>('link.list', { ref, limit: 20 })).links;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * After an event, the document open in Memory and its links, or the links of
- * the open annotation, whose task `MemoryTask` reads. What is shown stays
- * until the answer is in, and a document that is gone stays to be read.
- */
-export async function refreshOpenItem(host: MemoryTaskHost): Promise<void> {
-  const { memorySelection: open, memoryDetail } = host.read();
-  const client = host.client();
-  if (open === null || client === null || memoryDetail.loading || memoryDetail.error !== null) return;
-  const put = (patch: Partial<typeof memoryDetail.data>): void => {
-    const { memorySelection, memoryDetail: now } = host.read();
-    if (memorySelection?.id === open.id) host.detail({ data: { ...now.data, ...patch } });
-  };
-  try {
-    const doc = open.kind === 'doc' ? { doc: await client.request<MemoryDoc>('memory.get', { id: open.id }), gone: false } : {};
-    const links = await readLinks(client, `${open.kind === 'doc' ? 'memory' : 'annotation'}:${open.id}`);
-    put({ ...doc, ...(links === null ? {} : { links }) });
-  } catch (err) {
-    if (toApiError(err).code === 'not_found') put({ gone: true });
-  }
 }

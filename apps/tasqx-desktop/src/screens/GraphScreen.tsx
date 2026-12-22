@@ -33,7 +33,7 @@ import { useViewName, ViewNameForm } from './GraphViewName';
 import { useFirstTask, useGraphFollow } from './useGraphFollow';
 import { useGraphViews } from './useGraphViews';
 import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
-import { RemoveConfirm } from './MemoryInspector';
+import { RemoveConfirm } from './RemoveConfirm';
 
 /**
  * The knowledge graph (D160): a bounded `graph.query` neighbourhood around a
@@ -321,7 +321,7 @@ export function GraphScreen() {
     if (request.select !== null) return { ...request, root: null };
     return root === null ? null : { ...request, root };
   }, [request, root]);
-  useGraphFollow(wanted, supported);
+  useGraphFollow(wanted, supported, filters);
 
   // Bring the model in line with the data, lay out what is new and filter —
   // the renderer redraws from the model's own events — then read back what is

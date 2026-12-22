@@ -8,6 +8,7 @@ import { ReadAge } from '../charts/PanelError';
 import { navigate } from '../shell/router';
 import { useLiveRead } from '../state/useLiveRead';
 import { EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
+import { useListFocus } from '../ui/useListFocus';
 
 /**
  * `report.summary` as a table: one row per group, a totals row under it. The
@@ -47,7 +48,9 @@ function sum(groups: SummaryGroup[], pick: (group: SummaryGroup) => number): num
   return groups.reduce((total, group) => total + pick(group), 0);
 }
 
-function ReportTable({ groupBy, groups }: { groupBy: GroupBy; groups: SummaryGroup[] }) {
+type ListFocus = ReturnType<typeof useListFocus<HTMLTableSectionElement>>;
+
+function ReportTable({ groupBy, groups, focus: { list, ...focus } }: { groupBy: GroupBy; groups: SummaryGroup[]; focus: ListFocus }) {
   return (
     <table className="report-table" aria-label="Report">
       <thead>
@@ -59,7 +62,7 @@ function ReportTable({ groupBy, groups }: { groupBy: GroupBy; groups: SummaryGro
           <th scope="col">Overdue</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody ref={list} {...focus}>
         {groups.map((group) => {
           const key = group[groupBy];
           return (
@@ -121,11 +124,13 @@ export function ReportsScreen() {
   const [period, setPeriod] = useState(0);
   const read = useLiveRead<Report>('report', `${groupBy} ${period}`, 'reports', (client) => readReport(client, groupBy, period));
 
+  const focus = useListFocus<HTMLTableSectionElement>();
+
   function body() {
     // The last report stays, whatever happens to the read of a newer one.
     if (read.data !== undefined) {
       const { by, data } = read.data;
-      if (data.groups.length > 0) return <ReportTable groupBy={by} groups={data.groups} />;
+      if (data.groups.length > 0) return <ReportTable groupBy={by} groups={data.groups} focus={focus} />;
       return <EmptyState title="Nothing to report" message="No task matches this report yet." />;
     }
     if (read.error !== null) return <ErrorState title="Could not load the report" error={read.error} onRetry={read.retry} />;

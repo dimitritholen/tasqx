@@ -5,16 +5,18 @@ import { projectFilter } from '../api/filter';
 import { formatRoute } from '../shell/router';
 import { useWidth } from './useFrame';
 import { projectName } from '../state/open';
+import { useListFocus } from '../ui/useListFocus';
 import { count } from './scale';
 
 export type ProjectLoad = { project: string | null; open: number; blocked: number; late: number };
 
 /** Style D2 of the owner's ruling: open work per project, split into unblocked and blocked, with late tasks marked. `children` stand beside the key. */
 export function ProjectBars({ rows, children }: { rows: ProjectLoad[]; children?: ReactNode }) {
+  const { list, ...focus } = useListFocus<HTMLUListElement>();
   const most = Math.max(1, ...rows.map((row) => row.open));
   return (
     <>
-      <ul className="loads">
+      <ul className="loads" ref={list} {...focus}>
         {rows.map((row) => (
           <Load row={row} most={most} key={row.project ?? ''} />
         ))}

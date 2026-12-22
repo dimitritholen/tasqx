@@ -109,8 +109,13 @@ export function refreshProjects(client: ApiClient, store: DashboardStore): Promi
 }
 
 async function readProjects(client: ApiClient, store: DashboardStore): Promise<void> {
-  const result = await client.request<ProjectListResult>('project.list', {});
-  store.setProjects(result.projects);
+  const seq = store.beginRead('projects');
+  try {
+    const result = await client.request<ProjectListResult>('project.list', {});
+    if (store.isLatestRead('projects', seq)) store.setProjects(result.projects);
+  } catch (err) {
+    if (store.isLatestRead('projects', seq)) throw err;
+  }
 }
 
 /** Which query a page of rows answers: its filter, sort and page. */

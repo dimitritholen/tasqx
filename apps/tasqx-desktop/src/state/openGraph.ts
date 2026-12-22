@@ -1,9 +1,11 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
-import type { GraphEdgeRow, GraphQueryResult, LinkAddResult, MemoryDoc, TaskDetail } from '../api/types';
-import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData, requestKey, samePicture } from './graph';
-import type { GraphData, GraphPins, GraphRequest } from './graph';
-import { splitNodeId } from './nodeId';
+import type { GraphQueryResult, LinkAddResult } from '../api/types';
+import { DEFAULT_GRAPH_FILTERS, graphDataOf, graphQueryParams, mergeGraphData, requestKey } from './graph';
+import type { GraphData, GraphFilters, GraphPins, GraphRequest } from './graph';
+import { samePicture } from './graphPicture';
+import { promoteEdge } from './graphPromote';
+import { ReadOrder } from './readOrder';
 import type { DashboardState, GraphSelection } from './store';
 
 /** What the open graph reads and changes of the store. */
@@ -28,8 +30,8 @@ const hop = (request: GraphRequest, id: string): GraphRequest => ({ ...request, 
  * until they ask for it.
  */
 export class OpenGraph {
-  /** Bumped by every load; an answer to the neighbourhood before it is dropped. */
-  private epoch = 0;
+  /** Every load drops the reads of the neighbourhood before it; an expansion yields to a later read of the whole, which has it. */
+  private readonly order = new ReadOrder();
   /** The nodes that were expanded, in order: a read of the whole asks for them too. */
   private hops: readonly string[] = [];
   /** Something changed since the last read of the whole left. */
@@ -41,12 +43,14 @@ export class OpenGraph {
   private moving = false;
   /** The reader asked for what is new, so a selection does not hold it back. */
   private wanted = false;
+  /** What the screen leaves out of the picture. */
+  private filters = DEFAULT_GRAPH_FILTERS;
 
   constructor(private readonly host: GraphHost) {}
 
   /** Another store is open (D336): nothing on its way lands. */
   forget(): void {
-    this.epoch += 1;
+    this.order.drop();
     this.hops = [];
     this.stale = false;
     this.loading = false;
@@ -68,16 +72,16 @@ export class OpenGraph {
   async load(request: GraphRequest, keep: { pins?: GraphPins } = {}): Promise<void> {
     this.forget();
     this.loading = true;
-    const epoch = this.epoch;
+    const read = this.order.begin();
     this.host.set({ graphRequest: request, graphSelection: null, graphPins: keep.pins ?? {}, graphNews: null });
     this.slice({ loading: true, error: null });
     try {
       const result = await ask(this.client(), request);
-      if (epoch !== this.epoch) return;
+      if (!this.order.land(read)) return;
       this.loading = false;
       this.slice({ data: graphDataOf(result), loading: false });
     } catch (err) {
-      if (epoch !== this.epoch) return;
+      if (this.order.isOvertaken(read)) return;
       this.loading = false;
       this.slice({ loading: false, error: toApiError(err) });
     }
@@ -89,38 +93,53 @@ export class OpenGraph {
   async expand(id: string): Promise<void> {
     const { graphRequest: request, graph } = this.host.read();
     if (request === null || graph.data === null) return;
-    const epoch = this.epoch;
+    const read = this.order.begin();
     // Before it lands, so a read of the whole that leaves now has it too, and after a failure one tried again.
     this.hops = [...this.hops.filter((other) => other !== id), id];
     this.slice({ loading: true });
     try {
       const result = await ask(this.client(), hop(request, id));
       const current = this.host.read().graph.data;
-      if (epoch !== this.epoch || current === null) return;
+      if (this.order.isOvertaken(read) || current === null) return this.yielded();
       this.slice({ data: mergeGraphData(current, result), loading: false });
       if (this.host.read().graphNews === null) return;
       // What waited was read without this hop.
       this.host.set({ graphNews: null });
       void this.refresh();
     } catch (err) {
-      if (epoch !== this.epoch) return;
+      if (this.order.isOvertaken(read)) return this.yielded();
       this.slice({ loading: false });
       this.host.set({ graphNews: { data: this.host.read().graphNews?.data ?? null, error: toApiError(err) } });
     }
   }
 
+  /** A later read of the whole has the expansion. If it waits, it is shown: the reader asked for this. */
+  private yielded(): void {
+    if (this.loading) return;
+    this.slice({ loading: false });
+    this.wanted ||= this.host.read().graphNews?.error === null;
+    this.settle();
+  }
+
   /**
    * Read the whole again, behind the screen. `wanted` when the reader asked.
    * One read is in flight at a time and one more covers all that comes while
-   * it is; a load on its way is followed by one.
+   * it is; a load on its way is followed by one. One that failed is tried
+   * again: what it asked for may be there now.
    */
   async refresh(wanted = false): Promise<void> {
     this.stale = true;
     this.wanted ||= wanted;
     if (this.reading) return;
     this.reading = true;
-    while (this.stale && this.isDrawn()) await this.readAgain();
+    while (this.stale && this.isOpen()) await this.readAgain();
     this.reading = false;
+  }
+
+  /** The filters on screen. What waits and is not in the picture they leave is no news. */
+  filterBy(filters: GraphFilters): void {
+    this.filters = filters;
+    this.settle();
   }
 
   /** The canvas moves, or came to rest: what waited for that is shown. */
@@ -142,24 +161,30 @@ export class OpenGraph {
     else void this.refresh(true);
   }
 
-  /** A neighbourhood is on screen and no load of another is on its way. */
+  /** A neighbourhood is on screen, and not why there is none. */
   private isDrawn(): boolean {
-    const { graph, graphRequest } = this.host.read();
-    return graph.data !== null && graph.error === null && graphRequest !== null && !this.loading;
+    const { graph } = this.host.read();
+    return graph.data !== null && graph.error === null;
+  }
+
+  /** There is one to read again, drawn or not, and no load is on its way. */
+  private isOpen(): boolean {
+    return this.host.read().graphRequest !== null && !this.loading && (this.isDrawn() || this.host.read().graph.error !== null);
   }
 
   private async readAgain(): Promise<void> {
     this.stale = false;
-    const [epoch, hops] = [this.epoch, this.hops];
+    const [read, hops] = [this.order.begin(), this.hops];
     try {
       const data = await this.whole(hops);
-      if (epoch !== this.epoch) return;
-      if (hops === this.hops) this.land(data);
-      else this.stale = true;
+      if (this.order.isOvertaken(read)) return;
+      if (hops !== this.hops) this.stale = true;
+      else if (this.order.land(read)) this.land(data);
     } catch (err) {
-      if (epoch === this.epoch) this.host.set({ graphNews: { data: null, error: toApiError(err) } });
+      if (!this.order.isOvertaken(read)) this.unread(toApiError(err));
     }
-    this.wanted = false;
+    // Asked for again meanwhile, it is the next read that has it.
+    if (!this.stale) this.wanted = false;
   }
 
   private async whole(hops: readonly string[]): Promise<GraphData> {
@@ -174,9 +199,21 @@ export class OpenGraph {
   }
 
   private land(data: GraphData): void {
-    const shown = this.host.read().graph.data;
-    if (!this.isHeld() || (shown !== null && samePicture(shown, data))) this.draw(data);
-    else this.host.set({ graphNews: { data, error: null } });
+    if (!this.isDrawn()) return this.slice({ data, error: null });
+    if (this.isHeld() && !this.isShown(data)) this.host.set({ graphNews: { data, error: null } });
+    else this.draw(data);
+  }
+
+  /** Reading the whole again failed: the drawing stays, or the error where there is none. */
+  private unread(error: ApiError): void {
+    if (this.isDrawn()) this.host.set({ graphNews: { data: null, error } });
+    else this.slice({ error });
+  }
+
+  /** Whether `data` draws what is on screen already. */
+  private isShown(data: GraphData): boolean {
+    const { graph, graphPins: pins } = this.host.read();
+    return graph.data !== null && samePicture(graph.data, data, { filters: this.filters, pins });
   }
 
   private isHeld(): boolean {
@@ -185,7 +222,9 @@ export class OpenGraph {
 
   private settle(): void {
     const { graphNews } = this.host.read();
-    if (graphNews?.error === null && !this.isHeld()) this.draw(graphNews.data);
+    if (graphNews?.error !== null || (this.isHeld() && !this.isShown(graphNews.data))) return;
+    this.draw(graphNews.data);
+    if (!this.reading) this.wanted = false;
   }
 
   private draw(data: GraphData): void {
@@ -206,53 +245,9 @@ export class OpenGraph {
     this.host.set({ graphPins: pins });
   }
 
-  /**
-   * Promote an inferred edge to an explicit link (D160): `link.add` with the
-   * `from` endpoint's last-read `_rev` as `expected_rev` where that endpoint
-   * has one (a task or a memory doc), read immediately before so a stale page
-   * cannot write over a concurrent change. The inferred edge is replaced by
-   * the structural one the server now stores. Throws the API's error as-is.
-   */
-  async promote(edgeId: string, relation: string): Promise<LinkAddResult> {
-    const client = this.client();
-    const edge = this.host.read().graph.data?.edges.find((candidate) => candidate.id === edgeId);
-    if (edge === undefined || edge.kind !== 'inferred') {
-      throw new ApiError('bad_request', `desktop client: ${edgeId} is not an inferred edge on screen`);
-    }
-    const rev = await this.nodeRev(client, edge.from);
-    const link = await client.request<LinkAddResult>('link.add', {
-      from: edge.from,
-      to: edge.to,
-      relation,
-      ...(rev !== null && client.supportsParam('link.add', 'expected_rev') ? { expected_rev: rev } : {}),
-    });
-    const structural: GraphEdgeRow = {
-      id: `link:${link.id}`,
-      from: link.from,
-      to: link.to,
-      relation: link.relation,
-      kind: 'structural',
-      confidence: null,
-      source: 'links',
-    };
-    const { graph } = this.host.read();
-    if (graph.data !== null) {
-      this.host.set({
-        graph: { ...graph, data: promoteInGraphData(graph.data, edgeId, structural) },
-        graphSelection: { kind: 'edge', id: structural.id },
-      });
-    }
-    return link;
-  }
-
-  /** The `_rev` of a task or memory node, or null for a kind that carries none. */
-  private async nodeRev(client: ApiClient, nodeId: string): Promise<number | null> {
-    const [type, id] = splitNodeId(nodeId);
-    if (type === 'task') {
-      return (await client.request<TaskDetail>('task.get', { ref: id, annotations_limit: 1 }))._rev;
-    }
-    if (type === 'memory') return (await client.request<MemoryDoc>('memory.get', { id }))._rev;
-    return null;
+  /** Promote an inferred edge to an explicit link. Throws the API's error as-is. */
+  promote(edgeId: string, relation: string): Promise<LinkAddResult> {
+    return promoteEdge(this.host, this.client(), edgeId, relation);
   }
 
   private client(): ApiClient {

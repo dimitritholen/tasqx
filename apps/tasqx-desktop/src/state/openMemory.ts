@@ -1,0 +1,178 @@
+import type { ApiClient } from '../api/client';
+import { ApiError, toApiError } from '../api/envelope';
+import type { GraphQueryResult, Link, LinkListResult, MemoryDoc, TaskDetail } from '../api/types';
+import { idle, idleMemoryDetail } from './initialState';
+import { splitNodeId } from './nodeId';
+import { ANNOTATIONS_PAGE } from './openTask';
+import { ReadOrder } from './readOrder';
+import type { DashboardState, MemoryDetail } from './store';
+
+type Selection = NonNullable<DashboardState['memorySelection']>;
+
+/** What the open item reads and changes of the store. */
+export interface MemoryHost {
+  read: () => DashboardState;
+  client: () => ApiClient | null;
+  set: (patch: Partial<DashboardState>) => void;
+}
+
+/** The explicit links of an item, or null when they could not be read: an endpoint may not have them yet (D160). */
+async function readLinks(client: ApiClient, ref: string): Promise<Link[] | null> {
+  try {
+    return (await client.request<LinkListResult>('link.list', { ref, limit: 20 })).links;
+  } catch {
+    return null;
+  }
+}
+
+/** The task an annotation is on now, when that is not `task`; null for one that is still there, is removed or cannot be asked about. */
+async function movedFrom(client: ApiClient, task: TaskDetail, annotation: string): Promise<MemoryDetail['movedTo']> {
+  if (task.annotations.some(({ id }) => id === annotation) || !client.supports('graph.query')) return null;
+  try {
+    const query = { root: `annotation:${annotation}`, depth: 1, relation_types: ['has_annotation'] };
+    const { nodes } = await client.request<GraphQueryResult>('graph.query', query);
+    const owner = nodes.find(({ type }) => type === 'task');
+    if (owner === undefined || owner.short_id === null || splitNodeId(owner.id)[1] === task.id) return null;
+    return { shortId: owner.short_id, title: owner.label };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What is open beside the Memory list: a document, or the task an annotation
+ * is on. Every read of it, the first, one after an event or a write and
+ * "Show older", asks for all of it and is held to `ReadOrder` (D350). Text
+ * typed for a task that is gone has nothing to go to, and is the reader's to
+ * copy or let go (D329).
+ */
+export class OpenMemory {
+  private readonly order = new ReadOrder();
+  /** The selection that `memoryDetail` holds the answer for; until it is read, what was open before stands there. */
+  private shownFor: Selection | null = null;
+  /** How many annotations were asked for, so that a refresh which overtakes "Show older" brings those too. */
+  private size = ANNOTATIONS_PAGE;
+
+  constructor(private readonly host: MemoryHost) {}
+
+  /** Another store is open (D336), or nothing is: no read on its way lands. */
+  forget(): void {
+    this.order.drop();
+    this.shownFor = null;
+    this.size = ANNOTATIONS_PAGE;
+  }
+
+  clear(): void {
+    this.forget();
+    this.host.set({ memorySelection: null, memoryDetail: idle(idleMemoryDetail()) });
+  }
+
+  async open(selection: Selection): Promise<void> {
+    this.forget();
+    this.host.set({ memorySelection: selection });
+    this.detail({ loading: true, error: null });
+    await this.read((error) => this.failed(selection, error));
+  }
+
+  /** Read it again behind the screen. Nobody is told that this failed, only that the item is gone. */
+  async refresh(): Promise<void> {
+    await this.read((error) => error.code === 'not_found' && this.host.read().memoryDetail.error === null && this.gone());
+  }
+
+  /** One more page of the task's notes. */
+  async loadOlder(): Promise<void> {
+    const { task } = this.host.read().memoryDetail.data;
+    if (task === null || task.annotations_next_offset === null) return;
+    this.size = task.annotations.length + ANNOTATIONS_PAGE;
+    this.detail({ loading: true, error: null });
+    await this.read((error) => this.detail({ loading: false, error }));
+  }
+
+  /** `annotation.add`. It is saved once this resolves; the read after it goes on. Refused for a task that is gone, it says so. */
+  async annotate(task: string, body: string): Promise<void> {
+    try {
+      await this.client().request('annotation.add', { ref: task, body });
+    } catch (err) {
+      if (toApiError(err).code === 'not_found' && this.isOn(task)) this.gone();
+      throw err;
+    }
+    if (this.isOn(task)) void this.refresh();
+  }
+
+  /** `annotation.remove`; the task re-read shows the tombstone (D113) in its place. Refused as not there, the task may be gone: it is read to tell. */
+  async removeAnnotation(task: string, annotationId: string): Promise<void> {
+    try {
+      await this.client().request('annotation.remove', { ref: task, annotation_id: annotationId });
+    } catch (err) {
+      if (toApiError(err).code === 'not_found' && this.isOn(task)) await this.refresh();
+      throw err;
+    }
+    if (this.isOn(task)) await this.refresh();
+  }
+
+  /** Read what is selected and show the answer, unless a later read was first. Only "it is gone" is a failure that overtakes earlier reads: any other says nothing of the item. */
+  private async read(failed: (error: ApiError) => void): Promise<void> {
+    const { memorySelection: selection } = this.host.read();
+    if (selection === null) return;
+    const read = this.order.begin();
+    try {
+      const data = await this.ask(selection);
+      if (!this.order.land(read)) return;
+      this.shownFor = selection;
+      this.detail({ data, loading: false, error: null });
+    } catch (err) {
+      const error = toApiError(err);
+      const shown = error.code === 'not_found' ? this.order.land(read) : !this.order.isOvertaken(read);
+      if (shown) failed(error);
+    }
+  }
+
+  private async ask(selection: Selection): Promise<MemoryDetail> {
+    const client = this.client();
+    const held = this.held();
+    if (selection.kind === 'doc') {
+      const doc = await client.request<MemoryDoc>('memory.get', { id: selection.id });
+      return { doc, task: null, links: (await readLinks(client, `memory:${doc.id}`)) ?? held.links };
+    }
+    // By its uuid once it is known: its number may be another task's by now (D329).
+    const ref = held.task?.id ?? selection.taskRef;
+    const size = Math.max(this.size, held.task?.annotations.length ?? 0);
+    const task = await client.request<TaskDetail>('task.get', { ref, annotations_limit: size });
+    const movedTo = await movedFrom(client, task, selection.id);
+    return { doc: null, task, movedTo, links: (await readLinks(client, `annotation:${selection.id}`)) ?? held.links };
+  }
+
+  /** What was read of the selection; nothing while its first read is out. */
+  private held(): MemoryDetail {
+    const { memorySelection, memoryDetail } = this.host.read();
+    return memorySelection !== null && memorySelection === this.shownFor ? memoryDetail.data : idleMemoryDetail();
+  }
+
+  /** Whether what is open is on this task, by its uuid. */
+  private isOn(task: string): boolean {
+    return this.held().task?.id === task;
+  }
+
+  /** It stays to be read, with nothing left that would act on it. */
+  private gone(): void {
+    this.detail({ data: { ...this.held(), gone: true }, loading: false });
+  }
+
+  /** The first read failed. A document that is not there was removed since it was listed; the task that stands there still may be the one that is not there any more. */
+  private failed(selection: Selection, error: ApiError): void {
+    if (error.code === 'not_found' && selection.kind === 'doc') return this.gone();
+    const { data } = this.host.read().memoryDetail;
+    const isGone = error.code === 'not_found' && selection.kind === 'annotation' && data.task?.short_id === selection.taskRef;
+    this.detail({ loading: false, error, ...(isGone ? { data: { ...data, gone: true } } : {}) });
+  }
+
+  private detail(patch: Partial<DashboardState['memoryDetail']>): void {
+    this.host.set({ memoryDetail: { ...this.host.read().memoryDetail, ...patch } });
+  }
+
+  private client(): ApiClient {
+    const client = this.host.client();
+    if (client === null) throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
+    return client;
+  }
+}
