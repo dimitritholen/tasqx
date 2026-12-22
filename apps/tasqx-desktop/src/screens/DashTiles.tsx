@@ -6,7 +6,7 @@ import type { DashSet } from '../state/panels';
 import { useStore } from '../state/store';
 import type { Cards } from '../state/store';
 import { cx, ErrorState, Skeleton } from '../ui/primitives';
-import { CARDS, openFilter } from './cards';
+import { CARDS, openCard } from './cards';
 import { tileFacts } from './tileFacts';
 import type { TileFacts } from './tileFacts';
 
@@ -45,7 +45,7 @@ function Tile({ card, count, facts }: { card: (typeof CARDS)[number]; count: num
       title={approximate && `Approximate trend: ${approximate}`}
       aria-describedby={`tile-${card.id}`}
       aria-busy={count === null || undefined}
-      onClick={() => openFilter(card.filter)}
+      onClick={() => openCard(card)}
     >
       <span className={cx('card-value', count !== 0 && `card-value-${card.id}`)}>{count ?? <Skeleton width="3ch" />}</span>
       <span className="card-label">{card.label}</span>

@@ -31,7 +31,7 @@ const BRAND = {
 
 type NavItem = { screen: Screen; icon: IconName; chord: string };
 
-/** The nine screens in the design's three groups; Settings sits at the foot. */
+/** The screens in the design's three groups; Settings sits at the foot, and Triage is a view under Tasks. */
 const GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Work',
@@ -58,7 +58,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
   },
 ];
 const SETTINGS: NavItem = { screen: 'settings', icon: 'settings', chord: 'g ,' };
-const CHORDS: NavItem[] = [...GROUPS.flatMap((group) => group.items), SETTINGS];
+const CHORDS: NavItem[] = [...GROUPS.flatMap((group) => group.items), SETTINGS, { screen: 'triage', icon: 'tasks', chord: 'g i' }];
 
 /** A sidebar count with what it counts, so a link says "Dashboard, 1 overdue". */
 export type NavCount = { count: number; noun: string; warn?: boolean };

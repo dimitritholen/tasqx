@@ -32,6 +32,27 @@ The bar on the left has the screens:
 
 Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 
+## Triage
+
+Triage is the inbox of what agents propose. It lists the proposals oldest first,
+each with the tool that filed it and the task it was found on. A proposal is not
+in your working list until you accept it. Select one to read it in the task pane,
+then decide:
+
+| Key | Decision | What happens |
+|---|---|---|
+| `y` | Accept | It becomes an open task |
+| `x` | Decline | It is cancelled. You can give a reason, which is kept as an annotation |
+| `u` | Duplicate | You pick the task it repeats, by number or by words of its title. The proposal is cancelled and its annotations move to that task |
+
+After a decision the next proposal is selected, so you can go through the list
+with one key for each. Press `j` to start. When somebody else handled a proposal
+first, for example in a terminal, the pane says what was decided. A proposal that
+is open on another screen has the same three buttons.
+
+`tasqx add --triage` files a proposal. With `mcp.add_status = triage` every task
+an agent adds over MCP lands here.
+
 Every screen follows what changes elsewhere, such as in the terminal or by an
 agent. While you move the graph or have something selected in it, it stays as
 it is, and a notice offers the newer one.

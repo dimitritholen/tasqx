@@ -17,7 +17,7 @@ import { watchTurn } from './turn';
  */
 
 /** What only a screen that is up reads. */
-const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph'] as const;
+const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph', 'triage'] as const;
 
 /** What re-reads each thing an event can make out of date; the open task has its own rule. */
 function refreshers(controller: ConnectionController, store: DashboardStore): Record<Exclude<Stale, 'open' | 'detail'>, () => void> {

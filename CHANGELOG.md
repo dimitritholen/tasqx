@@ -105,6 +105,12 @@ two sections before you upgrade.
   [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/Desktop-App.md#get-the-installer)
   says which file to take and how to go past the warning. The app needs the tasqx
   CLI with `tasqx daemon` running.
+- **The desktop app has a triage inbox** (D353): the proposals agents filed,
+  oldest first, with the tool that filed each and the task it was found on.
+  Accept with `y`, decline with `x` and a reason, or mark a duplicate with `u`;
+  the next proposal is then selected. **Triage** under Tasks opens it, and so do
+  its tile on the dashboard and `g i`. See
+  [Desktop app](docs/wiki/Desktop-App.md#triage).
 - **`tasqx sync` names every task that got another number on this machine**
   (D349): the old number, the title and the new number, as `import --merge`
   does. `sync --status` keeps the last ones, `--json` lists them all, and

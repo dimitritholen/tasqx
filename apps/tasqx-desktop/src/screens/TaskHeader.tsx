@@ -6,16 +6,20 @@ import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { Button, cx, IconButton } from '../ui/primitives';
+import { cx, IconButton } from '../ui/primitives';
 import { useCopy } from './LeftText';
 import { MoreActions } from './MoreActions';
 import type { MenuItem } from './MoreActions';
+import { Action } from './PaneAction';
+import type { ActionProps } from './PaneAction';
 import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { useOverflow } from './Quote';
 import { isClosed } from './TaskCancel';
 import { usePaneClock } from './TaskFacts';
 import { UrgencyMeter } from './TaskTable';
+import { TriageActions } from './TriageActions';
+import type { TriageDesk } from './triageDesk';
 
 /** The top of the task pane: which task, how it stands and what can be done (D329). */
 
@@ -81,43 +85,14 @@ function CopyTask({ task }: { task: TaskDetail }) {
   );
 }
 
-interface ActionProps {
-  label: string;
-  icon: IconName;
-  /** Its one-key command, shown on it. */
-  letter?: string;
-  primary?: boolean;
-  busy?: boolean;
-  focus?: string;
-  onPress: () => void;
+interface HeaderProps {
+  task: TaskDetail;
+  more: MenuItem[];
+  triage: TriageDesk;
 }
 
-function Action({ label, icon, letter, primary = false, busy = false, focus, onPress }: ActionProps) {
-  const { writable } = useWrites();
-  return (
-    <Button
-      size="sm"
-      variant={primary ? 'primary' : 'secondary'}
-      disabled={!writable}
-      aria-busy={busy || undefined}
-      data-focus={focus}
-      data-pane-key={letter}
-      aria-keyshortcuts={letter}
-      onClick={onPress}
-    >
-      <Icon name={icon} size={14} />
-      {label}
-      {letter !== undefined && writable && (
-        <kbd className="kbd" aria-hidden="true">
-          {letter}
-        </kbd>
-      )}
-    </Button>
-  );
-}
-
-/** Edit, the timer and the lifecycle, each shown only if the daemon publishes it. */
-function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[] }) {
+/** Edit, the timer and the lifecycle, or for a proposal what can be decided of it, each shown only if the daemon publishes it. */
+function TaskActions({ task, more: items, triage }: HeaderProps) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
   const { busy, error } = useWrite(task.id, 'actions');
@@ -128,7 +103,9 @@ function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[]
   return (
     <div data-focus-group="actions">
       <div className="pane-actions">
-        {isClosed(task) ? (
+        {triage.offered ? (
+          <TriageActions desk={triage} />
+        ) : isClosed(task) ? (
           action('task.reopen', { label: 'Reopen', icon: 'play', primary: true })
         ) : (
           <>
@@ -142,7 +119,7 @@ function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[]
         {items.length > 0 && <MoreActions task={id} items={items} disabled={!writable} />}
       </div>
       {!writable && <p className="pane-paused">Paused while offline · reading still works</p>}
-      <Refusal error={error} />
+      <Refusal error={error ?? triage.refusal} />
     </div>
   );
 }
@@ -157,7 +134,7 @@ function Title({ text }: { text: string }) {
   );
 }
 
-export function TaskHeader({ task, more }: { task: TaskDetail; more: MenuItem[] }) {
+export function TaskHeader({ task, more, triage }: HeaderProps) {
   return (
     <header className="pane-h">
       <div className="pane-crumbs">
@@ -168,7 +145,7 @@ export function TaskHeader({ task, more }: { task: TaskDetail; more: MenuItem[] 
       </div>
       <Title text={task.title} />
       <StateChips task={task} />
-      <TaskActions task={task} more={more} />
+      <TaskActions task={task} more={more} triage={triage} />
     </header>
   );
 }

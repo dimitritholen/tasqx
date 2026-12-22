@@ -28,12 +28,12 @@ export function navCounts(cards: Cards, projects: number): Partial<Record<Screen
 
 /** `counted` is false until the window has a copy: no count beats a made-up 0. */
 export function savedViews(cards: Cards, screen: Screen, filter: string | undefined, counted = true): SavedView[] {
-  const current = screen === 'tasks' ? viewOf(filter ?? '@working')?.id : undefined;
+  const current = screen === 'tasks' ? viewOf(filter ?? '@working')?.id : SAVED_VIEWS.find((view) => view.screen === screen)?.id;
   // Working is the Tasks link itself; the sidebar lists the others under it.
   return SAVED_VIEWS.filter((view) => view.id !== 'working').map((view) => ({
     id: view.id,
     label: view.label,
-    href: formatRoute({ screen: 'tasks', query: filterQuery(view.filter) }),
+    href: formatRoute(view.screen === undefined ? { screen: 'tasks', query: filterQuery(view.filter) } : { screen: view.screen, query: {} }),
     count: view.count === undefined || !counted ? undefined : cards[view.count],
     current: current === view.id,
   }));
@@ -222,6 +222,16 @@ export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
       { keys: 's', label: 'start/stop row', write: true },
       { keys: 'd', label: 'done', write: true },
       { keys: '[ ]', label: 'page' },
+      { keys: '?', label: 'keys' },
+      ...PANE_KEYS,
+    ];
+  }
+  if (screen === 'triage') {
+    return [
+      { keys: 'j/k', label: 'move' },
+      { keys: 'y', label: 'accept', write: true },
+      { keys: 'x', label: 'decline', write: true },
+      { keys: 'u', label: 'duplicate of', write: true },
       { keys: '?', label: 'keys' },
       ...PANE_KEYS,
     ];

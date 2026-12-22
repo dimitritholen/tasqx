@@ -22,6 +22,12 @@ export const CARDS: { id: CardId; label: string; filter: string }[] = [
   },
 ];
 
+/** What a tile opens: the list of what it counts, which for proposals is the inbox (#110). */
+export function openCard({ id, filter }: (typeof CARDS)[number]): void {
+  if (id === 'triage') navigate({ screen: 'triage', query: {} });
+  else openFilter(filter);
+}
+
 export function openFilter(filter: string): void {
   navigate({ screen: 'tasks', query: filterQuery(filter) });
 }

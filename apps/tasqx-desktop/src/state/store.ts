@@ -26,7 +26,10 @@ import { PaneFields, type FieldsState, type PaneHost } from './paneFields';
 import { afterSwitch, initialState } from './initialState';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
-import { OPEN_STATUSES } from './open';
+import type { TriageSaid } from './triage';
+
+export { selectCards } from './summaryCards';
+export type { Cards } from './summaryCards';
 
 /**
  * Everything the dashboard reads, in one `useSyncExternalStore` store: no
@@ -138,6 +141,8 @@ export interface DashboardState extends FieldsState {
   graphPins: GraphPins;
   /** A node to centre the camera on; `seq` makes a repeat focus a new request. */
   graphFocus: { id: string; seq: number } | null;
+  /** What the last decision on a proposal did (#110). */
+  triageSaid: TriageSaid | null;
   /** Task edits in progress, by uuid; nothing but the user drops one. */
   drafts: Record<string, TaskDraft>;
 }
@@ -446,6 +451,10 @@ export class DashboardStore {
     if (filters !== null) await this.runNotesQuery(filters, this.notesReach);
   }
 
+  sayTriage(triageSaid: TriageSaid | null): void {
+    this.set({ triageSaid });
+  }
+
   selectNote(note: Note | null): void {
     this.set({ selectedNote: note, noteNotice: null });
   }
@@ -506,37 +515,6 @@ export function selectRow(state: DashboardState, shortId: number): TaskRow | und
 /** A loaded row by its uuid, the way an event names its entity. */
 export function selectRowById(state: DashboardState, id: string): TaskRow | undefined {
   return state.tasks.data.find((row) => row.id === id);
-}
-
-/** The six summary cards, derived from the one summary slice. */
-export interface Cards {
-  /** Neither finished, dropped nor a proposal: what `OPEN_FILTER` lists, running tasks included. */
-  open: number;
-  active: number;
-  overdue: number;
-  blocked: number;
-  /** Proposals in triage (D238), outside `open`. */
-  triage: number;
-  completed: number;
-  /** The working set: what the Tasks link opens. */
-  working: number;
-}
-
-function groupCount(summary: Summary | null, status: string): number {
-  return summary?.groups.find((group) => group.status === status)?.count ?? 0;
-}
-
-export function selectCards(state: Pick<DashboardState, 'summary'>): Cards {
-  const { report, blocked, completed, working } = state.summary.data;
-  return {
-    open: OPEN_STATUSES.reduce((sum, status) => sum + groupCount(report, status), 0),
-    active: groupCount(report, 'active'),
-    overdue: (report?.groups ?? []).reduce((sum, group) => sum + (group.overdue ?? 0), 0),
-    blocked,
-    triage: groupCount(report, 'triage'),
-    completed,
-    working,
-  };
 }
 
 export const StoreContext = createContext<DashboardStore | null>(null);

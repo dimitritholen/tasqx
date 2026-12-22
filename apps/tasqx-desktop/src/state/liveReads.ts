@@ -68,6 +68,11 @@ export class LiveReads {
     this.running.delete(slot);
   }
 
+  /** The read that is out for `slot`, and the one waiting behind it, are over. */
+  settled(slot: string): Promise<void> {
+    return this.running.get(slot)?.done ?? Promise.resolve();
+  }
+
   /** What is held no longer answers the question: the screen left, asks another one, was told to try again, or the daemon is gone. A read still on its way is finished before the next one starts, and lands nowhere. */
   drop(slot: string): void {
     const turn = this.running.get(slot);

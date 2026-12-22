@@ -17,7 +17,7 @@ function useTaskShown(): string | null {
   const { memoryDetail: memory, selected } = state;
   if (!shown) return null;
   if (screen === 'memory') return memory.error === null && state.memorySelection?.kind === 'annotation' ? (memory.data.task?.id ?? null) : null;
-  return ['tasks', 'dashboard', 'charts'].includes(screen) && selected.error === null ? (selected.data?.id ?? null) : null;
+  return ['tasks', 'triage', 'dashboard', 'charts'].includes(screen) && selected.error === null ? (selected.data?.id ?? null) : null;
 }
 
 /** The writes that got no answer and that nothing else on screen says so of (D336). It ends as in the pane: by the reader. */

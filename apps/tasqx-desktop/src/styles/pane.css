@@ -162,3 +162,9 @@
 .pane-cancel:has(.pane-ask, .pane-said:not(:empty)) {
   padding: var(--space-2) var(--space-4) 0;
 }
+
+/* --- Deciding on a proposal (#110) ---------------------------------------- */
+.pane-triage:has(form, .edit-notice, .pane-said:not(:empty)) {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
