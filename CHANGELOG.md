@@ -46,6 +46,7 @@ where the binaries, checksums and installers are.
   archive that was refused (#281).
 - **Desktop: the triage count in the sidebar does not go back for a moment** when
   you open or leave Triage (#279).
+- **Desktop: Back from Charts to a proposal opens its pane again** (#283).
 
 ## 0.18.0
 
