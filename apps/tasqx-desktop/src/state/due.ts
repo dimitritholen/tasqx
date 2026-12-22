@@ -5,6 +5,7 @@
 
 import { startOfDay } from './days';
 import { isOpen } from './open';
+import { stalledOf } from './stalled';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -82,7 +83,7 @@ export function ago(ms: number): string {
   return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
 }
 
-export type DueTone = 'run' | 'blocked' | 'wait' | 'late' | 'today' | 'plain';
+export type DueTone = 'run' | 'stalled' | 'blocked' | 'wait' | 'late' | 'today' | 'plain';
 
 export type DueRow = {
   status: string;
@@ -90,11 +91,12 @@ export type DueRow = {
   wait: string | null;
   active_since: string | null;
   blocked: boolean;
+  stalled_since?: string;
 };
 
 /**
  * The Due cell: how late the task is, whatever else holds it (D328); then a
- * running task's run time, the row's own blocked flag, the day a waiting task
+ * running task's run time, or how long nobody made progress on it (D359), the row's own blocked flag, the day a waiting task
  * comes back, and the deadline. The state rail marks a running, blocked or
  * waiting row as well; the backlog has no mark there, so it keeps its word.
  * Nothing is a dash or a zero; a row with no date has an empty cell.
@@ -105,6 +107,8 @@ export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone
     return { text: row.status === 'backlog' ? `${late} · backlog` : `${late} ago`, tone: 'late' };
   }
   if (WORDED.has(row.status)) return { text: row.status, tone: 'plain' };
+  const stalled = stalledOf(row, now);
+  if (stalled !== null) return { text: `▷ stalled ${stalled.short}`, tone: 'stalled' };
   if (row.status === 'active' && row.active_since !== null) {
     const since = Date.parse(row.active_since);
     if (!Number.isNaN(since)) return { text: `▶ ${elapsed(now - since)}`, tone: 'run' };

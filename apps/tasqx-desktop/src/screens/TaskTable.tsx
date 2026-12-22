@@ -3,9 +3,9 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } fr
 
 import { useConnection, useRefresh } from '../api';
 import { isRefusedQuery } from '../api/baseline';
-import type { TaskDetail, TaskRow } from '../api/types';
+import type { TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
-import { dueCell, dueDay, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
+import { dueCell, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
@@ -13,6 +13,7 @@ import { cx, EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
 import type { Status } from '../ui/primitives';
 import { setSelection, setSort, sortKeyOf, toggleSort } from './route';
 import type { SortKey } from './route';
+import { ContextLine, Rail, Tags } from './TaskCells';
 import { useListEntry } from './useListEntry';
 
 /**
@@ -32,9 +33,6 @@ export const URGENCY_MAX = URGENCY_FULL;
 
 /** Enough rows to fill a pane while the first page is in flight. */
 const SKELETON_ROWS = 8;
-
-/** How many tags fit before the rest become "+n". */
-const TAGS_SHOWN = 2;
 
 type Column = { key: string; label: string; className: string; sort?: SortKey };
 
@@ -116,74 +114,6 @@ export function When({ iso, danger }: { iso: string | null; danger?: boolean }) 
   return (
     <span className={cx('mono', danger && 'cell-danger')} title={absolute || undefined}>
       {relative}
-    </span>
-  );
-}
-
-/** `PT6H` → `6h`, `PT1H30M` → `1h 30m`, `P2D` → `2d`; anything else as it came. */
-export function isoDuration(iso: string): string {
-  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+(?:\.\d+)?S)?)?$/.exec(iso);
-  if (match === null) return iso;
-  const [, days, hours, minutes] = match;
-  const parts = [days && `${days}d`, hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean);
-  return parts.length === 0 ? '0m' : parts.join(' ');
-}
-
-/** The state rail: running, blocked or waiting, each with a spoken name; pending has no mark. */
-function Rail({ row, now }: { row: TaskRow; now: number }) {
-  if (row.status === 'active') return <span className="rail-run" role="img" aria-label="running">▶</span>;
-  if (row.blocked) return <span className="rail-blocked" role="img" aria-label="blocked">⊘</span>;
-  if (row.wait !== null && Date.parse(row.wait) > now) {
-    return <span className="rail-wait" role="img" aria-label="waiting">⧗</span>;
-  }
-  return null;
-}
-
-function Tags({ tags }: { tags: string[] }) {
-  const shown = tags.slice(0, TAGS_SHOWN);
-  return (
-    <span className="tag-list" title={tags.map((tag) => `+${tag}`).join(' ') || undefined}>
-      {shown.map((tag) => (
-        <span className="tag" key={tag}>
-          +{tag}
-        </span>
-      ))}
-      {tags.length > shown.length && <span className="tag-more">+{tags.length - shown.length}</span>}
-    </span>
-  );
-}
-
-/** The newest annotation of the task the pane would show, when its read is in. */
-function latestNote(detail: TaskDetail | null, shortId: number): { body: string; created: string } | null {
-  if (detail === null || detail.short_id !== shortId || detail.annotations.length === 0) return null;
-  return detail.annotations.reduce((newest, note) => (note.created > newest.created ? note : newest));
-}
-
-/**
- * With the pane closed the selection opens in place (D307): the facts the pane
- * would lead with, on one line under the band, and the newest note.
- */
-function ContextLine({ row, detail, now }: { row: TaskRow; detail: TaskDetail | null; now: number }) {
-  const facts: string[] = [];
-  if (row.status === 'active' && row.active_since !== null) facts.push(`Running ${elapsed(now - Date.parse(row.active_since))}`);
-  if (row.due !== null) facts.push(`due ${dueDay(row.due, now)}`);
-  if (row.estimate !== null) facts.push(`${isoDuration(row.estimate)} estimate`);
-  facts.push(`${row.priority ?? '–'} · ${row.urgency.toFixed(1)}`);
-  if (row.tags.length > 0) facts.push(row.tags.map((tag) => `+${tag}`).join(' '));
-  const note = latestNote(detail, row.short_id);
-  return (
-    <span className="task-context" role="gridcell" aria-colspan={COLUMNS.length}>
-      <span className="context-facts">
-        {facts.map((fact) => (
-          <span key={fact}>{fact}</span>
-        ))}
-      </span>
-      {note && (
-        <span className="context-note">
-          <span className="context-when">{relativeTime(note.created).relative}</span>
-          {note.body}
-        </span>
-      )}
     </span>
   );
 }
@@ -377,7 +307,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                 <span className={cx('cell-due', `due-${due.tone}`)} role="gridcell" title={row.due ?? undefined}>
                   {due.text}
                 </span>
-                {selected && !pane.shown && <ContextLine row={row} detail={state.selected.data} now={now} />}
+                {selected && !pane.shown && <ContextLine row={row} detail={state.selected.data} now={now} columns={COLUMNS.length} />}
               </div>
             );
           })}

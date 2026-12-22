@@ -6,6 +6,7 @@ import { burnUp, donePerDay, sum } from '../state/history';
 import { isBlocked } from '../state/open';
 import { PANEL_DAYS } from '../state/panels';
 import type { DashSet } from '../state/panels';
+import { stalledOf } from '../state/stalled';
 import type { CardId } from './cards';
 import { unloggedNote } from './unloggedNote';
 
@@ -32,6 +33,18 @@ function openFacts({ tasks, events }: DashSet, days: number[]): TileFacts {
   return { caption: `${signed(series.at(-1)! - series[0]!)} in ${PANEL_DAYS} days`, trend: { series, tone: 'sky', shape: 'steps' }, approximate: unloggedNote(burn) ?? undefined };
 }
 
+/** The row for which `key` is least. */
+const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>
+  rows.reduce<TaskRow | undefined>((best, row) => (best === undefined || key(row) < key(best) ? row : best), undefined);
+
+/** The task that has been without progress longest (D359), or else the one that runs longest. */
+function activeFacts(tasks: TaskRow[], now: number): TileFacts | undefined {
+  const silent = first(tasks.filter((row) => stalledOf(row, now) !== null), (row) => since(row.stalled_since ?? null));
+  if (silent) return { caption: `#${silent.short_id} · stalled ${stalledOf(silent, now)!.short}`, lead: silent.title };
+  const running = first(tasks.filter((row) => row.status === 'active' && row.active_since !== null), (row) => since(row.active_since));
+  return running && { caption: `#${running.short_id} · ${elapsed(now - since(running.active_since))}`, lead: running.title };
+}
+
 const TOO_MANY: TileFacts = { gap: 'too many tasks for a trend' };
 
 /** What each tile says under its figure. Every fact comes from the set the figure was counted in. */
@@ -40,15 +53,12 @@ export function tileFacts(set: DashSet | undefined, now: number): Partial<Record
   if (set.cards === null) return { open: TOO_MANY, completed: TOO_MANY };
   const { tasks, at } = set;
   const days = lastDays(at, PANEL_DAYS);
-  const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>
-    rows.reduce<TaskRow | undefined>((best, row) => (best === undefined || key(row) < key(best) ? row : best), undefined);
-  const running = first(tasks.filter((row) => row.status === 'active' && row.active_since !== null), (row) => since(row.active_since));
   const late = first(tasks.filter((row) => isOverdue(row, at)), (row) => deadline(row.due));
   const blocked = first(tasks.filter(isBlocked), (row) => -row.urgency);
   const done = donePerDay(tasks, days, at);
   return {
     open: openFacts(set, days),
-    active: running && { caption: `#${running.short_id} · ${elapsed(now - since(running.active_since))}`, lead: running.title },
+    active: activeFacts(tasks, now),
     overdue: late && { caption: `#${late.short_id} · ${ago(at - deadline(late.due))}`, lead: late.title },
     blocked: blocked && { caption: `#${blocked.short_id}`, lead: blocked.title },
     completed: {

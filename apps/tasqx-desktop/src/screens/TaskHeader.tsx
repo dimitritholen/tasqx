@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import type { TaskDetail } from '../api/types';
 import { clock, dueDay, elapsed, isOverdue } from '../state/due';
 import { relativeTime } from '../state/relative';
-import { useStore } from '../state/store';
+import { stalledFacts, stalledOf } from '../state/stalled';
+import { selectRowById, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 import { cx, IconButton } from '../ui/primitives';
@@ -42,17 +43,28 @@ function Chip({
   );
 }
 
-function StateChips({ task }: { task: TaskDetail }) {
+/** How long it runs, or that nobody made progress on it (D359). Only the list says that, so it is of the task's row there. */
+function ClockChip({ task, started }: { task: TaskDetail; started: number }) {
   const { now, since } = usePaneClock();
+  const row = selectRowById(useStore().state, task.id);
+  const stalled = stalledOf({ ...task, stalled_since: row?.stalled_since }, now);
+  if (stalled !== null) return <Chip tone="warn">{stalledFacts(stalled).join(' · ')}</Chip>;
+  return (
+    <Chip tone="run" icon="play">
+      {since === null ? `Running ${elapsed(now - started)}` : `Ran ${elapsed(now - started)} by ${clock(since)}`}
+    </Chip>
+  );
+}
+
+function StateChips({ task }: { task: TaskDetail }) {
+  const { now } = usePaneClock();
   const started = task.active_since === null ? NaN : Date.parse(task.active_since);
   const running = !isClosed(task) && !Number.isNaN(started);
   const late = isOverdue(task, now);
   return (
     <div className="pane-state">
       {running ? (
-        <Chip tone="run" icon="play">
-          {since === null ? `Running ${elapsed(now - started)}` : `Ran ${elapsed(now - started)} by ${clock(since)}`}
-        </Chip>
+        <ClockChip task={task} started={started} />
       ) : (
         <Chip>{task.status}</Chip>
       )}

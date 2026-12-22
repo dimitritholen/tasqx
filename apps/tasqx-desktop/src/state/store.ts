@@ -28,6 +28,7 @@ import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { ReadOrder } from './readOrder';
 import { landed, type Slice } from './slice';
+import { withMark } from './stalled';
 import type { SummaryData } from './summaryCards';
 import type { TriageSaid } from './triage';
 
@@ -277,11 +278,8 @@ export class DashboardStore {
   /** Replace one page row in place; a row not on this page is left alone. */
   patchRow(row: TaskRow): void {
     const rows = this.state.tasks.data;
-    const at = rows.findIndex((candidate) => candidate.id === row.id);
-    if (at < 0) return;
-    const next = [...rows];
-    next[at] = row;
-    this.setSlice('tasks', { data: next });
+    if (!rows.some((held) => held.id === row.id)) return;
+    this.setSlice('tasks', { data: rows.map((held) => (held.id === row.id ? withMark(held, row) : held)) });
   }
 
   /**

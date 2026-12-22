@@ -21,6 +21,9 @@ where the binaries, checksums and installers are.
   has claimed the task or started its clock, the line says who. tasqx never stops
   or closes a task by itself, and leaves its time alone. `tasks.stalled_after`
   sets another time, or `off`.
+- **The desktop app marks a task without progress too** (D359, #291), with `▷` and
+  `stalled 3d` in the task list and on the dashboard. The task pane says for how
+  long, and who has claimed the task.
 - **The desktop app manages projects** (#106): add one, set the default, archive
   and unarchive, on the Projects screen. Before you archive, it says how many
   open tasks are left in the project and whether it is your default. **Show

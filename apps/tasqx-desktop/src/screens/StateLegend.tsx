@@ -1,9 +1,12 @@
-/** "▶ running ⊘ blocked ⧗ waiting": what the rail's marks mean, under the table. */
+/** "▶ running ▷ stalled ⊘ blocked ⧗ waiting": what the rail's marks mean, under the table. */
 export function StateLegend() {
   return (
     <p className="state-legend">
       <span>
         <span className="rail-run">▶</span> running
+      </span>
+      <span>
+        <span className="rail-stalled">▷</span> stalled (no progress)
       </span>
       <span>
         <span className="rail-blocked">⊘</span> blocked (unmet dependency)
