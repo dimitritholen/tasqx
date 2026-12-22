@@ -4,6 +4,15 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
+## Unreleased
+
+### Added
+
+- **The desktop app manages projects** (#106): add one, set the default, archive
+  and unarchive, on the Projects screen. Before you archive, it says how many
+  open tasks are left in the project and whether it is your default. **Show
+  archived** lists the archived ones.
+
 ## 0.18.0
 
 The desktop app has a new design, and in its task pane you can now also cancel a
@@ -74,10 +83,6 @@ two sections before you upgrade.
   [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/Desktop-App.md#get-the-installer)
   says which file to take and how to go past the warning. The app needs the tasqx
   CLI with `tasqx daemon` running.
-- **The desktop app manages projects** (#106): add one, set the default, archive
-  and unarchive, on the Projects screen. Before you archive, it says how many
-  open tasks are left in the project and whether it is your default. **Show
-  archived** lists the archived ones.
 - **`tasqx sync` names every task that got another number on this machine**
   (D349): the old number, the title and the new number, as `import --merge`
   does. `sync --status` keeps the last ones, `--json` lists them all, and
