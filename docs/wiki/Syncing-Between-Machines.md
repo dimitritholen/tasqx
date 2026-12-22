@@ -135,13 +135,31 @@ synced   1 new task   pushed 491ee175
 note: renumbered: #7 is taken here, so task "Call the dentist" is now #12
 ```
 
-It names ten tasks at most, and then says how many more there are. To read them again
-later, run `tasqx sync --status`. It keeps the last time that this happened.
-`tasqx sync --status --json` lists all of them, each with the title it has now.
+It does the same for a quick note, which has a number of its own, with the first words
+of the note:
+
+```text
+note: renumbered: note #3 is taken here, so note "Buy milk" is now note #5
+```
+
+If you finished the same repeating task on two computers, both made the next one, and
+`sync` makes one task of them. If a number is gone after that, it says which task to
+look at instead:
+
+```text
+note: occurrence #9 duplicated #7 (both spawned from #3); kept #7
+```
+
+A number that changes more than once in one sync is named once, with the last number.
+
+It prints ten of these lines at most, and then says how many more there are. To read
+them again later, run `tasqx sync --status`. It keeps the last time that this happened.
+`tasqx sync --status --json` lists all of them, with the title or first words they
+have now.
 
 If a sync changes a number and then fails, its error says so, and the status names the
-tasks. If tasqx cannot write that down, for example because another program holds the
-file `tasks.db.sync.json`, the error gives the reason and names every task that the
+numbers. If tasqx cannot write that down, for example because another program holds the
+file `tasks.db.sync.json`, the error gives the reason and names every number that the
 status does not have. Note those numbers then. If the computer stops in the short
 moment between the change and the note of it, nothing names those tasks.
 
@@ -177,12 +195,14 @@ Agents cannot sync. There is no MCP tool for it.
 - **Notes, checks, tags and dependencies** of both sides are kept. If you removed one,
   it is removed everywhere.
 - **Tracked time** of both sides is added up.
-- **You finished the same repeating task on both.** You get one next task, not two.
+- **You finished the same repeating task on both.** You get one next task, not two. On
+  one of the computers its number can then be gone.
+  [`tasqx sync` says which task has it now](#tasqx-sync).
 - **A new task can get another number.** If both computers made a task 7, one of them
   gets a new number on the other computer. So task 7 here can be task 12 there.
   [`tasqx sync` names each one](#tasqx-sync). The tasks you made on this computer keep
   their numbers here. Look at the title before you use a number you wrote down
-  elsewhere.
+  elsewhere. The same goes for quick notes.
 
 ## `config edit`'s Sync section
 
@@ -196,7 +216,7 @@ line about sync, with these keys:
 | `s` | Sync now |
 | `d` | Stop syncing on this computer. It asks first |
 
-If a sync gives tasks another number, the screen lists all of them, also if the sync
+If a sync changes numbers, the screen lists all of them, also if the sync
 then fails. `j` and `k` scroll, and `esc` goes back to the settings.
 
 `d` removes two files on this computer: the record of the connection and the

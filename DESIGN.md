@@ -20352,7 +20352,8 @@ this machine: `note: renumbered: #7 is taken here, so task "Call the dentist" is
 now #12`. The words come from one function. `sync` names the task by the title it
 has now, `import` by its id. At most ten are printed, then `and N more` with the command that lists
 them all. An occurrence that was renumbered and then folded into an older copy
-of itself (D191) is not named, because no task has that number.
+of itself (D191) is not named, because no task has that number. (**Amended by
+D355**: it is named with the number of the copy it went into.)
 (2) `--json` holds every one of them as `renumbered: [{id, from, to, title}]`.
 The key is absent when nothing was renumbered, so that answer is what it was.
 (3) `<store>.sync.json` keeps the last renumbering as `renumbered`
@@ -20683,3 +20684,45 @@ reader is still on the one decided on, in the same store. When somebody else
 handled a proposal the pane stays and says how, from the event log, with a button
 to the next one. A key pressed at that moment would otherwise decide on a
 proposal the reader never saw. A reason that was typed is kept, to copy.
+### D355 — `sync` names every number it changed: a note's and a folded occurrence's beside a task's, each from its first value to its last (tasks #251 and #252; amends D349, extends D177, D191 and D241)
+
+**Decision.**
+(1) `import` and `sync` name a quick-capture note that got another number, in the
+words of a task: `note: renumbered: note #3 is taken here, so note "Buy milk" is
+now note #5`. Both numbers are said to be a note's, because notes count apart
+from tasks. `store.import` adds the note's first words to each entry of
+`notes_renumbered` as `text`: the title `note.promote` would give it, without
+control characters.
+(2) `sync` names an occurrence that was folded into another copy of itself (D191)
+in `import`'s words, from the same function: `note: occurrence #9 duplicated #7
+(both spawned from #3); kept #7`.
+(3) A number is followed over every merge and attempt of one sync, and named once,
+with its first and its last value. #9 folded into #7, and #7 into #4 by a later
+snapshot, is `#9 duplicated #4`, next to a line for #7. A task that came in as #3,
+was given #6 here and was then folded into #5 is one move from #3 to #5 under
+`renumbered`: nobody can have noted #6. A task that ends on the number it came with
+is not named. `import` reports one merge and stays as it was.
+(4) `--json` holds them as `notes_renumbered` and `deduplicated`, in the shapes of
+`store.import`. Each key is absent when it has nothing, so an answer that changed
+no number is what it was.
+(5) D349's record holds all three under one `renumbered_at`: the last sync that
+changed any number here. It is written after each merge, kept through a failure,
+and holds no text, as D349 says for tasks. With only tasks in it, `sync --status`
+and the error of a failed sync keep their words, and else they say `changed
+numbers`. `config edit` says that for all. In that error's `data`, a fold says
+whether the record has it as `recorded`, since its `kept` is a number.
+
+**Why.** A number may be all that somebody wrote down. After a sync "note 3" opened
+another note, and the #2 of a repeating task opened nothing, and `sync` had said
+neither. Printing each merge's folds as they come would have named numbers that
+were given out and taken back within the sync, and most often for a task that has
+the same number on both machines.
+
+**Rejected: a lookup of the note's text by the CLI alone.** After `import
+--dry-run` there is no note to read. **Accepted cost:** one record for the three
+kinds, so a sync that moved only a note replaces the task numbers of the one before
+it, as a later renumbering already did.
+
+**Where:** `crates/tasqx-cli/src/sync/{changed,renumbered}.rs`,
+`crates/tasqx-cli/src/render/echo/{renumbered,folded}.rs`,
+`crates/tasqx-core/src/engine/notes/words.rs`.

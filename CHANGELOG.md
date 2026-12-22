@@ -47,6 +47,13 @@ where the binaries, checksums and installers are.
 - **Desktop: the triage count in the sidebar does not go back for a moment** when
   you open or leave Triage (#279).
 - **Desktop: Back from Charts to a proposal opens its pane again** (#283).
+- **`tasqx sync` names every number that changed, not only those of tasks**
+  (D355). A quick note that got another number is named by its first words, in
+  `import` too. When you finished one repeating task on two computers, `sync`
+  says which of the two numbers is gone and which one to use. With `--json` they
+  are in `notes_renumbered` and `deduplicated`, two keys that are there only
+  when there is something to say. `sync --status` and `config edit` show them
+  too.
 
 ## 0.18.0
 
