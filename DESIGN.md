@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup [<connector>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
+| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -1629,7 +1629,7 @@ decision lands in §12, walk the phase tables.
 
 | Surface | Ships |
 |---|---|
-| **Sync** | As an *event-log consumer*: git-based backend first (export → commit → merge), then optional self-hostable server; per-field LWW → CRDT-per-field upgrade path. Where a snapshot is kept is a connector's business, not core's (**D198**): the protocol, its runner, the folder connector `tasqx-remote-dir` and the Cloudflare R2 connector `tasqx-remote-r2` (**D199**) have shipped; so have the `tasqx sync` loop over them (**D201**), its `config edit` section (**D233**), a setup that finds the cloud folders and proposes a passphrase (**D352**) and the connectors in every release archive beside `tasqx`. |
+| **Sync** | As an *event-log consumer*: git-based backend first (export → commit → merge), then optional self-hostable server; per-field LWW → CRDT-per-field upgrade path. Where a snapshot is kept is a connector's business, not core's (**D198**): the protocol, its runner, the folder connector `tasqx-remote-dir` and the Cloudflare R2 connector `tasqx-remote-r2` (**D199**) have shipped; so have the `tasqx sync` loop over them (**D201**), its `config edit` section (**D233**), a setup that finds the cloud folders and proposes a passphrase (**D352**), a join code for R2 (**D354**) and the connectors in every release archive beside `tasqx`. |
 | **Core / API** | Additive growth (new methods/fields only; major stays `"1"`); attachments / larger annotations, saved-filter storage, richer query grammar. |
 | **Extensibility** | Hooks + git-style custom subcommands (process invocation — no ABI, no credentials), then the plugin capability/permission model once a second consumer exists to design the trust boundary against. Moved here from v1; see §6 and §11a. |
 | **Ecosystem** | Importers (Taskwarrior/Todoist/GitHub), webhook bridge, templates, semantic task search (over D196's model), AI estimate suggestion, bi-directional GitHub sync. |
@@ -20975,3 +20975,67 @@ In a browser there is no dialog, and the path is typed. The form that edits a do
 holds to the revision its reader read, as D353 has it for a proposal, and shows the
 stored doc whole above the button that says it was read. For stale
 references the reader names the checkout: no project says where its repository is.
+### D354 — A second computer joins with one key for a folder and a join code for R2; the code holds no secret, and a passphrase is tried on the copy before anything is saved (task #239; amends D352 (5))
+
+**Decision.**
+(1) A folder needs no code. The list of `sync setup` marks the cloud folder that has
+a tasqx copy, in `tasqx-sync` or right in it. Names tell, and no file is read, since
+reading an online-only file downloads it. The list waits 40 ms at most for that: a
+folder that does not answer is not marked, and the question about it still tells.
+That question offers to join, and one key does. A copy right in the cloud folder is
+joined with that same one key.
+(2) Before a passphrase for a copy is saved, it has to open that copy. A wrong one is
+asked for again, without echo and once, not twice. The look is `configure` and `pull`
+of the connector itself in a temporary state folder, so the protocol (D198) has no
+new verb and the connector's own rules decide what a whole copy is. It is done for
+`dir` and `r2` only, because tasqx has to know that a trial leaves nothing behind.
+`r2` keeps its secret in the keyring, except when `TASQX_R2_SECRET_ACCESS_KEY` has it
+(D199), so a trial hands it over there. Any other connector is asked about and set up
+as before. A copy in a folder that cannot be read is "not completely here yet".
+(3) So setup sees for itself whether a bucket holds a copy, and the question of D352
+(5) is left for other connectors. `sync setup <connector>` with the passphrase in the
+environment stays as it was: nothing is looked at, and a wrong one shows at the first
+sync. `sync setup` that asks, and `sync join`, do check a passphrase from there.
+(4) R2 has a join code. It holds the account ID, the bucket, the Access Key ID and the
+object key: all that `describe` does not mark secret. The Access Key ID is among them
+because the connector marks it as not secret, it signs nothing without its secret, and
+it is 32 characters to type. When a connector ever marks one of the four secret, no
+code is made. The R2 secret and the passphrase are always typed, or in the
+environment, and are in the code in no form, protected or not.
+(5) The code is `TQX1` and then Crockford's base32 of the four values, each behind its
+length, and a CRC-32. Hexadecimal values are packed two digits to a byte, and the
+usual object key is left out. That is 76 characters for a bucket with a name of five,
+or 94 with a dash after every four. Only letters and digits count, capitals do not,
+and O, I and L are read as 0, 1 and 1. `1` is the version. A CRC finds every wrong
+character and every two that changed places. A mistyped or cut-off code is refused
+before a store is opened, and no error repeats any of it.
+(6) A code does not expire. It opens nothing by itself, so there is nothing to end, and
+an end date would only stop its owner. The word "expired" in the check of task #239
+falls away with that.
+(7) A code is input from a stranger. A value with a control character, or one that is
+not seen or turns the text around, is refused, and the rest is the connector's check,
+the same as for `--set`. The bucket and the account are shown before anything is asked,
+and with them the connector that this store uses now, whose place the join takes. A
+bucket without a copy is not joined: a new passphrase here would not be the first
+computer's.
+(8) `TASQX_R2_ENDPOINT` is not in the code. The connector keeps it nowhere (D199), and a
+code that named a server could send a person's requests to one of its maker's. Where it
+is set, the page with the code says to set it on the other computer too.
+(9) Setup shows the code once a new copy in R2 is set up, and `sync join` without a code
+shows it again. The code alone goes to stdout. It is read from the `config.json` that
+`tasqx-remote-r2` keeps, as `config edit` does for its line about sync.
+
+**Why.** Typing the account ID and the Access Key ID a second time is where a second
+computer went wrong, and a wrong passphrase showed only at the first sync, after setup
+had said that all was well.
+
+**Rejected: a code with the secrets in it, encrypted.** What protects it has to be typed
+too, and whoever sees the code can then guess at it for ever. **Rejected: the code in
+`sync --status`,** which people put in logs and bug reports. **Rejected: a flag for
+showing it.** `join` without a code had no other meaning. **Rejected: a code for a
+folder.** Its path differs between computers. **Accepted cost:** joining fetches the
+copy once before the first sync does it again. **Accepted cost:** a snapshot in a
+bucket that was damaged there looks like a wrong passphrase, since only `dir` can check
+a hash.
+
+**Where:** `crates/tasqx-cli/src/sync/{join_code,joining,trial,person,guided,guided/joining,asking,asking/passphrase,copy_folder,layout}.rs`.

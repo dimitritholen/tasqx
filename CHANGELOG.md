@@ -47,6 +47,13 @@ where the binaries, checksums and installers are.
   the next proposal is then selected. **Triage** under Tasks opens it, and so do
   its tile on the dashboard and `g i`. See
   [Desktop app](docs/wiki/Desktop-App.md#triage).
+- **A second computer joins an existing sync with little typing** (D354). `tasqx
+  sync setup` marks the cloud folder that has a tasqx copy, and one key joins it.
+  For R2 there is a join code: setup shows it on the first computer, and `tasqx
+  sync join <join-code>` on the other one fills in the account, the bucket and the
+  rest. The code holds no secret. You type the R2 secret and the passphrase, and
+  tasqx tries both before it saves anything. `tasqx sync join` shows the code
+  again.
 
 ### Fixed
 

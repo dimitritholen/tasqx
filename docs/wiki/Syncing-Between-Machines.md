@@ -40,8 +40,9 @@ work, and so do Syncthing and a network drive.
    ```
 
 5. Wait until the cloud app has brought that copy to the other computer. Then do the
-   same there, and choose the same folder. tasqx sees the copy that is there, and asks
-   for its passphrase. Type the **same passphrase**.
+   same there. The list marks the folder that has a tasqx copy. Press its number, and
+   then Enter to join the copy. Type the **same passphrase**. tasqx tries it on the copy
+   first. If it is wrong, tasqx asks again, and changes nothing.
 
 From then on, run `tasqx sync` when you start and when you stop working.
 
@@ -109,11 +110,38 @@ Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
    ```
 
    It asks for these values. You can leave the object key empty. It is then
-   `tasqx/snapshot.tqx`. Then it asks if there is already a tasqx copy. On the first
-   computer press `n`, and write down the passphrase that it proposes. On each other
-   computer press `y`, and type that passphrase.
-5. **Run `tasqx sync`.** Then do steps 4 and 5 on each other computer, with the same
-   passphrase.
+   `tasqx/snapshot.tqx`. Then write down the passphrase that it proposes. At the end it
+   shows a [join code](#join-with-a-code).
+5. **Run `tasqx sync`.**
+6. **On each other computer,** run `tasqx sync join` and the code. Type the Secret Access
+   Key and the passphrase. Then run `tasqx sync`.
+
+### Join with a code
+
+The join code saves you from typing the settings of R2 again. It looks like this:
+
+```console
+tasqx sync join TQX1-44ZH-P34Y-B9YM-G9NH-W3TC-5P59-DSBG-MX31-EDRQ-G8CX-5SXP-3H7R-M0TY-DMDQ-4169-Z2HY-03XD-QVPY
+```
+
+- **It holds no secret.** It has the account ID, the bucket, the Access Key ID and the
+  object key. Nobody can read your tasks with it. You type the Secret Access Key and the
+  passphrase yourself, so keep both. Cloudflare shows the secret only once.
+- **You can send it in a chat or type it over.** Capitals, dashes and spaces do not
+  matter. Put quotes around a code that is on more than one line. If you make a typing
+  mistake, tasqx says so and changes nothing.
+- **To see it again,** run `tasqx sync join` without a code on a computer that syncs. The
+  code does not expire. It changes only when you change the settings.
+- **Look at the bucket and the account ID** that tasqx shows before you press Enter. If
+  they are not yours, press Esc.
+- **tasqx tries the secret and the passphrase first.** If one is wrong, nothing is saved.
+  If the bucket is still empty, run `tasqx sync` on the first computer.
+- **If this computer already syncs,** joining takes the place of that. tasqx says so before
+  you press Enter. Your tasks stay.
+- **`TASQX_R2_ENDPOINT` is not in the code.** If you set it on the first computer, for
+  example for a bucket in the EU, set it on the other one too.
+
+A folder has no join code. Run `tasqx sync setup` and choose the folder.
 
 ## tasqx sync
 
@@ -124,6 +152,8 @@ Use this if you have no shared folder. The connector is `tasqx-remote-r2`.
 | `tasqx sync setup` | Asks where the shared place is, and sets it up |
 | `tasqx sync setup dir` | Sets up a folder. It asks for the path |
 | `tasqx sync setup r2` | Sets up an R2 bucket |
+| `tasqx sync join <join-code>` | Sets up the R2 bucket of another computer |
+| `tasqx sync join` | Shows the join code of this computer |
 
 `sync` prints one line:
 
@@ -266,10 +296,18 @@ tasqx sync setup r2 --set account_id=... --set bucket=tasqx --set access_key_id=
 tasqx sync
 ```
 
+With a [join code](#join-with-a-code) you need no `--set`. The two `SECRET_ACCESS_KEY`
+variables and the passphrase stay as above. `join` tries the passphrase, and exits with 2
+if it is wrong:
+
+```console
+tasqx sync join TQX1-...
+```
+
 | Variable | What it holds |
 |---|---|
-| `TASQX_SYNC_PASSPHRASE` | The passphrase, read by `sync setup` |
-| `TASQX_SYNC_SECRET_ACCESS_KEY` | The R2 secret, read by `sync setup`. Without it setup stops |
+| `TASQX_SYNC_PASSPHRASE` | The passphrase, read by `sync setup` and `sync join` |
+| `TASQX_SYNC_SECRET_ACCESS_KEY` | The R2 secret, read by `sync setup` and `sync join`. Without it they stop |
 | `TASQX_R2_SECRET_ACCESS_KEY` | The R2 secret, read by the connector at every sync. While it is set, the secret is not put in the password store. Keep it set for every later `tasqx sync` |
 | `TASQX_R2_ENDPOINT` | Another R2 address, for example `https://<account_id>.eu.r2.cloudflarestorage.com` for a bucket in the EU |
 

@@ -134,6 +134,8 @@ const PLACEHOLDERS: &[(&str, &str)] = &[
     ("<command>", "add"),
     // `tasqx sync setup <name>`: a connector, `tasqx-remote-<name>` on PATH.
     ("<name>", "dir"),
+    // `tasqx sync join <join-code>`: clap takes any word, and `sync join` reads it.
+    ("<join-code>", "TQX1"),
 ];
 
 /// `text` with every [`PLACEHOLDERS`] entry substituted. Done before
