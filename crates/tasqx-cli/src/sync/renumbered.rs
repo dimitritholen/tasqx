@@ -25,13 +25,6 @@ pub(crate) struct Renumbered {
 }
 
 impl Renumbered {
-    /// The record of `facts` while their sync runs, stamped now.
-    pub(super) fn now(facts: Facts) -> Renumbered {
-        let at = crate::clock::now().to_string();
-        let open = true;
-        Renumbered { at, open, facts }
-    }
-
     /// The record in a state file. One that does not read as a record is none:
     /// it is not worth the connection the rest of the file holds.
     pub(super) fn read(state: &Value) -> Option<Renumbered> {
@@ -73,8 +66,11 @@ pub(super) struct Record {
     /// What every merge so far did, those of a sync that did not finish too.
     pub(super) facts: Facts,
     given: Given,
-    /// What the status said when this sync began of one that did not finish.
-    known: Changed,
+    /// What the status said when this sync began of one that did not finish,
+    /// and since when.
+    known: (Changed, Option<String>),
+    /// What there is to say of `facts`, as last decided.
+    said: Changed,
     /// `facts` as last written.
     kept: Facts,
     /// Why the last write of `facts` failed.
@@ -85,9 +81,9 @@ impl Record {
     /// `before` is the state the sync begins with.
     pub(super) fn new(store: &Path, before: State) -> Record {
         let last = before.renumbered.clone();
-        let (open, earlier) = match last {
-            Some(last) if last.open => (last.facts, None),
-            closed => (Facts::default(), closed),
+        let (open, since, earlier) = match last {
+            Some(last) if last.open => (last.facts, Some(last.at), None),
+            closed => (Facts::default(), None, closed),
         };
         Record {
             path: state_path(store),
@@ -96,7 +92,8 @@ impl Record {
             kept: open.clone(),
             facts: open,
             given: Given::new(),
-            known: Changed::default(),
+            known: (Changed::default(), since),
+            said: Changed::default(),
             unwritten: None,
         }
     }
@@ -104,7 +101,8 @@ impl Record {
     /// Before the first merge: what a sync that did not finish has said, so
     /// this one does not say it again.
     pub(super) fn begin(&mut self, be: &mut Backend) {
-        self.known = naming::lines(be, &self.facts);
+        self.known.0 = naming::lines(be, &self.facts);
+        self.said = self.known.0.clone();
     }
 
     /// Add what one `store.import` changed and write it. A write that fails is
@@ -113,17 +111,34 @@ impl Record {
         let before = self.facts.clone();
         self.facts.add(imported, &mut self.given);
         if self.facts != before {
-            self.state.renumbered = Some(Renumbered::now(self.facts.clone()));
-            self.settle(be);
+            self.decide(be);
             self.write_facts();
         }
     }
 
-    /// When nothing is left to say, the earlier record is back.
-    fn settle(&mut self, be: &mut Backend) {
-        if !self.facts.0.is_empty() && !naming::any(be, &self.facts) {
-            self.state.renumbered = self.earlier.clone();
-        }
+    /// Read off the store what there is to say. When that is nothing, the
+    /// earlier record is back. The day is a new one only when what is said
+    /// changed: a retry folds the same copy again, which nobody sees.
+    fn decide(&mut self, be: &mut Backend) {
+        let said = naming::lines(be, &self.facts);
+        let last = self.state.renumbered.take().map(|last| last.at);
+        let at = if said.says(&self.known.0) {
+            self.known.1.clone()
+        } else if said.says(&self.said) {
+            last
+        } else {
+            None
+        };
+        self.state.renumbered = if said.is_empty() {
+            self.earlier.clone()
+        } else {
+            Some(Renumbered {
+                at: at.unwrap_or_else(|| crate::clock::now().to_string()),
+                open: true,
+                facts: self.facts.clone(),
+            })
+        };
+        self.said = said;
     }
 
     fn write_facts(&mut self) {
@@ -138,7 +153,7 @@ impl Record {
 
     /// The sync ended well, with the remote at `version`: its record is closed.
     pub(super) fn synced(&mut self, be: &mut Backend, version: &str) -> Result<(), ApiError> {
-        self.settle(be);
+        self.decide(be);
         if let Some(last) = &mut self.state.renumbered {
             last.open = false;
         }
@@ -157,7 +172,7 @@ impl Record {
     /// What this sync has to say: each number that changed, but not what a sync
     /// that did not finish said before it.
     pub(super) fn news(&self, be: &mut Backend) -> Changed {
-        naming::lines(be, &self.facts).beyond(&self.known)
+        naming::lines(be, &self.facts).beyond(&self.known.0)
     }
 
     /// What a sync that ended in `error` answers. Its `data` holds every number

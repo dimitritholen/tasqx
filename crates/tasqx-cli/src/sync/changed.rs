@@ -87,6 +87,11 @@ impl Changed {
         }
     }
 
+    /// Whether both name the same numbers and where they lead.
+    pub(super) fn says(&self, other: &Changed) -> bool {
+        self.len() == other.len() && self.beyond(other).is_empty()
+    }
+
     /// The same with a mark on every entry: whether `record` has it too. It is
     /// `kept` (D349), but `recorded` on a fold, whose `kept` is a number.
     pub(super) fn marked(&self, record: &Changed) -> Changed {

@@ -381,11 +381,11 @@ fn an_error_whose_data_is_no_object_still_gives_the_tasks() {
 /// The state after a sync that finished and gave a task another number.
 fn after_a_sync() -> State {
     let facts = json!({"renumbered": [{"id": "e", "from": 8, "to": 9}]});
-    let last = renumbered::Renumbered::now(facts::Facts::read(&facts));
     State {
         renumbered: Some(renumbered::Renumbered {
+            at: "2026-09-27T10:00:00Z".into(),
             open: false,
-            ..last
+            facts: facts::Facts::read(&facts),
         }),
         ..set_up()
     }

@@ -65,12 +65,8 @@ fn fold(
             params![dropped],
         )?;
     }
-    tx.execute(
-        "DELETE FROM dependencies WHERE task_id = ?1 AND depends_on_id = ?1",
-        params![kept],
-    )?;
-    let dropped_edges = break_cycles(tx, kept)?;
-    changed |= !dropped_edges.is_empty();
+    let (edge_ids, edges) = break_cycles(tx, kept)?;
+    changed |= !edges.is_empty();
 
     changed |= repoint_link_ends(tx, NodeType::Task, dropped, kept)?;
     tx.execute(
@@ -182,15 +178,21 @@ fn fold(
         "dropped_id": dropped,
         "dropped_status": d.status,
         "status": status,
-        "dropped_dependencies": dropped_edges,
+        "dropped_dependencies": edges,
+        "dropped_dependency_ids": edge_ids,
     }))
 }
 
 /// Two copies wired into opposite ends of one chain close a cycle once they
 /// are one task. Each of the survivor's own edges that now closes one is
-/// dropped, lowest id first, and its target's short id returned, so the
-/// import still lands and the two stores can go on syncing.
-fn break_cycles(tx: &Transaction, kept: &str) -> Result<Vec<i64>, ApiError> {
+/// dropped, lowest id first, and its target's id and short id returned, so the
+/// import still lands and the two stores can go on syncing. An edge between the
+/// two copies is one onto the task itself now, and goes without a word.
+fn break_cycles(tx: &Transaction, kept: &str) -> Result<(Vec<String>, Vec<i64>), ApiError> {
+    tx.execute(
+        "DELETE FROM dependencies WHERE task_id = ?1 AND depends_on_id = ?1",
+        params![kept],
+    )?;
     let blockers: Vec<(String, i64)> = {
         let mut stmt = tx.prepare(
             "SELECT d.depends_on_id, t.short_id FROM dependencies d \
@@ -206,8 +208,8 @@ fn break_cycles(tx: &Transaction, kept: &str) -> Result<Vec<i64>, ApiError> {
                 "DELETE FROM dependencies WHERE task_id = ?1 AND depends_on_id = ?2",
                 params![kept, b],
             )?;
-            dropped.push(short);
+            dropped.push((b, short));
         }
     }
-    Ok(dropped)
+    Ok(dropped.into_iter().unzip())
 }

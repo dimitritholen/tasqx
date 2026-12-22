@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{add_copy, copy_of};
 use crate::held::HeldSync;
@@ -185,4 +185,87 @@ fn a_retry_adds_to_the_record_and_a_finished_sync_closes_it() {
     let last = b.json(&["sync", "--status"]);
     assert_eq!(last["renumbered"].as_array().unwrap().len(), 1, "{last}");
     assert_eq!(moves(&last, "renumbered", "from e").len(), 1, "{last}");
+}
+
+/// Review round 2, major 1: the first snapshot's copy is given #3 here and goes
+/// into #4. That #3 was this sync's own, but the last snapshot has the same
+/// task as #3, so on that machine somebody can have noted it.
+#[test]
+fn a_number_given_here_that_another_machine_has_too_is_named() {
+    let world = World::new("rounds-known");
+    let seed = seed(&world);
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| copy_of(&world, &seed, name));
+    c.ok(&["done", "1"]);
+    a.ok(&["done", "1"]);
+    let a_folder = push_alone(&world, &a);
+    d.ok(&["add", "local d"]);
+    set_up_at(&d, &a_folder);
+    d.ok(&["sync"]);
+    assert_eq!(id_at(&d, "3"), id_at(&a, "2"));
+    // The folder as A left it, and D's own beside it.
+    std::fs::remove_dir_all(&a_folder).unwrap();
+    let folder = push_alone(&world, &a);
+    add_copy(&push_alone(&world, &c), &folder, "HEAD 2");
+    add_copy(&push_alone(&world, &d), &folder, "HEAD 3");
+    b.ok(&["add", "local b"]);
+    set_up_at(&b, &folder);
+
+    let out = b.json(&["sync"]);
+    assert_eq!(out["snapshots_merged"], 3, "{out}");
+    assert_eq!(moves(&out, "renumbered", "water"), [(2, 4)], "{out}");
+    let fold = &out["deduplicated"][0];
+    let named = (&fold["dropped"], &fold["kept"]);
+    assert_eq!(named, (&3.into(), &4.into()), "{out}");
+    assert_eq!(b.json(&["show", "4"])["title"], "water");
+}
+
+/// Major 2: the dependency that a fold dropped was on #3. That task went into
+/// #6 later, and something else has #3 now.
+#[test]
+fn a_dropped_dependency_is_named_by_the_number_its_task_has() {
+    let world = World::new("rounds-dependency");
+    let seed = seed(&world);
+    seed.ok(&["add", "brush", "due:today", "every:day"]);
+    let [b, d, e] = ["b", "d", "e"].map(|name| copy_of(&world, &seed, name));
+    d.ok(&["done", "2"]);
+    b.ok(&["done", "2"]);
+    let a = copy_of(&world, &b, "a");
+    a.ok(&["done", "1"]);
+    b.ok(&["done", "1"]);
+    a.ok(&["dep", "3", "4"]);
+    b.ok(&["dep", "4", "3"]);
+    e.ok(&["add", "unrelated"]);
+    let folder = push_alone(&world, &a);
+    add_copy(&push_alone(&world, &d), &folder, "HEAD 2");
+    add_copy(&push_alone(&world, &e), &folder, "HEAD 3");
+    set_up_at(&b, &folder);
+
+    let out = b.json(&["sync"]);
+    assert_eq!(b.json(&["show", "3"])["title"], "unrelated");
+    assert_eq!(b.json(&["show", "6"])["title"], "brush");
+    let folds = out["deduplicated"].as_array().unwrap();
+    let water = folds.iter().find(|f| f["dropped"] == 4).expect("the fold");
+    assert_eq!(water["dropped_dependencies"], json!([6]), "{out}");
+    let status = b.ok(&["sync", "--status"]);
+    assert!(status.contains("dependency on #6"), "{status}");
+}
+
+/// Each retry gives the replayed copy a new number and folds it again. That is
+/// nothing new to say, so the day stays, and the file does not grow.
+#[test]
+fn retries_that_say_nothing_new_keep_the_day_and_the_size_of_the_record() {
+    let world = World::new("rounds-replay");
+    let b = to_retry(&world, true);
+    b.ok(&["add", "takes #3"]);
+    let state =
+        || -> Value { serde_json::from_slice(&std::fs::read(b.state_file()).unwrap()).unwrap() };
+    HeldSync::start(&b, &world.remote()).kill();
+    let (first, said) = (state(), b.json(&["sync", "--status"]));
+    for i in 0..2 {
+        b.ok(&["add", &format!("work {i}")]);
+        HeldSync::start(&b, &world.remote()).kill();
+        let folds = |state: &Value| state["deduplicated"].as_array().unwrap().len();
+        assert_eq!(folds(&state()), folds(&first), "{}", state());
+        assert_eq!(b.json(&["sync", "--status"]), said);
+    }
 }
