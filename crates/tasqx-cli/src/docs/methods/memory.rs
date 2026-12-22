@@ -58,7 +58,8 @@ pub(super) const MEMORY: &[Row] = &[
     (
         "memory.import",
         &["docs"],
-        "<code>{imported, replaced, docs}</code>, each doc \
+        "In place of <code>docs</code> a call may give the <code>path</code> of a folder that \
+         tasqx reads itself (D357). <code>{imported, replaced, docs}</code>, each doc \
          <code>{id, title, source, project, replaced, _rev}</code>. One transaction; same \
          <code>source</code> replaces IN PLACE (id and creation date kept), bumps that doc's \
          <code>_rev</code> (D143) and is counted in <code>replaced</code>; a batch naming one \

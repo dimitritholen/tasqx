@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::import_source::canonical;
+use super::import_source::{canonical, import_source_anywhere};
 use super::{import_source, read_doc, unix_seconds};
 use crate::ApiError;
 
@@ -32,19 +32,129 @@ type Sourced = (PathBuf, String);
 /// Pure I/O, no store access, so the whole failure surface of an import is
 /// exhausted before anything is written.
 pub fn memory_docs_from_path(path: &str) -> Result<(Vec<Value>, Vec<AliasGroup>), ApiError> {
-    let sourced = markdown_files(path)?
-        .into_iter()
-        .map(|file| {
-            let source = import_source(&file);
-            (file, source)
-        })
-        .collect();
-    let (winners, aliases) = collapse_aliases(sourced);
+    let (winners, aliases) = collapse_aliases(keyed(markdown_files(path)?, import_source));
     let docs = winners
         .iter()
         .map(|(file, source)| file_doc(file, source))
         .collect::<Result<_, _>>()?;
     Ok((docs, aliases))
+}
+
+/// What one `path` of `memory.import` may bring in.
+pub(crate) struct ImportLimits {
+    pub(crate) files: usize,
+    pub(crate) bytes: u64,
+}
+
+/// Room for a large documentation tree, and a stop for a folder picked by
+/// mistake: everything read is held in memory until it is stored (D357).
+pub(crate) const PATH_LIMITS: ImportLimits = ImportLimits {
+    files: 2_000,
+    bytes: 64 * 1024 * 1024,
+};
+
+/// [`memory_docs_from_path`] for a caller somewhere else (D357): `path` is
+/// absolute, the source keys do not depend on this process's directory, the
+/// batch is held to `limits`, and every file that cannot be imported is named
+/// at once. An error carries names and reasons, never text out of a file.
+pub(crate) fn docs_under_path(
+    path: &str,
+    limits: &ImportLimits,
+) -> Result<(Vec<Value>, Vec<AliasGroup>), ApiError> {
+    if !Path::new(path).is_absolute() {
+        return Err(ApiError::bad_request(format!(
+            "`path` must be absolute, and {path} is not: tasqx may run in another directory \
+             than the one you mean"
+        )));
+    }
+    let files = markdown_files(path)?;
+    if let [file] = files.as_slice() {
+        if !(file.is_file() && is_markdown(file)) {
+            return Err(ApiError::bad_request(format!(
+                "`path` names a folder or one .md file, and {path} is neither"
+            )));
+        }
+    }
+    if files.len() > limits.files {
+        return Err(over_limit(path, files.len(), "files", limits.files as u64));
+    }
+    let (winners, aliases) = collapse_aliases(keyed(files, import_source_anywhere));
+    let bytes = winners
+        .iter()
+        .filter_map(|(file, _)| std::fs::metadata(file).ok())
+        .fold(0u64, |sum, meta| sum.saturating_add(meta.len()));
+    if bytes > limits.bytes {
+        return Err(over_limit(path, bytes, "bytes", limits.bytes));
+    }
+    Ok((every_doc(&winners)?, aliases))
+}
+
+fn over_limit(path: &str, found: impl std::fmt::Display, unit: &str, limit: u64) -> ApiError {
+    ApiError::bad_request(format!(
+        "nothing was imported: {path} holds {found} {unit} of markdown, and one import takes \
+         at most {limit} — import a smaller folder"
+    ))
+}
+
+/// Each of `files` as a doc, or one refusal naming all that cannot be.
+fn every_doc(files: &[Sourced]) -> Result<Vec<Value>, ApiError> {
+    let mut docs = Vec::with_capacity(files.len());
+    let mut failed = Vec::new();
+    for (file, source) in files {
+        match file_doc(file, source) {
+            Ok(doc) if is_blank(&doc["body"]) => failed.push((file, "it has no text".to_string())),
+            Ok(doc) => docs.push(doc),
+            Err(e) => failed.push((file, e.message)),
+        }
+    }
+    if failed.is_empty() {
+        return Ok(docs);
+    }
+    Err(cannot_import(&failed))
+}
+
+fn is_blank(body: &Value) -> bool {
+    body.as_str().is_none_or(|text| text.trim().is_empty())
+}
+
+/// How many files a refusal spells out before it counts the rest; its `data`
+/// carries them all.
+const NAMED_FAILURES: usize = 10;
+
+fn cannot_import(failed: &[(&PathBuf, String)]) -> ApiError {
+    let named: Vec<String> = failed
+        .iter()
+        .take(NAMED_FAILURES)
+        .map(|(file, why)| format!("{} ({why})", file.display()))
+        .collect();
+    let rest = match failed.len().saturating_sub(NAMED_FAILURES) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let rows: Vec<Value> = failed
+        .iter()
+        .map(|(file, why)| json!({ "path": file.to_string_lossy(), "reason": why }))
+        .collect();
+    ApiError::new(
+        crate::ErrorCode::BadRequest,
+        format!(
+            "nothing was imported: {} file(s) cannot be imported: {}{rest}",
+            failed.len(),
+            named.join(", ")
+        ),
+        Some(json!({ "failed": rows })),
+    )
+}
+
+/// Each file with the source `key` gives it.
+fn keyed(files: Vec<PathBuf>, key: impl Fn(&Path) -> String) -> Vec<Sourced> {
+    files
+        .into_iter()
+        .map(|file| {
+            let source = key(&file);
+            (file, source)
+        })
+        .collect()
 }
 
 /// The files an import of `path` reads: itself, or the markdown files directly

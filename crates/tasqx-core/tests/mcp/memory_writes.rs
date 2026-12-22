@@ -235,3 +235,39 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
     let doc = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
     assert!(doc["project"].is_null(), "{doc}");
 }
+
+/// D357: `memory.import` reads files on the computer tasqx runs on, which is
+/// not always the one the agent is on. No tool reaches it, and a `path` given
+/// to the memory tools is refused instead of read.
+#[test]
+fn an_mcp_caller_cannot_have_a_folder_imported() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Write);
+    let dir = std::env::temp_dir().join(format!("tasqx-mcp-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.md"), "# Secret\n\nhunter2").unwrap();
+    let path = dir.to_str().unwrap();
+
+    for (tool, args) in [
+        ("memory.import", json!({ "path": path })),
+        ("tasqx_import_memory", json!({ "path": path })),
+        ("tasqx_add_memory", json!({ "path": path })),
+        (
+            "tasqx_add_memory",
+            json!({ "title": "t", "body": "b", "path": path }),
+        ),
+        ("tasqx_memory", json!({ "action": "import", "path": path })),
+        (
+            "tasqx_memory",
+            json!({ "action": "add", "title": "t", "body": "b", "path": path }),
+        ),
+    ] {
+        let answer = call(&server, 1, tool, args.clone());
+        let refused = answer.get("error").is_some() || is_error(&answer);
+        assert!(refused, "{tool} {args}: {answer}");
+        assert!(!answer.to_string().contains("hunter2"), "{answer}");
+    }
+    let docs = engine.memory_list(&json!({})).unwrap();
+    assert_eq!(docs["count"], 0, "nothing was stored: {docs}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -39,10 +39,11 @@ pub(super) const ROWS: &[Row] = &[
     ("memory.remove", &["id"], false),
     // #657: `project` scopes the whole batch, the same additive shape
     // `memory.add`'s own `project` already has.
-    ("memory.import", &["docs", "project"], false),
+    // D357: `path` in place of `docs` has the engine read the files itself.
+    ("memory.import", &["docs", "path", "project"], false),
     // #789: the sweep takes no scope and no path — it re-reads what the store
-    // already says it imported (D180). `dry_run` is the only knob.
-    ("memory.refresh", &["dry_run"], false),
+    // already says it imported (D180). D357: `id` narrows it to one doc.
+    ("memory.refresh", &["dry_run", "id"], false),
     // D332: the standing rulings, packed; `workdir` is the caller's directory.
     ("memory.rulings", &["workdir", "ref", "max_bytes"], false),
     (

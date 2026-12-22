@@ -25,7 +25,7 @@ use super::shared::{report_fatal, Shared};
 use super::watchdog::recv_teardown_due;
 #[cfg(windows)]
 use super::watchdog::start_connection_watchdog;
-use crate::dispatch::handle_envelope;
+use crate::dispatch::handle_envelope_taking;
 
 #[cfg(unix)]
 const CLIENT_IO_POLL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,7 +121,8 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     }
                     continue;
                 }
-                // Lock ONLY around dispatch; never across the socket write. A
+                // Lock ONLY around dispatch; never across the socket write, nor
+                // while an import reads the files it was named (D357). A
                 // panic inside dispatch is caught and turned into a per-client
                 // `internal` error — it must never take down the daemon (and the
                 // poison-recovering lock keeps a mid-panic guard drop from
@@ -129,8 +130,8 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                 // A line the engine logs while it holds the lock (the Codex
                 // parser, say) is delivered once the guard is gone (D281).
                 let resp = crate::log::deferred(|| {
-                    let g = lock_recover(&sh.engine);
-                    match panic::catch_unwind(AssertUnwindSafe(|| handle_envelope(&g, trimmed))) {
+                    let call = || handle_envelope_taking(trimmed, || lock_recover(&sh.engine));
+                    match panic::catch_unwind(AssertUnwindSafe(call)) {
                         Ok(v) => v,
                         Err(_) => internal_error_envelope(trimmed),
                     }

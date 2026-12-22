@@ -18,6 +18,7 @@ tasqx memory import docs/adr
 - Folders inside that folder are not read. Run the command once for each folder.
 - Run it again when the files change. It replaces the old text and makes no copies.
 - If one file cannot be read, nothing is imported.
+- The [desktop app](Desktop-App.md) can do this too, under **Memory**.
 
 `--project work` puts the documents with a project. A document without a project is for
 every project.

@@ -196,6 +196,9 @@ const R_MEMORY_IMPORT: Shape = &[&[
     req_of("docs", Ty::Array, &[IMPORTED_DOC_ROW]),
     // #972: additive — each doc a replace overwrote, always present.
     req_of("replaced_docs", Ty::Array, &[REPLACED_DOC_ROW]),
+    // D357: only of a `path`. Its rows need a symlink, which a test cannot
+    // make on every machine, so tests/memory/import_path.rs holds those.
+    opt("aliases_skipped", Ty::Array),
 ]];
 const REPLACED_DOC_ROW: &[Field] = &[
     req("id", Ty::Str),
@@ -347,6 +350,26 @@ pub(super) const CASES: &[Case] = &[
                 { "title": "one", "body": "first", "source": "a.md" },
                 { "title": "two", "body": "second" },
             ]})
+        },
+        R_MEMORY_IMPORT,
+    ),
+    // D357: `aliases_skipped` is there only for a `path`.
+    case(
+        "memory.import",
+        "a folder the engine reads itself, one doc of it changed since",
+        |e| {
+            static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "tasqx-conformance-import-{}-{seq}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).expect("scratch dir");
+            std::fs::write(dir.join("a.md"), "# one\n\nfirst").expect("a doc file");
+            let call = json!({ "path": dir.to_string_lossy() });
+            e.memory_import(&call).expect("the first import");
+            std::fs::write(dir.join("a.md"), "# one\n\nedited").expect("edit it");
+            call
         },
         R_MEMORY_IMPORT,
     ),

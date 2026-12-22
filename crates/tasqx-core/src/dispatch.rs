@@ -15,6 +15,7 @@ mod params;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use envelope::handle_envelope_taking;
 pub use envelope::{error_envelope, handle_envelope, peek_envelope_id};
 pub use params::PARAMS;
 
