@@ -10,6 +10,7 @@
 //! the real one.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -102,7 +103,8 @@ impl Machine<'_> {
         let config = self
             .dir("XDG_CONFIG_HOME")
             .unwrap_or_else(|| home.join(".config"));
-        let text = std::fs::read_to_string(config.join("onedrive").join("config")).ok()?;
+        let bytes = read_config(&config.join("onedrive").join("config"))?;
+        let text = String::from_utf8(bytes).ok()?;
         let value = text.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
             (key.trim() == "sync_dir").then(|| value.trim().trim_matches('"').to_string())
@@ -192,9 +194,23 @@ fn cloud_storage(home: Option<&Path>, client: &str) -> Vec<PathBuf> {
     found
 }
 
+/// A client's config file. `None` when it is no file, or longer than any client
+/// writes: setup asks a question next, and is not to wait for a broken one.
+fn read_config(file: &Path) -> Option<Vec<u8>> {
+    const LONGEST: u64 = 256 * 1024;
+    // Before it is opened: opening a pipe waits for whoever writes to it.
+    if !std::fs::metadata(file).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let opened = std::fs::File::open(file).ok()?;
+    opened.take(LONGEST + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= LONGEST).then_some(bytes)
+}
+
 /// The folders in Dropbox's own `info.json`, one per account.
 fn dropbox_info(file: &Path) -> Vec<CloudFolder> {
-    let read = || -> Option<Value> { serde_json::from_slice(&std::fs::read(file).ok()?).ok() };
+    let read = || -> Option<Value> { serde_json::from_slice(&read_config(file)?).ok() };
     let Some(info) = read() else {
         return Vec::new();
     };

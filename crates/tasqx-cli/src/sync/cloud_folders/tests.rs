@@ -133,3 +133,21 @@ fn a_leading_tilde_is_the_home_folder() {
     assert_eq!(read("/x"), Some(PathBuf::from("/x")));
     assert_eq!(expand_home("~/a", None), None);
 }
+
+/// Both are read before the first question is shown.
+#[test]
+fn a_config_file_of_an_impossible_size_is_left_alone() {
+    let mut pc = Fake::new("cloud-huge");
+    let dropbox = pc.dir("elsewhere/Box");
+    let onedrive = pc.dir("elsewhere/One");
+    pc.env.insert("LOCALAPPDATA", pc.home.join("Local"));
+    let info = serde_json::json!({ "personal": { "path": dropbox } }).to_string();
+    let config = format!("sync_dir = \"{}\"\n", onedrive.display());
+    for (blanks, found) in [(0, 1), (300 * 1024, 0)] {
+        let blanks = " ".repeat(blanks);
+        pc.file("Local/Dropbox/info.json", &(info.clone() + &blanks));
+        pc.file(".config/onedrive/config", &(config.clone() + &blanks));
+        assert_eq!(pc.found(Os::Windows).len(), found);
+        assert_eq!(pc.found(Os::Linux).len(), found);
+    }
+}
