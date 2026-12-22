@@ -88,6 +88,9 @@ where the binaries, checksums and installers are.
   daemon was away, or an error that asked you to try again.
 - **The desktop app no longer starts dark in the light theme** (#304). The window
   was dark for a moment, and then faded to light.
+- **Desktop: the label of a selected or hovered node on the Graph reads in the dark
+  theme too** (#305). It was light text on a white box. The text on the lines also
+  follows when you switch the theme.
 - **Desktop: a selection on the Graph can be cleared** (#256), with a click on the
   empty canvas or with `Esc`, after the pane is closed. The graph then shows what
   changed meanwhile. Before, one click on a node made every later change wait for

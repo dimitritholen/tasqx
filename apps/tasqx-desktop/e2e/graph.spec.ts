@@ -221,3 +221,45 @@ test('Ctrl and the wheel zoom the drawing around the pointer, and neither scroll
   const prevented = await page.evaluate(() => (window as unknown as { seen: Event[] }).seen.map((event) => event.defaultPrevented));
   expect(prevented).toEqual([true]);
 });
+
+/**
+ * WCAG contrast of the label of the highlighted node on its box, as painted:
+ * the colour most of the box has, and the pixel that differs most from it. A
+ * letter's middle has the full colour. Null while nothing is drawn.
+ */
+function labelContrast(page: Page): Promise<number | null> {
+  return page.locator('canvas.sigma-hovers').evaluate((element: HTMLCanvasElement) => {
+    const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height);
+    const counts = new Map<string, number>();
+    for (let i = 0; i < data.length; i += 4) {
+      // The shadow around the box is not opaque.
+      if (data[i + 3] !== 255) continue;
+      const colour = [data[i], data[i + 1], data[i + 2]].join();
+      counts.set(colour, (counts.get(colour) ?? 0) + 1);
+    }
+    if (counts.size === 0) return null;
+    const light = (colour: string) => {
+      const [r, g, b] = colour.split(',').map((v) => (Number(v) / 255 <= 0.03928 ? Number(v) / 255 / 12.92 : ((Number(v) / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+    };
+    const ground = light([...counts].reduce((most, one) => (one[1] > most[1] ? one : most))[0]);
+    return Math.max(...[...counts.keys()].map((colour) => Math.max(light(colour) / ground, ground / light(colour))));
+  });
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme}: the label of a hovered and of a selected node reads on its box`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('tasqx.desktop.theme', value), theme);
+    await openAlone(page, `Label in ${theme}`);
+    await labelAt(page);
+    expect(await labelContrast(page)).toBeNull();
+    const box = (await page.getByTestId('graph-canvas').boundingBox())!;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(middle.x, middle.y, { steps: 3 });
+    await expect.poll(() => labelContrast(page), 'hovered').toBeGreaterThanOrEqual(4.5);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(inspector(page).getByRole('heading', { level: 2, name: `Label in ${theme}` })).toBeVisible();
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await expect.poll(() => labelContrast(page), 'selected').toBeGreaterThanOrEqual(4.5);
+  });
+}

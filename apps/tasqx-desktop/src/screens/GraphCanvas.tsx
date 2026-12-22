@@ -3,7 +3,7 @@ import type { MutableRefObject } from 'react';
 
 import type { GraphModel } from '../state/graph';
 import type { GraphCamera } from '../state/graphViews';
-import { createRenderer, guardWheel, holdFrame, readPalette, watchGestures } from './graphRenderer';
+import { createRenderer, guardWheel, holdFrame, readPalette, recolour, watchGestures } from './graphRenderer';
 import type { Palette, Renderer } from './graphRenderer';
 
 /**
@@ -95,8 +95,7 @@ function useRenderer(props: GraphCanvasProps) {
   // The theme changed: re-read the colours and redraw.
   useEffect(() => {
     palette.current = readPalette();
-    renderer.current?.setSetting('labelColor', { color: palette.current.text });
-    renderer.current?.refresh();
+    if (renderer.current !== null) recolour(renderer.current, palette.current);
   }, [props.theme]);
 
   return { container, renderer };
