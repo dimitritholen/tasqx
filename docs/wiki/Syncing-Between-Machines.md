@@ -150,7 +150,9 @@ look at instead:
 note: occurrence #9 duplicated #7 (both spawned from #3); kept #7
 ```
 
-A number that changes more than once in one sync is named once, with the last number.
+A number that changes more than once in one sync is named once, with the number that
+opens the task at the end. If nothing has the old number any more, the line says that it
+"was taken here".
 
 It prints ten of these lines at most, and then says how many more there are. To read
 them again later, run `tasqx sync --status`. It keeps the last time that this happened.
@@ -158,7 +160,8 @@ them again later, run `tasqx sync --status`. It keeps the last time that this ha
 have now.
 
 If a sync changes a number and then fails, its error says so, and the status names the
-numbers. If tasqx cannot write that down, for example because another program holds the
+numbers. The next sync adds its own to them and prints only those, so read the status
+for all of them. If tasqx cannot write that down, for example because another program holds the
 file `tasks.db.sync.json`, the error gives the reason and names every number that the
 status does not have. Note those numbers then. If the computer stops in the short
 moment between the change and the note of it, nothing names those tasks.

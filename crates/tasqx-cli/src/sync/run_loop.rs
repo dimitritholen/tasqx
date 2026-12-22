@@ -90,7 +90,7 @@ impl Tally {
     /// Count one `store.import` result: a task the store did not hold is new;
     /// one it held is updated when the merge took a field or tracked time from
     /// the snapshot (D189's `from_payload`, `tracked_delta_seconds`).
-    fn add(&mut self, result: &Value) {
+    fn add(&mut self, be: &mut Backend, result: &Value) {
         let merged = result
             .get("merged")
             .and_then(Value::as_array)
@@ -110,7 +110,7 @@ impl Tally {
                         .is_some_and(|d| d != 0)
             })
             .count() as u64;
-        self.renumbered.add(result);
+        self.renumbered.add(be, result);
     }
 }
 
@@ -132,12 +132,13 @@ pub(super) fn run_loop(
     key: &SyncKey,
     tally: &mut Tally,
 ) -> Result<Synced, ApiError> {
+    tally.renumbered.begin(be);
     for attempt in 1..=MAX_ATTEMPTS {
         let work = WorkDir::new(work_root, attempt)?;
         let pulled = pull_snapshots(remote, &work.0, key)?;
         for snapshot in &pulled {
             let result = merge(be, snapshot)?;
-            tally.add(&result);
+            tally.add(be, &result);
         }
         let (doc, export) = export(be, &work.0)?;
         let head = pulled.first().map(|p| p.version.clone());

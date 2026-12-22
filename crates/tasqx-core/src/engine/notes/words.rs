@@ -28,12 +28,22 @@ pub(super) fn note_title(body: &str) -> String {
 }
 
 /// What names a note to a person who knew it by a number it no longer has: the
-/// title `note.promote` would give it, with every control character out and a
-/// tab read as a space.
+/// title `note.promote` would give it, with every control character and every mark
+/// that turns the direction of text out, and a tab read as a space.
 pub fn note_first_words(body: &str) -> String {
     let title = note_title(body);
     let spaced = title.chars().map(|c| if c == '\t' { ' ' } else { c });
-    spaced.filter(|c| !c.is_control()).collect()
+    let shown = spaced.filter(|c| !c.is_control() && !turns_text(*c));
+    shown.collect()
+}
+
+/// A mark that changes the direction of the text after it. It is no control
+/// character to `char`, and one in a note would turn the words around it.
+fn turns_text(c: char) -> bool {
+    matches!(
+        c,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// One entry of `store.import`'s `notes_renumbered` (D241, D355).
@@ -61,6 +71,12 @@ mod tests {
     fn the_first_words_hold_no_control_character() {
         assert_eq!(note_first_words("\n  Buy\tmilk \nand bread"), "Buy milk");
         assert_eq!(note_first_words("a\u{1b}[31mb\u{7}\u{9b}c"), "a[31mbc");
+        let turned = "a\u{202e}b\u{202c}c\u{2067}d\u{2069}e\u{200f}f\u{61c}g\u{200e}";
+        assert_eq!(note_first_words(turned), "abcdefg");
+        assert_eq!(
+            note_first_words("\u{634}\u{627}\u{64a}"),
+            "\u{634}\u{627}\u{64a}"
+        );
         let long = "word ".repeat(40);
         assert_eq!(note_first_words(&long), note_title(&long));
     }

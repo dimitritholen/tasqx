@@ -20360,7 +20360,8 @@ The key is absent when nothing was renumbered, so that answer is what it was.
 (`[{id, from, to}]`) and `renumbered_at`, two optional keys that an older tasqx
 ignores. A sync that renumbers nothing leaves them, the next one that does
 replaces them, a setup keeps them, and a disconnect removes them with the file.
-`sync --status` prints them after the day it happened.
+(**Amended by D355**: the record of a sync that did not finish is added to, not
+replaced.) `sync --status` prints them after the day it happened.
 (4) The file holds no title. Every surface looks the titles up in the store when
 it shows them, and leaves out an id the store no longer has.
 (5) The record is written straight after each merge that renumbered something,
@@ -20692,16 +20693,23 @@ words of a task: `note: renumbered: note #3 is taken here, so note "Buy milk" is
 now note #5`. Both numbers are said to be a note's, because notes count apart
 from tasks. `store.import` adds the note's first words to each entry of
 `notes_renumbered` as `text`: the title `note.promote` would give it, without
-control characters.
+control characters and without the marks that turn the direction of text.
 (2) `sync` names an occurrence that was folded into another copy of itself (D191)
 in `import`'s words, from the same function: `note: occurrence #9 duplicated #7
 (both spawned from #3); kept #7`.
 (3) A number is followed over every merge and attempt of one sync, and named once,
-with its first and its last value. #9 folded into #7, and #7 into #4 by a later
+with its first value and the number that opens its task now. The merges only add
+facts: which task or note came with which number, and which task went into which.
+What there is to say is decided from the store at the moment it is said. A task is
+followed through its folds only while the store does not have it: one that is here
+again is itself the answer, and its fold is not named. A number that leads to
+nothing, because the task was deleted for good, gets no line. #9 folded into #7, and #7 into #4 by a later
 snapshot, is `#9 duplicated #4`, next to a line for #7. A task that came in as #3,
 was given #6 here and was then folded into #5 is one move from #3 to #5 under
 `renumbered`: nobody can have noted #6. A task that ends on the number it came with
-is not named. `import` reports one merge and stays as it was.
+is not named. `import` reports one merge. Where nothing has the first number any
+more, both say `was taken here` for `is taken here`, and the entry in `sync --json`
+has `taken: false`.
 (4) `--json` holds them as `notes_renumbered` and `deduplicated`, in the shapes of
 `store.import`. Each key is absent when it has nothing, so an answer that changed
 no number is what it was.
@@ -20711,6 +20719,13 @@ and holds no text, as D349 says for tasks. With only tasks in it, `sync --status
 and the error of a failed sync keep their words, and else they say `changed
 numbers`. `config edit` says that for all. In that error's `data`, a fold says
 whether the record has it as `recorded`, since its `kept` is a number.
+(6) The record of a sync that did not finish stays open (`renumbered_open` in the
+state file), whether it failed or was killed. The next sync goes on from its facts
+and adds to them, a merge that says the same again adds nothing, and only a sync
+that finishes closes the record. After that a later sync that changes a number
+replaces it, as D349 says. The sync that goes on prints what is new or has moved
+since; the status names all of it. A number that the unfinished run gave out can
+have been noted, so it is named when it goes.
 
 **Why.** A number may be all that somebody wrote down. After a sync "note 3" opened
 another note, and the #2 of a repeating task opened nothing, and `sync` had said
@@ -20718,11 +20733,20 @@ neither. Printing each merge's folds as they come would have named numbers that
 were given out and taken back within the sync, and most often for a task that has
 the same number on both machines.
 
+Lists that were corrected after every merge went wrong twice: a task that was folded
+and came back had two destinations, and a move was dropped because it was back on its
+number for one merge. The open record closes a gap that D349's list of tasks had as
+well: a failed sync said that the status names its tasks, and a retry that gave
+another task a number erased them.
+
 **Rejected: a lookup of the note's text by the CLI alone.** After `import
 --dry-run` there is no note to read. **Accepted cost:** one record for the three
 kinds, so a sync that moved only a note replaces the task numbers of the one before
-it, as a later renumbering already did.
+it, as a later renumbering already did. 0.18.0 and older write the state file without
+the fields they do not know, so a sync with one drops the notes, the folds and the
+mark that a record is open. The file holds a fold that is not said, because a later
+sync may have to follow it. Each line costs two lookups in the store when it is said.
 
-**Where:** `crates/tasqx-cli/src/sync/{changed,renumbered}.rs`,
+**Where:** `crates/tasqx-cli/src/sync/{facts,naming,changed,renumbered}.rs`,
 `crates/tasqx-cli/src/render/echo/{renumbered,folded}.rs`,
 `crates/tasqx-core/src/engine/notes/words.rs`.

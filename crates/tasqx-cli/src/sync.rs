@@ -58,11 +58,13 @@ mod changed;
 mod cloud_folders;
 mod connector;
 mod copy_folder;
+mod facts;
 mod guided;
 mod journal;
 mod layout;
 mod lock;
 mod looking;
+mod naming;
 mod prompt;
 mod renumbered;
 mod run_loop;
@@ -122,7 +124,7 @@ fn finish(
 ) -> Result<Value, ApiError> {
     let record = &mut tally.renumbered;
     let ended = match ended {
-        Ok(synced) => record.synced(&synced.version).map(|()| synced),
+        Ok(synced) => record.synced(be, &synced.version).map(|()| synced),
         Err(e) => {
             record.failed();
             Err(e)
@@ -135,7 +137,8 @@ fn finish(
 }
 
 /// What a sync that ended well answers. `renumbered`, `notes_renumbered` and
-/// `deduplicated` are there only when this sync changed such a number.
+/// `deduplicated` are there only when this sync changed such a number: what a
+/// sync before it that did not finish has named is in the status.
 fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
     let state = &tally.renumbered.state;
     let mut result = json!({
@@ -148,7 +151,7 @@ fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
         "tasks_updated": tally.tasks_updated,
         "synced_at": state.synced_at,
     });
-    tally.renumbered.changed.named(be).put(&mut result);
+    tally.renumbered.news(be).put(&mut result);
     result
 }
 
@@ -175,7 +178,7 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
     });
     if let Some(last) = state.as_ref().and_then(|s| s.renumbered.as_ref()) {
-        last.named(be).put(&mut result);
+        last.tell(be, &mut result);
     }
     let text = crate::render::sync_status(ctx, &result, crate::clock::now());
     Ok((result, text))
