@@ -90,6 +90,8 @@ impl Scratch {
             .env("CODEX_HOME", self.dir.join("codex-home"))
             .env("TASQX_RECORD", &self.dir)
             .env("TASQX_RUN", run)
+            .env("TEMP", self.temp())
+            .env("TMP", self.temp())
             .env_remove("TASQX_NOW")
             .env_remove("CLAUDE_CONFIG_DIR")
             .args(args)
@@ -115,6 +117,15 @@ impl Scratch {
             (argv, read("context").expect("the context file"), at)
         });
         (out, ran)
+    }
+
+    /// The temp folder `work` writes the context file in: its path holds a
+    /// space, an ampersand and a percent sign, which reach Codex in the
+    /// pointer (D347).
+    fn temp(&self) -> PathBuf {
+        let temp = self.dir.join("tmp a&b %PATH% !x!");
+        std::fs::create_dir_all(&temp).unwrap();
+        temp
     }
 
     fn claimed(&self) -> bool {
@@ -155,29 +166,46 @@ fn pwned(dir: &Path) -> PathBuf {
 }
 
 /// A title that would run a command, expand a variable or end the argument if
-/// `cmd.exe` read any of it as its own, with text outside ASCII.
+/// `cmd.exe` read any of it as its own, with text outside ASCII, Unicode
+/// quotes and a trailing backslash.
 fn hostile(dir: &Path) -> String {
     let at = pwned(dir).display().to_string();
     format!(
-        "Fix \"it\" now\" & echo pwned> \"{at}\" & rem 100% %PATH% !PATH! ^| <x> `y` \
-         back\\slash\\\" & echo pwned>{at} Grüße 日本語 🚀"
+        "Fix \"it\" now\" & echo pwned> \"{at}\" & rem 100% %PATH% !PATH! ^| ^^ <x> (y) `y` \
+         back\\slash\\\" & echo pwned>{at} | type x > y < z ( echo pwned>{at} ) \
+         \u{201C}curly\u{201D} \u{2018}single\u{2019} Grüße 日本語 🚀\\"
     )
 }
+
+/// A note with CR and LF, the marks `cmd.exe` reads, and a trailing
+/// backslash.
+const NOTE: &str = "line one\r\nline two \"q\" (a) & b | c ^ %PATH% !PATH! < > end\\";
 
 #[test]
 fn a_codex_shim_gets_the_context_a_codex_exe_gets_byte_for_byte() {
     let s = Scratch::new("bytes");
     let title = hostile(&s.dir);
     s.add(&title);
+    s.api(
+        "annotation.add",
+        serde_json::json!({ "ref": "1", "body": NOTE }),
+    );
     let (out, exe) = s.work("exe");
     assert!(out.status.success(), "codex.exe: {out:?}");
-    let (out, shim) = s.work("npm");
+    let (out, shim) = s.work_at("npm");
     assert!(out.status.success(), "codex.cmd: {out:?}");
     let (exe, shim) = (exe.expect("codex.exe ran"), shim.expect("codex.cmd ran"));
+    assert!(
+        shim.2.starts_with(&s.temp().display().to_string()),
+        "{}",
+        shim.2
+    );
+    let shim = (shim.0, shim.1);
     // Each read the very context `work` wrote for it, byte for byte.
     for (argv, written) in [&exe, &shim] {
         assert_eq!(&context(argv), written);
         assert!(written.contains(&title), "{written}");
+        assert!(written.contains(NOTE), "{written:?}");
     }
     assert_eq!(the_rest(&shim.0), the_rest(&exe.0));
     assert!(!pwned(&s.dir).exists(), "the title ran a command");
@@ -202,6 +230,7 @@ fn a_brief_too_long_for_cmd_starts_codex_on_the_context_file() {
     assert!(out.status.success(), "codex.cmd: {out:?}");
     let (argv, written, at) = ran.expect("codex.cmd ran");
     assert!(written.len() > 30_000 && written.contains(&title) && written.contains(&note));
+    assert!(at.starts_with(&s.temp().display().to_string()), "{at}");
     let told = context(&argv);
     assert!(told.starts_with("# tasqx work: task #1\n"), "{told}");
     assert!(told.contains("actor: \"work:codex:"), "{told}");

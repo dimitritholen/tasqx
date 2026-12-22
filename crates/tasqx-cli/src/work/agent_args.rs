@@ -4,8 +4,6 @@
 use serde_json::{json, Value};
 use tasqx_core::markdown::DetailOpts;
 
-use super::command_line::toml_string;
-
 /// The start context, and its opening: who launched the agent, on which task,
 /// and the actor to pass, which is all a context too long for the command
 /// line keeps besides the file's path (D347).
@@ -80,13 +78,13 @@ fn claude_settings() -> String {
 
 /// How each agent CLI takes the context (D245, verified against claude 2.x
 /// and codex-cli 0.164, and codex-cli 0.179's `-c`, which reads its value as
-/// TOML): Claude reads a file, Codex a TOML string, the whole `context` or
-/// what [`super::command_line`] puts in its place.
+/// TOML): Claude reads a file, Codex `instructions`, the TOML value
+/// [`super::command_line`] makes of the context or of what stands in for it.
 pub(super) fn agent_args(
     agent: &str,
     session: &str,
     path: &std::path::Path,
-    context: &str,
+    instructions: &str,
 ) -> Vec<std::ffi::OsString> {
     match agent {
         "claude" => vec![
@@ -99,7 +97,7 @@ pub(super) fn agent_args(
         ],
         _ => [
             "-c".into(),
-            format!("developer_instructions={}", toml_string(context)).into(),
+            format!("developer_instructions={instructions}").into(),
         ]
         .into_iter()
         .chain(codex_hooks())

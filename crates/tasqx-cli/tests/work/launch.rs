@@ -323,3 +323,31 @@ fn the_agent_gets_the_path_work_was_given() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(std::fs::read_to_string(&seen).unwrap(), path);
 }
+
+/// A relative `TMPDIR` still gives the agent an absolute context file, in
+/// `TASQX_WORK_CONTEXT` and on Claude's command line alike: an agent that
+/// changes directory must still reach it (D347).
+#[test]
+fn a_relative_temp_folder_reaches_the_agent_as_an_absolute_context_file() {
+    let s = Store::new("reltemp");
+    s.seed();
+    std::fs::create_dir_all(s.dir.join("temp")).unwrap();
+    s.fake_agent("claude", 0);
+    let out = s
+        .tasqx()
+        .current_dir(&s.dir)
+        .env("TMPDIR", "temp")
+        .args(["work", "1", "--agent", "claude"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let told = s.env_of("claude", "TASQX_WORK_CONTEXT");
+    assert!(Path::new(&told).is_absolute(), "{told:?}");
+    assert!(
+        told.starts_with(&s.dir.join("temp").display().to_string()),
+        "{told}"
+    );
+    let argv = s.read("claude.argv");
+    assert!(argv.lines().any(|a| a == told), "{argv}");
+    assert!(!s.read("claude.context").is_empty());
+}

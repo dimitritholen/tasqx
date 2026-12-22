@@ -25,7 +25,7 @@ const SHIM: &str = "C:/npm/codex.cmd";
 #[test]
 fn codex_gets_the_context_as_one_toml_string_that_survives_quotes_and_newlines() {
     let ctx = "line \"one\"\r\nback\\slash 'q' \u{7} 100% !x! & | < > ^ ( ) Grüße 日本 🚀\\";
-    let args = agent_args("codex", "s", Path::new("/x"), ctx);
+    let args = agent_args("codex", "s", Path::new("/x"), &toml_value(ctx, true));
     assert_eq!(args[0], "-c");
     let value = args[1]
         .to_str()
@@ -81,4 +81,40 @@ fn a_path_too_long_for_the_short_form_is_refused() {
     let long = context(&"x".repeat(9_000));
     let err = launch_args("codex", Path::new(SHIM), "s", Path::new(&file), &long).unwrap_err();
     assert!(err.message.contains("TEMP"), "{}", err.message);
+}
+
+/// A native Codex reads its argument whole, so the context goes as plain
+/// TOML, text outside ASCII as it is, and starts whole as far as the
+/// platform takes it: 23,000 CJK characters are 69,000 bytes (D347).
+#[test]
+fn a_native_codex_gets_plain_toml_and_the_whole_context_while_it_fits() {
+    let exe = Path::new(if cfg!(windows) {
+        "C:/bin/codex.exe"
+    } else {
+        "/bin/codex"
+    });
+    let file = Path::new("/tmp/tasqx-work-s.md");
+    let long = context(&format!("\"quoted\"\r\n{}\\", "日".repeat(23_000)));
+    let args = launch_args("codex", exe, "s", file, &long).unwrap();
+    assert_eq!(told(&args), long.text);
+    assert!(
+        args[1].to_str().unwrap().contains("日日"),
+        "escaped for an exe"
+    );
+}
+
+/// Past the platform's own limit, measured as it counts: UTF-16 units on
+/// Windows, bytes of one argument on Unix.
+#[test]
+fn a_native_line_is_measured_as_the_platform_counts_it() {
+    let exe = Path::new(if cfg!(windows) {
+        "C:/bin/codex.exe"
+    } else {
+        "/bin/codex"
+    });
+    let file = Path::new("/tmp/tasqx-work-s.md");
+    let chars = if cfg!(windows) { 33_000 } else { 44_000 };
+    let long = context(&"日".repeat(chars));
+    let args = launch_args("codex", exe, "s", file, &long).unwrap();
+    assert!(told(&args).contains("`/tmp/tasqx-work-s.md`"));
 }

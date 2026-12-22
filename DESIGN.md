@@ -20266,39 +20266,53 @@ sent" while its file is written, though no daemon is involved.
 `src/state/storeSwitch.test.ts`,
 `e2e/closing.spec.ts`, `e2e/tauri/close.tauri.ts` and `crates/tasqx-core/tests/store_id.rs`.
 
-### D347 — `work` hands Codex its start context as a TOML string that holds only plain ASCII, and a context too long for the command line as a pointer to its file (task #231; amends D245)
+### D347 — `work` hands Codex its start context as a TOML string, through a batch file one that holds only plain ASCII, and a context too long for the command line as a pointer to its file (task #231; amends D245)
 
-**Decision.** `-c developer_instructions=<value>` carries the context as one TOML basic string on
-one line. Letters, digits, space and `.,:-_/#*+?@[]{}~'=` stay as they are; a newline becomes `\n`;
-every other character, `"`, `\`, `%`, `!`, `&`, `|`, `<`, `>`, `^`, a control character and all text
-outside ASCII, becomes `\uXXXX`, or `\UXXXXXXXX` above U+FFFF. Codex reads the value as TOML, as
-`codex --help` says of `-c`, so it gets the context back unchanged.
+**Decision.** `-c developer_instructions=<value>` carries the context as a TOML string, which Codex
+reads back unchanged, as `codex --help` says of `-c`.
 
+- *Through a batch file,* such as npm's `codex.cmd`, the value is one basic string on one line.
+  Letters, digits, space and `.,:-_/#*+?@[]{}~'=` stay as they are; a newline becomes `\n`; every
+  other character, `"`, `\`, `%`, `!`, `&`, `|`, `<`, `>`, `^`, `(`, `)`, a control character and
+  all text outside ASCII, becomes `\uXXXX`, or `\UXXXXXXXX` above U+FFFF.
+- *Any other program* gets the plain TOML string, text outside ASCII as it is, as before this
+  ruling: the escapes would only make it longer.
 - *When the whole context does not fit the command line,* the value is the context's opening
   (the task number, the actor to pass, the claim and the timer) and the instruction to read the
   context file, by its absolute path, before doing anything else. That file is the one `work`
-  already writes, owner-only, and `TASQX_WORK_CONTEXT` names it; it is removed only after the
-  agent exits. The user is told nothing extra.
-- *The room is* 8191 characters for a batch file, such as npm's `codex.cmd`, less 512 for the
-  shim's own line; 32,767 for any other program on Windows (`CreateProcess`); 131,072 on Unix
-  (Linux's longest single argument).
+  already writes, and `TASQX_WORK_CONTEXT` names it; it is removed only after the agent exits. The
+  user is told nothing extra.
+- *The context file's path is made absolute* once, for the pointer, `TASQX_WORK_CONTEXT` and
+  Claude's `--append-system-prompt-file` alike, so a relative `TMPDIR` still names it from
+  anywhere.
+- *The room is* 8191 characters for a batch file, less 512 for the shim's own line; 32,767 UTF-16
+  units for any other program on Windows (`CreateProcess`); 131,072 bytes for one argument on
+  Unix (Linux's `MAX_ARG_STRLEN`).
 - *Only what even the short form cannot pass,* a temp folder with a very long path, is a
   `bad_request` before the task is claimed, saying to set `TEMP` (`TMPDIR`) to a shorter folder.
+- *The file is as private as the temp folder,* written new so a planted file or link is refused.
+  On Unix it is 0600. On Windows it takes the folder's rights: the user's own `%TEMP%` admits by
+  default the user, the administrators and the system, while a `TEMP` set to a shared folder lets
+  whoever may read there read the brief.
 
 **Why.** The context held newlines, and Rust refuses those in an argument to a batch file, so
 `tasqx work` could not start a Codex that npm installed. With nothing left in the value that
-`cmd.exe` reads as its own, a task title cannot run a command through the shim. A real brief is
-often longer than `cmd.exe` takes: of 50 open tasks of this project, 40 escaped to more than
-7,000 characters, the median to 10,182 and the longest to 27,844. Refusing those would leave the
-shim mostly unusable. Codex's sandbox reads the owner-only file in the temp folder (checked with
-`codex sandbox` on Windows, codex-cli 0.179).
+`cmd.exe` reads as its own, a task title cannot run a command through the shim; a test passes
+`%PATH%`, `!PATH!`, carets, `& | < > ( )`, quotes, Unicode quotes, CR and LF, a trailing backslash
+and a temp folder named with a space, `&` and `%` through it, byte for byte. A real brief is often
+longer than `cmd.exe` takes: of 50 open tasks of this project, 40 escaped to more than 7,000
+characters, the median to 10,182 and the longest to 27,844. Refusing those would leave the shim
+mostly unusable. Codex's sandbox reads a file in the user's temp folder, because Codex grants
+its own `CodexSandboxUsers` group read on the user's folders (checked with `codex sandbox` on
+Windows, codex-cli 0.179).
 
 **Rejected:** starting the script behind npm's shim with `node` directly, which would take the
 whole context up to `CreateProcess`'s limit. It reads one package manager's shim text, and other
 managers write other text, so the pointer is needed as the fallback anyway, and it alone serves
-every shim. Codex has no option that reads developer instructions from a file. **Accepted cost:**
-with a long brief through a shim, Codex's first step is a file read, and a model that skips the
-instruction starts without the brief.
+every shim. Codex has no option that reads developer instructions from a file. An owner-only
+Windows ACL on the file: nothing in tasqx sets one yet, it takes new `unsafe` code against the
+Windows security API, and a strict one would also shut out Codex's own sandbox. **Accepted cost:** with a long brief through a shim, Codex's first step is a
+file read, and a model that skips the instruction starts without the brief.
 
 **Where:** `crates/tasqx-cli/src/work/command_line.rs`, `crates/tasqx-cli/src/work/agent_args.rs`,
 `crates/tasqx-cli/src/work/launch.rs`.
