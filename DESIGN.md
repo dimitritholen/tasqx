@@ -20441,13 +20441,16 @@ kind stale, with the pause and the longest wait of the task page, one read in
 flight and one more after it. A screen that is not shown reads nothing; opened
 again, it reads what it missed.
 
-**Answers that come out of turn.** An answer is shown only when no read that left
-after it was answered before it (`ReadOrder`). An event during a read, the first
-one included, sends a later read and is never skipped. So the item open in Memory
-is never put back to an older version, and one that was removed while it was
-being read says that it is gone. An expansion of the Graph that a later read of
-the whole overtook adds nothing: that read has it. Where the question itself
-changes, as with a filter, only the newest read lands (D307).
+**Answers that come out of turn.** An answer is shown only when no read that
+left after it was answered before it (`ReadOrder`). An event during a read, the
+first one included, sends a later read and is never skipped. So the item open in
+Memory is never put back to an older version, and one that was removed while it
+was being read says that it is gone. A screen that is opened again while the
+first read is still out, or "Show older" is, sends one more when that has ended,
+as it may be from before the change that the screen missed. An expansion of the
+Graph that a later read of the whole overtook adds nothing: that read has it.
+Where the question itself changes, as with a filter, only the newest read lands
+(D307).
 
 **What the reader does stays.**
 

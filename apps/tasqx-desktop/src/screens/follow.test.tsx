@@ -133,6 +133,21 @@ describe('Memory', () => {
     await screen.findByRole('heading', { name: 'After' });
   });
 
+  it('reads what is open once more on a return during its first read', async () => {
+    const it = await memory({ 'memory.list': docs('Runbook') });
+    const answers: ((doc: unknown) => void)[] = [];
+    it.transport.script['memory.get'] = () => new Promise((resolve) => answers.push(resolve));
+    await it.user.click(await screen.findByText('Runbook'));
+    act(() => void (window.location.hash = '#/reports'));
+    await screen.findByRole('table', { name: 'Report' });
+    act(() => void (window.location.hash = '#/memory'));
+    await screen.findByText('Runbook');
+    await act(async () => answers[0]!(memoryDoc({ id: 'Runbook', title: 'Before' })));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!(memoryDoc({ id: 'Runbook', title: 'After' })));
+    await screen.findByRole('heading', { name: 'After' });
+  });
+
   it('says where the open annotation went, and shows it there when asked', async () => {
     const note = { id: 'a1', body: 'seen', created: '2026-09-01T09:00:00.000Z' };
     const [from, to] = [taskDetail({ short_id: 5, title: 'From', annotations: [note] }), taskDetail({ short_id: 7, title: 'To', annotations: [note] })];

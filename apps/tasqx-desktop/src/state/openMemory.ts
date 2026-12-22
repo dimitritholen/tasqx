@@ -52,6 +52,8 @@ export class OpenMemory {
   private shownFor: Selection | null = null;
   /** How many annotations were asked for, so that a refresh which overtakes "Show older" brings those too. */
   private size = ANNOTATIONS_PAGE;
+  /** The number of the read that is owed: any that left before it may not have what changed while the screen was away. */
+  private owed: number | null = null;
 
   constructor(private readonly host: MemoryHost) {}
 
@@ -77,6 +79,12 @@ export class OpenMemory {
   /** Read it again behind the screen. Nobody is told that this failed, only that the item is gone. */
   async refresh(): Promise<void> {
     await this.read((error) => error.code === 'not_found' && this.host.read().memoryDetail.error === null && this.gone());
+  }
+
+  /** The screen is opened again: read what changed while it was away, after the read that is still out. */
+  catchUp(): void {
+    if (this.host.read().memoryDetail.loading) this.owed = this.order.begin();
+    else void this.refresh();
   }
 
   /** One more page of the task's notes. */
@@ -125,6 +133,15 @@ export class OpenMemory {
       const shown = error.code === 'not_found' ? this.order.land(read) : !this.order.isOvertaken(read);
       if (shown) failed(error);
     }
+    this.settle();
+  }
+
+  /** Send the read that is owed, unless a later one landed or something else is open. */
+  private settle(): void {
+    if (this.owed === null || this.host.read().memoryDetail.loading) return;
+    const isMet = this.order.isOvertaken(this.owed);
+    this.owed = null;
+    if (!isMet) void this.refresh();
   }
 
   private async ask(selection: Selection): Promise<MemoryDetail> {

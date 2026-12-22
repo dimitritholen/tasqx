@@ -22,8 +22,8 @@ export function useMemoryQuery(filters: MemoryFilters): () => void {
   }, [live, store, filters]);
   useEffect(() => {
     if (!live) return;
-    // What changed while the screen was away; an item that was opened from another screen is being read already.
-    if (!store.getState().memoryDetail.loading) void store.openMemory.refresh();
+    // What changed while the screen was away.
+    store.openMemory.catchUp();
     return store.reads.watch('memory', () => {
       void store.reloadMemoryResults();
       void store.openMemory.refresh();

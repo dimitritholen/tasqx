@@ -89,6 +89,48 @@ describe('the document open in Memory', () => {
   });
 });
 
+describe('coming back to Memory while what is open is still being read', () => {
+  it('reads it once more when that read ends, however it ends', async () => {
+    for (const end of [doc('First'), new ApiError('internal', 'disk full')]) {
+      const { store, asks, detail } = opened();
+      void store.selectMemoryDoc('d1');
+      store.openMemory.catchUp();
+      store.openMemory.catchUp();
+      expect(asks).toHaveLength(1);
+      await asks[0]!.answer(end);
+      expect(asks).toHaveLength(2);
+      await asks[1]!.answer(doc('Changed'));
+      expect(detail()).toMatchObject({ loading: false, error: null, data: { doc: { title: 'Changed' } } });
+      expect(asks).toHaveLength(2);
+    }
+  });
+
+  it('asks nothing more when a later read had the answer already', async () => {
+    const { store, asks, detail } = opened();
+    void store.selectMemoryDoc('d1');
+    store.openMemory.catchUp();
+    void store.openMemory.refresh();
+    await asks[1]!.answer(doc('Changed'));
+    await asks[0]!.answer(doc('First'));
+    expect(detail().data.doc?.title).toBe('Changed');
+    expect(asks).toHaveLength(2);
+  });
+
+  it('owes nothing to the item opened after it, nor to another store', async () => {
+    for (const other of ['item', 'store']) {
+      const { store, asks } = opened();
+      void store.selectMemoryDoc('d1');
+      store.openMemory.catchUp();
+      if (other === 'item') void store.selectMemoryDoc('d2');
+      else store.openMemory.clear();
+      const sent = asks.length;
+      await asks[0]!.answer(doc('First'));
+      if (other === 'item') await asks[1]!.answer(memoryDoc({ id: 'd2', title: 'Other' }));
+      expect(asks).toHaveLength(sent);
+    }
+  });
+});
+
 describe('the annotation open in Memory', () => {
   const note = { id: 'a1', body: 'seen', created: '2026-09-01T09:00:00.000Z' };
   const holding = taskDetail({ short_id: 5, title: 'From', annotations: [note], annotations_total: 30, annotations_next_offset: 1 });
@@ -112,6 +154,16 @@ describe('the annotation open in Memory', () => {
     expect(detail().data).toMatchObject({ task: { title: 'From' }, movedTo: { shortId: 7, title: 'To' } });
   });
 
+  it('a note that is saved once something else is open reads nothing again', async () => {
+    const { store, asks, detail } = await read();
+    void store.openMemory.annotate(holding.id, 'typed');
+    void store.selectMemoryDoc('d1');
+    await asks[2]!.answer(doc('Other'));
+    await asks[1]!.answer({});
+    expect(asks).toHaveLength(3);
+    expect(detail().data).toMatchObject({ task: null, doc: { title: 'Other' } });
+  });
+
   it('was removed, not moved, when nothing has it', async () => {
     const { store, asks, detail } = await read();
     void store.openMemory.refresh();
@@ -127,5 +179,15 @@ describe('the annotation open in Memory', () => {
     void store.openMemory.refresh();
     expect(asks[2]!.params['annotations_limit']).toBe(asks[1]!.params['annotations_limit']);
     expect(asks[2]!.params['annotations_limit']).toBe(21);
+  });
+
+  it('shows a new title after "Show older", when the screen was opened again meanwhile', async () => {
+    const { store, asks, detail } = await read();
+    void store.openMemory.loadOlder();
+    store.openMemory.catchUp();
+    await asks[1]!.answer(holding);
+    expect(asks[2]!.params['annotations_limit']).toBe(21);
+    await asks[2]!.answer({ ...holding, title: 'Renamed' });
+    expect(detail()).toMatchObject({ loading: false, data: { task: { title: 'Renamed' } } });
   });
 });
