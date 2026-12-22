@@ -346,7 +346,7 @@ crates/tasqx-cli/src/verbs/chart.rs	lines	67	run_chart
 crates/tasqx-cli/src/verbs/check.rs	lines	50	run_check
 crates/tasqx-cli/src/verbs/export.rs	lines	87	run_export
 crates/tasqx-cli/src/verbs/history.rs	nesting	4	run_history
-crates/tasqx-cli/src/verbs/import.rs	lines	45	run_import
+crates/tasqx-cli/src/verbs/import.rs	lines	42	run_import
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_claimed_ref
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_done
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	6	run_start

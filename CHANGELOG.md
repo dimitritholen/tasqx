@@ -297,6 +297,10 @@ where the binaries, checksums and installers are.
   that works in bash and in PowerShell.
 - **`tasqx dashboard -h` names the panels `--panels` takes**: tasks, projects,
   burndown and tokens. It listed eight, five of them from an older screen.
+- **`echo '{…}' | tasqx api` works in a Windows PowerShell set to UTF-8.** After
+  `chcp 65001` it puts a byte order mark in front of what it pipes, and
+  `tasqx api` called the request malformed. `import -` failed the same way, and
+  a note piped into `tasqx annotate` kept the mark in its text.
 - **The help and the messages no longer show internal decision numbers.** Every
   `tasqx <command> -h` and every refusal could end in `(D236)` or `DESIGN.md`,
   which say nothing outside the project.

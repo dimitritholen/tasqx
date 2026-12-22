@@ -1,7 +1,5 @@
 //! `tasqx import`.
 
-use std::io::Read;
-
 use serde_json::{json, Value};
 
 use crate::backend::Backend;
@@ -16,11 +14,8 @@ pub(crate) fn run_import(
     merge: bool,
 ) -> CmdOutcome {
     let raw = if file == "-" {
-        let mut s = String::new();
-        std::io::stdin()
-            .read_to_string(&mut s)
-            .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read stdin: {e}")))?;
-        s
+        crate::stdin_text::read_all()
+            .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read stdin: {e}")))?
     } else {
         std::fs::read_to_string(&file)
             .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read {file}: {e}")))?

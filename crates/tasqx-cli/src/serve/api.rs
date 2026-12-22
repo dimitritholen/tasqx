@@ -1,6 +1,6 @@
 //! `tasqx api`: one JSON envelope in on stdin, one out on stdout.
 
-use std::io::{IsTerminal, Read};
+use std::io::IsTerminal;
 use std::process::exit;
 
 use serde_json::{json, Value};
@@ -8,6 +8,7 @@ use tasqx_core::handle_envelope;
 
 use crate::backend::{api_error_from_env, open_engine};
 use crate::emit;
+use crate::stdin_text;
 
 use super::ambient_socket::note_ambient_socket_if_unused;
 
@@ -41,15 +42,14 @@ pub(crate) fn run_api() {
         eprintln!("{hint}");
     }
 
-    let mut input = String::new();
-    if std::io::stdin().read_to_string(&mut input).is_err() {
+    let Ok(input) = stdin_text::read_all() else {
         let env = json!({
             "tasqx": "1", "ok": false,
             "error": { "code": "bad_request", "message": "could not read stdin" }
         });
         emit(&format!("{env}\n"));
         exit(2);
-    }
+    };
 
     let engine = match open_engine() {
         Ok(e) => e,
