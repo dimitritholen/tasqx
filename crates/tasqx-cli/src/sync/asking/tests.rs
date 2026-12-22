@@ -5,8 +5,8 @@ use super::*;
 
 const VERSION: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n";
 
-/// `run` with a dialogue that follows `does`, and what was said.
-fn with<T>(does: Vec<Does>, run: impl FnOnce(&Asking, &mut Dialogue) -> T) -> (T, String) {
+/// `run` with a dialogue that follows `does`, and who was asked.
+fn with<T>(does: Vec<Does>, run: impl FnOnce(&Asking, &mut Dialogue) -> T) -> (T, Script) {
     let mut person = Script::new(does);
     let ctx = plain(100);
     let asking = Asking {
@@ -19,7 +19,7 @@ fn with<T>(does: Vec<Does>, run: impl FnOnce(&Asking, &mut Dialogue) -> T) -> (T
         ctx: &ctx,
     };
     let got = run(&asking, &mut dialogue);
-    (got, person.said)
+    (got, person)
 }
 
 fn before(name: &str, path: &Path) -> Result<Before, ApiError> {
@@ -78,20 +78,27 @@ fn the_environment_answers_before_the_person() {
     assert_eq!(person.said, "");
 }
 
-/// Nobody can read a copy with a passphrase that an error repeats, so no way
-/// out of the question holds the one that was shown.
+/// No way out of the question repeats the words where the terminal keeps them.
 #[test]
-fn cancelling_at_the_proposal_repeats_none_of_it() {
-    let (got, said) = with(vec![], |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
+fn no_way_out_of_the_proposal_repeats_it() {
+    let (got, person) = with(vec![], |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
     let error = got.unwrap_err().to_string();
     assert_eq!(error.matches("cancelled").count(), 1, "{error}");
-    let shown = said.lines().nth(2).unwrap().trim();
-    assert!(shown.split(' ').count() >= 6, "{said}");
+    let shown = person.pages.lines().nth(2).unwrap().trim();
+    assert!(shown.split(' ').count() >= 6, "{}", person.pages);
     assert!(shown.split(' ').all(|word| !error.contains(word)));
+    assert_eq!(person.said, "");
 
     let enter = vec![Does::Press(Key::Enter)];
-    let (got, said) = with(enter, |a, d| a.passphrase(d, |_| Ok(Before::Nothing)));
-    assert!(said.contains(&got.unwrap()));
+    let (got, person) = with(enter, |a, d| {
+        let got = a.passphrase(d, |_| Ok(Before::Nothing));
+        d.is_set_up();
+        got
+    });
+    let (words, is_new) = got.unwrap();
+    assert!(is_new && person.pages.contains(&words));
+    assert!(person.said.contains("A new sync passphrase is set"));
+    assert!(!person.said.contains(&words), "{}", person.said);
 }
 
 #[test]

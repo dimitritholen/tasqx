@@ -40,6 +40,8 @@ pub(super) struct Answers {
     pub(super) remote: Remote,
     pub(super) values: remote::Values,
     pub(super) passphrase: String,
+    /// It is for a copy that is yet to be made.
+    pub(super) is_new: bool,
     /// The folder that was made for the copy, to keep once setup is done.
     pub(super) made: Option<Made>,
 }
@@ -103,7 +105,7 @@ impl Asking<'_> {
     pub(super) fn about(&self, name: &str, given: remote::Values) -> Result<Answers, ApiError> {
         let remote = self.remote(name)?;
         let values = self.values(&remote, given)?;
-        let passphrase = if can_show() {
+        let (passphrase, is_new) = if can_show() {
             let mut person = AtTerminal::new();
             let mut dialogue = Dialogue {
                 person: &mut person,
@@ -115,12 +117,14 @@ impl Asking<'_> {
             })?
         } else {
             let ask = prompt::passphrase;
-            collect_passphrase(self.env, stdin_is_terminal().then_some(&ask as &AskTwice))?
+            let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
+            (collect_passphrase(self.env, ask)?, false)
         };
         Ok(Answers {
             remote,
             values,
             passphrase,
+            is_new,
             made: None,
         })
     }
@@ -137,20 +141,37 @@ impl Asking<'_> {
         )
     }
 
-    /// The passphrase: from the environment, else asked for. `before` looks at
-    /// the remote, and only when there is something to ask.
+    /// The passphrase, and whether it is a new one: from the environment, else
+    /// asked for. `before` looks at the remote, and only when there is something
+    /// to ask.
     fn passphrase(
         &self,
         dialogue: &mut Dialogue,
         before: impl FnOnce(&mut Dialogue) -> Result<Before, ApiError>,
-    ) -> Result<String, ApiError> {
+    ) -> Result<(String, bool), ApiError> {
         if (self.env)(PASSPHRASE_ENV).is_some() {
-            return collect_passphrase(self.env, None);
+            return Ok((collect_passphrase(self.env, None)?, false));
         }
         let before = before(dialogue)?;
+        let is_new = !dialogue.holds_a_copy(before)?;
         let dialogue = RefCell::new(dialogue);
-        let ask = || dialogue.borrow_mut().passphrase(before);
-        collect_passphrase(self.env, Some(&ask))
+        let ask = || match is_new {
+            true => dialogue.borrow_mut().new_passphrase(),
+            false => dialogue.borrow_mut().passphrase_of_the_copy(),
+        };
+        Ok((collect_passphrase(self.env, Some(&ask))?, is_new))
+    }
+
+    /// Say what was set up, once it is.
+    pub(super) fn done(&self, is_new: bool) {
+        if is_new {
+            let mut person = AtTerminal::new();
+            Dialogue {
+                person: &mut person,
+                ctx: &self.ctx,
+            }
+            .is_set_up();
+        }
     }
 
     /// What the remote of a named connector holds, as far as tasqx can see.
@@ -204,8 +225,10 @@ impl Asking<'_> {
                     continue;
                 }
             };
+            let (passphrase, is_new) = self.passphrase(dialogue, |_| Ok(before))?;
             return Ok(Answers {
-                passphrase: self.passphrase(dialogue, |_| Ok(before))?,
+                passphrase,
+                is_new,
                 values: remote::Values::from([("path".to_string(), path)]),
                 made: Some(made),
                 remote,
@@ -217,8 +240,10 @@ impl Asking<'_> {
         let remote = self.remote("r2")?;
         let values = self.values(&remote, remote::Values::new())?;
         dialogue.gap();
+        let (passphrase, is_new) = self.passphrase(dialogue, |_| Ok(Before::Unknown))?;
         Ok(Answers {
-            passphrase: self.passphrase(dialogue, |_| Ok(Before::Unknown))?,
+            passphrase,
+            is_new,
             values,
             made: None,
             remote,

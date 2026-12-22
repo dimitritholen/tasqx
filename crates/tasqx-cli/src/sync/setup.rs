@@ -37,14 +37,13 @@ pub(crate) fn setup(
         Some(name) => asking.about(name, given)?,
         None => asking.guided()?,
     };
-    if answers.passphrase.chars().count() < ADVISED_PASSPHRASE_CHARS {
-        eprintln!(
-            "tasqx: note: the sync passphrase is under {ADVISED_PASSPHRASE_CHARS} characters; \
-             whoever holds a snapshot can try passphrases against it offline, so a longer \
-             one (several words) is much harder to guess"
-        );
-    }
-    let Answers { remote, made, .. } = answers;
+    advise_on(&answers.passphrase);
+    let Answers {
+        remote,
+        made,
+        is_new,
+        ..
+    } = answers;
     apply_setup(
         &store,
         &remote.name,
@@ -56,6 +55,7 @@ pub(crate) fn setup(
     if let Some(made) = made {
         made.keep();
     }
+    asking.done(is_new);
     let result = json!({
         "connector": remote.name,
         "connector_version": remote.description.version,
@@ -64,6 +64,16 @@ pub(crate) fn setup(
     });
     let text = crate::render::sync_set_up(ctx, &result);
     Ok((result, text))
+}
+
+fn advise_on(passphrase: &str) {
+    if passphrase.chars().count() < ADVISED_PASSPHRASE_CHARS {
+        eprintln!(
+            "tasqx: note: the sync passphrase is under {ADVISED_PASSPHRASE_CHARS} characters; \
+             whoever holds a snapshot can try passphrases against it offline, so a longer \
+             one (several words) is much harder to guess"
+        );
+    }
 }
 
 /// Each `KEY=VALUE` of `--set`.

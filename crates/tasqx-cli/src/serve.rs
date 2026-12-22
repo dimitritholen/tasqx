@@ -25,6 +25,7 @@ pub(crate) use mcp_instructions::mcp_instructions;
 #[cfg(test)]
 pub(crate) use mcp_stdio::{mcp_stdio_loop, MCP_MAX_LINE_BYTES};
 pub(crate) use mcp_stdio::{read_capped_line, StdinLine};
+pub(crate) use watch::terminal::{Leave, Terminal};
 pub(crate) use watch_run::run_watch;
 #[cfg(test)]
 pub(crate) use watch_run::watch_stream_line;
