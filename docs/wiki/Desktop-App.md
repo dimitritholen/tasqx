@@ -155,9 +155,10 @@ read anything since the app started has nothing to show, and says so.
 
 You can still read what is on the screen. When you change a filter, a sort, a page
 or a search, a line says that it applies once tasqx is back, and the list stays as
-it was. Buttons that change something are off until the daemon answers again. What
-you were typing stays, and you can save it then. The app tries again every few
-seconds, or press `r`.
+it was. A task or a memory result that the app has not read yet says that it is not
+loaded, and loads once tasqx is back. Buttons that change something are off until the
+daemon answers again. What you were typing stays, and you can save it then. The app
+tries again every few seconds, or press `r`.
 
 **Settings**, Connection, shows the address the app uses.
 

@@ -21122,6 +21122,12 @@ choice is taken back. The rows are then neither counted nor called empty under t
 new choice. Nothing is filtered in the app instead: the held rows are one page, so
 the answer would be of a part.
 
+(6) A task or a result of Memory that is opened while tasqx is away, and is not held,
+says that it is not loaded and will be once tasqx is back (`NotReadYet`, task #299).
+Nothing is asked for it, and a read that the outage cut off counts as not read, not as
+refused. An item that is held stays as it was. Once live, the open item is read by
+itself.
+
 **Why.** The window counted as having a copy once the first sync had landed, so a
 screen that was opened for the first time during an outage showed an empty list,
 or a zero, as if the daemon had said so. One time for the window would be wrong
@@ -21136,5 +21142,5 @@ up to date after it was read, but only a read says that all of it was right.
 **Accepted cost:** so the time can be older than what is shown.
 
 **Where:** `src/state/slice.ts`, `src/screens/{screenCopy,WriteButton,paneWrites}.ts*`,
-`src/screens/AppliesLater.tsx`, `src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
+`src/screens/{AppliesLater,NotReadYet}.tsx`, `src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
 `apps/tasqx-desktop`.

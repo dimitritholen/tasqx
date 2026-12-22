@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
 
+import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
 import { formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
@@ -8,11 +9,12 @@ import { openTask } from '../shell/pane';
 import { paneKey } from '../state/paneFields';
 import { BackLinks } from './BackLinks';
 import { DocInspector } from './DocInspector';
+import { NotReadYet } from './NotReadYet';
 import { leftName, LeftText } from './LeftText';
 import { usePaneText } from './PaneField';
 import { excerpt } from './paneNames';
 import { Refusal, Unanswered } from './paneParts';
-import { useWrite } from './paneWrites';
+import { useWrite, useWrites } from './paneWrites';
 import { RemoveConfirm } from './RemoveConfirm';
 import { useRemoval } from './useRemoval';
 import { WriteButton } from './WriteButton';
@@ -78,6 +80,7 @@ function Moved({ annotation, to }: { annotation: string; to: { shortId: number; 
 function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
   const { state, store } = useStore();
   const { removing, refused, remove } = useRemoval(onChanged);
+  const { writable: live } = useWrites();
   const { list, ...focus } = useListFocus<HTMLDivElement>();
   const { task, links, gone, movedTo } = state.memoryDetail.data;
   const selection = state.memorySelection;
@@ -116,7 +119,7 @@ function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
           ))}
         </ul>
         {task.annotations_next_offset !== null && (
-          <Button size="sm" onClick={() => void store.openMemory.loadOlder()}>
+          <Button size="sm" disabled={!live} onClick={() => void store.openMemory.loadOlder()}>
             Show older
           </Button>
         )}
@@ -148,6 +151,7 @@ function LoadingInspector() {
 
 export function MemoryInspector({ onChanged }: { onChanged: () => void }) {
   const { state, store } = useStore();
+  const live = useConnection().state.status === 'live';
   const selection = state.memorySelection;
   const { loading, error } = state.memoryDetail;
 
@@ -155,7 +159,9 @@ export function MemoryInspector({ onChanged }: { onChanged: () => void }) {
     return <EmptyState title="Nothing selected" message="Pick a result to see it here." />;
   }
   const { doc, task, gone } = state.memoryDetail.data;
-  if (error !== null) {
+  if (!live && doc === null && task === null && gone !== true) return <NotReadYet name="This result" />;
+  // Offline a read that got no answer says nothing of what is held.
+  if (error !== null && live) {
     return (
       <>
         {/* What was typed for a task that is gone stays to copy or let go, whatever else is said here. */}
