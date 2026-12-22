@@ -3,6 +3,7 @@
 use pulldown_cmark::{html::push_html, CodeBlockKind, CowStr, Event, HeadingLevel};
 use pulldown_cmark::{Options, Parser, Tag, TagEnd};
 
+use super::boxes::Boxes;
 use super::code;
 use super::links::resolve;
 use super::picture;
@@ -11,19 +12,6 @@ use crate::docs::generated::generated;
 use crate::docs::grid;
 use crate::docs::parts::slug;
 use crate::html::esc;
-
-/// The boxes a page may open with `<!-- open: NAME -->`. `session` is the home
-/// page's first commands, which the script plays as if typed; `acts` its two
-/// links and `facts` what sets tasqx apart.
-const BOXES: [&str; 7] = [
-    "start",
-    "start-install",
-    "start-agent",
-    "tabs",
-    "acts",
-    "session",
-    "facts",
-];
 
 /// Render one file: its `# ` heading as text, and the HTML under it.
 pub(super) fn render(source: &Source) -> (String, String) {
@@ -40,7 +28,7 @@ pub(super) fn render(source: &Source) -> (String, String) {
         headers: Vec::new(),
         cell: None,
         fixture: None,
-        boxes: 0,
+        boxes: Boxes::default(),
     };
     while page.at < page.events.len() {
         page.step();
@@ -71,7 +59,7 @@ struct Renderer<'a> {
     cell: Option<usize>,
     /// The screen a `fixture:` comment named for the next fence.
     fixture: Option<String>,
-    boxes: usize,
+    boxes: Boxes,
 }
 
 impl<'a> Renderer<'a> {
@@ -221,19 +209,18 @@ impl<'a> Renderer<'a> {
                 self.html(block);
             }
             "fixture" => self.fixture = Some(name.to_string()),
-            "open" if BOXES.contains(&name) => {
-                self.boxes += 1;
-                self.html(format!("<div class=\"{name}\">"));
+            "open" => {
+                let div = self.boxes.open(self.source.file, name);
+                self.html(div);
             }
             "close" => {
-                self.boxes -= 1;
-                self.html("</div>");
+                let div = self.boxes.close(self.source.file);
+                self.html(div);
             }
             _ => self.out.push(Event::Text(text)),
         }
     }
 
-    /// Markup this module built itself, passed through as it is.
     /// `![alt](dest)`: the alt text is the events up to the image's end.
     fn picture(&mut self, dest: &str) {
         let start = self.at;
@@ -245,6 +232,7 @@ impl<'a> Renderer<'a> {
         self.html(picture::html(self.source.file, dest, &alt));
     }
 
+    /// Markup this module built itself, passed through as it is.
     fn html(&mut self, markup: impl Into<String>) {
         self.out.push(Event::Html(CowStr::from(markup.into())));
     }
@@ -255,7 +243,7 @@ impl<'a> Renderer<'a> {
             self.fixture.is_none(),
             "{file}: a `fixture:` comment with no code fence after it"
         );
-        assert_eq!(self.boxes, 0, "{file}: a box is left open");
+        self.boxes.finish(file);
         let mut body = String::new();
         push_html(&mut body, self.out.into_iter());
         let title = self

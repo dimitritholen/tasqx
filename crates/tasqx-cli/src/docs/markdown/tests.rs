@@ -268,6 +268,18 @@ fn a_box_nobody_closes_stops_the_build() {
 }
 
 #[test]
+#[should_panic(expected = "wiki/X.md: no box named `strat`; the boxes are start,")]
+fn a_box_nobody_defined_stops_the_build() {
+    body("<!-- open: strat -->\n\n<!-- close -->");
+}
+
+#[test]
+#[should_panic(expected = "wiki/X.md: a `close` comment with no open box")]
+fn a_close_without_an_open_box_stops_the_build() {
+    body("<!-- close -->");
+}
+
+#[test]
 fn every_page_renders_with_a_title_and_a_body() {
     let pages = pages();
     assert_eq!(pages.len(), SOURCES.len());

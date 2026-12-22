@@ -22,6 +22,7 @@
 //! * `<!-- open: NAME -->` and `<!-- close -->` put a box of the stylesheet
 //!   around a part of the page.
 
+mod boxes;
 mod code;
 mod links;
 mod picture;
