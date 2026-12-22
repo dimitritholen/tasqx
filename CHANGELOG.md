@@ -40,6 +40,10 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
+- **Two computers that sync to one Windows folder at the same moment no longer
+  stop each other** (#280). A sync that came just as another one finished could
+  fail with "Access is denied" on the folder's lock. It now tries again for a
+  second.
 - **Changes of two computers that synced to OneDrive at once are both kept**
   (D352). OneDrive then makes a second copy of the shared file, which sync did
   not know: the changes in it did not arrive, and a later sync could delete them
