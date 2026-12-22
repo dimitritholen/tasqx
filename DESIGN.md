@@ -20946,6 +20946,15 @@ them, as every other word but `@working` does.
 tracked time stays as it is: only the person knows whether the clock ran for a
 reason, and `adjust` exists for when it did not. The daemon does nothing for it.
 
+**In the desktop app** (task #291) the same `▷` and `stalled 3d` stand on the rail and in
+the Due cell of the task table, and on the dashboard's Running tile, which names the
+task that is silent longest before the one that runs longest. The line under a selected
+row and the task pane say "No progress for 3 days", with "claimed by" for a live claim
+that is not the shell's. It comes from the rows that are read anyway: `task.get` does
+not say it, so a row keeps its mark when its task is opened, until its `_rev` changes or
+the list is read again. A task that is open but not in the list on screen shows none.
+A daemon that does not know the field is asked for the dashboard once more without it.
+
 **On the wire** `task.list` rows have `stalled_since`, with `started_by` where the log
 shows who started the clock (`user` for the shell) and no claim does, and `task.next` has `stalled`, only when there
 is something to say (D28). So a successful answer without such a task is the same
@@ -20975,13 +20984,13 @@ and an import move it. **Rejected: to count silence since the clock started.** A
 task with notes every hour would be marked. **Rejected: to stop the clock after a
 while.** It would throw away time that may be real. **Accepted cost:** work that
 leaves no event, such as a day of reading, is marked until somebody writes a note.
-**Accepted cost:** the desktop app does not show the mark yet.
 
 **Where:** `crates/tasqx-core/src/engine/task/{stalled,holder}.rs`,
 `crates/tasqx-core/src/markdown/stalled.rs`,
 `crates/tasqx-core/src/filter/{predicate,parsed}.rs`,
 `crates/tasqx-cli/src/render/table/stalled.rs`,
-`crates/tasqx-cli/src/tui/task_row/facts.rs`.
+`crates/tasqx-cli/src/tui/task_row/facts.rs`,
+`apps/tasqx-desktop/src/state/stalled.ts`.
 ### D361 — A snapshot in the folder that nothing names and that no push from this computer merged stays until pushes on seven later days have found it so (task #277; amends the pruning of D200 and D352)
 
 **Decision.** A push of `tasqx-remote-dir` still keeps the last five versions in

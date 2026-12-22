@@ -29,6 +29,23 @@ const DASH_FIELDS = [
   // The queue's rows show these as well.
   'priority', 'tags', 'estimate', 'wait',
 ];
+/** The mark of a task without progress and who holds it (D359, D236). */
+const MARK_FIELDS = ['stalled_since', 'claimed_by'];
+/** The connection on which a client was refused those. */
+const markless = new WeakMap<ApiClient, string>();
+
+/** The set's tasks. A daemon older than D359 refuses a field it does not know, so it is asked once more without the marks. */
+async function listMarked(client: ApiClient, params: Record<string, unknown>): Promise<TaskListResult> {
+  const ask = (fields: string[]) => client.request<TaskListResult>('task.list', { ...params, fields });
+  if (markless.get(client) === client.connection) return ask(DASH_FIELDS);
+  try {
+    return await ask([...DASH_FIELDS, ...MARK_FIELDS]);
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'bad_request') throw err;
+    markless.set(client, client.connection);
+    return ask(DASH_FIELDS);
+  }
+}
 
 /** The events of a window; `cut` when the read came back full, so there may be more than is held. */
 export interface Events {
@@ -85,9 +102,8 @@ export async function loadDash(client: ApiClient, sort: string[], tasksAlone: bo
     eventsOrError(client, from, tasksAlone),
     client.request<ProjectListResult>('project.list', { include_archived: true }),
   ]);
-  const { tasks, next_offset, store_empty } = await client.request<TaskListResult>('task.list', {
+  const { tasks, next_offset, store_empty } = await listMarked(client, {
     filter: `${OPEN_FILTER} or status:triage or status:cancelled or ${completedSince(from)}`,
-    fields: DASH_FIELDS,
     sort,
     limit: READ_LIMIT,
   });

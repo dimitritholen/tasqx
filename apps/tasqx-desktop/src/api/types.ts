@@ -2,8 +2,7 @@
  * The result shapes of the six read methods the dashboard uses, spelled the
  * way crates/tasqx-core answers them (crates/tasqx-core/src/docs.rs is the
  * field list; DESIGN.md §2 is the contract). Nothing here is reshaped or
- * renamed: a field that arrives as `short_id` stays `short_id`, so a response
- * can be read against the API reference without a translation table.
+ * renamed, so a response can be read against the API reference as it is.
  */
 
 /** The statuses a writer of this build can produce. */
@@ -43,6 +42,9 @@ export interface TaskRow {
   blocked: boolean;
   /** Only when `fields` named it; `task.get` always carries it. */
   depends_on?: number[];
+  /** The holder of a live claim (D236), and since when an active task has no progress (D359); each only when there is one. */
+  claimed_by?: string | null;
+  stalled_since?: string;
 }
 
 export interface TaskListResult {
@@ -115,8 +117,6 @@ export interface TaskDetail extends TaskRow {
   tokens: unknown[];
   fresh_tokens: number;
   over: boolean | null;
-  /** D236: the live claim's holder and expiry; null (or absent, from an older core) when none. */
-  claimed_by?: string | null;
   claim_expires?: string | null;
 }
 

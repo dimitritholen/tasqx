@@ -92,6 +92,10 @@
   color: var(--text-accent);
 }
 
+.rail-stalled {
+  color: var(--text-warn);
+}
+
 .rail-blocked {
   color: var(--text-blocked);
 }
@@ -161,7 +165,8 @@
   font-weight: 600;
 }
 
-.due-late {
+.due-late,
+.due-stalled {
   color: var(--text-warn);
   font-weight: 600;
 }
@@ -245,7 +250,7 @@
   box-shadow: inset 4px 0 0 var(--text-on-selected);
 }
 
-.task-row[aria-selected='true'] :is(.cell-id, .cell-proj, .cell-due, .cell-rail, .rail-run, .rail-blocked, .rail-wait, .urg, .urg-p, .urg-fig) {
+.task-row[aria-selected='true'] :is(.cell-id, .cell-proj, .cell-due, .cell-rail, .rail-run, .rail-stalled, .rail-blocked, .rail-wait, .urg, .urg-p, .urg-fig) {
   color: var(--text-on-selected);
 }
 

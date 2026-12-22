@@ -30,6 +30,10 @@ The bar on the left has the screens:
 | Reports | Counts, estimates and tracked time, by project, status or priority |
 | Settings | The theme, the update check, and the connection to the daemon |
 
+A task with `▷` and `stalled 3d` is active but had
+[no progress](Finding-Tasks.md#tasks-without-progress) for three days. The dashboard
+names the one that has gone longest without it. The app does not stop or close it.
+
 Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 
 ## Triage

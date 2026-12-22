@@ -975,6 +975,9 @@ talks to a running <a href="#wiki-the-daemon">daemon</a>.</p>
 <tr><td>Reports</td><td>Counts, estimates and tracked time, by project, status or priority</td></tr>
 <tr><td>Settings</td><td>The theme, the update check, and the connection to the daemon</td></tr>
 </tbody></table>
+<p>A task with <code>▷</code> and <code>stalled 3d</code> is active but had
+<a href="#wiki-finding-tasks--tasks-without-progress">no progress</a> for three days. The dashboard
+names the one that has gone longest without it. The app does not stop or close it.</p>
 <p>Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.</p>
 <h2 id="wiki-desktop-app--triage">Triage</h2>
 <p>Triage is the inbox of what agents propose. It lists the proposals oldest first,
