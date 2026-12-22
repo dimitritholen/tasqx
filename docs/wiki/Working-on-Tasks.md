@@ -291,8 +291,9 @@ If you or an agent finds new work halfway through a task, you can file it as a
 tasqx add "Retry the flaky test" --triage --discovered-from 42
 ```
 
-`--discovered-from` links the proposal to the task it was found on. To send every task
-an agent adds to triage, run `tasqx config set mcp.add_status triage`.
+`--discovered-from` links the proposal to the task it was found on. To send the
+tasks an agent adds to triage too, run `tasqx config set mcp.add_status triage`. When the
+agent gives a task a status itself, the task keeps it.
 
 `triage` lists the proposals, the oldest first:
 
