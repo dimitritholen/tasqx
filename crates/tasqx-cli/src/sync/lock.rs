@@ -2,7 +2,7 @@
 //! everything that changes a connector's settings beside it (D337).
 
 use std::fs::{File, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tasqx_core::{remote, ApiError, ErrorCode};
@@ -18,6 +18,16 @@ pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 /// How often a waiting one tries again.
 const POLL: Duration = Duration::from_millis(50);
+
+/// Who a sync is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum By {
+    /// Somebody who started it and waits for it.
+    Person,
+    /// Nobody: the daemon started it (D366). It takes a lock only when it is
+    /// free, and lets go of it for a person.
+    Itself,
+}
 
 /// The operating system's exclusive lock on a lock file, released when
 /// dropped, or by the system when the process ends, however it ends.
@@ -37,7 +47,11 @@ impl SyncLock {
     /// back from its journal, so whatever runs next starts from a whole
     /// connection. Refused, it is a retryable `conflict` ending in `refused`.
     pub(crate) fn store(store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
-        let lock = take(&lock_path(store), WAIT, "this store's sync", refused)?;
+        SyncLock::store_by(By::Person, store, refused)
+    }
+
+    pub(super) fn store_by(by: By, store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
+        let lock = take(&lock_path(store), by.waits(), "this store's sync", refused)?;
         journal::recover(store, refused)?;
         Ok(lock)
     }
@@ -48,16 +62,69 @@ impl SyncLock {
     /// it is held, those settings are put back when a setup of any of these
     /// stores was stopped halfway (D351).
     pub(crate) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
-        let dir = remote::state_dir(store, name).map_err(remote_error)?;
-        let path = dir.with_file_name(format!("{name}.lock"));
+        SyncLock::connector_by(By::Person, store, name, refused)
+    }
+
+    pub(super) fn connector_by(
+        by: By,
+        store: &Path,
+        name: &str,
+        refused: &str,
+    ) -> Result<SyncLock, ApiError> {
+        let path = connector_lock_path(store, name)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(io_error(format!("cannot create {}", parent.display())))?;
         }
         let what = format!("a store that shares the `{name}` connector's settings with this one");
-        let lock = take(&path, WAIT, &what, refused)?;
+        let lock = take(&path, by.waits(), &what, refused)?;
         journal::put_back_shared(store, name, refused)?;
         Ok(lock)
+    }
+}
+
+impl By {
+    fn waits(self) -> Duration {
+        match self {
+            By::Person => WAIT,
+            By::Itself => Duration::ZERO,
+        }
+    }
+}
+
+fn connector_lock_path(store: &Path, name: &str) -> Result<PathBuf, ApiError> {
+    let dir = remote::state_dir(store, name).map_err(remote_error)?;
+    Ok(dir.with_file_name(format!("{name}.lock")))
+}
+
+/// Where somebody who waits for the lock at `lock` says so (D366).
+fn turn_of(lock: &Path) -> PathBuf {
+    lock.with_extension("turn")
+}
+
+/// Where to look for somebody who waits for a lock of this sync.
+pub(super) fn turns(store: &Path, name: &str) -> Result<Vec<PathBuf>, ApiError> {
+    let locks = [lock_path(store), connector_lock_path(store, name)?];
+    Ok(locks.iter().map(|lock| turn_of(lock)).collect())
+}
+
+/// Whether somebody waits at `turn`: they share a lock on it for as long as
+/// they do, which the system lets go of when they are gone.
+pub(super) fn somebody_waits(turn: &Path) -> bool {
+    let file = File::options().write(true).open(turn);
+    file.is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+/// Say at `turn` that somebody waits, once. It is told to an automatic sync
+/// alone, so what fails here only makes the wait longer.
+fn say_so(turn: &Path, said: &mut Option<File>) {
+    if said.is_none() {
+        let options = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(turn);
+        *said = options.ok().filter(|file| file.try_lock_shared().is_ok());
     }
 }
 
@@ -71,10 +138,12 @@ fn take(path: &Path, wait: Duration, what: &str, refused: &str) -> Result<SyncLo
         .open(path)
         .map_err(io_error(format!("cannot open {}", path.display())))?;
     let started = Instant::now();
+    let mut turn = None;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(SyncLock { _file: file }),
             Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
+                say_so(&turn_of(path), &mut turn);
                 std::thread::sleep(POLL);
             }
             Err(TryLockError::WouldBlock) => return Err(busy(wait, what, refused)),
@@ -121,6 +190,29 @@ mod tests {
         // every open file until it runs its program, and so of the lock (#269).
         take(&lock_path(&store), WAIT, "x", "nothing was set up").unwrap();
         assert!(lock_path(&store).is_file(), "the file stays");
+    }
+
+    /// D366: how an automatic sync hears that a person waits for its lock.
+    #[test]
+    fn whoever_waits_says_so_until_it_has_the_lock_or_gives_up() {
+        let store = scratch("lock-turn").join("tasks.db");
+        let turn = turn_of(&lock_path(&store));
+        assert_eq!(turn, store.with_file_name("tasks.db.sync.turn"));
+        let held = SyncLock::store_by(By::Itself, &store, "x").unwrap();
+        assert!(SyncLock::store_by(By::Itself, &store, "x").is_err());
+        assert!(!turn.exists(), "one that does not wait says nothing");
+        let waiting = {
+            let store = store.clone();
+            std::thread::spawn(move || SyncLock::store(&store, "nothing was synced"))
+        };
+        let started = Instant::now();
+        while !somebody_waits(&turn) {
+            assert!(started.elapsed() < WAIT, "nobody said so");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(held);
+        let _theirs = waiting.join().unwrap().expect("it is their turn");
+        assert!(!somebody_waits(&turn), "nobody waits any more");
     }
 
     /// Review round 1: with `WAIT` at zero every other test still passed.

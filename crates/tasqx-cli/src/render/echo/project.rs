@@ -57,17 +57,20 @@ pub(super) fn record(
 }
 
 /// A note under a record, wrapped at words to the terminal (never cut, and a
-/// word wider than the line is broken), and one line off it.
+/// word wider than the line is broken), and one line off it. A line break in it
+/// starts a new line under the first.
 pub fn note_line(ctx: &Ctx, text: &str) -> String {
     let label = quiet(ctx, "card.label", "note:");
-    if !on_terminal(ctx) {
-        return format!("{label} {text}\n");
-    }
     let indent = width("note: ");
+    if !on_terminal(ctx) {
+        let under = format!("\n{}", " ".repeat(indent));
+        return format!("{label} {}\n", text.replace('\n', &under));
+    }
     let mut out = String::new();
     let room = ctx.cols.saturating_sub(indent).max(12);
     // `wrap_words` gives a word that is too wide a line of its own.
-    let fitted = wrap_words(text, room).into_iter().flat_map(|line| {
+    let lines = text.lines().flat_map(|line| wrap_words(line, room));
+    let fitted = lines.flat_map(|line| {
         if width(&line) > room {
             wrap_body(&line, room)
         } else {

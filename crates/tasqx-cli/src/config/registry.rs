@@ -129,6 +129,17 @@ pub const SETTINGS: &[Setting] = &[
                   0 stays up until Ctrl-C.",
     },
     Setting {
+        key: "sync.automatic",
+        home: Home::Toml,
+        kind: Kind::Bool,
+        default: "false",
+        env: None,
+        flag: None,
+        choices: Choices::Free,
+        summary: "Let a running `tasqx daemon` run `tasqx sync` by itself: shortly after a change, \
+                  and every 5 minutes for what other computers sent.",
+    },
+    Setting {
         key: "default_project",
         home: Home::Store,
         kind: Kind::Str,

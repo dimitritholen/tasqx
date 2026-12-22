@@ -186,6 +186,13 @@ pub(super) const STORE: &[ParamDoc] = &[
         "Add <code>status_before</code> and <code>status_after</code> to each event: the status it found its task in and left it in, where it changed one (D369). A chart of earlier days reads these instead of keeping its own table of operations.",
     ),
     (
+        "event.list",
+        "id",
+        "string",
+        "",
+        "Only the event with this id. No such event is an empty list, not an error, so it tells whether the log has it (D366).",
+    ),
+    (
         "git.event",
         "event",
         "string",

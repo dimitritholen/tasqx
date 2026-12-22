@@ -15,9 +15,20 @@ use crate::theme::Ctx;
 /// says the pull was looked at rather than skipped. A note follows for each
 /// number it changed here.
 pub fn synced(ctx: &Ctx, result: &Value) -> String {
-    let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let version = crate::sync::short_version(&s(result, "version"));
     let mut fixed = vec![outcome(ctx, "synced")];
+    fixed.extend(came_in(ctx, result));
+    fixed.push(remote_stands(ctx, result));
+    let mut droppable = Vec::new();
+    let attempts = result["attempts"].as_u64().unwrap_or(0);
+    if attempts > 1 {
+        droppable.push(Fact::detail(ctx, &format!("on attempt {attempts}")));
+    }
+    record(ctx, None, fixed, droppable) + &renumbered_in_sync(ctx, result)
+}
+
+/// What the merges of a sync brought in.
+pub(super) fn came_in(ctx: &Ctx, result: &Value) -> Vec<Fact> {
+    let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0);
     let mut counts = Vec::new();
     match n("tasks_new") {
         0 => {}
@@ -31,28 +42,28 @@ pub fn synced(ctx: &Ctx, result: &Value) -> String {
     if counts.is_empty() {
         counts.push("nothing new here".into());
     }
-    for (i, text) in counts.into_iter().enumerate() {
+    let facts = counts.into_iter().enumerate().map(|(i, text)| {
         let mut f = Fact::new(text.clone(), text);
         if i > 0 {
             f.sep = attach(ctx);
         }
-        fixed.push(f);
-    }
+        f
+    });
+    facts.collect()
+}
+
+/// Whether a sync pushed, and where the remote is now.
+pub(super) fn remote_stands(ctx: &Ctx, result: &Value) -> Fact {
+    let version = crate::sync::short_version(&s(result, "version"));
     let pushed = result
         .get("pushed")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    fixed.push(if pushed {
+    if pushed {
         Fact::changed(ctx, "card.strong", &format!("pushed {version}"))
     } else {
         Fact::role(ctx, "card.label", &format!("remote already at {version}"))
-    });
-    let mut droppable = Vec::new();
-    let attempts = n("attempts");
-    if attempts > 1 {
-        droppable.push(Fact::detail(ctx, &format!("on attempt {attempts}")));
     }
-    record(ctx, None, fixed, droppable) + &renumbered_in_sync(ctx, result)
 }
 
 /// `tasqx sync --status`: the connector, and when this store last synced

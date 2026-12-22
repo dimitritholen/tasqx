@@ -11,6 +11,7 @@ use crate::theme::Ctx;
 
 use super::answers::{refuse_passphrase_in_set, ADVISED_PASSPHRASE_CHARS};
 use super::asking::{Answers, Asking};
+use super::automatic;
 use super::connector::{remote_error_without, secrets_it_sees, without_secrets};
 use super::guided::Dialogue;
 use super::journal::Journal;
@@ -168,18 +169,19 @@ impl Setup<'_> {
         let unchanged = journal.connector_unchanged().map_err(|e| journal.fail(e))?;
         // What a sync renumbered is about this store, whatever its remote.
         let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
-        let (version, synced_at) = match old {
-            Some(old) if old.connector == name && unchanged => (old.version, old.synced_at),
-            _ => (None, None),
-        };
+        let old = old.filter(|old| old.connector == name && unchanged);
         write_key(&key_path(store), self.passphrase).map_err(|e| journal.fail(e))?;
         let state = State {
             connector: name.to_string(),
-            version,
-            synced_at,
+            version: old.as_ref().and_then(|old| old.version.clone()),
+            synced_at: old.as_ref().and_then(|old| old.synced_at.clone()),
+            // The passphrase can be another one, so the next automatic sync
+            // opens the copy even when nothing changed.
+            event: None,
             renumbered,
         };
         write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;
+        automatic::forget(store);
         journal.finish()
     }
 }

@@ -37,7 +37,7 @@ pub(crate) fn state_path(store: &Path) -> PathBuf {
 }
 
 /// The file beside the store named after it with `suffix`.
-fn beside(store: &Path, suffix: &str) -> PathBuf {
+pub(super) fn beside(store: &Path, suffix: &str) -> PathBuf {
     let mut name = store.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     store.with_file_name(name)
@@ -57,12 +57,15 @@ pub(super) fn journal_path(store: &Path) -> PathBuf {
 
 /// This store's remote and its last successful sync. `sync setup` writes the
 /// connector with no version; a sync fills the other two in, and `renumbered`
-/// when it changed numbers here, which stays until another sync does.
+/// when it changed numbers here, which stays until another sync does. `event`
+/// is the last one in the store's log that the remote holds: what comes after it
+/// is what an automatic sync has to push (D366).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct State {
     pub(crate) connector: String,
     pub(crate) version: Option<String>,
     pub(crate) synced_at: Option<String>,
+    pub(crate) event: Option<String>,
     pub(crate) renumbered: Option<Renumbered>,
 }
 
@@ -87,6 +90,7 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
             .ok_or_else(|| corrupt("no valid `connector`"))?,
         version: field("version"),
         synced_at: field("synced_at"),
+        event: field("event"),
         renumbered: Renumbered::read(&v),
     }))
 }
@@ -108,6 +112,9 @@ pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
         "version": state.version,
         "synced_at": state.synced_at,
     });
+    if let Some(event) = &state.event {
+        body["event"] = json!(event);
+    }
     if let Some(last) = &state.renumbered {
         last.put(&mut body);
     }
@@ -179,6 +186,7 @@ mod tests {
             connector: "dir".into(),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
+            event: Some("e".into()),
             renumbered: Some(Renumbered {
                 at: "2026-09-27T10:00:00Z".into(),
                 open: true,
@@ -195,6 +203,7 @@ mod tests {
             connector: "r2".into(),
             version: None,
             synced_at: None,
+            event: None,
             renumbered: None,
         };
         write_state(&path, &set_up_only).unwrap();

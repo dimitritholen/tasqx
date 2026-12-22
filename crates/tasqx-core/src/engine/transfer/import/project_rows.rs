@@ -3,80 +3,98 @@
 
 use super::*;
 
+/// One `projects` entry of a document, read and validated.
+struct ImportedProject {
+    name: String,
+    description: Option<String>,
+    archived: bool,
+    created: String,
+    payload_id: Option<String>,
+}
+
+fn parse_project(pv: &Value) -> Result<ImportedProject, ApiError> {
+    let pv = import_shape("", "project", pv)?;
+    // D36/D28: a LOOKUP-strength read, not `req_str`. A store written
+    // before D23 can hold a whitespace-named project, its export says
+    // so, and refusing the name here would make that document — the
+    // escape hatch out of exactly such a store — impossible to
+    // restore. `""` is still refused.
+    let name = req_str_lookup(pv, "name").map_err(|e| {
+        ApiError::bad_request(format!(
+            "{} — each imported project requires a string `name`",
+            e.message
+        ))
+    })?;
+    let of = format!("project {name}, ");
+    import_keys(&of, "project", pv, IMPORT_PROJECT_KEYS)?;
+    let text = |key| import_field("project", &name, key, opt_str_nonempty(pv, key));
+    let archived = import_field("project", &name, "archived", opt_bool(pv, "archived"))?;
+    Ok(ImportedProject {
+        description: text("description")?,
+        archived: archived.unwrap_or(false),
+        created: text("created")?.unwrap_or_else(now),
+        payload_id: text("id")?,
+        name,
+    })
+}
+
 impl ImportState {
     pub(super) fn import_projects(
         &mut self,
         tx: &rusqlite::Transaction,
         declared: Option<&[Value]>,
     ) -> Result<(), ApiError> {
-        if let Some(rows) = declared {
-            for pv in rows {
-                let pv = import_shape("", "project", pv)?;
-                // D36/D28: a LOOKUP-strength read, not `req_str`. A store written
-                // before D23 can hold a whitespace-named project, its export says
-                // so, and refusing the name here would make that document — the
-                // escape hatch out of exactly such a store — impossible to
-                // restore. `""` is still refused.
-                let name = req_str_lookup(pv, "name").map_err(|e| {
-                    ApiError::bad_request(format!(
-                        "{} — each imported project requires a string `name`",
-                        e.message
-                    ))
-                })?;
-                import_keys(
-                    &format!("project {name}, "),
-                    "project",
-                    pv,
-                    IMPORT_PROJECT_KEYS,
-                )?;
-                let description = import_field(
-                    "project",
-                    &name,
-                    "description",
-                    opt_str_nonempty(pv, "description"),
-                )?;
-                let archived =
-                    import_field("project", &name, "archived", opt_bool(pv, "archived"))?
-                        .unwrap_or(false);
-                let created =
-                    import_field("project", &name, "created", opt_str_nonempty(pv, "created"))?
-                        .unwrap_or_else(now);
-                let payload_id = import_field("project", &name, "id", opt_str_nonempty(pv, "id"))?;
-                let (row_id, dropped_description) = upsert_project(
-                    tx,
-                    &name,
-                    description.as_deref(),
-                    archived,
-                    &created,
-                    payload_id.as_deref(),
-                )?;
-                // D190: the destination's own description, not the payload's,
-                // stood — named here rather than left for the caller to notice
-                // only by diffing, the same reason `renumbered` and `merged`
-                // are always reported.
-                if let Some(dropped) = dropped_description {
-                    self.project_description_conflicts.push(json!({
-                        "name": name,
-                        "dropped": dropped,
-                    }));
-                }
-                // D181: the one remap entry that is routinely NOT the identity
-                // — a destination that already knows this name kept its own row
-                // and its own id, so a link naming the payload's project id has
-                // to follow the row here.
-                if let Some(payload_id) = payload_id {
-                    self.remap
-                        .insert((NodeType::Project, payload_id), row_id.clone());
-                }
-                insert_event(
-                    tx,
-                    Entity::Project,
-                    &row_id,
-                    "import",
-                    &json!({ "name": name, "archived": archived }),
-                )?;
-                self.projects_imported += 1;
-            }
+        for pv in declared.unwrap_or_default() {
+            self.import_project(tx, parse_project(pv)?)?;
+        }
+        Ok(())
+    }
+
+    fn import_project(
+        &mut self,
+        tx: &rusqlite::Transaction,
+        project: ImportedProject,
+    ) -> Result<(), ApiError> {
+        let ImportedProject {
+            name,
+            description,
+            archived,
+            created,
+            payload_id,
+        } = project;
+        let UpsertedProject {
+            id: row_id,
+            dropped,
+            changed,
+        } = upsert_project(
+            tx,
+            &name,
+            description.as_deref(),
+            archived,
+            &created,
+            payload_id.as_deref(),
+        )?;
+        // D190: the destination's own description, not the payload's,
+        // stood — named here rather than left for the caller to notice
+        // only by diffing, the same reason `renumbered` and `merged`
+        // are always reported.
+        if let Some(dropped) = dropped {
+            let conflict = json!({ "name": name, "dropped": dropped });
+            self.project_description_conflicts.push(conflict);
+        }
+        // D181: the one remap entry that is routinely NOT the identity
+        // — a destination that already knows this name kept its own row
+        // and its own id, so a link naming the payload's project id has
+        // to follow the row here.
+        if let Some(payload_id) = payload_id {
+            self.remap
+                .insert((NodeType::Project, payload_id), row_id.clone());
+        }
+        self.projects_imported += 1;
+        // D366: a merge logs what it changed.
+        if !self.merge || changed {
+            let payload = json!({ "name": name, "archived": archived });
+            insert_event(tx, Entity::Project, &row_id, "import", &payload)?;
         }
         Ok(())
     }
@@ -124,7 +142,7 @@ impl ImportState {
                          add it to `projects`, or create it first with `tasqx init {name}`"
                     )));
                 }
-                let (row_id, _) = upsert_project(tx, name, None, false, &now(), None)?;
+                let row_id = upsert_project(tx, name, None, false, &now(), None)?.id;
                 insert_event(
                     tx,
                     Entity::Project,

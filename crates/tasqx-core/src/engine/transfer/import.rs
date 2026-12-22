@@ -8,6 +8,7 @@ mod event_rows;
 mod ids;
 mod link_rows;
 mod note_rows;
+mod own_log;
 mod project_rows;
 mod removals;
 mod report;
@@ -87,15 +88,9 @@ impl Engine {
         st.import_notes(&tx, p)?;
         st.import_events(&tx, p)?;
         preflight_tasks(&tx, tasks)?;
+        let mut written = Vec::with_capacity(tasks.len());
         for tv in tasks {
-            let (id, short_id) = st.import_task(&tx, tv, declared.as_deref())?;
-            insert_event(
-                &tx,
-                Entity::Task,
-                &id,
-                "import",
-                &json!({ "short_id": short_id }),
-            )?;
+            written.push(st.import_task(&tx, tv, declared.as_deref())?);
             st.imported += 1;
         }
 
@@ -107,6 +102,7 @@ impl Engine {
         // see and no `undep` could remove, which detonated the moment the target
         // finally arrived. Same transaction, so a reject writes nothing at all.
         st.wire_edges(&tx)?;
+        st.log_tasks(&tx, &written)?;
         // Pass 2b, D181: the graph's edges, after every task, annotation, doc
         // and project the document carries has been written — a link spans all
         // four kinds, and there is no FOREIGN KEY to lean on, because the

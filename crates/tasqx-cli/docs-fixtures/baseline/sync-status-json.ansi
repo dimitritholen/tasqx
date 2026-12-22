@@ -1,4 +1,8 @@
 {
+  "automatic": {
+    "daemon": false,
+    "on": false
+  },
   "connector": null,
   "encrypted": false,
   "set_up": false,

@@ -274,3 +274,21 @@ fn event_list_ops_keeps_the_page_to_the_named_operations() {
     let err = e.event_list(&json!({ "ops": [] })).unwrap_err();
     assert_eq!(err.code, ErrorCode::BadRequest);
 }
+
+/// D366: whether the log has one event, by its id. Automatic sync asks it to
+/// tell a store that was put back from an older copy.
+#[test]
+fn event_list_finds_one_event_by_its_id() {
+    let e = Engine::open_in_memory().unwrap();
+    e.task_add(&json!({ "title": "one" })).unwrap();
+    e.task_add(&json!({ "title": "two" })).unwrap();
+    let all = e.event_list(&json!({})).unwrap();
+    let id = all["events"][1]["id"].as_str().unwrap().to_string();
+    let one = e.event_list(&json!({ "id": id })).unwrap();
+    assert_eq!(one["count"], 1);
+    assert_eq!(one["events"][0]["id"], id.as_str());
+    let none = e.event_list(&json!({ "id": "no-such-event" })).unwrap();
+    assert_eq!(none["count"], 0, "an id the log lacks is an answer");
+    let within = e.event_list(&json!({ "id": id, "entity": "project" }));
+    assert_eq!(within.unwrap()["count"], 0, "it narrows a scope");
+}

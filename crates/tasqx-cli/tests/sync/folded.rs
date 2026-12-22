@@ -37,10 +37,8 @@ fn sync_names_the_number_that_is_gone_and_the_status_keeps_it() {
     assert_ne!(code, 0, "no task has that number");
 
     assert_eq!(second.ok(&["sync"]).lines().count(), 1, "said once");
-    let status = second.ok(&["sync", "--status"]);
     let when = "note: the last sync that changed numbers here: today";
-    let lines: Vec<_> = status.lines().skip(1).collect();
-    assert_eq!(lines, [when, RENUMBERED, FOLDED]);
+    assert_eq!(second.status_lines()[1..], [when, RENUMBERED, FOLDED]);
 }
 
 #[test]

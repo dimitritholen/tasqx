@@ -6,7 +6,7 @@ use crate::backend::{db_path, store_location, Backend, BYPASSED};
 use crate::command::ConfigAction;
 use crate::config_cmd::edit::run_config_edit;
 use crate::config_cmd::values::{
-    set_setting, setting_flag_value, setting_value, store_value, unknown_key,
+    set_and_tell, setting_flag_value, setting_value, store_value, unknown_key,
 };
 use crate::theme::Ctx;
 use crate::{config, render, CmdOutcome};
@@ -83,7 +83,7 @@ pub(crate) fn run_config(
                 text,
             ))
         }
-        ConfigAction::Set { key, value } => set_setting(key, value),
+        ConfigAction::Set { key, value } => set_and_tell(be, ctx, key, value),
         ConfigAction::Unset { key } => {
             let s = config::find(key).ok_or_else(|| unknown_key(key))?;
             let existed = config::clear_value(None, s)?;

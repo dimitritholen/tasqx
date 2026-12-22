@@ -81,6 +81,14 @@
       "value": "0"
     },
     {
+      "default": "false",
+      "home": "config.toml",
+      "key": "sync.automatic",
+      "source": "default",
+      "summary": "Let a running `tasqx daemon` run `tasqx sync` by itself: shortly after a change, and every 5 minutes for what other computers sent.",
+      "value": "false"
+    },
+    {
       "default": "",
       "home": "store",
       "key": "default_project",

@@ -8,6 +8,7 @@ commands do not need it. Start it when you use:
   [`tasqx board`](Dashboard-and-Live-View.md#tasqx-board)
 - [reminders](Dates-Reminders-and-Recurrence.md#reminders)
 - [token measurement](../guides/token-accounting.md#turn-it-on) from agent logs
+- [automatic sync](Syncing-Between-Machines.md#sync-by-itself)
 
 ## tasqx daemon
 
@@ -23,7 +24,52 @@ tasqx daemon: listening on tasqx-default (Ctrl-C to stop)
 tasqx daemon: store C:\Users\me\AppData\Roaming\tasqx\tasqx\data\tasks.db
 ```
 
-It does not start by itself, and no command starts it for you.
+It does not start by itself, and no command starts it for you. The desktop app does not
+start it either.
+
+### Start it when you sign in
+
+You need this only if you want reminders or automatic sync without thinking of it. tasqx
+does not set it up for you.
+
+**Windows.** Press `Win`+`R`, type `shell:startup` and press Enter. In the folder that opens,
+make a shortcut to `tasqx daemon`. It opens a window when you sign in. Leave that open, or
+minimize it.
+
+**Linux with systemd.** Save this as `~/.config/systemd/user/tasqx.service`, with the path
+that `command -v tasqx` prints:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/tasqx daemon
+
+[Install]
+WantedBy=default.target
+```
+
+Then run `systemctl --user enable --now tasqx`.
+
+**macOS.** Save this as `~/Library/LaunchAgents/tasqx.plist`, with the path that
+`command -v tasqx` prints:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>tasqx</string>
+  <key>ProgramArguments</key>
+  <array><string>/opt/homebrew/bin/tasqx</string><string>daemon</string></array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+```
+
+Then run `launchctl load ~/Library/LaunchAgents/tasqx.plist`.
+
+A daemon that starts this way does not have the `PATH` of your shell. For automatic sync it
+also finds the connector, `tasqx-remote-dir` or `tasqx-remote-r2`, in the folder where `tasqx`
+is.
 
 ## One-shot or daemon?
 
@@ -70,7 +116,10 @@ after 30 minutes without work:
 tasqx config set daemon.idle_timeout 30
 ```
 
-A daemon with a connected program, or with a reminder that is close, keeps running.
+A daemon with a connected program, or with a reminder that is close, keeps running. So does
+one with [automatic sync](Syncing-Between-Machines.md#sync-by-itself), which works every
+5 minutes. With fewer than 5 minutes here, the daemon can stop first, and automatic sync
+stops with it.
 
 **How many programs.** At most 64 programs can be connected at the same time. The next
 one gets an error that says `client limit`.

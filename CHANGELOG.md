@@ -24,6 +24,15 @@ where the binaries, checksums and installers are.
 - **The desktop app marks a task without progress too** (D359, #291), with `▷` and
   `stalled 3d` in the task list and on the dashboard. The task pane says for how
   long, and who has claimed the task.
+- **Automatic sync** (D366): the daemon can run `tasqx sync` for you, 10 seconds
+  after your last change and every 5 minutes for what your other computers sent.
+  It is off until you turn it on: with `y` at the end of `sync setup` and `sync
+  join`, or with `tasqx config set sync.automatic true`. It works only while
+  `tasqx daemon` runs, and nothing starts that for you. A `tasqx sync` that you
+  run goes first. `tasqx sync --status` shows when it last ran, what it did, and
+  what to do when it fails; no other command says anything of it. See
+  [Sync by itself](docs/wiki/Syncing-Between-Machines.md#sync-by-itself).
+- **`event.list` takes an `id`** (D366), to ask whether the log has one event.
 - **The desktop app manages projects** (#106): add one, set the default, archive
   and unarchive, on the Projects screen. Before you archive, it says how many
   open tasks are left in the project and whether it is your default. **Show
@@ -81,6 +90,9 @@ where the binaries, checksums and installers are.
   stop each other** (#280). A sync that came just as another one finished could
   fail with "Access is denied" on the folder's lock. It now tries again for a
   second.
+- **A sync no longer writes a line in the history of everything it did not
+  change** (D366). Each `tasqx sync` and `tasqx import --merge` added one for every
+  task, project, note and document, also when nothing was new.
 - **An empty file no longer empties its memory document** (D357). `tasqx memory
   import --refresh`, and the refresh when an agent session starts, replaced the
   text of a document with nothing when its file was empty at that moment. Now the

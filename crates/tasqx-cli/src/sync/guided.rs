@@ -242,6 +242,7 @@ fn place_keys(folders: usize) -> Vec<Key> {
     digits.chain(['p', 'r']).map(Key::Char).collect()
 }
 
+pub(super) mod automatic;
 mod joining;
 mod passphrase;
 mod replacing;

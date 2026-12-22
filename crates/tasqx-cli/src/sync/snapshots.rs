@@ -24,16 +24,16 @@ pub(super) struct Pulled {
     pub(super) path: PathBuf,
 }
 
-/// Pull into `work/pull`, and open every snapshot into `work` as export
-/// bytes. The inbound half of the snapshot boundary: all of them are opened
-/// before the caller merges any, so one that will not open leaves the store
-/// untouched by this pull.
-pub(super) fn pull_snapshots(
-    remote: &dyn Remote,
+/// Open every snapshot that was pulled into `work` as export bytes; `folder` is
+/// where the remote keeps them, when it is one. The inbound half of the snapshot
+/// boundary: all of them are opened before the caller merges any, so one that
+/// will not open leaves the store untouched by this pull.
+pub(super) fn open_snapshots(
+    folder: Option<&Path>,
     work: &Path,
+    pulled: Vec<Snapshot>,
     key: &SyncKey,
 ) -> Result<Vec<Pulled>, ApiError> {
-    let pulled = remote.pull(&work.join("pull")).map_err(remote_error)?;
     let open = |s: &Snapshot| -> Result<_, ApiError> {
         let blob = std::fs::read(&s.path).map_err(io_error(format!(
             "cannot read snapshot {}",
@@ -42,7 +42,7 @@ pub(super) fn pull_snapshots(
         Ok(key.open(&blob))
     };
     let opened = pulled.iter().map(open).collect::<Result<Vec<_>, _>>()?;
-    let docs = all_open(remote.folder(), &pulled, opened)?;
+    let docs = all_open(folder, &pulled, opened)?;
     pulled
         .into_iter()
         .zip(docs)

@@ -8,10 +8,13 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 
+use super::automatic::{self, News};
+use super::connector::remote_error;
 use super::io_error;
+use super::lock::By;
 use super::renumbered::Record;
 use super::seal::SyncKey;
-use super::snapshots::{export, merge, pull_snapshots, push_snapshot, same_store};
+use super::snapshots::{export, merge, open_snapshots, push_snapshot, same_store, Pulled};
 use super::state::State;
 
 /// Attempts before a sync that keeps losing the race gives up.
@@ -53,7 +56,7 @@ pub(super) struct WorkDir(PathBuf);
 
 impl WorkDir {
     pub(super) fn new(root: &Path, attempt: u32) -> Result<WorkDir, ApiError> {
-        let dir = root.join(format!("tasqx-sync-{}-{attempt}", std::process::id()));
+        let dir = root.join(dir_name(std::process::id(), attempt));
         // Never into a directory somebody else made: a leftover of our own
         // (a crashed run under a recycled pid) is cleared first, and then the
         // create is non-recursive, so it fails rather than adopt one.
@@ -84,6 +87,18 @@ impl Drop for WorkDir {
     }
 }
 
+fn dir_name(process: u32, attempt: u32) -> String {
+    format!("tasqx-sync-{process}-{attempt}")
+}
+
+/// Remove what a sync in `process` left when it was stopped: the store as it is
+/// before it is sealed.
+pub(super) fn sweep(process: u32) {
+    for attempt in 1..=MAX_ATTEMPTS {
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(dir_name(process, attempt)));
+    }
+}
+
 /// What the merges of one sync reported, summed over every attempt. The caller
 /// holds it, because the merges stay when the sync fails after them.
 #[derive(Debug)]
@@ -92,6 +107,10 @@ pub(super) struct Tally {
     pub(super) tasks_new: u64,
     pub(super) tasks_updated: u64,
     pub(super) renumbered: Record,
+    pub(super) by: By,
+    /// Whether the store changed since its last sync. Only an automatic sync
+    /// looks.
+    pub(super) changed_here: bool,
 }
 
 impl Tally {
@@ -102,7 +121,13 @@ impl Tally {
             tasks_new: 0,
             tasks_updated: 0,
             renumbered: Record::new(store, before),
+            by: By::Person,
+            changed_here: false,
         }
+    }
+
+    pub(super) fn by(self, by: By) -> Tally {
+        Tally { by, ..self }
     }
 
     /// Count one `store.import` result: a task the store did not hold is new;
@@ -136,6 +161,8 @@ impl Tally {
 #[derive(Debug)]
 pub(super) struct Synced {
     pub(super) version: String,
+    /// The last event of the log that the remote holds.
+    pub(super) event: String,
     pub(super) pushed: bool,
     pub(super) attempts: u32,
 }
@@ -151,37 +178,72 @@ pub(super) fn run_loop(
     tally: &mut Tally,
 ) -> Result<Synced, ApiError> {
     tally.renumbered.begin(be);
+    if tally.by == By::Itself {
+        automatic::may_go_on(be, tally)?;
+    }
     for attempt in 1..=MAX_ATTEMPTS {
         let work = WorkDir::new(work_root, attempt)?;
-        let pulled = pull_snapshots(remote, &work.0, key)?;
-        for snapshot in &pulled {
-            let result = merge(be, snapshot)?;
-            tally.add(be, &result);
-        }
-        let (doc, export) = export(be, &work.0)?;
-        let head = pulled.first().map(|p| p.version.clone());
-        if let [only] = pulled.as_slice() {
-            if same_store(&only.doc, &export) {
-                return Ok(Synced {
-                    version: only.version.clone(),
-                    pushed: false,
-                    attempts: attempt,
-                });
-            }
-        }
-        match push_snapshot(remote, &work.0, &doc, head.as_deref(), key)? {
-            PushOutcome::Pushed { version } => {
-                return Ok(Synced {
-                    version,
-                    pushed: true,
-                    attempts: attempt,
-                })
-            }
-            PushOutcome::Conflict => continue,
+        if let Some(synced) = one_attempt(be, remote, &work, key, tally)? {
+            return Ok(Synced {
+                attempts: attempt,
+                ..synced
+            });
         }
     }
     Err(ApiError::conflict(format!(
         "sync: another machine pushed during each of {MAX_ATTEMPTS} attempts, so nothing was \
          pushed. Everything pulled is merged into this store and kept; run `tasqx sync` again"
     )))
+}
+
+/// Pull, merge, export and push, once. `None`: another machine pushed first.
+fn one_attempt(
+    be: &mut Backend,
+    remote: &dyn Remote,
+    work: &WorkDir,
+    key: &SyncKey,
+    tally: &mut Tally,
+) -> Result<Option<Synced>, ApiError> {
+    let found = remote.pull(&work.0.join("pull")).map_err(remote_error)?;
+    let news = match tally.by {
+        By::Person => News::There,
+        By::Itself => automatic::has_news(tally, &found)?,
+    };
+    let head = found.first().map(|s| s.version.clone());
+    let ended = |version, event, pushed| Synced {
+        version,
+        event,
+        pushed,
+        attempts: 1,
+    };
+    if let (News::None, Some(version)) = (news, &head) {
+        // The event that it began with: one that came since is not pushed.
+        let event = tally.renumbered.state.event.clone().unwrap_or_default();
+        return Ok(Some(ended(version.clone(), event, false)));
+    }
+    let pulled = open_snapshots(remote.folder(), &work.0, found, key)?;
+    for snapshot in pulled.iter().filter(|_| news == News::There) {
+        let result = merge(be, snapshot)?;
+        tally.add(be, &result);
+    }
+    // Before the export: one that comes between the two is in it, and is pushed
+    // once more. The other way round it would be missed.
+    let event = automatic::last_event(be)?;
+    let (doc, export) = export(be, &work.0)?;
+    if let [only] = pulled.as_slice() {
+        if !has_to_push(tally, only, &export) {
+            return Ok(Some(ended(only.version.clone(), event, false)));
+        }
+    }
+    let outcome = push_snapshot(remote, &work.0, &doc, head.as_deref(), key)?;
+    Ok(match outcome {
+        PushOutcome::Pushed { version } => Some(ended(version, event, true)),
+        PushOutcome::Conflict => None,
+    })
+}
+
+/// Whether the remote, which holds `only`, lacks something of this store.
+fn has_to_push(tally: &Tally, only: &Pulled, export: &Value) -> bool {
+    let by_the_log = tally.by == By::Itself && !tally.changed_here;
+    !same_store(&only.doc, export) && (!by_the_log || automatic::has_more(export, &only.doc))
 }

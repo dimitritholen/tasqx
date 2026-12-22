@@ -7,6 +7,7 @@ use crate::backend::Backend;
 use crate::config_cmd::edit::build_row;
 use crate::config_cmd::effective::effective_setting;
 use crate::config_cmd::themes::themes_dir;
+use crate::theme::Ctx;
 use crate::{config, render, theme, tui, CmdOutcome, StoreLookup};
 
 /// Persist one setting and describe the write. The single implementation behind
@@ -23,6 +24,16 @@ pub(crate) fn set_setting(key: &str, value: &str) -> CmdOutcome {
         json!({ "key": s.key, "value": value, "path": path.to_string_lossy() }),
         text,
     ))
+}
+
+/// `tasqx config set`: [`set_setting`], and what else the person has to do for
+/// it to work.
+pub(crate) fn set_and_tell(be: &mut Backend, ctx: &Ctx, key: &str, value: &str) -> CmdOutcome {
+    let (result, mut text) = set_setting(key, value)?;
+    for told in crate::sync::told_when_set(be, key, value) {
+        text.push_str(&render::note_line(ctx, &told));
+    }
+    Ok((result, text))
 }
 
 /// The live value of a `Home::Store` setting. Read from `core.capabilities`,

@@ -23,7 +23,7 @@ pub(super) fn store(dir: &Path, name: &str) -> Backend {
     Backend::Local(Engine::open(path.to_str().unwrap()).unwrap())
 }
 
-fn add(be: &mut Backend, title: &str) {
+pub(super) fn add(be: &mut Backend, title: &str) {
     if be.call("project.list", &json!({})).unwrap()["projects"]
         .as_array()
         .unwrap()
@@ -46,11 +46,12 @@ pub(super) fn titles(be: &mut Backend) -> Vec<String> {
 }
 
 /// The state a store has right after its setup.
-fn set_up() -> State {
+pub(super) fn set_up() -> State {
     State {
         connector: "fake".into(),
         version: None,
         synced_at: None,
+        event: None,
         renumbered: None,
     }
 }
@@ -64,7 +65,7 @@ const PASSPHRASE: &str = "correct horse battery staple";
 
 /// Every machine in these tests shares one passphrase, at the cheapest
 /// Argon2 cost so a debug build does not spend seconds per seal.
-fn key() -> SyncKey {
+pub(super) fn key() -> SyncKey {
     SyncKey::cheap(PASSPHRASE)
 }
 
@@ -84,7 +85,7 @@ pub(super) fn document_of(titles: &[&str]) -> Vec<u8> {
 }
 
 /// The same, as the connector holds it.
-fn snapshot_of(titles: &[&str]) -> Vec<u8> {
+pub(super) fn snapshot_of(titles: &[&str]) -> Vec<u8> {
     sealed(&document_of(titles))
 }
 
@@ -93,16 +94,16 @@ type Hook = Box<dyn FnMut(&mut Vec<(String, Vec<u8>)>)>;
 /// An in-memory remote. `snapshots` is what a pull returns, first = HEAD.
 /// `before_push` runs inside every push, before the version check — the
 /// seat of another machine racing this one.
-struct Fake {
-    snapshots: RefCell<Vec<(String, Vec<u8>)>>,
-    pushes: RefCell<Vec<Option<String>>>,
+pub(super) struct Fake {
+    pub(super) snapshots: RefCell<Vec<(String, Vec<u8>)>>,
+    pub(super) pushes: RefCell<Vec<Option<String>>>,
     next: RefCell<u32>,
     before_push: RefCell<Option<Hook>>,
-    fail_push: bool,
+    pub(super) fail_push: bool,
 }
 
 impl Fake {
-    fn new(snapshots: Vec<(String, Vec<u8>)>) -> Fake {
+    pub(super) fn new(snapshots: Vec<(String, Vec<u8>)>) -> Fake {
         Fake {
             snapshots: RefCell::new(snapshots),
             pushes: RefCell::new(Vec::new()),
@@ -378,6 +379,15 @@ fn an_error_whose_data_is_no_object_still_gives_the_tasks() {
     assert_eq!(said.data.unwrap()["renumbered"][0]["title"], "Local");
 }
 
+fn at_v1() -> Synced {
+    Synced {
+        version: "v1".into(),
+        event: String::new(),
+        pushed: true,
+        attempts: 1,
+    }
+}
+
 /// The state after a sync that finished and gave a task another number.
 fn after_a_sync() -> State {
     let facts = json!({"renumbered": [{"id": "e", "from": 8, "to": 9}]});
@@ -443,6 +453,6 @@ fn a_sync_that_changed_no_number_in_the_end_leaves_the_earlier_record() {
     let merged = be.call("store.import", &back).unwrap();
     assert_eq!(merged["renumbered"], json!([]), "{merged}");
     record.add(&mut be, &merged);
-    record.synced(&mut be, "v1").unwrap();
+    record.synced(&mut be, &at_v1()).unwrap();
     assert_eq!(Some(on_disk()), before.renumbered);
 }

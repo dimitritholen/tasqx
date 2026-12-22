@@ -15,5 +15,6 @@ EXAMPLES
   tasqx daemon    # bind the socket/named pipe and serve
 
 NOTE  Long-lived single-writer; one-shot commands auto-route through it. Ctrl-C stops it cleanly.
+      Nothing starts it for you. While it runs it also delivers reminders and, with `sync.automatic` on, runs `tasqx sync` by itself.
 
-See also: watch · api        Full manual: tasqx manual
+See also: watch · api · sync        Full manual: tasqx manual

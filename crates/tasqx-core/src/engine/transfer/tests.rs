@@ -30,6 +30,8 @@ mod merge_children;
 #[cfg(test)]
 mod projects;
 #[cfg(test)]
+mod quiet_merge;
+#[cfg(test)]
 mod removals;
 #[cfg(test)]
 mod rev_guard;

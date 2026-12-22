@@ -84,7 +84,7 @@ fn many_renumbered_tasks_print_ten_rows_and_where_the_rest_are() {
 
     let status = b.json(&["sync", "--status"]);
     assert_eq!(status["renumbered"].as_array().unwrap().len(), 12);
-    assert_eq!(b.ok(&["sync", "--status"]).lines().last(), Some(more));
+    assert_eq!(b.status_lines().last().map(String::as_str), Some(more));
 }
 
 #[test]
@@ -129,15 +129,10 @@ fn status_keeps_the_last_renumbering_until_the_next_one() {
     let quiet = b.ok(&["sync"]);
     assert!(!quiet.contains("renumbered"), "said once: {quiet}");
 
-    let text = b.ok(&["sync", "--status"]);
-    let lines: Vec<&str> = text.lines().collect();
+    let when = "note: the last sync that gave tasks another number here: today";
     assert_eq!(
-        lines[1..],
-        [
-            "note: the last sync that gave tasks another number here: today",
-            &note(1, "theirs 1", 2),
-        ],
-        "{text}"
+        b.status_lines()[1..],
+        [when.to_string(), note(1, "theirs 1", 2)]
     );
     let status = b.json(&["sync", "--status"]);
     assert_eq!(status["renumbered"][0]["to"], 2, "{status}");
@@ -163,13 +158,22 @@ fn nothing_renumbered_prints_and_records_what_it_did_before() {
     // No project of its own yet: B holds exactly what the remote holds.
     let expected = format!("synced   1 new task   remote already at {version}\n");
     assert_eq!(out, expected);
-    let status = b.ok(&["sync", "--status"]);
-    assert_eq!(status.lines().count(), 1, "{status}");
+    assert_eq!(b.status_lines().len(), 1);
     let keys = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
-    assert_eq!(keys(state(&b)), ["connector", "synced_at", "version"]);
+    assert_eq!(
+        keys(state(&b)),
+        ["connector", "event", "synced_at", "version"]
+    );
     let status = keys(b.json(&["sync", "--status"]));
-    let before = ["connector", "encrypted", "set_up", "synced_at", "version"];
-    assert_eq!(status, before);
+    let always = [
+        "automatic",
+        "connector",
+        "encrypted",
+        "set_up",
+        "synced_at",
+        "version",
+    ];
+    assert_eq!(status, always);
     assert_eq!(b.json(&["sync"]).get("renumbered"), None);
 }
 
@@ -228,7 +232,7 @@ fn the_state_file_holds_no_title_and_the_status_says_the_current_one() {
     let status = b.json(&["sync", "--status"]);
     assert_eq!(status.get("renumbered"), None, "{status}");
     assert_eq!(status.get("renumbered_at"), None, "{status}");
-    assert_eq!(b.ok(&["sync", "--status"]).lines().count(), 1);
+    assert_eq!(b.status_lines().len(), 1);
 }
 
 /// Review round 1: the merge is in the store before the push, so a sync that

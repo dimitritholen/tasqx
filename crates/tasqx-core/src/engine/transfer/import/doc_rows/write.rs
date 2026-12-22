@@ -123,14 +123,24 @@ impl ImportState {
         // re-pointed at the doc that kept the source.
         self.remap
             .insert((NodeType::Memory, did.clone()), kept_id.clone());
-        insert_event(
-            tx,
-            Entity::Doc,
-            &kept_id,
-            "memory.add",
-            &json!({ "title": title, "source": source, "via": "store.import" }),
-        )?;
+        self.log_doc(tx, &kept_id, doc, took == "payload")
+    }
+
+    /// Count a doc, and log it unless this is a merge that wrote nothing.
+    fn log_doc(
+        &mut self,
+        tx: &rusqlite::Transaction,
+        id: &str,
+        doc: &ImportedDoc,
+        wrote: bool,
+    ) -> Result<(), ApiError> {
         self.docs_imported += 1;
+        if self.merge && !wrote {
+            return Ok(());
+        }
+        let ImportedDoc { title, source, .. } = doc;
+        let payload = json!({ "title": title, "source": source, "via": "store.import" });
+        insert_event(tx, Entity::Doc, id, "memory.add", &payload)?;
         Ok(())
     }
 
@@ -165,13 +175,15 @@ impl ImportState {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        let mut wrote = true;
         if let Some((_, held_modified)) = stored.as_ref().filter(|_| self.merge) {
             // D243: on a merge the two `_rev`s were minted on stores
             // that never saw each other's writes, so neither the guard
             // nor the plain upsert below may decide; D183's rule does —
             // the later `modified` carries the text onto the row's own
             // counter (D143), and a tie or an older payload writes nothing.
-            if parse_ts(modified) > parse_ts(held_modified) {
+            wrote = parse_ts(modified) > parse_ts(held_modified);
+            if wrote {
                 tx.execute(
                     "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
                      project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
@@ -223,14 +235,6 @@ impl ImportState {
         // source-merge has one place to say otherwise.
         self.remap
             .insert((NodeType::Memory, did.clone()), did.clone());
-        insert_event(
-            tx,
-            Entity::Doc,
-            did,
-            "memory.add",
-            &json!({ "title": title, "source": source, "via": "store.import" }),
-        )?;
-        self.docs_imported += 1;
-        Ok(())
+        self.log_doc(tx, did, doc, wrote)
     }
 }
