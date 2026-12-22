@@ -28,6 +28,8 @@ const DASH_FIELDS = [
   'id', 'short_id', 'title', 'status', 'project', 'due', 'blocked', 'urgency', 'active_since', 'created', 'completed',
   // The queue's rows show these as well.
   'priority', 'tags', 'estimate', 'wait',
+  // What a Stop on the running card was decided on (D368).
+  '_rev',
 ];
 /** The mark of a task without progress and who holds it (D359, D236). */
 const MARK_FIELDS = ['stalled_since', 'claimed_by'];

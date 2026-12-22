@@ -21,8 +21,9 @@ function shortIds(ids: number[]): string {
   return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)!}`;
 }
 
-/** What the question shows: if any of it changes, it is asked again. */
-const seen = (task: TaskDetail) => JSON.stringify([task.title, task.status, task.blocks, task.recurrence, task.claimed_by ?? null]);
+/** What the question shows, whether it runs included (D368): if any of it changes, it is asked again. */
+const seen = (task: TaskDetail) =>
+  JSON.stringify([task.title, task.status, task.active_since, task.blocks, task.recurrence, task.claimed_by ?? null]);
 
 export function useCancelAsk(task: TaskDetail): Ask {
   return useAsk(

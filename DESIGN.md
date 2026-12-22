@@ -21153,3 +21153,36 @@ up to date after it was read, but only a read says that all of it was right.
 **Where:** `src/state/slice.ts`, `src/screens/{screenCopy,WriteButton,paneWrites}.ts*`,
 `src/screens/{AppliesLater,NotReadYet}.tsx`, `src/shell/{OfflineBanner,ConnectionNews}.tsx` and `src/api/client.ts`, in
 `apps/tasqx-desktop`.
+
+### D368 — In the desktop app a decision on a task is refused when what it was about changed since the reader saw it, and for nothing else (task #276; extends D329, beside D353)
+
+**Decision.** Per action, what another client changed since the reader saw the task:
+
+| Action | Refused when this changed |
+|---|---|
+| Cancel | What the question says: the title, the status, whether it runs and since when, what it blocks, its recurrence, the claim |
+| Done, Start, Stop, Reopen | The status or the claim |
+| The mark of a check | That check: its text, its state, its evidence |
+
+Anything else, such as a note, a date or for Done a title, is no reason: the
+write then goes ahead on the newer revision. A refusal is not tried again. It
+says what the daemon said, and Cancel asks its question anew.
+
+What the reader saw is the row that was pressed, in the pane, a list or the
+running card. A refusal shows in the pane of that task. Where that is not on
+screen it shows over the screen, by the name of the task, until it is dismissed
+or the task is pressed again.
+
+**Why.** Done, Start, Stop and Reopen sent no revision, so they landed on
+whatever the task had become, also when another agent had claimed it. Cancel said
+whether the clock runs and did not compare it. A proposal is stricter (D353):
+the whole of it is what is decided on. To refuse Done for a changed title or a
+new note would be noise, as agents annotate a task all the time.
+
+**Rejected: a check's mark that also minds the task's status.** It is about that
+one check. **Accepted cost:** a daemon from before D359 leaves the claim out of
+the dashboard's rows, so there the running card compares only the status.
+
+**Where:** `apps/tasqx-desktop/src/state/openTask.ts` (`guardOnStanding`),
+`src/screens/{TaskCancel,Notices}.tsx`, `src/screens/lost.ts`; tests in
+`src/screens/taskDecisions.test.tsx`.

@@ -1,6 +1,6 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
-import type { Annotation, TaskDetail } from '../api/types';
+import type { Annotation, TaskDetail, TaskRow } from '../api/types';
 import { oldest } from './annotations';
 import type { EditDrafts } from './editDrafts';
 import type { PaneFields, PaneHost } from './paneFields';
@@ -21,6 +21,9 @@ import type { DashboardState } from './store';
  */
 export const ANNOTATIONS_PAGE = 20;
 
+/** The key of what `press` sends, for its refusal. */
+export const ACTIONS = 'actions';
+
 /** What a write that destroys or replaces something was decided on. */
 export interface Guard {
   /** The task whose revision the daemon compares. */
@@ -40,6 +43,14 @@ export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | u
 
 /** A guard on all of `task`: whatever changed since it was read refuses the write, and only the reader sends it again (D353). */
 export const guardOnAll = (task: TaskDetail): Guard => ({ id: task.id, rev: task._rev, same: () => false });
+
+/**
+ * A guard on how `row` stood where it was pressed: its status, and whose it is
+ * (D368). Rows of a daemon that was asked without the claim say nothing of that.
+ */
+function guardOnStanding({ id, _rev: rev, status, claimed_by: claim }: TaskRow): Guard {
+  return { id, rev, same: (now) => now.status === status && (claim === undefined || (now.claimed_by ?? null) === claim) };
+}
 
 /** What this needs of the store it is part of. */
 export interface TaskHost extends PaneHost {
@@ -269,9 +280,10 @@ export class OpenTask {
     }
   }
 
-  /** Start, stop, done or reopen, from the pane, a row or the running card: one of them at a time. */
-  press(id: string, method: string): Promise<boolean> {
-    return this.fields.submitOnce(id, 'actions', async () => void (await this.write(id, method, { ref: id })));
+  /** Start, stop, done or reopen, on `row` as the pane, a list or the running card shows it: one of them at a time. */
+  press(row: TaskRow, method: string): Promise<boolean> {
+    const { id } = row;
+    return this.fields.submitOnce(id, ACTIONS, async () => void (await this.write(id, method, { ref: id }, guardOnStanding(row))));
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */

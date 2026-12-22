@@ -157,7 +157,7 @@ function ConnectedApp() {
             now={now}
             stands={stands}
             writable={state.status === 'live'}
-            onStop={(id) => void store.task.press(id, 'task.stop')}
+            onStop={(row) => void store.task.press(row, 'task.stop')}
           />
         }
         connection={<ConnectionLine state={state} />}
