@@ -823,8 +823,8 @@ fn an_ascii_terminal_gets_ascii() {
     let mut v = view(harbor());
     v.lost = true;
     for v in [&v, &view(harbor())] {
-        for line in drawn(&ctx, v, 56, 16) {
-            assert!(line.is_ascii(), "{line}");
+        for (w, h) in crate::tui::testing::SIZES {
+            assert!(drawn(&ctx, v, w, h).concat().is_ascii(), "{w}x{h}");
         }
     }
     let mut long = harbor();

@@ -46,6 +46,15 @@ fn short_tail(value: &str, word: &str) -> String {
     }
 }
 
+/// `value` with the marks the row's own words are joined by in ASCII, on a
+/// terminal that draws no others.
+fn marked(value: &str, body: &Body) -> String {
+    if body.paper.caps.unicode {
+        return value.to_string();
+    }
+    value.replace(" · ", " - ").replace(" — ", " - ")
+}
+
 /// `Pending  /  harbor  /  due 17:00 UTC  /  2h estimate`, and what blocks the
 /// task under it.
 pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
@@ -61,12 +70,13 @@ pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
         let text = if status_is_unrecognized(task) {
             status.to_string()
         } else {
-            capitalised(&short_tail(status, " · since "))
+            marked(&capitalised(&short_tail(status, " · since ")), body)
         };
         units.push((text, role));
     }
     if let Some(by) = value(rows, "claimed") {
-        units.push((format!("claimed by {}", short_tail(by, " · until ")), plain));
+        let by = marked(&short_tail(by, " · until "), body);
+        units.push((format!("claimed by {by}"), plain));
     }
     if let Some(project) = value(rows, "project") {
         units.push((crate::render::san(project), style("project")));
@@ -85,6 +95,7 @@ pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
     flow(body, units);
     if let Some(by) = value(rows, "blocked") {
         let danger = body.paper.style("danger");
+        let by = marked(by, body);
         body.hang(Vec::new(), &format!("Blocked {by}"), danger);
     }
 }
@@ -180,6 +191,10 @@ pub(super) fn table(body: &mut Body, rows: &[DetailRow], which: Which) {
         };
         let name = row.label.replace('_', " ");
         let lead = vec![Span::styled(format!("{name:<wide$}  "), label)];
-        body.hang(lead, &row.value, style);
+        let value = match row.label {
+            "budget" | "git" => marked(&row.value, body),
+            _ => row.value.clone(),
+        };
+        body.hang(lead, &value, style);
     }
 }

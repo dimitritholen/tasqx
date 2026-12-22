@@ -299,7 +299,7 @@ impl App {
         let most = if self.list_rows() < 14 { 1 } else { 2 };
         let mut out: Vec<Vec<Unit>> = Vec::new();
         if !d.lead.is_empty() {
-            let lead = task_row::title_lines(&d.lead, room, most, self.unicode);
+            let lead = task_row::title_lines(&draw::lead(self, d), room, most, self.unicode);
             out.extend(lead.into_iter().map(|l| vec![(l, "muted")]));
         }
         let project = if d.project.is_empty() {

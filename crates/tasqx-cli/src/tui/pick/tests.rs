@@ -7,6 +7,7 @@
 //! that reaches each of those states — the query is behind `/` now, and `s`
 //! starts where Enter did — so those tests press the new keys.
 
+mod ascii;
 mod card;
 mod chooser;
 mod header;

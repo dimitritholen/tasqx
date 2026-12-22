@@ -1,5 +1,7 @@
 //! Drawing the memory browser.
 
+use std::borrow::Cow;
+
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style as RtStyle};
 use ratatui::text::Span;
@@ -221,7 +223,7 @@ fn draw_pane(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
             }
         }
         None => lines.push(vec![Span::styled(
-            render::truncate(&doc.lead, w, app.unicode),
+            render::truncate(&lead(app, doc), w, app.unicode),
             sty("muted"),
         )]),
     }
@@ -253,5 +255,14 @@ fn draw_detail(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area
         spans.extend(doc_spans(line, sty));
         line_at(frame, area, y, area.x, spans);
         y += 1;
+    }
+}
+
+/// What `doc` says first, its bullets in ASCII on a terminal without others.
+pub(super) fn lead<'a>(app: &App, doc: &'a Doc) -> Cow<'a, str> {
+    if app.unicode {
+        Cow::Borrowed(&doc.lead)
+    } else {
+        Cow::Owned(doc.lead.replace('•', "-"))
     }
 }

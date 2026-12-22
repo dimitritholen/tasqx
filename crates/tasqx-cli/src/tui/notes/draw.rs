@@ -139,7 +139,7 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
             let msg = if app.filter.links {
                 "No notes here hold a link. l shows them all."
             } else {
-                "No notes here. `tasqx note <text…>` captures one."
+                "No notes here. `tasqx note <text>` captures one."
             };
             let msg = render::truncate(msg, (area.width as usize).saturating_sub(4), unicode);
             vec![vec![Span::raw("   "), Span::styled(msg, ink.sty("muted"))]]
