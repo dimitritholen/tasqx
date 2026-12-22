@@ -12,6 +12,7 @@
 export class ReadOrder {
   private sent = 0;
   private landed = 0;
+  private dropped = 0;
 
   /** A read leaves; the result names it. */
   begin(): number {
@@ -23,6 +24,11 @@ export class ReadOrder {
     return read < this.landed;
   }
 
+  /** Whether what `read` was of is gone. Then its end says nothing, where that of an overtaken one may still count. */
+  isDropped(read: number): boolean {
+    return read < this.dropped;
+  }
+
   /** The answer to `read` is here: whether to show it. If so, every read before it is overtaken. */
   land(read: number): boolean {
     if (this.isOvertaken(read)) return false;
@@ -32,6 +38,6 @@ export class ReadOrder {
 
   /** Something else is asked for: no read on its way lands. */
   drop(): void {
-    this.landed = this.begin();
+    this.landed = this.dropped = this.begin();
   }
 }

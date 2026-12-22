@@ -20448,9 +20448,11 @@ Memory is never put back to an older version, and one that was removed while it
 was being read says that it is gone. A screen that is opened again while the
 first read is still out, or "Show older" is, sends one more when that has ended,
 as it may be from before the change that the screen missed. An expansion of the
-Graph that a later read of the whole overtook adds nothing: that read has it.
-Where the question itself changes, as with a filter, only the newest read lands
-(D307).
+Graph that a later read of the whole overtook adds nothing: that read has it. An
+answer to a graph that is gone, as another root or another store was opened
+since, does nothing at all: it draws nothing, ends no loading state and shows no
+update that waits. Where the question itself changes, as with a filter, only the
+newest read lands (D307).
 
 **What the reader does stays.**
 

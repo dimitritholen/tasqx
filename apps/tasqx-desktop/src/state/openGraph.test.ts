@@ -17,6 +17,7 @@ function opened() {
   let state = initialState();
   const asks: { root: unknown; answer: (result: GraphQueryResult | ApiError) => Promise<void> }[] = [];
   const client = {
+    supportsParam: () => true,
     request: (_method: string, params: Record<string, unknown>) =>
       new Promise((resolve, reject) =>
         asks.push({
@@ -184,6 +185,128 @@ describe('the open graph after an event', () => {
     await asks[1]!.answer(around('task:b', 'task:c'));
     await asks[2]!.answer(around('task:b', 'task:d'));
     expect(ids()).toEqual(['task:b', 'task:d']);
+  });
+});
+
+describe('an answer to a graph that is gone', () => {
+  const OTHER = 'task:x';
+  const other = { ...request, root: OTHER };
+  const aroundOther = (...ids: string[]) => graphResult(OTHER, [OTHER, ...ids].map((id) => graphNode(id)), ids.map((id) => graphEdge(OTHER, id)));
+  const hop = graphResult('task:b', [graphNode('task:b'), graphNode('task:c')], [graphEdge('task:b', 'task:c')]);
+  const disk = new ApiError('internal', 'disk full');
+
+  it.each([['an expansion', hop], ['an expansion that fails', disk]])('%s leaves the update that waits on the graph after it', async (_what, late) => {
+    const { graph, asks, ids, state } = await drawn();
+    void graph.expand('task:b');
+    graph.open(other, true);
+    await asks[2]!.answer(aroundOther('task:y'));
+    graph.select({ kind: 'node', id: OTHER });
+    void graph.refresh();
+    await asks[3]!.answer(aroundOther('task:y', 'task:z'));
+    const before = state();
+    expect(before.graphNews).toMatchObject({ error: null });
+    await asks[1]!.answer(late);
+    expect(state()).toBe(before);
+    expect(ids()).toEqual(['task:y']);
+  });
+
+  it('leaves the loading state of an expansion of the graph after it', async () => {
+    const { graph, asks, state } = await drawn();
+    void graph.expand('task:b');
+    graph.open(other, true);
+    await asks[2]!.answer(aroundOther('task:y'));
+    void graph.expand('task:y');
+    await asks[1]!.answer(hop);
+    expect(state().graph.loading).toBe(true);
+  });
+
+  it.each([['its answer', around('task:c')], ['its failure', disk]])('%s holds up no read of the graph after it, and what was asked there is not asked here', async (_what, late) => {
+    const { graph, asks, ids, state } = await drawn();
+    void graph.refresh(true);
+    graph.open(other, false);
+    await asks[2]!.answer(aroundOther('task:y'));
+    graph.select({ kind: 'node', id: OTHER });
+    void graph.refresh();
+    expect(asks).toHaveLength(4);
+    await asks[1]!.answer(late);
+    await asks[3]!.answer(aroundOther('task:z'));
+    expect(ids()).toEqual(['task:y']);
+    expect(state().graphNews).toMatchObject({ error: null });
+    expect(asks).toHaveLength(4);
+  });
+
+  it('changes nothing once another store is open', async () => {
+    const { graph, asks, state } = await drawn();
+    void graph.expand('task:b');
+    void graph.refresh();
+    graph.forget();
+    const before = state();
+    await asks[1]!.answer(hop);
+    await asks[2]!.answer(around('task:c'));
+    expect(state()).toBe(before);
+    expect(asks).toHaveLength(3);
+  });
+
+  it('is not expanded from the drawing that stands there while the next one is read', async () => {
+    const { graph, asks, ids } = await drawn();
+    graph.open(other, true);
+    void graph.expand('task:b');
+    expect(asks).toHaveLength(2);
+    await asks[1]!.answer(aroundOther('task:y'));
+    expect(ids()).toEqual(['task:y']);
+  });
+});
+
+it('a graph opened again during its first read is read once more after it', async () => {
+  const { graph, asks, ids } = opened();
+  graph.open(request, true);
+  graph.catchUp();
+  graph.open(request, true);
+  expect(asks).toHaveLength(1);
+  await asks[0]!.answer(around('task:b'));
+  expect(asks).toHaveLength(2);
+  await asks[1]!.answer(around('task:c'));
+  expect(ids()).toEqual(['task:c']);
+});
+
+describe('promoting an edge', () => {
+  const guess = graphEdge(ROOT, 'task:b', { kind: 'inferred' });
+  const withGuess = graphResult(ROOT, [graphNode(ROOT), graphNode('task:b')], [guess]);
+  const link = { id: 'l1', from: ROOT, to: 'task:b', relation: 'references' } as unknown as GraphQueryResult;
+
+  async function promoting() {
+    const it = opened();
+    it.graph.open(request, true);
+    await it.asks[0]!.answer(withGuess);
+    it.graph.select({ kind: 'edge', id: guess.id });
+    void it.graph.promote(guess.id, 'references');
+    await it.asks[1]!.answer({ _rev: 1 } as unknown as GraphQueryResult);
+    return it;
+  }
+
+  it('selects the link it became, where the edge still is what is selected', async () => {
+    const { graph, asks, state } = await promoting();
+    await asks[2]!.answer(link);
+    expect(state().graphSelection).toEqual({ kind: 'edge', id: 'link:l1' });
+    expect(state().graph.data?.edges.map((edge) => edge.id)).toEqual(['link:l1']);
+    graph.select(null);
+  });
+
+  it('leaves what was selected since', async () => {
+    const { graph, asks, state } = await promoting();
+    graph.select({ kind: 'node', id: 'task:b' });
+    await asks[2]!.answer(link);
+    expect(state().graphSelection).toEqual({ kind: 'node', id: 'task:b' });
+    expect(state().graph.data?.edges.map((edge) => edge.id)).toEqual(['link:l1']);
+  });
+
+  it('touches no graph that was opened since', async () => {
+    const { graph, asks, state } = await promoting();
+    graph.open({ ...request, root: 'task:x' }, true);
+    await asks[3]!.answer(graphResult('task:x', [graphNode('task:x')], []));
+    const before = state();
+    await asks[2]!.answer(link);
+    expect(state()).toBe(before);
   });
 });
 

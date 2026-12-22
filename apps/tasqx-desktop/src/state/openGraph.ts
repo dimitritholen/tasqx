@@ -38,7 +38,8 @@ export class OpenGraph {
   private stale = false;
   /** Another neighbourhood is on its way. */
   private loading = false;
-  private reading = false;
+  /** The reads of the whole that go on, one at a time; those of a graph that is gone hold up nobody. */
+  private reading: object | null = null;
   /** The canvas is dragged, panned or zoomed right now. */
   private moving = false;
   /** The reader asked for what is new, so a selection does not hold it back. */
@@ -52,8 +53,8 @@ export class OpenGraph {
   forget(): void {
     this.order.drop();
     this.hops = [];
-    this.stale = false;
-    this.loading = false;
+    this.reading = null;
+    this.stale = this.loading = this.wanted = false;
   }
 
   /** Show `request`: what is on screen for it is read again, another neighbourhood is loaded. `wanted` as in `refresh`. */
@@ -63,6 +64,11 @@ export class OpenGraph {
     if (same && this.loading) return;
     if (same && this.isDrawn()) void this.refresh(wanted);
     else void this.load(request, same && graph.error !== null ? { pins: this.host.read().graphPins } : {});
+  }
+
+  /** The screen is opened again, or live again: a load that is still out may be from before that, so one more read follows it. */
+  catchUp(): void {
+    this.stale ||= this.loading;
   }
 
   /**
@@ -92,13 +98,15 @@ export class OpenGraph {
   /** Re-query one hop from a node, with the current request's filters, and merge. */
   async expand(id: string): Promise<void> {
     const { graphRequest: request, graph } = this.host.read();
-    if (request === null || graph.data === null) return;
+    // What is drawn while another neighbourhood loads is not that one's.
+    if (request === null || graph.data === null || this.loading) return;
     const read = this.order.begin();
     // Before it lands, so a read of the whole that leaves now has it too, and after a failure one tried again.
     this.hops = [...this.hops.filter((other) => other !== id), id];
     this.slice({ loading: true });
     try {
       const result = await ask(this.client(), hop(request, id));
+      if (this.order.isDropped(read)) return;
       const current = this.host.read().graph.data;
       if (this.order.isOvertaken(read) || current === null) return this.yielded();
       this.slice({ data: mergeGraphData(current, result), loading: false });
@@ -107,15 +115,15 @@ export class OpenGraph {
       this.host.set({ graphNews: null });
       void this.refresh();
     } catch (err) {
+      if (this.order.isDropped(read)) return;
       if (this.order.isOvertaken(read)) return this.yielded();
       this.slice({ loading: false });
       this.host.set({ graphNews: { data: this.host.read().graphNews?.data ?? null, error: toApiError(err) } });
     }
   }
 
-  /** A later read of the whole has the expansion. If it waits, it is shown: the reader asked for this. */
+  /** A later read of the whole of this graph has the expansion. If it waits, it is shown: the reader asked for this. */
   private yielded(): void {
-    if (this.loading) return;
     this.slice({ loading: false });
     this.wanted ||= this.host.read().graphNews?.error === null;
     this.settle();
@@ -130,10 +138,10 @@ export class OpenGraph {
   async refresh(wanted = false): Promise<void> {
     this.stale = true;
     this.wanted ||= wanted;
-    if (this.reading) return;
-    this.reading = true;
-    while (this.stale && this.isOpen()) await this.readAgain();
-    this.reading = false;
+    if (this.reading !== null) return;
+    const mine = (this.reading = {});
+    while (this.reading === mine && this.stale && this.isOpen()) await this.readAgain();
+    if (this.reading === mine) this.reading = null;
   }
 
   /** The filters on screen. What waits and is not in the picture they leave is no news. */
@@ -181,7 +189,8 @@ export class OpenGraph {
       if (hops !== this.hops) this.stale = true;
       else if (this.order.land(read)) this.land(data);
     } catch (err) {
-      if (!this.order.isOvertaken(read)) this.unread(toApiError(err));
+      if (this.order.isDropped(read)) return;
+      this.unread(toApiError(err));
     }
     // Asked for again meanwhile, it is the next read that has it.
     if (!this.stale) this.wanted = false;
@@ -224,7 +233,7 @@ export class OpenGraph {
     const { graphNews } = this.host.read();
     if (graphNews?.error !== null || (this.isHeld() && !this.isShown(graphNews.data))) return;
     this.draw(graphNews.data);
-    if (!this.reading) this.wanted = false;
+    if (this.reading === null) this.wanted = false;
   }
 
   private draw(data: GraphData): void {
