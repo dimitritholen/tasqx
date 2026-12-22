@@ -143,6 +143,26 @@ fn one_key_picks_a_cloud_folder_and_its_own_folder_is_shown_first() {
     assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
 }
 
+/// Setup by path could put the copy in the cloud folder itself. A new one beside
+/// it would leave this computer out of step with the others, without a word.
+#[test]
+fn a_copy_right_in_the_cloud_folder_is_pointed_out() {
+    let root = scratch("guided-root-copy");
+    std::fs::create_dir_all(root.join("snapshots")).unwrap();
+    std::fs::write(root.join("HEAD"), "x").unwrap();
+    let folders = [CloudFolder {
+        name: "Dropbox",
+        path: root.clone(),
+    }];
+    let (got, said) = place(&folders, vec![press('1'), ENTER, ENTER]);
+    assert_eq!(got.unwrap(), Place::Folder(root.clone()));
+    assert!(said.contains("a tasqx copy right in this folder"), "{said}");
+    let (got, _) = place(&folders, vec![press('1'), press('n'), ENTER]);
+    assert_eq!(got.unwrap(), Place::Folder(root.join("tasqx-sync")));
+    let (_, said) = place(&folders, vec![press('1'), press('b')]);
+    assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
+}
+
 #[test]
 fn the_list_shortens_the_home_folder_and_the_question_after_it_does_not() {
     let home = Path::new("/home/me");

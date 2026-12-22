@@ -195,6 +195,15 @@ pub(super) fn is_in_use(root: &Path) -> bool {
     })
 }
 
+/// Whether a tasqx copy is right in `root`, by the names alone: nothing is
+/// read, which for a file that is only online would download it.
+pub(super) fn holds_a_copy_itself(root: &Path) -> bool {
+    names_in(root).is_ok_and(|names| {
+        let has = |name: &str| names.iter().any(|n| n == name);
+        has("snapshots") && (has("HEAD") || has("history") || has(".HEAD.icloud"))
+    })
+}
+
 /// The names in `root`, none when it does not exist, without those that a
 /// system or a cloud client leaves in every folder.
 fn names_in(root: &Path) -> Result<Vec<String>, String> {
