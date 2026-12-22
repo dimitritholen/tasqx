@@ -63,17 +63,33 @@ const EMPTY: Typed = { paneText: {}, forms: {}, drafts: {}, paneWrites: {}, unan
 
 const isEmpty = (typed: Typed) => Object.values(typedOf(typed)).every((kept) => Object.keys(kept).length === 0);
 
-/** What a write to the store a label names is said to have been sent to: `sent to <its file>`. */
-export function sentTo(label: string): string {
+/** What a thing has to do with the store a label names. */
+export type Went = 'typed for' | 'sent to';
+
+/** The same in words, for a name that is only heard: `typed for tasqx/tasks.db`, or `typed before any store answered`. */
+export function wentTo(went: Went, label: string): string {
   const store = storeOf(label);
-  return store === null ? `sent ${label}` : `sent to ${store}`;
+  return store === null ? `${went.split(' ', 1)[0]!} ${label}` : `${went} ${shortStore(store)}`;
 }
 
 /** The store a label names, in full; null for what was kept before any store answered. */
 export const storeOf = (label: string): string | null => (label.startsWith('for ') ? label.slice(4) : null);
 
 /** A store's file by its folder and name, as most are called `tasks.db`; anything that is no longer path as it is. */
-export const shortStore = (store: string): string => /[^\\/]+[\\/][^\\/]+$/.exec(store)?.[0] ?? store;
+export const shortStore = (store: string): string => endOf(store, 1);
+
+/** A path's file with that many folders above it; the whole path where it has no more. */
+const endOf = (path: string, folders: number): string => new RegExp(String.raw`(?:[^\\/]+[\\/]){${folders}}[^\\/]+$`).exec(path)?.[0] ?? path;
+
+/** What to call each of `stores` beside the others: its short name, with more folders for as long as another ends the same. */
+export function storeNames(stores: string[]): Map<string, string> {
+  const nameOf = (store: string, folders = 1): string => {
+    const name = endOf(store, folders);
+    const alike = stores.some((other) => other !== store && endOf(other, folders) === name);
+    return alike && name !== store ? nameOf(store, folders + 1) : name;
+  };
+  return new Map(stores.map((store) => [store, nameOf(store)]));
+}
 
 /** All that is kept for a store, by the names in `Typed`. */
 const typedOf = ({ paneText, forms, drafts, paneWrites, unanswered }: Typed): Typed => ({ paneText, forms, drafts, paneWrites, unanswered });

@@ -45,7 +45,7 @@ export function leftName({ kind, about }: PaneText): string {
 export interface LeftTextProps {
   /** What it was: names the group and its buttons. */
   name: string;
-  said: string;
+  said: ReactNode;
   text: string;
   onDiscard: () => void;
   children?: ReactNode;

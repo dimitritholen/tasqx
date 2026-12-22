@@ -8,18 +8,24 @@ import { projectChange } from '../state/lostWrites';
 import type { PaneText, PaneWrite } from '../state/paneFields';
 import { selectRowById } from '../state/store';
 import type { DashboardState, DashboardStore } from '../state/store';
-import { sentTo, type Typed as Drafts } from '../state/draftOwner';
+import type { Typed as Drafts, Went } from '../state/draftOwner';
 import { leftName } from './LeftText';
 import { excerpt } from './paneNames';
+
+/** A thing in words and, where it is of a store that is not open now, what it has to do with which. */
+export interface Named {
+  what: string;
+  store?: { went: Went; label: string };
+}
 
 /** What would go, or may go, if the window closed now (D336), in words. */
 export interface Lost {
   /** Typed, and neither stored nor in a write: gone for certain. */
-  unsaved: { what: string; text: string }[];
+  unsaved: (Named & { text: string })[];
   /** Sent and not acknowledged yet: saved or not. */
-  sending: string[];
+  sending: Named[];
   /** Never answered, and not checked since (D329). */
-  unanswered: string[];
+  unanswered: Named[];
 }
 
 export const isNothing = ({ unsaved, sending, unanswered }: Lost): boolean => unsaved.length + sending.length + unanswered.length === 0;
@@ -171,6 +177,8 @@ export interface Aside {
   from: keyof Drafts;
   at: string;
   what: string;
+  /** The store it was typed for, as its owner's `label`. */
+  label: string;
   text: string;
 }
 
@@ -181,17 +189,17 @@ export const typedElsewhere = ({ elsewhere }: DashboardState): Aside[] =>
   Object.entries(elsewhere).flatMap(([owner, typed]) =>
     editsOf(typed).flatMap((edit) => {
       const text = unsavedOf(edit, busy(typed.paneWrites[edit.key]));
-      return text === null ? [] : [{ owner, from: edit.from, at: edit.at, what: `${edit.what}, typed ${typed.label}`, text }];
+      return text === null ? [] : [{ owner, from: edit.from, at: edit.at, what: edit.what, label: typed.label, text }];
     }),
   );
 
 /** The writes for other stores that are still out, in words: one that does not wait on a connection lands where it was sent from (D336). */
-const sentElsewhere = ({ elsewhere }: DashboardState): string[] =>
+const sentElsewhere = ({ elsewhere }: DashboardState): Named[] =>
   Object.values(elsewhere).flatMap((typed) => {
     const names = new Map(editsOf(typed).map(({ key, what }) => [key, what]));
     return Object.keys(typed.paneWrites)
       .filter((key) => busy(typed.paneWrites[key]) !== undefined)
-      .map((key) => `${names.get(key) ?? 'a change'}, typed ${typed.label}`);
+      .map((key) => ({ what: names.get(key) ?? 'a change', store: { went: 'typed for', label: typed.label } }));
   });
 
 /** `writesOut` is what the connection has out, which also has the writes that no form or button keeps. */
@@ -206,13 +214,17 @@ export function whatIsLost(store: DashboardStore, writesOut: number): Lost {
       const text = unsavedOf(edit, sentWith(edit.key));
       return text === null ? [] : [{ what: edit.what, text }];
     }),
-    ...typedElsewhere(state).map(({ what, text }) => ({ what, text })),
+    ...typedElsewhere(state).map(({ what, label, text }) => ({ what, store: { went: 'typed for' as const, label }, text })),
   ];
   const names = new Map(edits.map(({ key, what }) => [key, what]));
   const sending = new Set([...out].map((key) => names.get(key) ?? changeTo(store, key.split(':', 1)[0]!)));
   const others = writesOut - sending.size;
   if (others > 0) sending.add(sending.size === 0 ? 'a change' : 'another change');
-  for (const what of sentElsewhere(state)) sending.add(what);
-  const elsewhere = unansweredElsewhere(state).map(({ name, label }) => `${name}, ${sentTo(label)}`);
-  return { unsaved, sending: [...sending], unanswered: [...unansweredNames(store).map(([, name]) => name), ...elsewhere] };
+  const elsewhere = unansweredElsewhere(state).map(({ name, label }): Named => ({ what: name, store: { went: 'sent to', label } }));
+  const here = (what: string): Named => ({ what });
+  return {
+    unsaved,
+    sending: [...[...sending].map(here), ...sentElsewhere(state)],
+    unanswered: [...unansweredNames(store).map(([, name]) => here(name)), ...elsewhere],
+  };
 }

@@ -5,7 +5,7 @@ import { emptyViews, MemoryViewsStorage, serializeViews, setViewsStorage } from 
 import type { ViewsChange } from '../state/graphViews';
 import { baselineScript, live } from '../test/harness';
 import type { Harness } from '../test/harness';
-import { nativeWindow, noNativeWindow, question } from '../test/closing';
+import { listed, nativeWindow, noNativeWindow, question } from '../test/closing';
 import { fails, GRAPH_CAPABILITIES, graphNode, graphResult, MEMORY_CAPABILITIES, NOTE_CAPABILITIES, noteList, noteRow, taskDetail, taskList } from '../test/scripted';
 import type { Script } from '../test/scripted';
 
@@ -23,7 +23,6 @@ const A: Which = { store: '/tmp/a/tasks.db', store_id: 'id-a' };
 const B: Which = { store: '/tmp/b/tasks.db', store_id: 'id-b' };
 /** A's file copied elsewhere: the id came with it. */
 const COPY: Which = { store: '/tmp/copy/tasks.db', store_id: 'id-a' };
-const listed = (name: string) => within(within(question()!).getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent);
 const aside = (name: string) => screen.getByRole('group', { name: `Unsent text: ${name}` });
 
 async function on(store: Which, it: Harness, capabilities: Capabilities): Promise<void> {
@@ -44,9 +43,46 @@ it('a note typed for a store is not given to a copy of its file, which has the s
   expect(screen.getByLabelText('Capture')).toHaveValue('');
   await it.user.type(screen.getByLabelText('Capture'), '{Enter}');
   expect(it.transport.calls.some((call) => call.method === 'note.add')).toBe(false);
-  expect(aside(`a note, typed for ${A.store}`)).toHaveTextContent('for A');
+  expect(aside(`a note, typed for a/tasks.db`)).toHaveTextContent('for A');
   await on(A, it, NOTE_CAPABILITIES);
   expect(screen.getByLabelText('Capture')).toHaveValue('for A');
+});
+
+describe('the name of another store (task #254)', () => {
+  /** Ends as A does. */
+  const LIKE_A: Which = { store: '/tmp/old/a/tasks.db', store_id: 'id-c' };
+
+  it('is its folder and file over the screen, with the whole path to the pointer and the focus', async () => {
+    const it = await notes();
+    await it.user.type(screen.getByLabelText('Capture'), 'for A');
+    await on(B, it, NOTE_CAPABILITIES);
+    const notice = aside('a note, typed for a/tasks.db');
+    const name = within(notice).getByText('a/tasks.db');
+    expect(name).toHaveAccessibleDescription(A.store!);
+    expect(name).toHaveAttribute('tabindex', '0');
+    expect(within(notice).getByRole('button', { name: 'Copy a note, typed for a/tasks.db' })).toBeInTheDocument();
+  });
+
+  it('is the same in the close question', async () => {
+    const it = await notes();
+    await it.user.type(screen.getByLabelText('Capture'), 'for A');
+    await on(B, it, NOTE_CAPABILITIES);
+    await native.close();
+    const name = within(question()!).getByText('a/tasks.db');
+    expect(name).toHaveAccessibleDescription(A.store!);
+    await it.user.tab({ shift: true });
+    expect(name).toHaveFocus();
+  });
+
+  it('is longer in the close question when two stores there would have the same one', async () => {
+    const it = await notes();
+    await it.user.type(screen.getByLabelText('Capture'), 'for A');
+    await on(LIKE_A, it, NOTE_CAPABILITIES);
+    await it.user.type(screen.getByLabelText('Capture'), 'for C');
+    await on(B, it, NOTE_CAPABILITIES);
+    await native.close();
+    expect(listed('Not saved')).toEqual(['a note, typed for tmp/a/tasks.dbfor A', 'a note, typed for old/a/tasks.dbfor C']);
+  });
 });
 
 describe('a graph view name whose file write failed', () => {
@@ -75,7 +111,7 @@ describe('a graph view name whose file write failed', () => {
     await on(B, it, GRAPH_CAPABILITIES);
     expect(screen.getByLabelText('View name')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Save view' })).toBeDisabled();
-    expect(aside(`the name of a graph view, typed for ${A.store}`)).toHaveTextContent(NAME);
+    expect(aside(`the name of a graph view, typed for a/tasks.db`)).toHaveTextContent(NAME);
     await on(A, it, GRAPH_CAPABILITIES);
     expect(screen.getByLabelText('View name')).toHaveValue(NAME);
   });
@@ -113,7 +149,7 @@ describe('a write that got no answer', () => {
     says();
     expect(screen.queryByRole('button', { name: /^I have checked/ })).toBeNull();
     expect(await native.close()).toBe(false);
-    expect(listed('Got no answer, so it may already be saved')).toEqual([`a note, sent to ${A.store}`]);
+    expect(listed('Got no answer, so it may already be saved')).toEqual([`a note, sent to a/tasks.db`]);
     await it.user.keyboard('{Escape}');
     await on(A, it, NOTE_CAPABILITIES);
     await it.user.click(screen.getByRole('button', { name: /^I have checked/ }));
@@ -189,7 +225,7 @@ it('a graph view saved on one store that lands once another is open leaves the n
   await on(B, it, GRAPH_CAPABILITIES);
   await it.user.type(field(), 'Same name');
   expect(await native.close()).toBe(false);
-  expect(listed('Still being sent, so it may or may not be saved')).toEqual([`the name of a graph view, typed for ${A.store}`]);
+  expect(listed('Still being sent, so it may or may not be saved')).toEqual([`the name of a graph view, typed for a/tasks.db`]);
   await it.user.keyboard('{Escape}');
   await act(async () => storage.writes[0]!());
   expect(field()).toHaveValue('Same name');

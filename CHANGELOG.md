@@ -88,6 +88,9 @@ where the binaries, checksums and installers are.
   daemon was away, or an error that asked you to try again.
 - **The desktop app no longer starts dark in the light theme** (#304). The window
   was dark for a moment, and then faded to light.
+- **Desktop: text typed for another store names that store briefly** (#254), by its
+  folder and file, in the notice and in the question when you close the window. The
+  whole path shows under the pointer and on keyboard focus.
 - **Desktop: "Show older" and "Load more" keep what they loaded** (#270). When a
   change elsewhere made the app read again and that read failed, the older notes of
   a task or the next page of Notes were dropped, without an error for the task.
