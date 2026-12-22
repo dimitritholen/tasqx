@@ -11,10 +11,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// How long Chrome gets for one answer or one page load. The slowest of them takes
-// a second or two; without a limit a page that never loads holds a CI job until
-// the runner gives up, with Chrome still running.
+// How long Chrome gets to start, for one answer or for one page load. The slowest
+// answer takes a second or two; without a limit a page that never loads holds a CI
+// job until the runner gives up, with Chrome still running. Starting gets as long:
+// on a CI runner Chrome was seen still running, with its port not open, after 10 s.
+// A Chrome that ends is reported at once, so only a slow one uses this time.
 const DEADLINE_MS = 30_000;
+
+// How much of the end of Chrome's stderr an error repeats, in characters.
+const STDERR_KEPT = 4_000;
 
 function findChrome() {
     if (process.env.CHROME) return process.env.CHROME;
@@ -53,20 +58,52 @@ async function freePort() {
     });
 }
 
-async function waitForCdp(port, deadlineMs) {
-    const until = Date.now() + deadlineMs;
-    for (;;) {
-        try {
-            const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
-                signal: AbortSignal.timeout(deadlineMs),
-            });
-            if (res.ok) return;
-        } catch {
-            // Chrome not listening yet.
-        }
-        if (Date.now() > until) throw new Error("Chrome did not open its CDP port in time");
-        await new Promise((r) => setTimeout(r, 100));
+// Keeps how a browser process ended (null while it runs) and the end of what it
+// wrote to stderr.
+export function follow(proc) {
+    const chrome = { ended: null, stderr: "" };
+    chrome.closed = new Promise((resolve) => proc.once("close", resolve));
+    proc.stderr.setEncoding("utf8").on("data", (text) => {
+        chrome.stderr = (chrome.stderr + text).slice(-STDERR_KEPT);
+    });
+    proc.once("error", (err) => {
+        chrome.ended ??= "could not be started";
+        chrome.stderr += err.message;
+    });
+    proc.once("exit", (code, signal) => {
+        chrome.ended = signal ? `was stopped by ${signal}` : `exited with code ${code}`;
+    });
+    return chrome;
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function answersCdp(port, withinMs) {
+    try {
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+            signal: AbortSignal.timeout(withinMs),
+        });
+        return res.ok;
+    } catch {
+        return false; // Chrome not listening yet.
     }
+}
+
+// `chrome` is what `follow` returned. The error tells a Chrome that ended from one
+// that was still busy: the first needs a fix, the second more time.
+export async function waitForCdp(chrome, port, deadlineMs) {
+    const until = Date.now() + deadlineMs;
+    while (!chrome.ended && Date.now() < until) {
+        if (await answersCdp(port, Math.max(1, until - Date.now()))) return;
+        await pause(100);
+    }
+    // The last of stderr can arrive after the exit; a child that outlives Chrome
+    // can hold it open, so this does not wait for long.
+    if (chrome.ended) await Promise.race([chrome.closed, pause(1_000)]);
+    const what = chrome.ended
+        ? `${chrome.ended} before it opened its CDP port`
+        : `was still running after ${deadlineMs / 1000} s but had not opened its CDP port`;
+    throw new Error(`Chrome ${what}; its stderr: ${chrome.stderr.trim() || "(empty)"}`);
 }
 
 // A minimal CDP client: one WebSocket, request ids, and an event listener
@@ -177,7 +214,8 @@ export function removeListener(cdp, method, fn) {
 }
 
 // Starts Chrome with a profile of its own and connects to a fresh tab. The caller
-// calls `close` when it is done, also after an error.
+// calls `close` when it is done, also after an error. `readyMs` is how long Chrome
+// took to open its port.
 export async function launchChrome() {
     const chrome = findChrome();
     if (!chrome) throw new Error("no headless Chrome found; set CHROME to one");
@@ -194,8 +232,10 @@ export async function launchChrome() {
             "--hide-scrollbars",
             "--no-sandbox",
         ],
-        { stdio: "ignore" },
+        { stdio: ["ignore", "ignore", "pipe"] },
     );
+    const started = Date.now();
+    const browser = follow(proc);
 
     let cleanedUp = false;
     const cleanup = async () => {
@@ -203,15 +243,15 @@ export async function launchChrome() {
         cleanedUp = true;
         // Wait for Chrome to exit before deleting its profile: it is still
         // writing there while it shuts down, and rm fails with ENOTEMPTY.
-        // A Chrome that crashed has a signal and no exit code. One that does not
-        // stop when asked is stopped the hard way.
-        if (proc.exitCode === null && proc.signalCode === null) {
+        // One that does not stop when asked is stopped the hard way.
+        if (!browser.ended) {
             const exited = new Promise((r) => proc.once("exit", r));
             const force = setTimeout(() => proc.kill("SIGKILL"), 5_000);
             proc.kill();
             await exited;
             clearTimeout(force);
         }
+        proc.stderr.destroy();
         // Its child processes let go of their files a moment later.
         await rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     };
@@ -222,7 +262,8 @@ export async function launchChrome() {
     });
 
     try {
-        await waitForCdp(port, 10_000);
+        await waitForCdp(browser, port, DEADLINE_MS);
+        const readyMs = Date.now() - started;
         const listRes = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
             method: "PUT",
             signal: AbortSignal.timeout(DEADLINE_MS),
@@ -233,7 +274,7 @@ export async function launchChrome() {
             cdp.close();
             await cleanup();
         };
-        return { cdp, close };
+        return { cdp, close, readyMs };
     } catch (err) {
         await cleanup();
         throw err;
