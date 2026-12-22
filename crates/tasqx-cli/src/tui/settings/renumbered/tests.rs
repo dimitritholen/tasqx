@@ -87,6 +87,18 @@ fn a_sync_that_renumbered_nothing_opens_nothing() {
     assert_eq!(a.mode, Mode::Browse);
 }
 
+/// What a failed sync merged stays, so its new numbers are shown as well,
+/// with the failure under them.
+#[test]
+fn a_failed_sync_shows_what_it_renumbered_with_the_failure() {
+    let mut a = app();
+    let moved = vec!["renumbered: #1 is taken here, so task \"Theirs\" is now #2".into()];
+    a.sync_now_failed("the link dropped".into(), moved);
+    let text = one_line(&draw_at(&a, 80, 24));
+    assert!(text.contains("task \"Theirs\" is now #2"), "{text}");
+    assert!(text.contains("sync failed: the link dropped"), "{text}");
+}
+
 /// A window made larger or smaller while it is open keeps a last line that
 /// can be reached and no scroll past it.
 #[test]
@@ -97,4 +109,23 @@ fn a_resize_keeps_the_scroll_inside_the_list() {
     }
     let text = one_line(&draw_at(&a, 120, 200));
     assert!(text.contains("task \"Theirs 1\" is now #41"), "{text}");
+}
+
+/// Review round 1: a task whose first lines are scrolled away is still one of
+/// those on the screen.
+#[test]
+fn the_footer_counts_a_task_that_is_only_partly_in_view() {
+    for w in [40, 80] {
+        let mut a = app();
+        let long = format!("renumbered: #1, task \"{}\"", "word ".repeat(120));
+        let moved = vec![long, "renumbered: #2, task \"Short\"".to_string()];
+        a.sync_now_done(connected("dir"), "synced".into(), moved);
+        draw_at(&a, w, 12);
+        for _ in 0..200 {
+            a.on_key(press(KeyCode::Down));
+        }
+        let text = one_line(&draw_at(&a, w, 12));
+        assert!(text.contains("word") && text.contains("Short"), "{text}");
+        assert!(text.contains("1–2 of 2"), "{w}: {text}");
+    }
 }

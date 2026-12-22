@@ -1,6 +1,5 @@
 //! The loop of pull, merge, export and push, and its attempts.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -10,8 +9,10 @@ use tasqx_core::ApiError;
 use crate::backend::Backend;
 
 use super::io_error;
+use super::renumbered::Record;
 use super::seal::SyncKey;
 use super::snapshots::{export, merge, pull_snapshots, push_snapshot, same_store};
+use super::state::State;
 
 /// Attempts before a sync that keeps losing the race gives up.
 pub(super) const MAX_ATTEMPTS: u32 = 3;
@@ -67,17 +68,25 @@ impl Drop for WorkDir {
 
 /// What the merges of one sync reported, summed over every attempt. The caller
 /// holds it, because the merges stay when the sync fails after them.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct Tally {
     pub(super) snapshots: u64,
     pub(super) tasks_new: u64,
     pub(super) tasks_updated: u64,
-    /// Each task that got another number here: `{id, from, to}` as
-    /// `store.import` answers it (D177), and its `title` from the export.
-    pub(super) renumbered: Vec<Value>,
+    pub(super) renumbered: Record,
 }
 
 impl Tally {
+    /// Nothing merged yet, for the store that `before` is the state of.
+    pub(super) fn new(store: &Path, before: State) -> Tally {
+        Tally {
+            snapshots: 0,
+            tasks_new: 0,
+            tasks_updated: 0,
+            renumbered: Record::new(store, before),
+        }
+    }
+
     /// Count one `store.import` result: a task the store did not hold is new;
     /// one it held is updated when the merge took a field or tracked time from
     /// the snapshot (D189's `from_payload`, `tracked_delta_seconds`).
@@ -101,31 +110,7 @@ impl Tally {
                         .is_some_and(|d| d != 0)
             })
             .count() as u64;
-        let moved = result.get("renumbered").and_then(Value::as_array);
-        self.renumbered.extend(moved.into_iter().flatten().cloned());
-    }
-
-    /// Give each renumbered task its title from `export`, this store after the
-    /// merges. One that is not in it was folded into an older copy of itself
-    /// (D191), so no task has that number and it is not named.
-    fn name_renumbered(&mut self, export: &Value) {
-        if self.renumbered.is_empty() {
-            return;
-        }
-        let tasks = export.get("tasks").and_then(Value::as_array);
-        let titles: HashMap<&str, &Value> = tasks
-            .into_iter()
-            .flatten()
-            .filter_map(|t| Some((t.get("id")?.as_str()?, t.get("title")?)))
-            .collect();
-        self.renumbered.retain_mut(|moved| {
-            let id = moved.get("id").and_then(Value::as_str);
-            let title = id.and_then(|id| titles.get(id));
-            if let Some(&title) = title {
-                moved["title"] = title.clone();
-            }
-            title.is_some()
-        });
+        self.renumbered.add(result);
     }
 }
 
@@ -155,7 +140,6 @@ pub(super) fn run_loop(
             tally.add(&result);
         }
         let (doc, export) = export(be, &work.0)?;
-        tally.name_renumbered(&export);
         let head = pulled.first().map(|p| p.version.clone());
         if let [only] = pulled.as_slice() {
             if same_store(&only.doc, &export) {

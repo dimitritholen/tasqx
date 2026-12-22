@@ -20345,23 +20345,30 @@ because most are called `tasks.db`.
 **Decision.**
 (1) `tasqx sync` prints `import`'s note for each task that got another number on
 this machine: `note: renumbered: #7 is taken here, so task "Call the dentist" is
-now #12`. The words come from one function. The task is named by its title where
-the answer carries one, which is `sync`, and by its id otherwise, which is
-`import`. At most ten are printed, then `and N more` with the command that lists
+now #12`. The words come from one function. `sync` names the task by the title it
+has now, `import` by its id. At most ten are printed, then `and N more` with the command that lists
 them all. An occurrence that was renumbered and then folded into an older copy
 of itself (D191) is not named, because no task has that number.
 (2) `--json` holds every one of them as `renumbered: [{id, from, to, title}]`.
 The key is absent when nothing was renumbered, so that answer is what it was.
-(3) `<store>.sync.json` keeps the last renumbering as `renumbered` and
-`renumbered_at`, two optional keys that an older tasqx ignores. A sync that
-renumbers nothing leaves them, the next one that does replaces them, a setup
-keeps them, and a disconnect removes them with the file. `sync --status` prints
-them after the day it happened.
-(4) A sync that fails after a merge renumbered tasks records them too, and its
-error says that `sync --status` names them: the merge stays (D201), so the next
-sync finds those tasks known and has nothing to say.
-(5) In `config edit`, `s` opens the whole list, scrolled with `j` and `k`, and
-Esc, `q` or Enter goes back to the settings.
+(3) `<store>.sync.json` keeps the last renumbering as `renumbered`
+(`[{id, from, to}]`) and `renumbered_at`, two optional keys that an older tasqx
+ignores. A sync that renumbers nothing leaves them, the next one that does
+replaces them, a setup keeps them, and a disconnect removes them with the file.
+`sync --status` prints them after the day it happened.
+(4) The file holds no title. Every surface looks the titles up in the store when
+it shows them, and leaves out an id the store no longer has.
+(5) The record is written straight after each merge that renumbered something,
+before the next merge, the export and the push, because the merge stays (D201)
+and the next sync finds those tasks known. All merges and attempts of one sync
+add up to one record. A sync killed in the moment between the commit in the
+database and the write of the file still loses that merge's numbers.
+(6) A sync that fails after such a merge says that `sync --status` names the
+tasks, and its error `data` holds them as `renumbered`. If the record cannot be
+written, the sync goes on and tries again at its end. If that fails too, the
+error names every task itself, past the ten, with the reason.
+(7) In `config edit`, `s` opens the whole list, also when the sync failed. `j`
+and `k` scroll it, and Esc, `q` or Enter goes back to the settings.
 
 **Why.** Two machines that each made a task 7 end with different numbers for one
 task, and the output was only `synced 1 new task`. A person who wrote down "task
@@ -20369,9 +20376,11 @@ task, and the output was only `synced 1 new task`. A person who wrote down "task
 sync that changed it, and an automatic sync has nobody watching.
 
 **Rejected: the list in the settings screen's footer.** It is cut to half the
-window, which in a small one is a few tasks. **Accepted cost:** only the last
+window, which in a small one is a few tasks. **Rejected: the titles in the state
+file.** On a shared computer it can be readable where the store is not, and a
+title in it goes stale. **Accepted cost:** only the last
 renumbering is kept. Two in a row with nobody watching lose the first.
 
 **Where:** `crates/tasqx-cli/src/render/echo/renumbered.rs`,
 `crates/tasqx-cli/src/sync/renumbered.rs`, `crates/tasqx-cli/src/sync/run_loop.rs`
-(`Tally::name_renumbered`), `crates/tasqx-cli/src/tui/settings/renumbered.rs`.
+(`Tally::add`), `crates/tasqx-cli/src/tui/settings/renumbered.rs`.

@@ -2,8 +2,11 @@
 //! (task #220): two scratch stores that each made a task 1, 2, 3 before they
 //! ever met, and the folder connector between them.
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
+use crate::held::{HeldSync, Hold};
 use crate::world::{Machine, World};
 
 /// Two set-up machines with `n` tasks each, all numbered from 1, the first of
@@ -158,4 +161,164 @@ fn a_renumbering_that_cannot_be_read_is_none() {
     odd["renumbered"] = json!("nonsense");
     std::fs::write(a.state_file(), odd.to_string()).unwrap();
     assert_eq!(a.json(&["sync", "--status"]).get("renumbered"), None);
+}
+
+/// The numbers and titles `sync --status --json` names, in its order.
+fn kept(machine: &Machine) -> Vec<(i64, i64, String)> {
+    let status = machine.json(&["sync", "--status"]);
+    let moved = status["renumbered"].as_array().cloned().unwrap_or_default();
+    let of = |m: &Value| {
+        let title = m["title"].as_str().unwrap_or("no title").to_string();
+        (
+            m["from"].as_i64().unwrap(),
+            m["to"].as_i64().unwrap(),
+            title,
+        )
+    };
+    moved.iter().map(of).collect()
+}
+
+/// Review round 1: other users of the computer can read the state file, and
+/// not always the store. So it holds no title, and the status says the one
+/// the task has now.
+#[test]
+fn the_state_file_holds_no_title_and_the_status_says_the_current_one() {
+    let world = World::new("renumbered-private");
+    let (_a, b) = both_numbered_from_one(&world, 1);
+    b.ok(&["sync"]);
+    let file = std::fs::read_to_string(b.state_file()).unwrap();
+    assert!(
+        !file.contains("theirs"),
+        "a title outside the store: {file}"
+    );
+
+    b.ok(&["modify", "2", "Call the dentist"]);
+    assert_eq!(kept(&b), [(1, 2, "Call the dentist".to_string())]);
+    let text = b.ok(&["sync", "--status"]);
+    assert!(text.contains(&note(1, "Call the dentist", 2)), "{text}");
+
+    // An id this store does not have names no task, and with none left there
+    // is nothing to say.
+    let mut gone = state(&b);
+    gone["renumbered"][0]["id"] = json!("01900000-0000-7000-8000-000000000000");
+    std::fs::write(b.state_file(), gone.to_string()).unwrap();
+    let status = b.json(&["sync", "--status"]);
+    assert_eq!(status.get("renumbered"), None, "{status}");
+    assert_eq!(status.get("renumbered_at"), None, "{status}");
+    assert_eq!(b.ok(&["sync", "--status"]).lines().count(), 1);
+}
+
+/// Review round 1: the merge is in the store before the push, so a sync that
+/// is killed while its push waits has kept what it renumbered.
+#[test]
+fn a_sync_killed_during_its_push_has_kept_the_new_numbers() {
+    let world = World::new("renumbered-killed");
+    let (a, b) = both_numbered_from_one(&world, 1);
+    b.ok(&["sync"]);
+    assert_eq!(kept(&b), [(1, 2, "theirs 1".to_string())]);
+
+    // Another folder, and in it a third machine's own task 1.
+    let elsewhere = world.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let path = format!("path={}", elsewhere.display());
+    let c = world.machine("c");
+    c.ok(&["sync", "setup", "dir", "--set", &path]);
+    c.ok(&["init", "home"]);
+    c.ok(&["add", "from c"]);
+    c.ok(&["sync"]);
+    b.ok(&["sync", "setup", "dir", "--set", &path]);
+
+    HeldSync::start(&b, &elsewhere).kill();
+    assert_eq!(kept(&b), [(1, 3, "from c".to_string())]);
+    let again = b.json(&["sync"]);
+    assert_eq!(again.get("renumbered"), None, "known by now: {again}");
+    assert_eq!(kept(&b), [(1, 3, "from c".to_string())]);
+    drop(a);
+}
+
+/// Review round 1: a state file nothing can replace keeps no record, so the
+/// sync names every task there and then, past the ten it prints otherwise.
+#[test]
+fn a_record_that_cannot_be_written_is_printed_whole_with_the_reason() {
+    for json in [false, true] {
+        let world = World::new(&format!("renumbered-held-{json}"));
+        let (_a, b) = both_numbered_from_one(&world, 12);
+        let head = || std::fs::read_to_string(world.remote().join("HEAD")).unwrap();
+        let before = head();
+        let Some(hold) = Hold::new(&b.state_file()) else {
+            eprintln!("skipped: this user can replace a file nothing should let it replace");
+            return;
+        };
+        let args: &[&str] = if json { &["--json", "sync"] } else { &["sync"] };
+        let (code, out, err) = b.run(args);
+        drop(hold);
+        assert_eq!(code, 1, "{out}{err}");
+        assert_ne!(head(), before, "the sync itself went on to its push");
+        if json {
+            let body: Value = serde_json::from_str(&out).expect("--json prints JSON");
+            let error = &body["error"];
+            let moved = error["data"]["renumbered"].as_array().expect("the list");
+            assert_eq!(moved.len(), 12, "{body}");
+            assert_eq!(moved[11]["title"], "theirs 12", "{body}");
+            let why = error["message"].as_str().unwrap();
+            assert!(why.contains("cannot write"), "{body}");
+        } else {
+            assert!(err.contains("could not be kept"), "{err}");
+            assert!(err.contains("cannot write"), "{err}");
+            for i in 1..=12 {
+                let line = note(i, &format!("theirs {i}"), 12 + i);
+                let line = line.trim_start_matches("note: ");
+                assert!(err.lines().any(|l| l == line), "{line:?} not in {err}");
+            }
+        }
+        assert_eq!(kept(&b), [], "nothing was kept, as it said");
+    }
+}
+
+/// Give `folder` what `from` holds as its second snapshot: the copy a sync
+/// client leaves beside `HEAD` when two machines pushed while apart.
+fn add_conflict_copy(from: &Path, folder: &Path) {
+    std::fs::copy(from.join("HEAD"), folder.join("HEAD 2")).unwrap();
+    for blob in std::fs::read_dir(from.join("snapshots")).unwrap() {
+        let blob = blob.unwrap();
+        let to = folder.join("snapshots").join(blob.file_name());
+        std::fs::copy(blob.path(), to).unwrap();
+    }
+}
+
+/// Review round 1: the first of two snapshots renumbers a task and the second
+/// is refused, so no export follows. What is kept still has a title to say.
+#[test]
+fn a_failure_between_two_merges_keeps_a_task_the_status_can_name() {
+    let world = World::new("renumbered-between");
+    let [a, b, c] = ["a", "b", "c"].map(|name| world.machine(name));
+    let apart = world.root.join("apart");
+    std::fs::create_dir_all(&apart).unwrap();
+    a.set_up();
+    a.ok(&["init", "home"]);
+    a.ok(&["add", "one"]);
+    a.ok(&["add", "two"]);
+    a.ok(&["sync"]);
+    let path = format!("path={}", apart.display());
+    for m in [&b, &c] {
+        m.set_up();
+        m.ok(&["sync"]);
+    }
+    c.ok(&["sync", "setup", "dir", "--set", &path]);
+    c.ok(&["dep", "2", "1"]);
+    c.ok(&["sync"]);
+    a.ok(&["dep", "1", "2"]);
+    a.ok(&["add", "theirs"]);
+    a.ok(&["sync"]);
+    add_conflict_copy(&apart, &world.remote());
+    b.ok(&["add", "ours"]);
+
+    let (code, _, err) = b.run(&["sync"]);
+    assert_ne!(code, 0, "the two snapshots make a cycle");
+    assert!(err.contains("`tasqx sync --status` names"), "{err}");
+    assert_eq!(kept(&b), [(3, 4, "theirs".to_string())]);
+
+    std::fs::remove_file(world.remote().join("HEAD 2")).unwrap();
+    b.ok(&["sync"]);
+    assert_eq!(kept(&b), [(3, 4, "theirs".to_string())]);
 }

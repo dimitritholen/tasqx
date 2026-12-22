@@ -31,7 +31,8 @@
 //! over at 1, at most `run_loop::MAX_ATTEMPTS` times. Merging is idempotent, so
 //! what an abandoned attempt merged stays merged and costs nothing when pulled
 //! again. The last synced version and time are recorded only after an
-//! attempt ends with the remote holding this store.
+//! attempt ends with the remote holding this store; what a merge renumbered is
+//! recorded straight after that merge, since no later sync will say it.
 //!
 //! **The snapshot boundary.** A connector only ever holds ciphertext (D202).
 //! `pull_snapshots` and `push_snapshot` in [`snapshots`] are the only two places
@@ -43,8 +44,6 @@
 //! document is written to a file of its own in the attempt's private working
 //! directory, since that file is what `store.import` reads. The passphrase is
 //! `<store>.sync.key` beside the store, 0600, never in `<store>.sync.json`.
-
-use std::path::Path;
 
 use serde_json::{json, Value};
 use tasqx_core::remote::{self, Limits};
@@ -72,10 +71,9 @@ pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
-use renumbered::{after_failure, Renumbered};
+use renumbered::named;
 use run_loop::{run_loop, Synced, Tally};
 use seal::SyncKey;
-use state::{write_state, State};
 
 fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
     move |e| ApiError::internal(format!("sync: {what}: {e}"))
@@ -100,38 +98,37 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
-    let mut tally = Tally::default();
+    let mut tally = Tally::new(&store, before);
     let ended = run_loop(be, &connector, &std::env::temp_dir(), &key, &mut tally);
-    let result = record(&store, before, ended, tally)?;
+    let result = finish(be, ended, tally)?;
     let text = crate::render::synced(ctx, &result);
     Ok((result, text))
 }
 
-/// Record in the store's state how a sync ended, and answer it. `before` is
-/// the state it began with.
-fn record(
-    store: &Path,
-    before: State,
+/// Record in the store's state how a sync ended, and answer it.
+fn finish(
+    be: &mut Backend,
     ended: Result<Synced, ApiError>,
-    tally: Tally,
+    mut tally: Tally,
 ) -> Result<Value, ApiError> {
-    let synced = match ended {
-        Ok(synced) => synced,
-        Err(e) => return Err(after_failure(store, before, tally.renumbered, e)),
+    let record = &mut tally.renumbered;
+    let ended = match ended {
+        Ok(synced) => record.synced(&synced.version).map(|()| synced),
+        Err(e) => {
+            record.failed();
+            Err(e)
+        }
     };
-    let state = State {
-        connector: before.connector,
-        version: Some(synced.version.clone()),
-        synced_at: Some(crate::clock::now().to_string()),
-        renumbered: Renumbered::now(tally.renumbered.clone()).or(before.renumbered),
-    };
-    write_state(&state_path(store), &state)?;
-    Ok(answer(&state, &synced, &tally))
+    match ended {
+        Ok(synced) => Ok(answer(be, &synced, &tally)),
+        Err(e) => Err(tally.renumbered.explain(be, e)),
+    }
 }
 
 /// What a sync that ended well answers. `renumbered` is there only when this
 /// sync gave a task another number.
-fn answer(state: &State, synced: &Synced, tally: &Tally) -> Value {
+fn answer(be: &mut Backend, synced: &Synced, tally: &Tally) -> Value {
+    let state = &tally.renumbered.state;
     let mut result = json!({
         "connector": state.connector,
         "version": state.version.as_deref().map(crate::render::san),
@@ -142,8 +139,9 @@ fn answer(state: &State, synced: &Synced, tally: &Tally) -> Value {
         "tasks_updated": tally.tasks_updated,
         "synced_at": state.synced_at,
     });
-    if !tally.renumbered.is_empty() {
-        result["renumbered"] = json!(tally.renumbered);
+    let moved = named(be, &tally.renumbered.tasks);
+    if !moved.is_empty() {
+        result["renumbered"] = json!(moved);
     }
     result
 }
@@ -170,8 +168,9 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
             .map(crate::render::san),
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
     });
-    let last = state.as_ref().and_then(|s| s.renumbered.as_ref());
-    Renumbered::put(last, &mut result);
+    if let Some(last) = state.as_ref().and_then(|s| s.renumbered.as_ref()) {
+        last.put(&named(be, &last.tasks), &mut result);
+    }
     let text = crate::render::sync_status(ctx, &result, crate::clock::now());
     Ok((result, text))
 }

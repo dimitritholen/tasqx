@@ -315,7 +315,7 @@ crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	a_long_value_neve
 crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	4	the_help_stands_under_the_selected_setting_and_sync_apart
 crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	the_open_list_always_shows_the_value_in_force
 crates/tasqx-cli/src/tui/settings/screen.rs	lines	110	render
-crates/tasqx-cli/src/tui/settings/sync.rs	file	527
+crates/tasqx-cli/src/tui/settings/sync.rs	file	521
 crates/tasqx-cli/src/tui/settings/sync.rs	lines	69	impl App::on_key_sync_form
 crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	45	submitting_checks_the_passphrase_locally_before_asking_the_caller
 crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	43	y_answers_only_once_every_consequence_was_on_screen

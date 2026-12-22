@@ -96,13 +96,20 @@ impl Listing {
         self.lines.len()
     }
 
-    /// Which entries `height` lines show, when that is not all of them.
+    /// Which entries `height` lines show, when that is not all of them. Where
+    /// the reader scrolls by the line, an entry counts while any of it shows.
     pub(super) fn range(&self, height: usize, unicode: bool) -> Option<String> {
         let start = self.start(height);
-        let first = self.at.iter().filter(|&&l| l < start).count();
+        let by_line = self.from.is_some();
+        // The entry that starts on the first line drawn, or runs on into it.
+        let first = match self.at.iter().filter(|&&l| l <= start).count() {
+            begun if by_line => begun.saturating_sub(1),
+            _ => self.at.iter().filter(|&&l| l < start).count(),
+        };
         let end = self.at.iter().filter(|&&l| l < start + height).count();
         let dash = if unicode { "–" } else { "-" };
-        (end - first < self.at.len()).then(|| {
+        let cut = by_line && self.at.len() > 1 && self.lines.len() > height;
+        (cut || end - first < self.at.len()).then(|| {
             let from = if first + 1 < end {
                 format!("{}{dash}", first + 1)
             } else {
