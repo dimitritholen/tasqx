@@ -40,6 +40,10 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
+- **A sync does not delete the changes of another computer while your cloud app is
+  still bringing them** (D361). The changes can arrive before the file that points
+  to them. tasqx now keeps such a file until it has seen it unused on seven later
+  days, so the shared folder can be a little larger for a while.
 - **Two computers that sync to one Windows folder at the same moment no longer
   stop each other** (#280). A sync that came just as another one finished could
   fail with "Access is denied" on the folder's lock. It now tries again for a

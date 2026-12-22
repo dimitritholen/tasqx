@@ -40,7 +40,9 @@
 //! next push that lands removes the copies whose content it handed back — the
 //! caller has merged them — and consumes the record. A copy that turned up
 //! after the pull stays for the next one. Pruning never deletes a blob that any
-//! file names, and does not run at all while a copy cannot be read.
+//! file names, and does not run at all while a copy cannot be read. A blob that
+//! nothing names and that no push from here merged stays for some days, because
+//! the copy that names it may still be on its way ([`unnamed`]).
 //!
 //! **The lock** is a file created with `create_new`, so exactly one process on
 //! a filesystem that honours exclusive creation gets it. A crashed push leaves
@@ -65,20 +67,18 @@ mod head;
 mod history;
 mod lock;
 mod pull;
+mod unnamed;
 
 use copies::supersede;
 use head::{read_version, Version};
 use history::tidy;
 use lock::Lock;
-use pull::pull;
+use pull::{consume_merged, merged, pull};
 
 const PROTOCOL: u64 = 1;
 const EXIT_FAILED: i32 = 1;
 const EXIT_CONFLICT: i32 = 2;
 const STATE_DIR_ENV: &str = "TASQX_REMOTE_STATE_DIR";
-
-/// In the state dir: what the last pull handed back, for push to supersede.
-const PULLED: &str = "pulled.json";
 
 #[derive(Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
@@ -294,17 +294,6 @@ fn blob_path(root: &Path, hash: &str) -> PathBuf {
     root.join("snapshots").join(hash)
 }
 
-/// The hashes the last pull from this state dir handed back: what the caller
-/// of the push being made has merged. Nothing when no pull came since the
-/// last push that landed, which consumes the record.
-fn merged() -> Vec<String> {
-    state_dir()
-        .and_then(|d| std::fs::read(d.join(PULLED)).map_err(|e| e.to_string()))
-        .ok()
-        .and_then(|text| serde_json::from_slice(&text).ok())
-        .unwrap_or_default()
-}
-
 /// The remote's version, when that is the one the caller has merged.
 fn merged_version(root: &Path, expected: Option<&str>) -> Result<Version, Stop> {
     let version = read_version(root)?;
@@ -325,7 +314,7 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
         .map_err(|e| format!("cannot create the snapshots folder: {e}"))?;
     // The blob goes up BEFORE the lock, so a slow upload holds nobody up.
     // A push that is refused after this leaves it: another file can name it by
-    // now, and what nothing names goes with the next prune.
+    // now, and what nothing names goes after a while ([`unnamed`]).
     store_blob(&blob, &bytes, &hash)?;
 
     let _lock = Lock::acquire(root)?;
@@ -333,21 +322,15 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
     // Another push's prune may have removed a blob we found already present.
     store_blob(&blob, &bytes, &hash)?;
     write_atomic(&root.join("HEAD"), format!("{hash}\n").as_bytes(), false)?;
-    if let Err(e) = supersede(root, &merged()) {
+    let merged = merged();
+    if let Err(e) = supersede(root, &merged) {
         // The push landed; the copies come back on the next pull.
         eprintln!("tasqx-remote-dir: pushed, but removing merged conflict copies failed: {e}");
     }
-    // Consumed: a later push without a pull in between merged nothing. A
-    // conflicting push never gets here and leaves it for the next pull to
-    // overwrite.
-    if let Ok(state) = state_dir() {
-        match std::fs::remove_file(state.join(PULLED)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("tasqx-remote-dir: pushed, but cannot remove {PULLED}: {e}"),
-        }
+    if let Err(e) = consume_merged() {
+        eprintln!("tasqx-remote-dir: pushed, but {e}");
     }
-    if let Err(e) = tidy(root, &hash, &before) {
+    if let Err(e) = tidy(root, &hash, &before, merged) {
         // The push landed; a failed cleanup only costs disk.
         eprintln!("tasqx-remote-dir: pushed, but pruning old snapshots failed: {e}");
     }

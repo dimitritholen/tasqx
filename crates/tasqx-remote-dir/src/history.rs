@@ -1,13 +1,17 @@
 //! `history`, the versions HEAD has held, and deleting the snapshots that
 //! nothing needs any more.
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::copies::{named_by_others, read_pointer, Pointer};
 use super::head::{is_there, Version};
-use super::{is_hash, write_atomic};
+use super::unnamed::Notes;
+use super::{blob_path, is_hash, state_dir, write_atomic};
 
-/// How many snapshots survive a push: HEAD and the four before it.
+/// How many versions survive a push that merged them all: HEAD and the four
+/// before it.
 const KEEP: usize = 5;
 
 /// Whether a folder without a HEAD has a `history` that tasqx wrote, all of it
@@ -31,17 +35,40 @@ pub(super) fn is_ours(root: &Path) -> Result<bool, String> {
     ))
 }
 
-/// After a push has moved HEAD from `before` to `head`: note it, and prune.
+/// After a push has moved HEAD from `before` to `head`, with the snapshots
+/// `merged` in it: note it, and prune.
 ///
 /// Without a HEAD before the push nothing is deleted, because what the other
 /// snapshots are for is unknown: a cloud client can deliver one before the HEAD
 /// that names it.
-pub(super) fn tidy(root: &Path, head: &str, before: &Version) -> Result<(), String> {
+pub(super) fn tidy(
+    root: &Path,
+    head: &str,
+    before: &Version,
+    mut merged: Vec<String>,
+) -> Result<(), String> {
     let kept = record(root, head)?;
-    match before {
-        Version::Head(_) => prune(root, kept),
-        Version::None | Version::Copies(_) => Ok(()),
+    let state = state_dir()?;
+    let mut notes = Notes::load(&state, root);
+    if let Version::Head(before) = before {
+        merged.push(before.clone());
     }
+    for hash in &merged {
+        notes.merged(hash);
+    }
+    let pruned = match before {
+        Version::Head(_) => prune(root, kept, &mut notes),
+        Version::None | Version::Copies(_) => Ok(()),
+    };
+    // Also when nothing could be pruned: what was merged is known only now.
+    notes.save(&state)?;
+    pruned
+}
+
+/// The day it is, counted from 1970.
+fn today() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs() / (24 * 60 * 60))
 }
 
 /// Record `head` in `history`, and return the last [`KEEP`] entries of it. Runs
@@ -62,22 +89,34 @@ fn record(root: &Path, head: &str) -> Result<Vec<String>, String> {
 }
 
 /// Delete every blob not in `keep`, nor named by any other file
-/// ([`named_by_others`]). A copy of HEAD that cannot be read stops the
-/// deleting. Runs under the lock.
-fn prune(root: &Path, mut keep: Vec<String>) -> Result<(), String> {
+/// ([`named_by_others`]), that `notes` knows can go. A copy of HEAD that cannot
+/// be read stops the deleting. Runs under the lock.
+fn prune(root: &Path, mut keep: Vec<String>, notes: &mut Notes) -> Result<(), String> {
     // A copy nobody has merged yet still needs its blob.
     keep.extend(named_by_others(root)?);
 
+    let today = today();
+    let mut present = snapshots_in(root)?;
+    present.retain(|hash| {
+        if keep.contains(hash) {
+            notes.named(hash);
+            return true;
+        }
+        // One that cannot be deleted now is tried again by the next push.
+        !(notes.can_go(hash, today) && std::fs::remove_file(blob_path(root, hash)).is_ok())
+    });
+    notes.keep_only(&present);
+    Ok(())
+}
+
+/// The blobs in the folder. Temp files are another push's upload in flight.
+fn snapshots_in(root: &Path) -> Result<BTreeSet<String>, String> {
     let dir = root.join("snapshots");
     let entries =
         std::fs::read_dir(&dir).map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        // Temp files are another push's upload in flight; leave them be.
-        if is_hash(name) && !keep.iter().any(|h| h == name) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    Ok(())
+    Ok(entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_hash(name))
+        .collect())
 }
