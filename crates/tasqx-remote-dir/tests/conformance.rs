@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tasqx_core::remote::conformance::{self, Setup};
 use tasqx_core::remote::{Configured, Connector, PushOutcome};
 
+#[path = "conformance/arriving.rs"]
+mod arriving;
 #[path = "conformance/copies_of_head.rs"]
 mod copies_of_head;
 #[path = "conformance/folders.rs"]

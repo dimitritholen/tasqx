@@ -12653,6 +12653,7 @@ second push with no pull in between, or another machine's push whose state dir p
 removes nothing.
 
 **Pruning** keeps every blob a present copy names, beside the last five in `history`.
+(D361: and one that nothing names, for a week, unless a push from this computer merged it.)
 It prunes nothing, with a line on stderr, when it cannot list the folder or read any one copy as a
 hash: a copy it cannot read names a blob it cannot protect, and pruning on partial knowledge could
 delete the only record of another machine's push.
@@ -20611,7 +20612,7 @@ else set sync up in a new folder and keep the old one until every computer is in
 order. A file `history` without a version, where there is no HEAD, is somebody
 else's: setup, pull and push refuse with its path, because a push would write over
 it. A push that is refused deletes nothing. What it uploaded goes with the next
-prune, unless a file names it by then.
+prune, unless a file names it by then. (D361: after a week, not with the next prune.)
 (9) `HEAD-<computer>`, OneDrive's name for a conflict copy, joins those of D200
 (task #264), only when the file holds a version and the rest of its name is
 letters, digits, `-` and `_`. What is merged and later deleted stays narrow; what
@@ -20868,3 +20869,38 @@ leaves no event, such as a day of reading, is marked until somebody writes a not
 `crates/tasqx-core/src/filter/{predicate,parsed}.rs`,
 `crates/tasqx-cli/src/render/table/stalled.rs`,
 `crates/tasqx-cli/src/tui/task_row/facts.rs`.
+### D361 — A snapshot in the folder that nothing names and that no push from this computer merged stays until pushes on seven later days have found it so (task #277; amends the pruning of D200 and D352)
+
+**Decision.** A push of `tasqx-remote-dir` still keeps the last five versions in
+`history` and every snapshot that a file beside HEAD names, and still deletes
+nothing when D200 and D352 say so. Of the others it now deletes only those that
+are known to be unneeded:
+
+- one that a push from this state dir merged: what its last pull handed back, and
+  the version that HEAD was at. Its content is in the version that took its place;
+- one that pushes from here found unnamed on seven days after the first day.
+
+`unnamed.json` in the connector's state dir holds which is which. A day counts once,
+and only when a push saw the snapshot. When a file names it again the days start
+again. The notes are about one folder: for another, or without the file, everything
+is new. When the file cannot be written, stderr says so and the next push starts
+from what was there.
+
+**Why.** A cloud client brings files in any order. Another computer's snapshot can
+be here before the copy of HEAD that names it, and a push then deleted the changes
+of that computer for all others, until it synced again. No time on the file shows
+that it is new: clients set it to when the file was made or to when it arrived, by
+the clock of either computer. The only thing that is sure is when this computer
+saw it. A plain age by this computer's clock is not enough either. After a month
+off, the first push would find the snapshot a month old before the client had the
+chance to bring the rest.
+
+**Rejected: the file's time with a wide margin.** A laptop that was off for longer
+than the margin brings snapshots that are older. **Rejected: to call a snapshot
+merged because it is in `history`.** The client can bring another computer's
+`history` with a HEAD that is not its own. **Accepted cost:** the folder shrinks
+later. What a push uploaded before it was refused, and what other computers put
+there and never cleaned up, stays for a week of syncing. **Accepted limit:** 0.18.0
+and older prune as before, so every computer needs this version.
+
+**Where:** `crates/tasqx-remote-dir/src/{unnamed,history}.rs`.

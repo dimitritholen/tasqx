@@ -51,7 +51,7 @@ it, and no copies of its files: tasqx can merge such a copy and then remove it.
 **Use the same version of tasqx on all computers.** 0.18.0 and older do not know the
 second copy that OneDrive makes [when two computers write at the same
 moment](#when-two-computers-write-at-the-same-moment). They can delete the changes in it
-from the folder.
+from the folder, and changes that your cloud app is still bringing.
 
 ### When setup does not find or take your folder
 
@@ -87,6 +87,9 @@ If two computers write at the same moment, OneDrive, Dropbox, iCloud Drive or Sy
 can make a second copy of the shared file. The next `tasqx sync` reads both copies and
 merges them. It removes the extra copy when it sends a new version. If nothing changed,
 nothing is sent, and the copy stays until a later sync sends something.
+
+The changes of another computer can arrive before the file that points to them. tasqx
+keeps them for at least a week, so the folder can hold more than the last few versions.
 
 ## Cloudflare R2, step by step
 
