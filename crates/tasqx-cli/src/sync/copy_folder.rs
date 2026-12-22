@@ -5,10 +5,12 @@
 //! The names are those `tasqx-remote-dir` writes; its module doc has the
 //! layout. The connector protocol has no verb that asks (D198).
 
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
+
+use tasqx_core::ApiError;
 
 /// What tasqx calls the folder it makes inside a cloud folder.
 pub(super) const OWN_FOLDER: &str = "tasqx-sync";
@@ -20,7 +22,7 @@ pub(super) enum Held {
     Nothing,
     /// A tasqx copy.
     Copy,
-    /// A tasqx copy whose HEAD cannot be read yet, and why.
+    /// A tasqx copy that is not all here yet, and what is missing.
     Arriving(String),
     /// Something that is not a tasqx copy.
     Other,
@@ -44,69 +46,152 @@ impl Patience {
         limit: Duration::from_secs(60),
         pause: Duration::from_millis(500),
         quiet: Duration::from_secs(1),
-        read: |path| std::fs::read(path),
+        read: read_small,
     };
+}
+
+/// The most that is read of a file: HEAD is 65 bytes and `history` five times
+/// that.
+const LONGEST: u64 = 4096;
+
+fn read_small(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(LONGEST)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Who waits for a folder, and can stop.
+pub(super) trait Waiting {
+    /// It takes a moment. Runs once at most.
+    fn begun(&mut self);
+    /// Wait until `done`, which waits for a moment itself and then tells. An
+    /// error is the person's word to stop.
+    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError>;
+}
+
+/// Why there is no answer about a folder.
+#[derive(Debug)]
+pub(super) enum Stopped {
+    /// The person stopped the wait.
+    Cancelled(ApiError),
+    /// The folder will not do, and why.
+    Refused(String),
+}
+
+impl From<String> for Stopped {
+    fn from(why: String) -> Stopped {
+        Stopped::Refused(why)
+    }
 }
 
 /// What `root` holds, waiting up to the limit for a copy that is still
-/// arriving. `waiting` runs once, when that takes a moment. The looking is on a
-/// thread of its own, because reading a file that is only online can block for
-/// longer than the limit.
+/// arriving. The looking is on a thread of its own, because reading a file that
+/// is only online can block for longer than the limit, and `person` can stop
+/// the wait all the same.
 pub(super) fn settle(
     root: &Path,
     patience: Patience,
-    waiting: &mut dyn FnMut(),
-) -> Result<Held, String> {
+    person: &mut dyn Waiting,
+) -> Result<Held, Stopped> {
     let (tell, told) = mpsc::channel();
     let folder = root.to_path_buf();
-    std::thread::spawn(move || {
-        let until = Instant::now() + patience.limit;
-        loop {
-            let held = look(&folder, patience.read);
-            if !matches!(held, Ok(Held::Arriving(_))) || Instant::now() >= until {
-                let _ = tell.send(held);
-                return;
-            }
-            std::thread::sleep(patience.pause);
+    let began = Instant::now();
+    std::thread::spawn(move || loop {
+        let held = look(&folder, patience.read);
+        if !matches!(held, Ok(Held::Arriving(_))) || began.elapsed() >= patience.limit {
+            let _ = tell.send(held);
+            return;
         }
+        std::thread::sleep(patience.pause);
     });
-    match told.recv_timeout(patience.quiet) {
-        Err(RecvTimeoutError::Timeout) => waiting(),
-        ended => return ended.unwrap_or_else(|e| Err(e.to_string())),
-    }
+    let mut answer = None;
     // A little longer than the thread's own limit, so its reason comes first.
-    let late = |_| {
-        let seconds = patience.limit.as_secs();
-        Held::Arriving(format!("reading it took more than {seconds} seconds"))
-    };
-    told.recv_timeout(patience.limit + patience.pause)
-        .unwrap_or_else(|e| Ok(late(e)))
+    for (limit, last) in [
+        (patience.quiet, false),
+        (patience.limit + 2 * patience.pause, true),
+    ] {
+        let mut done = |moment: Duration| match told.recv_timeout(moment) {
+            Ok(held) => {
+                answer = Some(held);
+                true
+            }
+            Err(RecvTimeoutError::Timeout) => began.elapsed() >= limit,
+            Err(RecvTimeoutError::Disconnected) => true,
+        };
+        person.until(&mut done).map_err(Stopped::Cancelled)?;
+        if let Some(held) = answer {
+            return held.map_err(Stopped::Refused);
+        }
+        if !last {
+            person.begun();
+        }
+    }
+    let seconds = patience.limit.as_secs();
+    Ok(Held::Arriving(format!(
+        "reading it took more than {seconds} seconds"
+    )))
 }
 
+type ReadFile = fn(&Path) -> io::Result<Vec<u8>>;
+
 /// What `root` holds now.
-fn look(root: &Path, read: fn(&Path) -> io::Result<Vec<u8>>) -> Result<Held, String> {
+fn look(root: &Path, read: ReadFile) -> Result<Held, String> {
     let names = names_in(root)?;
-    if !names.iter().any(|n| n == "HEAD") {
-        return Ok(if names.iter().any(|n| is_part_of_a_copy(n)) {
-            Held::Arriving("its file HEAD is not there".into())
-        } else if names.is_empty() {
-            Held::Nothing
-        } else {
-            Held::Other
+    let has = |name: &str| names.iter().any(|n| n == name);
+    if has("HEAD") {
+        return Ok(match read(&root.join("HEAD")) {
+            Ok(bytes) if bytes.is_empty() => Held::Arriving("its file HEAD is empty".into()),
+            Ok(bytes) => match version_in(&bytes) {
+                Some(version) => named_by(root, "HEAD", version),
+                None => Held::Other,
+            },
+            Err(e) => Held::Arriving(format!("its file HEAD cannot be read: {e}")),
         });
     }
-    Ok(match read(&root.join("HEAD")) {
-        Ok(bytes) if bytes.is_empty() => Held::Arriving("its file HEAD is empty".into()),
-        Ok(bytes) if is_version(&bytes) => Held::Copy,
-        Ok(_) => Held::Other,
-        Err(e) => Held::Arriving(format!("its file HEAD cannot be read: {e}")),
+    // As the connector does: a second copy of HEAD stands in for one that is
+    // gone, but not for one that is on its way.
+    if !has(".HEAD.icloud") {
+        for name in names.iter().filter(|n| is_second_head(n)) {
+            let bytes = read(&root.join(name)).unwrap_or_default();
+            if let Some(version) = version_in(&bytes) {
+                return Ok(named_by(root, name, version));
+            }
+        }
+    }
+    let history = || match read(&root.join("history")) {
+        Ok(bytes) => version_in(&bytes).is_some(),
+        Err(_) => true,
+    };
+    let part = names.iter().any(|n| is_part_of_a_copy(n)) || (has("history") && history());
+    Ok(if part {
+        Held::Arriving("its file HEAD is not there".into())
+    } else if names.is_empty() {
+        Held::Nothing
+    } else {
+        Held::Other
     })
+}
+
+/// A copy, once the snapshot that `file` names is here too.
+fn named_by(root: &Path, file: &str, version: &str) -> Held {
+    if root.join("snapshots").join(version).is_file() {
+        Held::Copy
+    } else {
+        Held::Arriving(format!(
+            "the snapshot that its file {file} names is not there"
+        ))
+    }
 }
 
 /// Whether `root` holds files of something else, by their names alone.
 pub(super) fn is_in_use(root: &Path) -> bool {
     names_in(root).is_ok_and(|names| {
-        !names.is_empty() && !names.iter().any(|n| n == "HEAD" || is_part_of_a_copy(n))
+        !names.is_empty()
+            && !names
+                .iter()
+                .any(|n| n == "HEAD" || n == "history" || is_part_of_a_copy(n))
     })
 }
 
@@ -133,24 +218,27 @@ fn names_in(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Whether `name` is one that only a tasqx copy has beside its HEAD: the
-/// connector's own, iCloud's placeholder for one (`.HEAD.icloud`), or a cloud
-/// client's second copy of HEAD.
+/// Whether `name` alone shows a tasqx copy: its folder of snapshots, iCloud's
+/// placeholder for HEAD or `history`, or a second copy of HEAD whose name only
+/// a cloud client gives.
 fn is_part_of_a_copy(name: &str) -> bool {
-    let placeholder = name
-        .strip_prefix('.')
-        .and_then(|n| n.strip_suffix(".icloud"));
-    let name = placeholder.unwrap_or(name);
-    (placeholder.is_some() && name == "HEAD")
-        || matches!(name, "history" | "snapshots")
+    matches!(name, "snapshots" | ".HEAD.icloud" | ".history.icloud")
         || name.starts_with("HEAD (")
         || name.starts_with("HEAD.sync-conflict-")
 }
 
-/// Whether these are the bytes of a HEAD: a SHA-256 in hex.
-fn is_version(bytes: &[u8]) -> bool {
-    let text = bytes.trim_ascii();
-    text.len() == 64 && text.iter().all(u8::is_ascii_hexdigit)
+/// Whether `name` may be a cloud client's second copy of HEAD. What it holds
+/// has to tell: OneDrive's `HEAD-<computer>` can be anybody's file.
+fn is_second_head(name: &str) -> bool {
+    ["HEAD (", "HEAD.sync-conflict-", "HEAD ", "HEAD-"]
+        .iter()
+        .any(|start| name.starts_with(start))
+}
+
+/// The version on the first line: a SHA-256 in hex.
+fn version_in(bytes: &[u8]) -> Option<&str> {
+    let line = std::str::from_utf8(bytes).ok()?.lines().next()?.trim();
+    (line.len() == 64 && line.bytes().all(|b| b.is_ascii_hexdigit())).then_some(line)
 }
 
 /// A folder that setup made. It goes again when setup ends without

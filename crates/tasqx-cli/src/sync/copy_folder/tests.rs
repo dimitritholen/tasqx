@@ -10,15 +10,64 @@ const QUICK: Patience = Patience {
     read: |path| std::fs::read(path),
 };
 
-/// What a folder with these files holds, and whether the wait was said.
-fn held(tag: &str, files: &[(&str, &str)], patience: Patience) -> (Held, bool) {
-    let root = scratch(tag);
+/// Somebody who waits: whether that was said, and what happens then.
+#[derive(Default)]
+struct Waits<'a> {
+    said: bool,
+    then: Option<&'a dyn Fn()>,
+    stops: bool,
+}
+
+impl Waiting for Waits<'_> {
+    fn begun(&mut self) {
+        self.said = true;
+        if let Some(then) = self.then {
+            then();
+        }
+    }
+
+    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError> {
+        while !done(Duration::from_millis(5)) {
+            if self.said && self.stops {
+                return Err(ApiError::bad_request("setup cancelled"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The snapshot that [`VERSION`] names, in `root`.
+fn snapshot(root: &Path) {
+    let dir = root.join("snapshots");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(VERSION.trim()), "abc").unwrap();
+}
+
+fn put(root: &Path, files: &[(&str, &str)]) {
     for (name, text) in files {
         std::fs::write(root.join(name), text).unwrap();
     }
-    let mut said = false;
-    let held = settle(&root, patience, &mut || said = true).unwrap();
-    (held, said)
+}
+
+fn settled(root: &Path, patience: Patience) -> (Held, bool) {
+    let mut person = Waits::default();
+    let held = settle(root, patience, &mut person).unwrap();
+    (held, person.said)
+}
+
+/// What a folder with these files holds, and whether the wait was said.
+fn held(tag: &str, files: &[(&str, &str)], patience: Patience) -> (Held, bool) {
+    let root = scratch(tag);
+    put(&root, files);
+    settled(&root, patience)
+}
+
+/// The same for a folder that has the snapshot too.
+fn held_whole(tag: &str, files: &[(&str, &str)], patience: Patience) -> (Held, bool) {
+    let root = scratch(tag);
+    put(&root, files);
+    snapshot(&root);
+    settled(&root, patience)
 }
 
 #[test]
@@ -27,13 +76,13 @@ fn a_folder_that_is_absent_empty_or_holds_only_clutter_holds_nothing() {
     let clutter = [("desktop.ini", "x"), (".DS_Store", "x")];
     assert_eq!(held("copy-clutter", &clutter, QUICK).0, Held::Nothing);
     let absent = scratch("copy-absent").join("not/there");
-    assert_eq!(settle(&absent, QUICK, &mut || ()), Ok(Held::Nothing));
+    assert_eq!(settled(&absent, QUICK).0, Held::Nothing);
 }
 
 #[test]
 fn a_copy_is_told_from_the_files_of_something_else() {
     let copy = [("HEAD", VERSION), ("history", VERSION)];
-    assert_eq!(held("copy-there", &copy, QUICK), (Held::Copy, false));
+    assert_eq!(held_whole("copy-there", &copy, QUICK), (Held::Copy, false));
     let git = [("HEAD", "ref: refs/heads/main\n"), ("config", "")];
     assert_eq!(held("copy-git", &git, QUICK).0, Held::Other);
     assert_eq!(held("copy-photo", &[("a.jpg", "x")], QUICK).0, Held::Other);
@@ -44,7 +93,6 @@ fn a_copy_is_told_from_the_files_of_something_else() {
 #[test]
 fn a_copy_that_is_not_all_here_is_neither_absent_nor_empty() {
     for (i, sign) in [
-        "history",
         "snapshots",
         ".HEAD.icloud",
         "HEAD (pc's conflicted copy 2026-12-22)",
@@ -56,8 +104,60 @@ fn a_copy_that_is_not_all_here_is_neither_absent_nor_empty() {
         assert!(matches!(held, Held::Arriving(_)), "{sign}: {held:?}");
         assert!(said, "{sign}: the wait was not said");
     }
+    let (history, _) = held("copy-history", &[("history", VERSION)], QUICK);
+    assert!(matches!(history, Held::Arriving(_)), "{history:?}");
     let (empty, _) = held("copy-zero", &[("HEAD", "")], QUICK);
     assert!(matches!(empty, Held::Arriving(_)), "{empty:?}");
+}
+
+/// The first sync would refuse it, long after setup said that all is well.
+#[test]
+fn a_head_whose_snapshot_is_missing_is_waited_for_and_named() {
+    let files = [("HEAD", VERSION), ("history", VERSION)];
+    let (Held::Arriving(why), true) = held("copy-no-blob", &files, QUICK) else {
+        panic!("taken for a whole copy");
+    };
+    assert!(
+        why.contains("the snapshot that its file HEAD names"),
+        "{why}"
+    );
+}
+
+/// As `tasqx-remote-dir` reads them.
+#[test]
+fn a_second_head_stands_in_and_a_foreign_file_is_no_sign() {
+    for (i, name) in ["HEAD-DESKTOP-B", "HEAD 2", "HEAD (conflicted copy 1)"]
+        .iter()
+        .enumerate()
+    {
+        let tag = format!("copy-second-{i}");
+        assert_eq!(held_whole(&tag, &[(name, VERSION)], QUICK).0, Held::Copy);
+    }
+    let coming = [("HEAD 2", VERSION), (".HEAD.icloud", "x")];
+    let (held_, _) = held_whole("copy-coming", &coming, QUICK);
+    assert!(matches!(held_, Held::Arriving(_)), "{held_:?}");
+    for (name, text) in [("history", "ls -la\n"), ("HEAD-notes", "milk")] {
+        let tag = format!("copy-foreign-{name}");
+        assert_eq!(held(&tag, &[(name, text)], QUICK).0, Held::Other, "{name}");
+    }
+}
+
+#[test]
+fn the_wait_ends_as_soon_as_the_person_stops_it() {
+    let root = scratch("copy-stopped");
+    std::fs::write(root.join(".HEAD.icloud"), "x").unwrap();
+    let patience = Patience {
+        limit: Duration::from_secs(20),
+        ..QUICK
+    };
+    let mut person = Waits {
+        stops: true,
+        ..Waits::default()
+    };
+    let began = Instant::now();
+    let stopped = settle(&root, patience, &mut person).unwrap_err();
+    assert!(matches!(stopped, Stopped::Cancelled(_)), "{stopped:?}");
+    assert!(began.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
@@ -94,7 +194,7 @@ fn a_file_that_is_only_online_is_waited_for_and_then_named() {
         },
         ..QUICK
     };
-    assert_eq!(held("copy-slow", &files, slow), (Held::Copy, true));
+    assert_eq!(held_whole("copy-slow", &files, slow), (Held::Copy, true));
 }
 
 #[test]
@@ -106,8 +206,15 @@ fn a_copy_that_arrives_during_the_wait_is_found() {
         ..QUICK
     };
     let head = root.join("HEAD");
-    let mut arrive = || std::fs::write(&head, VERSION).unwrap();
-    assert_eq!(settle(&root, patience, &mut arrive), Ok(Held::Copy));
+    let arrive = || {
+        snapshot(&root);
+        std::fs::write(&head, VERSION).unwrap();
+    };
+    let mut person = Waits {
+        then: Some(&arrive),
+        ..Waits::default()
+    };
+    assert_eq!(settle(&root, patience, &mut person).unwrap(), Held::Copy);
 }
 
 #[test]

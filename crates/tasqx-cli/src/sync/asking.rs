@@ -13,8 +13,9 @@ use crate::theme::Ctx;
 use super::answers::{collect_passphrase, collect_values, Ask, AskTwice, PASSPHRASE_ENV};
 use super::cloud_folders::Machine;
 use super::connector::{connector_at, describe};
-use super::copy_folder::{make_writable, settle, Held, Made, Patience};
+use super::copy_folder::{Held, Made, Stopped};
 use super::guided::{Before, Dialogue, Place};
+use super::looking::{held, not_here, prepare};
 use super::prompt::{self, AtTerminal};
 
 /// The connector that keeps the copy in a folder.
@@ -111,10 +112,8 @@ impl Asking<'_> {
                 person: &mut person,
                 ctx: &self.ctx,
             };
-            self.passphrase(&mut dialogue, |d| {
-                d.gap();
-                self.before(d, name, &values)
-            })?
+            dialogue.gap();
+            self.passphrase(&mut dialogue, &|d| self.before(d, name, &values))?
         } else {
             let ask = prompt::passphrase;
             let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
@@ -142,24 +141,33 @@ impl Asking<'_> {
     }
 
     /// The passphrase, and whether it is a new one: from the environment, else
-    /// asked for. `before` looks at the remote, and only when there is something
+    /// asked for. `look` looks at the remote, and only when there is something
     /// to ask.
     fn passphrase(
         &self,
         dialogue: &mut Dialogue,
-        before: impl FnOnce(&mut Dialogue) -> Result<Before, ApiError>,
+        look: &dyn Fn(&mut Dialogue) -> Result<Before, ApiError>,
     ) -> Result<(String, bool), ApiError> {
         if (self.env)(PASSPHRASE_ENV).is_some() {
             return Ok((collect_passphrase(self.env, None)?, false));
         }
-        let before = before(dialogue)?;
-        let is_new = !dialogue.holds_a_copy(before)?;
+        let before = look(dialogue)?;
+        if !dialogue.holds_a_copy(before)? {
+            let new = self.ask(dialogue, |d| d.new_passphrase())?;
+            return Ok((new, true));
+        }
+        let of_the_copy = self.ask(dialogue, |d| d.passphrase_of_the_copy())?;
+        Ok((of_the_copy, false))
+    }
+
+    fn ask(
+        &self,
+        dialogue: &mut Dialogue,
+        question: impl Fn(&mut Dialogue) -> Result<(String, String), ApiError>,
+    ) -> Result<String, ApiError> {
         let dialogue = RefCell::new(dialogue);
-        let ask = || match is_new {
-            true => dialogue.borrow_mut().new_passphrase(),
-            false => dialogue.borrow_mut().passphrase_of_the_copy(),
-        };
-        Ok((collect_passphrase(self.env, Some(&ask))?, is_new))
+        let ask = || question(&mut dialogue.borrow_mut());
+        collect_passphrase(self.env, Some(&ask))
     }
 
     /// Say what was set up, once it is.
@@ -188,6 +196,7 @@ impl Asking<'_> {
             Some(folder) => match held(dialogue, &folder) {
                 Ok(Held::Copy) => Ok(Before::Copy),
                 Ok(Held::Arriving(why)) => Err(ApiError::bad_request(not_here(&folder, &why))),
+                Err(Stopped::Cancelled(e)) => Err(e),
                 // What else is wrong with the folder is the connector's to say.
                 _ => Ok(Before::Nothing),
             },
@@ -218,18 +227,21 @@ impl Asking<'_> {
                 Place::Folder(folder) => folder,
             };
             let remote = self.remote(DIR)?;
-            let (path, before, made) = match prepare(dialogue, &folder) {
+            let (path, made) = match prepare(dialogue, &folder) {
                 Ok(ready) => ready,
-                Err(why) => {
+                Err(Stopped::Cancelled(e)) => return Err(e),
+                Err(Stopped::Refused(why)) => {
                     dialogue.refused(&why);
                     continue;
                 }
             };
-            let (passphrase, is_new) = self.passphrase(dialogue, |_| Ok(before))?;
+            let values = remote::Values::from([("path".to_string(), path)]);
+            let look = |d: &mut Dialogue| self.before(d, DIR, &values);
+            let (passphrase, is_new) = self.passphrase(dialogue, &look)?;
             return Ok(Answers {
                 passphrase,
                 is_new,
-                values: remote::Values::from([("path".to_string(), path)]),
+                values,
                 made: Some(made),
                 remote,
             });
@@ -240,7 +252,7 @@ impl Asking<'_> {
         let remote = self.remote("r2")?;
         let values = self.values(&remote, remote::Values::new())?;
         dialogue.gap();
-        let (passphrase, is_new) = self.passphrase(dialogue, |_| Ok(Before::Unknown))?;
+        let (passphrase, is_new) = self.passphrase(dialogue, &|_| Ok(Before::Unknown))?;
         Ok(Answers {
             passphrase,
             is_new,
@@ -249,40 +261,6 @@ impl Asking<'_> {
             remote,
         })
     }
-}
-
-/// See that `folder` can hold the copy, and make it: its path as the connector
-/// takes it, and what it held. Why not, when it cannot.
-fn prepare(dialogue: &mut Dialogue, folder: &Path) -> Result<(String, Before, Made), String> {
-    let path = folder
-        .to_str()
-        .ok_or_else(|| format!("{} is not a name in UTF-8.", folder.display()))?;
-    let before = match held(dialogue, folder)? {
-        Held::Nothing => Before::Nothing,
-        Held::Copy => Before::Copy,
-        Held::Arriving(why) => return Err(not_here(folder, &why)),
-        Held::Other => {
-            return Err(format!(
-                "{} holds other files. Choose a folder that tasqx can have for itself.",
-                folder.display()
-            ))
-        }
-    };
-    Ok((path.to_string(), before, make_writable(folder)?))
-}
-
-fn held(dialogue: &mut Dialogue, folder: &Path) -> Result<Held, String> {
-    settle(folder, Patience::DEFAULT, &mut || {
-        dialogue.note("Waiting for the files in this folder to download, for a minute at most.");
-    })
-}
-
-fn not_here(folder: &Path, why: &str) -> String {
-    format!(
-        "{} holds a tasqx copy that is not completely on this computer yet: {why}. Nothing was \
-         changed. See that your cloud app runs and is signed in, let it finish, and try again.",
-        folder.display()
-    )
 }
 
 #[cfg(test)]
