@@ -6,6 +6,7 @@ import type { ApiError } from '../api/envelope';
 import { defaultOf, writeProject } from '../state/projects';
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
+import { inlineKeys } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useForm, useWrites } from './paneWrites';
 import { createdLine } from './projectWords';
@@ -68,7 +69,7 @@ function useNewProject({ onClose, onCreated }: NewProjectFormProps) {
 export function NewProjectForm(props: NewProjectFormProps) {
   const { form, name, values, type, busy, error, atName, refused, onName, onSubmit, onCancel } = useNewProject(props);
   const { can } = useWrites();
-  const { byHand } = props;
+  const { byHand, onClose } = props;
   useEffect(() => {
     if (byHand) name.current?.focus();
   }, [byHand, name]);
@@ -78,6 +79,7 @@ export function NewProjectForm(props: NewProjectFormProps) {
       className="new-task"
       aria-label="New project"
       onSubmit={(event) => void onSubmit(event)}
+      onKeyDown={inlineKeys(() => onClose(true))}
     >
       {/* Said when it comes, also when the focus is in the field already. */}
       <div aria-live="polite">
