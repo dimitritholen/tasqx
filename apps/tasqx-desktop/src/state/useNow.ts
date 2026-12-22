@@ -32,7 +32,7 @@ export function useNow(everyMs: number): number {
  */
 export function usePageStopped(): number | null {
   const { status, offlineSince } = useConnection().state;
-  const { tasks, taskPage } = useStore().state;
-  if (tasks.error !== null) return taskPage.at;
+  const { tasks } = useStore().state;
+  if (tasks.error !== null) return tasks.goodAt;
   return status === 'live' ? null : offlineSince;
 }

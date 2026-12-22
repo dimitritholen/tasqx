@@ -4,6 +4,7 @@ import type { Annotation, TaskDetail } from '../api/types';
 import { oldest } from './annotations';
 import type { EditDrafts } from './editDrafts';
 import type { PaneFields, PaneHost } from './paneFields';
+import { idle, landed } from './slice';
 import type { DashboardState } from './store';
 
 /**
@@ -99,7 +100,7 @@ export class OpenTask {
   /** Read whichever task has the selected number now. */
   async loadByNumber(shortId: number | null): Promise<void> {
     const read = (this.paneRead = ++this.reads);
-    if (shortId === null) return this.show({ data: null, loading: false, error: null });
+    if (shortId === null) return this.show(idle(null));
     this.show({ loading: true, error: null });
     try {
       const open = this.open();
@@ -108,7 +109,7 @@ export class OpenTask {
       const error = toApiError(err);
       if (read !== this.paneRead) return;
       if (error.code !== 'not_found') return this.show({ loading: false, error });
-      this.show({ data: null, loading: false, error });
+      this.show({ ...idle(null), error });
       this.edits.numberGone(shortId);
     }
   }
@@ -200,7 +201,7 @@ export class OpenTask {
     const { sel } = this.host.read().route;
     if (task.short_id === sel) {
       this.paneRead = read;
-      this.show({ data: task, loading: false, error: null });
+      this.show(landed(task));
     } else if (this.open()?.id === task.id) {
       // It was given another number: the selected one names something else now, or nothing.
       void this.loadByNumber(sel);

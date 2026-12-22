@@ -7,9 +7,11 @@ export interface Read<T> {
   /** Whether `data` answers what the screen asks now. False on return to a screen, after another question, after a failure and offline, until an answer lands. */
   fresh: boolean;
   error: ApiError | null;
+  /** When `data` was read, or null before a read succeeded (#127). */
+  goodAt: number | null;
 }
 
-const NOTHING_YET: Read<never> = { data: undefined, fresh: false, error: null };
+const NOTHING_YET: Read<never> = { data: undefined, fresh: false, error: null, goodAt: null };
 
 /** A slot's read in flight, and the one to do after it. `asked`: whether what it brings is still wanted. */
 interface Turn {
@@ -62,7 +64,7 @@ export class LiveReads {
       turn.queued = null;
       turn.asked = true;
       // A failure leaves the last answer standing, and no longer the daemon's last word.
-      const landed = await load().then((data) => ({ data, fresh: true, error: null }), (err: unknown) => ({ fresh: false, error: asApiError(err) }));
+      const landed = await load().then((data) => ({ data, fresh: true, error: null, goodAt: Date.now() }), (err: unknown) => ({ fresh: false, error: asApiError(err) }));
       if (turn.asked) this.put(slot, { ...this.get(slot), ...landed });
     }
     this.running.delete(slot);

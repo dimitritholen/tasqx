@@ -20,7 +20,8 @@ interface Counts {
 /** How long a count may take: somebody waits for it. A report has far more, as it may replay a large store (D296). */
 export const COUNT_LIMIT_MS = 5_000;
 
-const SLOT = 'project-counts';
+/** The slot they are held in. */
+export const COUNTS = 'project-counts';
 const NO_TASKS: ProjectCount = { open: 0, overdue: 0, done: 0 };
 
 const countOf = ({ of }: Counts, project: string): ProjectCount => of.get(project) ?? NO_TASKS;
@@ -72,7 +73,7 @@ export interface ProjectCounts {
 export function useProjectCounts(): ProjectCounts {
   const { store } = useStore();
   const { client } = useConnection();
-  const read = useLiveRead<Counts>(SLOT, '', 'reports', readCounts);
+  const read = useLiveRead<Counts>(COUNTS, '', 'reports', readCounts);
   const last = (project: string) => read.data && countOf(read.data, project);
 
   async function check(project: Project, shown: string, still: Still): Promise<void> {
@@ -89,7 +90,7 @@ export function useProjectCounts(): ProjectCounts {
     const now = projects.find(({ id }) => id === project.id);
     if (now !== undefined && archiveSubject(now, count) === shown) return;
     // The question shows how it is now, and then asks again. Read once more: a later count may be on its way or here already.
-    await store.reads.run(SLOT, () => readCounts(client));
+    await store.reads.run(COUNTS, () => readCounts(client));
     still();
     throw new ApiError('conflict', 'it changed since it was read; nothing was archived');
   }

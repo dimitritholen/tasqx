@@ -9,6 +9,7 @@ import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
 import { DATE_HINT, PRIORITIES, useProjectNames } from './taskFields';
 import { splitTags } from './TaskTags';
+import { WriteButton } from './WriteButton';
 
 export interface NewTaskFormProps {
   onClose: () => void;
@@ -93,9 +94,9 @@ export function NewTaskForm(props: NewTaskFormProps) {
         <input type="text" value={values.tags} autoComplete="off" placeholder="+tag" onChange={change('tags')} />
       </Field>
       <div className="edit-buttons">
-        <Button type="submit" variant="primary" size="sm" loading={busy} disabled={values.title.trim() === ''}>
+        <WriteButton type="submit" variant="primary" size="sm" loading={busy} disabled={values.title.trim() === ''}>
           Create
-        </Button>
+        </WriteButton>
         <Button size="sm" variant="ghost" onClick={cancel}>
           Cancel
         </Button>

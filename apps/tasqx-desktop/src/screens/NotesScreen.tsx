@@ -8,7 +8,7 @@ import type { NoteFilters } from '../state/notes';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
 import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
-import { useForm } from './paneWrites';
+import { useForm, useWrites } from './paneWrites';
 import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';
 import { useRowGrid } from './useRowGrid';
@@ -31,6 +31,7 @@ const SKELETON_ROWS = 6;
 
 function CaptureForm() {
   const { store } = useStore();
+  const { writable } = useWrites();
   const { values, type, error, run } = useForm('note', 'a note', { body: '' }, { verbatim: ['body'] });
 
   function onSubmit(event: FormEvent): void {
@@ -41,7 +42,7 @@ function CaptureForm() {
 
   return (
     <form className="notes-capture" onSubmit={onSubmit}>
-      <Field label="Capture" hint="Enter saves it" error={error?.message}>
+      <Field label="Capture" hint={writable ? 'Enter saves it' : 'Paused while offline. What you type stays here.'} error={error?.message}>
         <input
           type="text"
           value={values.body}

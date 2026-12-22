@@ -718,17 +718,8 @@ html[data-theme='system'] .brand-on-light {
   color: var(--text-selected-context);
 }
 
-.planned-gap {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: var(--border-width) dashed var(--text-blocked);
-  border-radius: 9px;
-  color: var(--text-blocked);
-  font: 600 10.5px var(--font-mono);
+.notice-snapshot {
   white-space: nowrap;
-  vertical-align: 1px;
 }
 
 .cold-state {

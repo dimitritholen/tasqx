@@ -63,6 +63,12 @@ where the binaries, checksums and installers are.
   text of a document with nothing when its file was empty at that moment. Now the
   document stays as it was and the file is named. `memory.refresh` lists such
   files under `failed`.
+- **The desktop app's offline notice says when each screen was last read**
+  (D363), instead of `planned · #127`. A screen that has read nothing yet says
+  that, and shows no empty list or zeros. Every button that changes something is
+  off while the daemon is away, also those of a note, a memory document and a
+  link in the graph. What you were typing stays. A screen reader hears once that
+  the app is offline and once that it is back.
 - **Changes of two computers that synced to OneDrive at once are both kept**
   (D352). OneDrive then makes a second copy of the shared file, which sync did
   not know: the changes in it did not arrive, and a later sync could delete them

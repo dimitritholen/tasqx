@@ -87,10 +87,9 @@ function noDaemonAt(err: unknown): string | null {
 }
 
 /**
- * Drives disconnected -> connecting -> synchronizing -> live and keeps it
- * there: it retries forever on the ladder, buffers events while the baseline
- * loads, and repeats the baseline whenever the stream can no longer be trusted
- * (a gap, a frame it cannot read, an event it does not know).
+ * Drives disconnected -> connecting -> synchronizing -> live and keeps it there: it retries forever on the
+ * ladder, buffers events while the baseline loads, and repeats the baseline whenever the stream can no longer
+ * be trusted (a gap, a frame it cannot read, an event it does not know).
  *
  * The state is an immutable snapshot behind getState()/subscribe(), which is
  * exactly what React's useSyncExternalStore wants.
@@ -380,6 +379,7 @@ export class ConnectionController {
 
   private set(patch: Partial<ConnectionState>): void {
     this.state = { ...this.state, ...patch };
+    this.client.paused = this.state.status !== 'live';
     for (const listener of [...this.listeners]) listener();
   }
 }

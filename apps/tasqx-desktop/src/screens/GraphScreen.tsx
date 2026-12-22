@@ -244,7 +244,7 @@ function Views({
       {saved !== undefined && (
         <RemoveConfirm
           label="Delete view"
-          busy={false}
+          local
           onConfirm={() => {
             void onViews({ remove: [saved] });
             setChosen('');

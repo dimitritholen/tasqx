@@ -3,14 +3,11 @@ import type { GraphData } from './graph';
 import { DEFAULT_MEMORY_FILTERS } from './memory';
 import { NO_FILES } from './memoryFiles';
 import { NO_FIELDS } from './paneFields';
+import { idle } from './slice';
 import { DEFAULT_ROUTE } from './store';
-import type { DashboardState, MemoryDetail, MemoryResults, NoteResults, Slice, SummaryData } from './store';
+import type { DashboardState, MemoryDetail, MemoryResults, NoteResults, SummaryData } from './store';
 
 /** What the store holds before anything is read, and after another store is open (D336). */
-
-export function idle<T>(data: T): Slice<T> {
-  return { data, loading: false, error: null };
-}
 
 export function idleMemoryDetail(): MemoryDetail {
   return { doc: null, task: null, links: [] };
@@ -21,7 +18,7 @@ export function initialState(): DashboardState {
     route: DEFAULT_ROUTE,
     projects: idle<Project[]>([]),
     tasks: idle<TaskRow[]>([]),
-    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null, at: null },
+    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null },
     summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextMoment: null }),
     selected: idle<TaskDetail | null>(null),
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),

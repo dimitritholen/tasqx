@@ -1,7 +1,7 @@
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { Button } from '../ui/primitives';
 import { useWrites } from './paneWrites';
+import { WriteButton } from './WriteButton';
 
 export interface ActionProps {
   label: string;
@@ -20,10 +20,9 @@ export interface ActionProps {
 export function Action({ label, icon, letter, primary = false, busy = false, focus, expanded, onPress }: ActionProps) {
   const { writable } = useWrites();
   return (
-    <Button
+    <WriteButton
       size="sm"
       variant={primary ? 'primary' : 'secondary'}
-      disabled={!writable}
       aria-busy={busy || undefined}
       aria-expanded={expanded}
       data-focus={focus}
@@ -38,6 +37,6 @@ export function Action({ label, icon, letter, primary = false, busy = false, foc
           {letter}
         </kbd>
       )}
-    </Button>
+    </WriteButton>
   );
 }

@@ -1,3 +1,4 @@
+import { toCapabilities } from './capabilities';
 import {
   ApiError,
   maybeSaved,
@@ -29,7 +30,7 @@ const REPORT_DEADLINE_MS = 600_000;
 const LONG = new Set(['report.summary', 'memory.import', 'memory.refresh']);
 
 /** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
-const READS = /^subscribe$|\.(capabilities|get|list|query|search|summary)$/;
+const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|summary)$/;
 
 const unanswered = (method: string, limit: number): string =>
   `the daemon did not answer in ${limit / 1000} s; ${READS.test(method) ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
@@ -42,24 +43,6 @@ let connectionSeq = 0;
 
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-/** Fill in what a hostile or truncated capabilities result left out. */
-function toCapabilities(value: unknown): Capabilities {
-  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
-  const params = v['params'];
-  return {
-    api: typeof v['api'] === 'string' ? v['api'] : '',
-    methods: Array.isArray(v['methods']) ? v['methods'].filter((m) => typeof m === 'string') : [],
-    params:
-      typeof params === 'object' && params !== null
-        ? (params as Record<string, string[]>)
-        : ({} as Record<string, string[]>),
-    features: Array.isArray(v['features']) ? v['features'].filter((f) => typeof f === 'string') : [],
-    default_project: typeof v['default_project'] === 'string' ? v['default_project'] : null,
-    store: typeof v['store'] === 'string' ? v['store'] : null,
-    store_id: typeof v['store_id'] === 'string' ? v['store_id'] : null,
-  };
 }
 
 /** `event.list entity=task limit=10000`: the method and its plain values. A filter is left out: it is long, and its own error quotes it. */
@@ -76,6 +59,8 @@ export class ApiClient {
   capabilities: Capabilities | null = null;
   /** Responses whose id was not in flight — a stale connection or a daemon bug. */
   droppedResponses = 0;
+  /** The view is not live, so no change may leave (D307): the connection sets it, before it tells anybody. */
+  paused = false;
 
   private nonce = 'c0';
 
@@ -234,8 +219,9 @@ export class ApiClient {
     return pending;
   }
 
-  /** Refuse client-side what the daemon told us it does not have. */
+  /** Refuse client-side a change while the view is not live, and what the daemon told us it does not have. */
   private gate(method: string, params: Record<string, unknown>): void {
+    if (this.paused && !READS.test(method)) throw new ApiError('unavailable', 'Changes are paused until the daemon answers; nothing was sent.');
     if (this.capabilities === null) {
       if (method === 'core.capabilities') return;
       throw new ApiError(

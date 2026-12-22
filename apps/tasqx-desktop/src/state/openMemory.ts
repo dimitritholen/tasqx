@@ -1,11 +1,12 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
 import type { GraphQueryResult, Link, LinkListResult, MemoryDoc, TaskDetail } from '../api/types';
-import { idle, idleMemoryDetail } from './initialState';
+import { idleMemoryDetail } from './initialState';
 import type { FilesDone, MemoryFiles, RefreshResult } from './memoryFiles';
 import { splitNodeId } from './nodeId';
 import { ANNOTATIONS_PAGE } from './openTask';
 import { ReadOrder } from './readOrder';
+import { idle, landed } from './slice';
 import type { DashboardState, MemoryDetail } from './store';
 
 type Selection = NonNullable<DashboardState['memorySelection']>;
@@ -202,7 +203,7 @@ export class OpenMemory {
       const data = await this.ask(selection);
       if (!this.order.land(read)) return;
       this.shownFor = selection;
-      this.detail({ data, loading: false, error: null });
+      this.detail(landed(data));
     } catch (err) {
       const error = toApiError(err);
       const shown = error.code === 'not_found' ? this.order.land(read) : !this.order.isOvertaken(read);

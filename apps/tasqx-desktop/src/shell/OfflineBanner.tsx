@@ -1,18 +1,18 @@
-import type { ReactNode } from 'react';
-
-import { clock } from '../state/due';
+import { calendarDay, clock } from '../state/due';
 import { useNow } from '../state/useNow';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
+import { offlineWords } from './ConnectionNews';
 
 /**
- * The connection's four non-live states, as the design names them (D307):
+ * The connection's four non-live states, as the design names them (D307), each
+ * of the screen in view (#127):
  *
- * - `warm`: the window loaded before the daemon went away; its copy stays on
- *   screen at full contrast, reads work, writes are paused.
- * - `cold`: nothing loaded since the window opened, so there is no copy:
- *   no data and no zeros, only what to do. Stopping its retries leaves it
- *   cold: there is still no copy to show.
+ * - `warm`: the screen loaded before the daemon went away; its copy stays at
+ *   full contrast, reads work, writes are paused.
+ * - `cold`: it loaded nothing since the app opened, so there is no copy: no
+ *   data and no zeros, only what to do. Stopping its retries leaves it cold:
+ *   there is still no copy to show.
  * - `reconnecting`: the daemon answered and the app is catching up; still
  *   read-only.
  * - `stopped`: the retries were stopped over a copy; nothing retries until
@@ -53,7 +53,7 @@ function Explanation({ noDaemonAt, diagnostic }: { noDaemonAt: string | null; di
   );
 }
 
-/** The seconds to the next try; a countdown is decoration, so it is hidden from the live region. */
+/** The seconds to the next try; a countdown is decoration, so it is hidden from a screen reader. */
 function Countdown({ at }: { at: number | null }) {
   const now = useNow(1000);
   if (at === null) return null;
@@ -80,17 +80,10 @@ function ColdMeta({ stopped, nextRetryAt, attempt }: Pick<Props, 'stopped' | 'ne
   );
 }
 
-/** A dashed chip naming the tasqx task that will supply what is missing here. */
-export function PlannedGap({ task, what }: { task: number; what: string }) {
-  return (
-    <span className="planned-gap" title={`Planned: ${what} (tasqx task #${task})`}>
-      planned · #{task}
-    </span>
-  );
-}
-
 type Props = {
   kind: OfflineKind;
+  /** When the oldest of what this screen shows was read; null where it shows nothing it read. */
+  snapshotAt: number | null;
   offlineSince: number | null;
   nextRetryAt: number | null;
   attempt: number;
@@ -104,118 +97,112 @@ type Props = {
   connectionHref: string;
 };
 
-/**
- * Shown at the top of the content while the client is not live. Times come
- * from the connection (offline since, next try); the time of the copy on
- * screen waits for the query layer to record one (#127), so it is marked, not
- * made up.
- */
-export function OfflineBanner(props: Props) {
-  const { kind, offlineSince, nextRetryAt, attempt, noDaemonAt, diagnostic, stopped, onStop, onRetryNow, connectionHref } = props;
-  const since = offlineSince === null ? 'Offline.' : `Offline since ${clock(offlineSince)}.`;
+/** `snapshot 13:58`, with the day once that is not today. */
+function Snapshot({ at }: { at: number }) {
+  const now = useNow(30_000);
+  const day = new Date(at).toDateString() === new Date(now).toDateString() ? '' : `${calendarDay(at, now)} `;
+  return <span className="notice-snapshot mono">{`snapshot ${day}${clock(at)}`}</span>;
+}
 
-  const retry = (label: string) => (
+function Retry({ label, onRetryNow }: { label: string; onRetryNow: () => void }) {
+  return (
     <Button size="sm" onClick={onRetryNow} aria-keyshortcuts="r">
       <Icon name="refresh" />
       {label}
       <Kbd keys="r" />
     </Button>
   );
+}
 
-  // One polite message per state, never the countdown.
-  const spoken: Record<OfflineKind, string> = {
-    warm: `${since} Showing the last copy this window loaded. Changes are paused. Retrying automatically.`,
-    cold: stopped
-      ? 'Offline, not retrying. Nothing loaded in this window yet. Press r to try again.'
-      : 'Offline. Nothing loaded in this window yet. Retrying automatically.',
-    reconnecting: 'Reconnected. Synchronising.',
-    stopped: 'Offline, not retrying. Press r to try again.',
-  };
-
-  let body: ReactNode;
-  let actions: ReactNode;
-  if (kind === 'cold') {
-    return (
-      <section className="cold-state" role="region" aria-label="Offline">
-        <span className="sr-only" role="status">
-          {spoken.cold}
-        </span>
-        <div className="cold-mark" aria-hidden="true">
-          <Icon name="offline" />
-        </div>
-        <h2>Can’t reach the daemon yet</h2>
-        <p>
-          This window has not loaded anything since it opened, so there is no earlier copy to show.{' '}
-          {stopped
-            ? 'Offline, not retrying: nothing retries until you ask.'
-            : 'It fills in the moment the daemon answers; nothing here is a zero.'}
-        </p>
-        <Explanation noDaemonAt={noDaemonAt} diagnostic={diagnostic} />
-        <div className="cold-actions">
-          {retry(stopped ? 'Try again' : 'Retry now')}
-          <a className="btn btn-secondary btn-md" href={connectionHref}>
-            Connection settings
-          </a>
-          {!stopped && (
-            <Button size="sm" variant="ghost" onClick={onStop}>
-              Stop
-            </Button>
-          )}
-        </div>
-        <ColdMeta stopped={stopped} nextRetryAt={nextRetryAt} attempt={attempt} />
-      </section>
-    );
-  }
-  if (kind === 'reconnecting') {
-    body = (
-      <>
-        <strong>Back online, catching up.</strong> Reading what changed while the daemon was away. The list below is
-        still the earlier copy; changes unlock when this finishes.
-      </>
-    );
-  } else if (kind === 'stopped') {
-    body = (
-      <>
-        <strong>Offline, not retrying.</strong> Nothing retries until you ask. Showing the last copy this window
-        loaded <PlannedGap task={127} what="the time of the copy" />.
-      </>
-    );
-    actions = retry('Try again');
-  } else {
-    body = (
-      <>
-        <strong>{since}</strong> Showing the last copy this window loaded <PlannedGap task={127} what="the time of the copy" />.
-        Read and filter freely; changes are paused until the daemon answers. <Countdown at={nextRetryAt} />
-      </>
-    );
-    actions = (
-      <>
-        {retry('Retry now')}
-        <Button size="sm" variant="ghost" onClick={onStop}>
-          Stop
-        </Button>
-      </>
-    );
-  }
-
+function Stop({ onStop }: { onStop: () => void }) {
   return (
-    <section
-      className="notice"
-      data-kind={kind}
-      role="region"
-      aria-label={kind === 'reconnecting' ? 'Reconnecting' : 'Offline'}
-    >
-      <span className="sr-only" role="status">
-        {spoken[kind]}
-      </span>
+    <Button size="sm" variant="ghost" onClick={onStop}>
+      Stop
+    </Button>
+  );
+}
+
+/** This screen has read nothing since the app opened: what to do, and no data. */
+function ColdState({ noDaemonAt, diagnostic, stopped, onStop, onRetryNow, connectionHref, nextRetryAt, attempt }: Props) {
+  return (
+    <section className="cold-state" role="region" aria-label="Offline">
+      <div className="cold-mark" aria-hidden="true">
+        <Icon name="offline" />
+      </div>
+      <h2>Can’t reach the daemon yet</h2>
+      <p>
+        This screen has not loaded anything since the app opened, so there is no earlier copy to show.{' '}
+        {stopped
+          ? 'Offline, not retrying: nothing retries until you ask.'
+          : 'It fills in the moment the daemon answers; nothing here is a zero.'}
+      </p>
+      <Explanation noDaemonAt={noDaemonAt} diagnostic={diagnostic} />
+      <div className="cold-actions">
+        <Retry label={stopped ? 'Try again' : 'Retry now'} onRetryNow={onRetryNow} />
+        <a className="btn btn-secondary btn-sm" href={connectionHref}>
+          Connection settings
+        </a>
+        {!stopped && <Stop onStop={onStop} />}
+      </div>
+      <ColdMeta stopped={stopped} nextRetryAt={nextRetryAt} attempt={attempt} />
+    </section>
+  );
+}
+
+function CatchingUp({ snapshotAt }: Props) {
+  return (
+    <p>
+      <strong>Back online, catching up.</strong> Reading what changed while the daemon was away.{' '}
+      {snapshotAt !== null && (
+        <>
+          The list below is still the earlier copy, <Snapshot at={snapshotAt} />.{' '}
+        </>
+      )}
+      Changes unlock when this finishes.
+    </p>
+  );
+}
+
+function Away({ kind, snapshotAt, offlineSince, nextRetryAt }: Props) {
+  const stopped = kind === 'stopped';
+  return (
+    <p>
+      <strong>{stopped ? 'Offline, not retrying.' : offlineWords(offlineSince)}</strong>{' '}
+      {snapshotAt !== null && (
+        <>
+          Showing what this screen last read, <Snapshot at={snapshotAt} />.{' '}
+        </>
+      )}
+      {stopped ? 'Nothing retries until you ask; changes are paused.' : 'Read and filter freely; changes are paused until the daemon answers.'}{' '}
+      {!stopped && <Countdown at={nextRetryAt} />}
+    </p>
+  );
+}
+
+/**
+ * Shown at the top of the content while the client is not live. What it says
+ * of the copy is of the screen under it (#127); what is announced of all this
+ * is `ConnectionNews`'s, so nothing here is a live region.
+ */
+export function OfflineBanner(props: Props) {
+  const { kind, noDaemonAt, diagnostic, onStop, onRetryNow } = props;
+  if (kind === 'cold') return <ColdState {...props} />;
+  const back = kind === 'reconnecting';
+  return (
+    <section className="notice" data-kind={kind} role="region" aria-label={back ? 'Reconnecting' : 'Offline'}>
       <span className="notice-icon" aria-hidden="true">
-        <Icon name={kind === 'reconnecting' ? 'refresh' : 'offline'} />
+        <Icon name={back ? 'refresh' : 'offline'} />
       </span>
       <div className="notice-text">
-        <p>{body}</p>
-        {kind !== 'reconnecting' && <Explanation noDaemonAt={noDaemonAt} diagnostic={diagnostic} />}
+        {back ? <CatchingUp {...props} /> : <Away {...props} />}
+        {!back && <Explanation noDaemonAt={noDaemonAt} diagnostic={diagnostic} />}
       </div>
-      {actions && <div className="notice-actions">{actions}</div>}
+      {!back && (
+        <div className="notice-actions">
+          <Retry label={kind === 'stopped' ? 'Try again' : 'Retry now'} onRetryNow={onRetryNow} />
+          {kind === 'warm' && <Stop onStop={onStop} />}
+        </div>
+      )}
     </section>
   );
 }

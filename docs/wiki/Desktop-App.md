@@ -149,9 +149,13 @@ In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
 
 ## When the daemon stops
 
-The app shows Offline, the address it tried, and the copy of your tasks it
-loaded last. You can still read and filter. Changes wait until the daemon
-answers again. The app tries again every few seconds, or press `r`.
+The app shows Offline, the address it tried, and what the screen last read. The
+notice says when that was, for example `snapshot 13:58`. A screen that has not
+read anything since the app started has nothing to show, and says so.
+
+You can still read and filter. Buttons that change something are off until the
+daemon answers again. What you were typing stays, and you can save it then. The
+app tries again every few seconds, or press `r`.
 
 **Settings**, Connection, shows the address the app uses.
 

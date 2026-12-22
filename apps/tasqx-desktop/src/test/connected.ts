@@ -7,6 +7,7 @@ import { ScriptedTransport, type Script } from './scripted';
 export async function connected(script: Script): Promise<{
   transport: ScriptedTransport;
   store: DashboardStore;
+  client: ApiClient;
 }> {
   const transport = new ScriptedTransport(script);
   const client = new ApiClient(transport);
@@ -15,5 +16,5 @@ export async function connected(script: Script): Promise<{
   transport.clearCalls();
   const store = new DashboardStore();
   store.attach(client);
-  return { transport, store };
+  return { transport, store, client };
 }

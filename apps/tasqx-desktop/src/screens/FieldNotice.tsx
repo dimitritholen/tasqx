@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
-import { Button } from '../ui/primitives';
 import { ChangedWhileReading, HAVE_READ_IT, Refusal } from './paneParts';
+import { WriteButton } from './WriteButton';
 
 /** What a reader has read of the task a form is about: any newer revision is a change, whatever is in it. */
 export interface Reading {
@@ -52,9 +52,10 @@ export function FieldNotice({ field, error, reading, children }: FieldNoticeProp
           <ChangedWhileReading />
           {children}
           <div className="edit-buttons">
-            <Button size="sm" onClick={confirm}>
+            {/* It sends nothing itself, but it is the yes that lets the write go. */}
+            <WriteButton size="sm" onClick={confirm}>
               {HAVE_READ_IT}
-            </Button>
+            </WriteButton>
           </div>
         </div>
       )}
