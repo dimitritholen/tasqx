@@ -1,20 +1,20 @@
 //! `tasqx sync join`: an R2 setup from the join code of another computer, and
 //! the code of this one (D354).
 
-use serde_json::{json, Value};
-use tasqx_core::remote::{self, Values};
+use serde_json::json;
+use tasqx_core::remote::Values;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
 
-use super::answers::collect_passphrase;
+use super::answers::{check_given, collect_passphrase};
 use super::asking::{can_show, stdin_is_terminal, Answers, Asking, Remote, R2};
-use super::connector::remote_error;
+use super::connection::{saved_settings, Connection};
 use super::guided::{Before, Dialogue};
 use super::join_code::{self, SETTINGS};
 use super::lock::SyncLock;
-use super::person::{Nobody, Person};
+use super::person::at_hand;
 use super::prompt::AtTerminal;
 use super::state::{read_state, state_path, store_path};
 
@@ -22,27 +22,37 @@ use super::state::{read_state, state_path, store_path};
 /// nowhere (D199).
 const R2_ENDPOINT_ENV: &str = "TASQX_R2_ENDPOINT";
 
+/// The settings of a code, which nobody has seen yet. They come out through the
+/// connector's description only: it may call one of them secret.
+struct OfACode(Values);
+
+impl OfACode {
+    fn allowed_by(self, remote: &Remote) -> Result<Values, ApiError> {
+        settings_are_public(remote)?;
+        check_given(&remote.name, &remote.description.fields, &self.0)?;
+        Ok(self.0)
+    }
+}
+
 impl Asking<'_> {
     /// The answers that a code and its person give.
     pub(super) fn joined(&self, typed: &str) -> Result<Answers, ApiError> {
-        let settings = join_code::read(typed)?;
+        let code = OfACode(join_code::read(typed)?);
         let remote = self.remote(R2)?;
+        let settings = code.allowed_by(&remote)?;
         let asks = stdin_is_terminal();
-        let mut person: Box<dyn Person> = match asks {
-            true => Box::new(AtTerminal::new()),
-            false => {
-                // What is missing is said before anything else is.
-                self.values(&remote, settings.clone())?;
-                collect_passphrase(self.env, None)?;
-                Box::new(Nobody)
-            }
-        };
+        if !asks {
+            // What is missing is said before anything else is.
+            self.values(&remote, settings.clone())?;
+            collect_passphrase(self.env, None)?;
+        }
+        let mut person = at_hand();
         let mut dialogue = Dialogue {
             person: person.as_mut(),
             ctx: &self.ctx,
         };
-        let now = read_state(&state_path(self.store))?.map(|state| state.connector);
-        dialogue.code_leads_to(&settings, now.as_deref());
+        let now = Connection::of(self.store)?;
+        dialogue.code_leads_to(&settings, self.own_address().as_deref(), now.as_ref());
         if asks {
             dialogue.agrees_to_join()?;
         }
@@ -50,7 +60,11 @@ impl Asking<'_> {
         if asks {
             dialogue.gap();
         }
-        self.join(&mut dialogue, remote, values)
+        let answers = self.join(&mut dialogue, remote, values)?;
+        Ok(Answers {
+            shown: Some(now),
+            ..answers
+        })
     }
 
     /// Join the copy that these settings lead to. A code for a bucket without
@@ -68,13 +82,13 @@ impl Asking<'_> {
             )),
             found => Ok(found),
         };
-        let (passphrase, became) = self.passphrase(dialogue, &look)?;
+        let agreed = self.passphrase(dialogue, &look)?;
         Ok(Answers {
             remote,
             values,
-            passphrase,
-            became,
+            agreed,
             made: None,
+            shown: None,
         })
     }
 
@@ -97,21 +111,21 @@ impl Asking<'_> {
             )));
         }
         let _connector_lock = SyncLock::connector(self.store, R2, REFUSED)?;
-        let secret = self.remote(R2)?.secret_keys();
-        if let Some(key) = secret.iter().find(|key| SETTINGS.contains(&key.as_str())) {
-            return Err(ApiError::bad_request(format!(
-                "sync: this connector calls {key} secret, so no join code can be made with it"
-            )));
-        }
+        settings_are_public(&self.remote(R2)?)?;
         join_code::write(&self.saved()?)
     }
 
-    /// The settings of a code, as `tasqx-remote-r2` saved them. The protocol
-    /// has no verb that asks (D198), and its file holds no secret (D199).
+    /// Where this computer reaches R2, when that is not Cloudflare's own
+    /// address. A code leaves it out: it would send whoever types the code to a
+    /// server of its maker's.
+    pub(super) fn own_address(&self) -> Option<String> {
+        let address = (self.env)(R2_ENDPOINT_ENV)?.trim().to_string();
+        (!address.is_empty()).then_some(address)
+    }
+
+    /// The settings of a code, as `tasqx-remote-r2` saved them.
     fn saved(&self) -> Result<Values, ApiError> {
-        let dir = remote::state_dir(self.store, R2).map_err(remote_error)?;
-        let bytes = std::fs::read(dir.join("config.json")).unwrap_or_default();
-        let config: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let config = saved_settings(self.store, R2)?;
         let setting = |key: &str| Some((key.to_string(), config.get(key)?.as_str()?.to_string()));
         Ok(SETTINGS.into_iter().filter_map(setting).collect())
     }
@@ -129,16 +143,23 @@ pub(crate) fn show_code(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
             person: &mut person,
             ctx: &asking.ctx,
         }
-        .about_the_code(has_own_address());
+        .about_the_code(asking.own_address().is_some());
     }
     let result = json!({ "connector": R2, "join_code": code });
     Ok((result, code + "\n"))
 }
 
-/// Whether this computer reaches R2 at another address, which a code leaves
-/// out: it would send whoever types the code to a server of its maker's.
-pub(super) fn has_own_address() -> bool {
-    std::env::var_os(R2_ENDPOINT_ENV).is_some_and(|address| !address.is_empty())
+/// Refuse a connector that calls a setting of a code secret: a code is shown,
+/// sent and kept in a shell's history.
+fn settings_are_public(remote: &Remote) -> Result<(), ApiError> {
+    let secret = remote.secret_keys();
+    match secret.iter().find(|key| SETTINGS.contains(&key.as_str())) {
+        Some(key) => Err(ApiError::bad_request(format!(
+            "sync: this connector calls {key} secret, and a join code holds no secret, so tasqx \
+             makes and takes no code with it. Nothing was changed"
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ use crate::{config, sync, theme, tui};
 /// it — the tests below skip rather than fail, the same way a missing
 /// fixture would, since a unit test (unlike an integration test) gets no
 /// `CARGO_BIN_EXE_*` to find it by.
-fn workspace_connector(name: &str) -> Option<PathBuf> {
+pub(crate) fn workspace_connector(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     // A sibling package's binary sits in `<target>/<profile>/`. This test
     // binary is usually one level below, in `deps/`, but under a separate

@@ -36,7 +36,7 @@ fn a_code_gives_back_every_setting() {
         ("tasqx", "tasqx/snapshot.tqx"),
         ("cafe", "abcd"),
         (
-            "a-bucket-with-the-longest-name-that-cloudflare-takes-63-letters1",
+            "a-bucket-with-the-longest-name-that-cloudflare-takes-63-letters",
             "x",
         ),
         ("tasqx", long.as_str()),
@@ -109,6 +109,19 @@ fn what_is_no_code_and_a_later_version_are_told_apart() {
     assert!(refused(&later).contains("another version of tasqx"));
 }
 
+/// It is shown to be agreed to, and the connector takes any character but a
+/// control character in it.
+#[test]
+fn an_object_key_keeps_its_characters_and_is_shown_without_one_that_is_not_seen() {
+    let odd = "a\\ b\u{202e}\u{e9}";
+    let given = values("tasqx", odd);
+    assert_eq!(read(&write(&given).unwrap()).unwrap(), given);
+    assert_eq!(spelled_out(odd), r"a\\ b\u{202e}\u{e9}");
+    for bad in [" a", "/a", "a\u{85}b", &"k".repeat(1025)] {
+        assert!(write(&values("tasqx", bad)).is_err(), "{bad:?}");
+    }
+}
+
 /// Its checksum is right: whoever made it did so on purpose.
 #[test]
 fn a_code_made_by_hand_is_checked_like_any_input() {
@@ -118,7 +131,17 @@ fn a_code_made_by_hand_is_checked_like_any_input() {
         code_of([value(ACCOUNT), value(bucket), rest].concat())
     };
     assert_eq!(read(&code("tasqx")).unwrap(), values("tasqx", "k"));
-    for bad in ["a\u{1b}[2Jb", "a\nb", "a\u{202e}b", ""] {
+    let long = "a".repeat(64);
+    for bad in [
+        "a\u{1b}[2Jb",
+        "a\nb",
+        "a\u{202e}b",
+        "a\u{61c}b",
+        "caf\u{e9}",
+        "a b",
+        "",
+        &long,
+    ] {
         let why = refused(&code(bad));
         assert!(why.contains("no usable value for bucket"), "{why:?}");
         assert!(!why.chars().any(char::is_control), "{why:?}");

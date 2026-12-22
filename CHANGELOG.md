@@ -53,7 +53,8 @@ where the binaries, checksums and installers are.
   sync join <join-code>` on the other one fills in the account, the bucket and the
   rest. The code holds no secret. You type the R2 secret and the passphrase, and
   tasqx tries both before it saves anything. `tasqx sync join` shows the code
-  again.
+  again. A computer that already syncs is told where, and that the new place takes
+  over, before it is asked for the passphrase.
 
 ### Fixed
 
@@ -107,6 +108,11 @@ where the binaries, checksums and installers are.
   of its first line too.
 - **`tasqx unarchive` no longer says that every open task is back in `next`**
   (#274). It says that they count again in the working list, as their dates allow.
+- **Two computers that were set up apart in one cloud folder, each with its own
+  passphrase, are told how to get out of it** (D354). The advice was to set one up
+  again with the other's passphrase, and both still stopped. `tasqx sync` now names
+  the file to move out of the folder, and what to check before that. See
+  [Sync between machines](docs/wiki/Syncing-Between-Machines.md#when-setup-does-not-find-or-take-your-folder).
 
 ## 0.18.0
 

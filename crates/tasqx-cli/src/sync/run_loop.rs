@@ -22,15 +22,29 @@ pub(super) const MAX_ATTEMPTS: u32 = 3;
 pub(super) trait Remote {
     fn pull(&self, out_dir: &Path) -> Result<Vec<Snapshot>, remote::Error>;
     fn push(&self, in_path: &Path, expected: Option<&str>) -> Result<PushOutcome, remote::Error>;
+    /// Where the snapshots are, when that is a folder.
+    fn folder(&self) -> Option<&Path> {
+        None
+    }
 }
 
-impl Remote for Connector {
+/// The remote of a store: its connector, and the folder of `dir`.
+pub(super) struct Connected {
+    pub(super) connector: Connector,
+    pub(super) folder: Option<PathBuf>,
+}
+
+impl Remote for Connected {
     fn pull(&self, out_dir: &Path) -> Result<Vec<Snapshot>, remote::Error> {
-        Connector::pull(self, out_dir)
+        self.connector.pull(out_dir)
     }
 
     fn push(&self, in_path: &Path, expected: Option<&str>) -> Result<PushOutcome, remote::Error> {
-        Connector::push(self, in_path, expected)
+        self.connector.push(in_path, expected)
+    }
+
+    fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 }
 

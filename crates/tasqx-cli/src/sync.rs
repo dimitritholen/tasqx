@@ -56,6 +56,7 @@ mod answers;
 mod asking;
 mod changed;
 mod cloud_folders;
+mod connection;
 mod connector;
 mod copy_folder;
 mod facts;
@@ -79,16 +80,19 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod trial;
+mod two_passphrases;
 mod word_passphrase;
 
 pub(crate) use asking::refusal as setup_refusal;
+pub(crate) use connection::saved_settings;
 pub(crate) use connector::{connector_at, describe, short_version};
 pub(crate) use joining::show_code;
 pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, join, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
-use run_loop::{run_loop, Synced, Tally};
+use connection::Connection;
+use run_loop::{run_loop, Connected, Synced, Tally};
 use seal::SyncKey;
 
 fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
@@ -114,8 +118,10 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
+    let folder = Connection::of(&store)?.and_then(|c| c.folder().map(Into::into));
+    let remote = Connected { connector, folder };
     let mut tally = Tally::new(&store, before);
-    let ended = run_loop(be, &connector, &std::env::temp_dir(), &key, &mut tally);
+    let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
     let result = finish(be, ended, tally)?;
     let text = crate::render::synced(ctx, &result);
     Ok((result, text))

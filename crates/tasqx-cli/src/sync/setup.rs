@@ -11,9 +11,11 @@ use crate::theme::Ctx;
 
 use super::answers::{refuse_passphrase_in_set, ADVISED_PASSPHRASE_CHARS};
 use super::asking::{Answers, Asking};
-use super::connector::{remote_error, without_secrets};
+use super::connector::{remote_error_without, without_secrets};
+use super::guided::Dialogue;
 use super::journal::Journal;
 use super::lock::SyncLock;
+use super::person::at_hand;
 use super::state::{key_path, read_state, state_path, store_path, write_key, write_state, State};
 
 /// `tasqx sync setup [<connector>] [--set key=value]…`. Without a connector it
@@ -44,26 +46,24 @@ pub(crate) fn join(be: &mut Backend, ctx: &Ctx, code: &str) -> crate::CmdOutcome
     set_up(&asking, ctx, answers)
 }
 
-fn set_up(asking: &Asking, ctx: &Ctx, answers: Answers) -> crate::CmdOutcome {
-    advise_on(&answers.passphrase);
+fn set_up(asking: &Asking, ctx: &Ctx, mut answers: Answers) -> crate::CmdOutcome {
+    advise_on(&answers.agreed.passphrase);
+    let mut person = at_hand();
+    let mut dialogue = Dialogue {
+        person: person.as_mut(),
+        ctx: &asking.ctx,
+    };
+    asking.save(&mut dialogue, &mut answers)?;
     let Answers {
         remote,
         made,
-        became,
+        agreed,
         ..
     } = answers;
-    apply_setup(
-        asking.store,
-        &remote.name,
-        &remote.connector,
-        &remote.secret_keys(),
-        answers.values,
-        answers.passphrase,
-    )?;
     if let Some(made) = made {
         made.keep();
     }
-    asking.done(&remote.name, became);
+    asking.done(&remote.name, agreed.became);
     let result = json!({
         "connector": remote.name,
         "connector_version": remote.description.version,
@@ -98,13 +98,33 @@ fn parse_set(set: &[String]) -> Result<remote::Values, ApiError> {
     Ok(given)
 }
 
+/// [`Setup::write`] of `config edit`'s `c` (connect) form, which looks at
+/// nothing first.
+pub(crate) fn apply_setup(
+    store: &Path,
+    name: &str,
+    connector: &Connector,
+    secret: &[String],
+    given: remote::Values,
+    passphrase: String,
+) -> Result<(), ApiError> {
+    Setup {
+        store,
+        name,
+        connector,
+        secret,
+        values: &given,
+        passphrase: &passphrase,
+    }
+    .write(&mut || Ok(true))
+}
+
 /// The write behind `sync setup`: validate through the connector, then
 /// persist the key and the state. The ONE implementation behind both `tasqx
-/// sync setup` (above, once it has collected `given` and `passphrase` off
-/// argv/env/prompt) and `config edit`'s `c` (connect) form, which collects the
-/// very same two things off its own widgets — a second copy of this write is
-/// exactly how a screen and its command end up disagreeing about what "set up"
-/// means.
+/// sync setup` (once it has collected `values` and `passphrase` off
+/// argv/env/prompt) and `config edit`'s form, which collects the very same two
+/// things off its own widgets — a second copy of this write is exactly how a
+/// screen and its command end up disagreeing about what "set up" means.
 ///
 /// What the connector says of these settings is cleaned here, for both: a
 /// refusal is `bad_request`, and nothing else it can answer is. The passphrase
@@ -116,39 +136,56 @@ fn parse_set(set: &[String]) -> Result<remote::Values, ApiError> {
 /// It holds the store's lock and the connector's throughout, and keeps a
 /// journal: a setup that fails, or is killed, halfway is put back whole
 /// (D337).
-pub(crate) fn apply_setup(
-    store: &Path,
-    name: &str,
-    connector: &Connector,
-    secret: &[String],
-    given: remote::Values,
-    passphrase: String,
-) -> Result<(), ApiError> {
-    const REFUSED: &str = "nothing was set up";
-    let _store_lock = SyncLock::store(store, REFUSED)?;
-    let _connector_lock = SyncLock::connector(store, name, REFUSED)?;
-    let old = read_state(&state_path(store))?;
-    let journal = Journal::begin(store, name)?;
-    configure(connector, name, secret, &given).map_err(|e| journal.fail(e))?;
-    // The same remote set up again keeps its last sync. Another connector, or
-    // this one pointed at another folder or bucket, starts with none, since
-    // that version names a different remote.
-    let unchanged = journal.connector_unchanged().map_err(|e| journal.fail(e))?;
-    // What a sync renumbered is about this store, whatever its remote.
-    let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
-    let (version, synced_at) = match old {
-        Some(old) if old.connector == name && unchanged => (old.version, old.synced_at),
-        _ => (None, None),
-    };
-    write_key(&key_path(store), &passphrase).map_err(|e| journal.fail(e))?;
-    let state = State {
-        connector: name.to_string(),
-        version,
-        synced_at,
-        renumbered,
-    };
-    write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;
-    journal.finish()
+pub(super) struct Setup<'a> {
+    pub(super) store: &'a Path,
+    pub(super) name: &'a str,
+    pub(super) connector: &'a Connector,
+    pub(super) secret: &'a [String],
+    pub(super) values: &'a remote::Values,
+    pub(super) passphrase: &'a str,
+}
+
+impl Setup<'_> {
+    /// `look` runs once the locks are held and before the first change. Nothing
+    /// is written when it answers `false`.
+    pub(super) fn write(
+        &self,
+        look: &mut dyn FnMut() -> Result<bool, ApiError>,
+    ) -> Result<(), ApiError> {
+        const REFUSED: &str = "nothing was set up";
+        let _store_lock = SyncLock::store(self.store, REFUSED)?;
+        let _connector_lock = SyncLock::connector(self.store, self.name, REFUSED)?;
+        match look()? {
+            true => self.write_locked(),
+            false => Ok(()),
+        }
+    }
+
+    fn write_locked(&self) -> Result<(), ApiError> {
+        let Setup { store, name, .. } = *self;
+        let old = read_state(&state_path(store))?;
+        let journal = Journal::begin(store, name)?;
+        configure(self.connector, name, self.secret, self.values).map_err(|e| journal.fail(e))?;
+        // The same remote set up again keeps its last sync. Another connector, or
+        // this one pointed at another folder or bucket, starts with none, since
+        // that version names a different remote.
+        let unchanged = journal.connector_unchanged().map_err(|e| journal.fail(e))?;
+        // What a sync renumbered is about this store, whatever its remote.
+        let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
+        let (version, synced_at) = match old {
+            Some(old) if old.connector == name && unchanged => (old.version, old.synced_at),
+            _ => (None, None),
+        };
+        write_key(&key_path(store), self.passphrase).map_err(|e| journal.fail(e))?;
+        let state = State {
+            connector: name.to_string(),
+            version,
+            synced_at,
+            renumbered,
+        };
+        write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;
+        journal.finish()
+    }
 }
 
 /// `configure`, with what the connector says cleaned of the secrets in
@@ -163,15 +200,9 @@ pub(super) fn configure(
         .iter()
         .filter_map(|key| given.get(key).map(String::as_str))
         .collect();
-    let configured = connector.configure(given).map_err(|e| {
-        // From the error itself: `remote_error` takes the control characters
-        // out, and a secret has to be looked for before that too.
-        let message = without_secrets(&format!("sync: {e}"), &secrets);
-        ApiError {
-            message,
-            ..remote_error(e)
-        }
-    })?;
+    let configured = connector
+        .configure(given)
+        .map_err(|e| remote_error_without(e, &secrets))?;
     match configured {
         remote::Configured::Rejected(error) => Err(ApiError::bad_request(format!(
             "{name} refused these settings: {}",

@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use tasqx_core::ApiError;
 
+use super::asking::stdin_is_terminal;
+use super::prompt::AtTerminal;
 use super::secret_screen::{Size, View};
 
 /// A key that answers a question.
@@ -36,6 +38,14 @@ pub(super) trait Person {
     fn passphrase(&mut self) -> Result<String, ApiError>;
     /// The passphrase, typed twice, which does not echo.
     fn passphrase_twice(&mut self) -> Result<(String, String), ApiError>;
+}
+
+/// Whoever there is to talk to.
+pub(super) fn at_hand() -> Box<dyn Person> {
+    match stdin_is_terminal() {
+        true => Box::new(AtTerminal::new()),
+        false => Box::new(Nobody),
+    }
 }
 
 /// There is no terminal: what is said goes to stderr, and nothing is asked.

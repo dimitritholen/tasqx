@@ -27,6 +27,8 @@ mod renumbered;
 mod setup;
 #[path = "sync/status.rs"]
 mod status;
+#[path = "sync/two_passphrases.rs"]
+mod two_passphrases;
 #[path = "sync/world.rs"]
 mod world;
 

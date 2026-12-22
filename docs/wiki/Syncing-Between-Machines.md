@@ -42,7 +42,8 @@ work, and so do Syncthing and a network drive.
 5. Wait until the cloud app has brought that copy to the other computer. Then do the
    same there. The list marks the folder that has a tasqx copy. Press its number, and
    then Enter to join the copy. Type the **same passphrase**. tasqx tries it on the copy
-   first. If it is wrong, tasqx asks again, and changes nothing.
+   first. If it is wrong, tasqx asks again, and changes nothing. If the copy goes away
+   while tasqx asks, tasqx stops and changes nothing.
 
 From then on, run `tasqx sync` when you start and when you stop working.
 
@@ -75,9 +76,24 @@ from the folder, and changes that your cloud app is still bringing.
      new folder. Keep the old folder until all your tasks are on every computer.
 - **A file named `history` is not a file of tasqx.** tasqx keeps a file of its own under that
   name, and does not write over yours. Move your file to another folder.
-- **`tasqx sync` says that it cannot decrypt the copy.** Two computers that you set up at
-  the same time each have their own passphrase. Run `tasqx sync setup` again on the second
-  one, and type the passphrase of the first.
+- **`tasqx sync` says that two computers were set up apart.** Both made a copy, each with
+  its own passphrase, and your cloud app kept the two. No passphrase opens both, so every
+  computer stops. The second copy is the file with a longer name than `HEAD`. OneDrive
+  puts the name of the computer in it, for example `HEAD-LAPTOP`. If you do not know
+  which computer made it, do step 1 on each of them. Do the steps in this order:
+  1. On the computer that made the second copy, run `tasqx list`. See that its tasks are
+     there. If they are not, do not go on.
+  2. Move that second file, which tasqx names in step 2 of its message, out of the folder,
+     to a folder of your own. Do not move `HEAD`.
+  3. Wait until your cloud app has finished. Then run `tasqx sync setup` on that computer,
+     choose the same folder, and type the passphrase of the copy that stayed.
+  4. Run `tasqx sync` on every computer. The tasks of both are then on each of them.
+- **`tasqx sync` says that a snapshot was refused.** This computer has another passphrase
+  than the copy. Run `tasqx sync setup` again here, and type the passphrase of the
+  computer that made the copy.
+- **This computer already syncs with another place.** Setup shows where, and says that the
+  new place takes over. The old copy stays where it is, and your tasks stay on this
+  computer. Press Esc to keep the old place.
 
 tasqx cannot see if you are signed in to the cloud app. If you are not, the folder stays
 on this computer only.
@@ -133,11 +149,12 @@ tasqx sync join TQX1-44ZH-P34Y-B9YM-G9NH-W3TC-5P59-DSBG-MX31-EDRQ-G8CX-5SXP-3H7R
 - **To see it again,** run `tasqx sync join` without a code on a computer that syncs. The
   code does not expire. It changes only when you change the settings.
 - **Look at the bucket and the account ID** that tasqx shows before you press Enter. If
-  they are not yours, press Esc.
+  they are not yours, press Esc. If `TASQX_R2_ENDPOINT` is set on this computer, tasqx
+  shows that address too.
 - **tasqx tries the secret and the passphrase first.** If one is wrong, nothing is saved.
   If the bucket is still empty, run `tasqx sync` on the first computer.
-- **If this computer already syncs,** joining takes the place of that. tasqx says so before
-  you press Enter. Your tasks stay.
+- **If this computer already syncs,** joining takes the place of that. tasqx shows where it
+  syncs now before you press Enter. The old copy stays where it is, and your tasks stay.
 - **`TASQX_R2_ENDPOINT` is not in the code.** If you set it on the first computer, for
   example for a bucket in the EU, set it on the other one too.
 

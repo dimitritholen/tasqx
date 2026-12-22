@@ -171,7 +171,6 @@ crates/tasqx-cli/src/setup/tests.rs	lines	49	a_shim_passes_every_argument_on_unc
 crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
-crates/tasqx-cli/src/sync/answers.rs	lines	58	collect_values
 crates/tasqx-cli/src/sync/connector.rs	lines	42	without_secrets
 crates/tasqx-cli/src/sync/connector.rs	nesting	4	without_secrets
 crates/tasqx-cli/src/sync/seal.rs	file	307

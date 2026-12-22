@@ -16,13 +16,14 @@ use tasqx_core::remote::{self, Connector, Limits, Values};
 use tasqx_core::ApiError;
 
 use super::asking::{Remote, DIR, R2};
-use super::connector::remote_error;
+use super::connector::remote_error_without;
 use super::guided::Dialogue;
 use super::io_error;
 use super::looking::not_here;
 use super::run_loop::{WorkDir, MAX_ATTEMPTS};
 use super::seal::{self, OpenError};
 use super::setup::configure;
+use super::two_passphrases::{self, Tried};
 
 const R2_SECRET_ENV: &str = "TASQX_R2_SECRET_ACCESS_KEY";
 
@@ -32,17 +33,32 @@ const FOLDER_LIMIT: Duration = Duration::from_secs(60);
 /// A trial that takes longer than this is said.
 const QUIET: Duration = Duration::from_secs(1);
 
+/// What a remote holds: the snapshot of HEAD, and of each conflict copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Copy {
+    pub(super) snapshots: Vec<Sealed>,
+    /// Where `dir` keeps them.
+    pub(super) folder: Option<PathBuf>,
+}
+
+/// One snapshot as it is on the remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Sealed {
+    pub(super) version: String,
+    pub(super) bytes: Vec<u8>,
+}
+
 /// Gets the copy that a remote holds, `None` when it holds none.
 pub(super) type Fetch<'a> =
-    dyn Fn(&mut Dialogue, &Remote, &Values) -> Result<Option<Vec<u8>>, ApiError> + 'a;
+    dyn Fn(&mut Dialogue, &Remote, &Values) -> Result<Option<Copy>, ApiError> + 'a;
 
-/// The first snapshot on the remote that `values` lead to. The person can stop
+/// All snapshots on the remote that `values` lead to. The person can stop
 /// the wait: reading a file that is only online can block.
 pub(super) fn fetch(
     dialogue: &mut Dialogue,
     remote: &Remote,
     values: &Values,
-) -> Result<Option<Vec<u8>>, ApiError> {
+) -> Result<Option<Copy>, ApiError> {
     // After the names that the attempts of a sync have.
     static NEXT: AtomicU32 = AtomicU32::new(MAX_ATTEMPTS + 1);
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -107,29 +123,45 @@ impl Trial {
         }
     }
 
-    fn run(&self) -> Result<Option<Vec<u8>>, ApiError> {
+    fn run(&self) -> Result<Option<Copy>, ApiError> {
         configure(&self.connector, &self.name, &self.secret_keys, &self.values)?;
         let pulled = self.connector.pull(&self.work.join("pull"));
-        let snapshots = pulled.map_err(|e| self.not_read(e))?;
-        let Some(first) = snapshots.first() else {
-            return Ok(None);
+        let pulled = pulled.map_err(|e| self.not_read(e))?;
+        let read = |s: remote::Snapshot| -> Result<Sealed, ApiError> {
+            let bytes = std::fs::read(&s.path).map_err(io_error("cannot read the copy".into()))?;
+            let version = s.version;
+            Ok(Sealed { version, bytes })
         };
-        let read = std::fs::read(&first.path);
-        read.map(Some)
-            .map_err(io_error("cannot read the copy".into()))
+        let snapshots = pulled
+            .into_iter()
+            .map(read)
+            .collect::<Result<Vec<_>, _>>()?;
+        let folder = self.folder().map(PathBuf::from);
+        Ok((!snapshots.is_empty()).then_some(Copy { snapshots, folder }))
+    }
+
+    fn folder(&self) -> Option<&str> {
+        let path = self.values.get("path").filter(|_| self.name == DIR);
+        path.map(|path| path.trim())
     }
 
     fn not_read(&self, e: remote::Error) -> ApiError {
-        let folder = self.values.get("path").filter(|_| self.name == DIR);
         let why = match e {
             remote::Error::Exec(_) => "reading it took too long",
             remote::Error::Failed { .. } => "its snapshot is not whole, or cannot be read",
-            _ => return remote_error(e),
+            _ => return self.said(e),
         };
-        match folder {
-            Some(folder) => ApiError::bad_request(not_here(folder.trim().as_ref(), why)),
-            None => remote_error(e),
+        match self.folder() {
+            Some(folder) => ApiError::bad_request(not_here(folder.as_ref(), why)),
+            None => self.said(e),
         }
+    }
+
+    /// What the connector said, without the secrets it was given.
+    fn said(&self, e: remote::Error) -> ApiError {
+        let secrets = self.secret_keys.iter().filter_map(|k| self.values.get(k));
+        let secrets: Vec<&str> = secrets.map(String::as_str).collect();
+        remote_error_without(e, &secrets)
     }
 }
 
@@ -145,20 +177,77 @@ fn keep_out_of_the_keyring<'v>(
     (name == R2 && !overridden).then_some((R2_SECRET_ENV, secret))
 }
 
-/// Whether `passphrase` opens `copy`. An error when none would.
-pub(super) fn opens(passphrase: &str, copy: &[u8]) -> Result<bool, ApiError> {
-    match seal::open(passphrase, copy) {
-        Ok(_) => Ok(true),
-        Err(OpenError::Unauthentic) => Ok(false),
-        Err(e) => Err(ApiError::bad_request(format!(
-            "sync: the copy that is there cannot be used: {e}. Nothing was changed"
-        ))),
+/// Whether `passphrase` opens every snapshot of `copy`: a sync merges them all,
+/// and stops at one that it cannot open. An error when no passphrase does.
+pub(super) fn opens(passphrase: &str, copy: &Copy) -> Result<bool, ApiError> {
+    let mut tried = Vec::new();
+    for Sealed { version, bytes } in &copy.snapshots {
+        let opens = match seal::open(passphrase, bytes) {
+            Ok(_) => true,
+            Err(OpenError::Unauthentic) => false,
+            Err(e) => {
+                return Err(ApiError::bad_request(format!(
+                    "sync: the copy that is there cannot be used: {e}. Nothing was changed"
+                )))
+            }
+        };
+        let version = version.clone();
+        tried.push(Tried { version, opens });
     }
+    let all = tried.iter().all(|t| t.opens);
+    if all || !tried.iter().any(|t| t.opens) {
+        return Ok(all);
+    }
+    let folder = copy.folder.as_deref();
+    let why = folder.and_then(|folder| two_passphrases::way_out(folder, &tried));
+    let why = why.unwrap_or_else(|| {
+        "this passphrase opens only some of the snapshots that are there. The others have \
+         another passphrase, or are damaged"
+            .into()
+    });
+    Err(ApiError::bad_request(format!(
+        "sync: nothing was changed: {why}"
+    )))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::scratch;
     use super::*;
+
+    use crate::config_cmd::tests::workspace_connector;
+
+    fn snapshot(passphrase: &str) -> Sealed {
+        Sealed {
+            version: format!("of {passphrase}"),
+            bytes: seal::seal(&seal::SyncKey::cheap(passphrase), b"tasks").unwrap(),
+        }
+    }
+
+    /// `dir` names its folder in what it says of a pull that failed, so here
+    /// the folder is the secret.
+    #[test]
+    fn what_a_connector_says_of_a_failed_pull_loses_the_secrets_it_was_given() {
+        let root = scratch("trial-s3cret-folder");
+        std::fs::write(root.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let Some(program) = workspace_connector("tasqx-remote-dir") else {
+            return;
+        };
+        let secret = root.display().to_string();
+        let trial = |secret_keys| Trial {
+            connector: Connector::new(program.clone(), scratch("trial-state")),
+            name: "other".into(),
+            secret_keys,
+            values: Values::from([("path".into(), secret.clone())]),
+            work: scratch("trial-work"),
+        };
+        let e = trial(vec![]).run().unwrap_err();
+        assert!(e.message.contains("HEAD does not hold"), "{e}");
+        assert!(e.message.contains("s3cret"), "it is not repeated: {e}");
+        let e = trial(vec!["path".into()]).run().unwrap_err();
+        assert!(e.message.contains("HEAD does not hold"), "{e}");
+        assert!(!e.message.contains("s3cret"), "{e}");
+    }
 
     /// In the keyring it would outlive a trial that was refused.
     #[test]
@@ -172,10 +261,23 @@ mod tests {
 
     #[test]
     fn a_passphrase_is_wrong_only_for_a_copy_that_another_one_opens() {
-        let copy = seal::seal(&seal::SyncKey::cheap("right"), b"tasks").unwrap();
-        assert!(opens("right", &copy).unwrap());
-        assert!(!opens("wrong", &copy).unwrap());
-        let e = opens("right", b"{}").unwrap_err();
+        let copy = |of: &[&str]| Copy {
+            snapshots: of.iter().map(|p| snapshot(p)).collect(),
+            folder: None,
+        };
+        let right = copy(&["right", "right"]);
+        assert!(opens("right", &right).unwrap());
+        assert!(!opens("wrong", &right).unwrap());
+        let mixed = opens("right", &copy(&["right", "other"])).unwrap_err();
+        assert!(mixed.message.contains("only some of"), "{mixed}");
+        assert!(mixed.message.contains("nothing was changed"), "{mixed}");
+        let mut in_a_folder = copy(&["right", "other"]);
+        in_a_folder.folder = Some(scratch("trial-mixed"));
+        let mixed = opens("right", &in_a_folder).unwrap_err();
+        assert!(mixed.message.contains("set up apart"), "{mixed}");
+        let mut plain = copy(&["right"]);
+        plain.snapshots[0].bytes = b"{}".to_vec();
+        let e = opens("right", &plain).unwrap_err();
         assert!(e.message.contains("not encrypted"), "{e}");
     }
 }

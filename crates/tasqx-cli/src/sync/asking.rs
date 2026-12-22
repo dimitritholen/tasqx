@@ -1,7 +1,7 @@
 //! Where the answers of `sync setup` come from: the command line, the
 //! environment, a named connector's own questions, or the dialogue.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tasqx_core::remote::{self, Connector};
 use tasqx_core::ApiError;
@@ -11,14 +11,15 @@ use crate::theme::{detect_stderr_cols, Caps, Ctx};
 
 use super::answers::{collect_passphrase, collect_values, Ask, AskTwice, PASSPHRASE_ENV};
 use super::cloud_folders::Machine;
+use super::connection::Connection;
 use super::connector::{connector_at, describe};
 use super::copy_folder::{Made, Stopped};
 use super::guided::{Before, Dialogue, Place};
 use super::join_code;
-use super::joining::has_own_address;
-use super::looking::{has_a_copy, prepare};
+use super::looking::prepare;
 use super::prompt::{self, AtTerminal};
 use super::trial::{fetch, Fetch};
+pub(super) use passphrase::{Agreed, Seen};
 
 /// The connector that keeps the copy in a folder.
 pub(super) const DIR: &str = "dir";
@@ -59,10 +60,12 @@ type Look<'a> = dyn Fn(&mut Dialogue) -> Result<Before, ApiError> + 'a;
 pub(super) struct Answers {
     pub(super) remote: Remote,
     pub(super) values: remote::Values,
-    pub(super) passphrase: String,
-    pub(super) became: Became,
+    pub(super) agreed: Agreed,
     /// The folder that was made for the copy, to keep once setup is done.
     pub(super) made: Option<Made>,
+    /// The connection that was shown as the one this takes the place of. `None`
+    /// when nobody was shown any.
+    pub(super) shown: Option<Option<Connection>>,
 }
 
 /// One `sync setup` that asks. `ctx` is laid out for stderr, where it asks.
@@ -143,25 +146,31 @@ impl Asking<'_> {
         let values = self.values(&remote, given)?;
         // A script gives the passphrase, and its remote is not looked at.
         let asks = can_show() && (self.env)(PASSPHRASE_ENV).is_none();
-        let (passphrase, became) = if asks {
+        let mut shown = None;
+        let agreed = if asks {
             let mut person = AtTerminal::new();
             let mut dialogue = Dialogue {
                 person: &mut person,
                 ctx: &self.ctx,
             };
             dialogue.gap();
+            shown = Some(self.agrees_to_replace(&mut dialogue, &remote, &values)?);
             self.passphrase(&mut dialogue, &|d| self.before(d, &remote, &values))?
         } else {
             let ask = prompt::passphrase;
             let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
-            (collect_passphrase(self.env, ask)?, Became::Unsaid)
+            Agreed {
+                passphrase: collect_passphrase(self.env, ask)?,
+                became: Became::Unsaid,
+                seen: Seen::NotLooked,
+            }
         };
         Ok(Answers {
             remote,
             values,
-            passphrase,
-            became,
+            agreed,
             made: None,
+            shown,
         })
     }
 
@@ -196,33 +205,10 @@ impl Asking<'_> {
             Became::Joined => dialogue.has_joined(),
             // A code that cannot be made now can be asked for later.
             _ => match (name == R2).then(|| self.code().ok()).flatten() {
-                Some(code) => dialogue.is_set_up_with(&code, has_own_address()),
+                Some(code) => dialogue.is_set_up_with(&code, self.own_address().is_some()),
                 None => dialogue.is_set_up(),
             },
         }
-    }
-
-    /// What the remote holds, as far as tasqx can see before it is set up.
-    pub(super) fn before(
-        &self,
-        dialogue: &mut Dialogue,
-        remote: &Remote,
-        values: &remote::Values,
-    ) -> Result<Before, ApiError> {
-        match remote.name.as_str() {
-            DIR => {
-                let folder = values.get("path").map(|p| PathBuf::from(p.trim()));
-                let folder = folder.filter(|p| p.is_absolute());
-                // What is wrong with the path is the connector's to say.
-                if !folder.map_or(Ok(false), |f| has_a_copy(dialogue, &f))? {
-                    return Ok(Before::Nothing);
-                }
-            }
-            R2 => {}
-            _ => return Ok(Before::Unknown),
-        }
-        let copy = (self.fetch)(dialogue, remote, values)?;
-        Ok(copy.map_or(Before::Nothing, Before::Copy))
     }
 
     /// `tasqx sync setup`: the whole dialogue.
@@ -243,8 +229,9 @@ impl Asking<'_> {
     fn guide(&self, dialogue: &mut Dialogue, machine: &Machine) -> Result<Answers, ApiError> {
         let folders = machine.cloud_folders();
         let home = machine.home();
+        let now = Connection::of(self.store)?;
         loop {
-            let folder = match dialogue.place(&folders, home.as_deref())? {
+            let folder = match dialogue.place(&folders, home.as_deref(), now.as_ref())? {
                 Place::R2 => return self.guided_r2(dialogue),
                 Place::Folder(folder) => folder,
             };
@@ -259,13 +246,13 @@ impl Asking<'_> {
             };
             let values = remote::Values::from([("path".to_string(), path)]);
             let look = |d: &mut Dialogue| self.before(d, &remote, &values);
-            let (passphrase, became) = self.passphrase(dialogue, &look)?;
+            let agreed = self.passphrase(dialogue, &look)?;
             return Ok(Answers {
-                passphrase,
-                became,
+                agreed,
                 values,
                 made: Some(made),
                 remote,
+                shown: Some(now),
             });
         }
     }
@@ -274,18 +261,20 @@ impl Asking<'_> {
         let remote = self.remote(R2)?;
         let values = self.values(&remote, remote::Values::new())?;
         dialogue.gap();
+        let shown = Some(self.agrees_to_replace(dialogue, &remote, &values)?);
         let look = |d: &mut Dialogue| self.before(d, &remote, &values);
-        let (passphrase, became) = self.passphrase(dialogue, &look)?;
+        let agreed = self.passphrase(dialogue, &look)?;
         Ok(Answers {
-            passphrase,
-            became,
+            agreed,
             values,
             made: None,
             remote,
+            shown,
         })
     }
 }
 
 mod passphrase;
+mod saving;
 #[cfg(test)]
 pub(super) mod tests;

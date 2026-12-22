@@ -180,10 +180,10 @@ impl Record {
     /// say where to read them. The rows that are not kept are for the caller to
     /// print: nothing will name them again.
     ///
-    /// An error can hold a snapshot's version, the connector's word, so its
-    /// text is cleaned.
+    /// Its text is cleaned, and keeps its lines: the way out of two passphrases
+    /// is a list. A word of the connector in it was put on one line before.
     pub(super) fn explain(&self, be: &mut Backend, error: ApiError) -> ApiError {
-        let message = crate::render::san(&error.message);
+        let message = crate::render::san_multiline(&error.message);
         let changed = self.news(be);
         if changed.is_empty() {
             return ApiError { message, ..error };
@@ -193,7 +193,10 @@ impl Record {
         let data = error.data.filter(Value::is_object);
         let mut data = data.unwrap_or_else(|| json!({}));
         changed.put(&mut data);
-        let message = format!("{message}. What was merged {where_to_read}");
+        let message = format!(
+            "{}. What was merged {where_to_read}",
+            message.trim_end_matches('.')
+        );
         ApiError::new(error.code, message, Some(data))
     }
 

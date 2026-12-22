@@ -94,26 +94,7 @@ pub(super) fn collect_values(
     env: &dyn Fn(&str) -> Option<String>,
     ask: Option<&Ask>,
 ) -> Result<remote::Values, ApiError> {
-    let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
-    if let Some(unknown) = given.keys().find(|k| !keys.contains(&k.as_str())) {
-        return Err(ApiError::bad_request(format!(
-            "{name} has no setting {unknown:?}; it asks for: {}",
-            keys.join(", ")
-        )));
-    }
-    if let Some(f) = fields
-        .iter()
-        .find(|f| f.secret && given.contains_key(&f.key))
-    {
-        return Err(ApiError::bad_request(format!(
-            "{} ({}) is secret, and --set would leave it in your shell history and in `ps`: \
-             run `tasqx sync setup {name}` on a terminal to be asked for it with the prompt, \
-             which does not echo, or put it in the environment variable {}",
-            f.key,
-            f.label,
-            secret_env(&f.key)
-        )));
-    }
+    check_given(name, fields, &given)?;
     for f in fields.iter().filter(|f| f.secret) {
         if let Some(v) = env(&secret_env(&f.key)) {
             given.insert(f.key.clone(), v);
@@ -152,6 +133,35 @@ pub(super) fn collect_values(
         given.insert(field.key.clone(), value);
     }
     Ok(given)
+}
+
+/// Refuse settings that are not the connector's, and a secret among them.
+pub(super) fn check_given(
+    name: &str,
+    fields: &[remote::Field],
+    given: &remote::Values,
+) -> Result<(), ApiError> {
+    let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
+    if let Some(unknown) = given.keys().find(|k| !keys.contains(&k.as_str())) {
+        return Err(ApiError::bad_request(format!(
+            "{name} has no setting {unknown:?}; it asks for: {}",
+            keys.join(", ")
+        )));
+    }
+    if let Some(f) = fields
+        .iter()
+        .find(|f| f.secret && given.contains_key(&f.key))
+    {
+        return Err(ApiError::bad_request(format!(
+            "{} ({}) is secret, and --set would leave it in your shell history and in `ps`: \
+             run `tasqx sync setup {name}` on a terminal to be asked for it with the prompt, \
+             which does not echo, or put it in the environment variable {}",
+            f.key,
+            f.label,
+            secret_env(&f.key)
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
