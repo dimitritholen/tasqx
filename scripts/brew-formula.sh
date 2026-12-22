@@ -15,6 +15,9 @@
 # Needs `gh` and an authenticated session, because it reads the release's assets.
 set -euo pipefail
 
+# shellcheck source=scripts/release-checksum.sh
+. "$(dirname "${BASH_SOURCE[0]}")/release-checksum.sh"
+
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
     echo "usage: $0 <tag>   e.g. $0 v0.2.0" >&2
@@ -40,16 +43,11 @@ trap 'rm -rf "$work"' EXIT
 gh release download "$TAG" --repo "$REPO" --dir "$work" \
     --pattern "*.tar.gz.sha256"
 
-# The published `.sha256` files are `<sum>  <filename>` — the shasum format, so
-# the sum is the first field.
-sum_for() {
-    local file="$1"
-    if [ ! -f "${work}/${file}.sha256" ]; then
-        echo "no checksum published for ${file} in ${TAG}" >&2
-        exit 1
-    fi
-    awk '{print $1; exit}' "${work}/${file}.sha256"
-}
+# Assigned here and not inside the heredoc, where a failure would go unseen; see
+# release-checksum.sh.
+ARM_MAC_SUM="$(checksum_for "$work" "$ARM_MAC")"
+INTEL_MAC_SUM="$(checksum_for "$work" "$INTEL_MAC")"
+LINUX_SUM="$(checksum_for "$work" "$LINUX")"
 
 cat <<EOF
 class Tasqx < Formula
@@ -68,18 +66,18 @@ class Tasqx < Formula
   on_macos do
     on_arm do
       url "${BASE}/${ARM_MAC}"
-      sha256 "$(sum_for "$ARM_MAC")"
+      sha256 "${ARM_MAC_SUM}"
     end
     on_intel do
       url "${BASE}/${INTEL_MAC}"
-      sha256 "$(sum_for "$INTEL_MAC")"
+      sha256 "${INTEL_MAC_SUM}"
     end
   end
 
   on_linux do
     on_intel do
       url "${BASE}/${LINUX}"
-      sha256 "$(sum_for "$LINUX")"
+      sha256 "${LINUX_SUM}"
     end
   end
 

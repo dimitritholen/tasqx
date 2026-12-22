@@ -98,15 +98,33 @@ mod render {
     use super::root;
     use std::fs;
     use std::path::Path;
-    use std::process::Command;
+    use std::process::{Command, Output};
 
-    /// Answers `gh release download` with a checksum for every archive.
+    /// Answers `gh release download` with a checksum for every archive, as
+    /// `release.yml` writes them: the one made on Windows ends in CRLF. The
+    /// file of target `$BROKEN` holds `$HOLDS` instead, or is not there when
+    /// that says `missing`.
     const GH: &str = r#"while [ "$1" != --dir ]; do shift; done
+n=0
 for t in aarch64-apple-darwin.tar.gz x86_64-apple-darwin.tar.gz \
     x86_64-unknown-linux-gnu.tar.gz x86_64-pc-windows-msvc.zip; do
-    echo "sum-$t  tasqx-v1.2.3-$t" > "$2/tasqx-v1.2.3-$t.sha256"
+    n=$((n + 1)) f="tasqx-v1.2.3-$t" end='\n'
+    case "$t" in *.zip) end='\r\n' ;; esac
+    if [ "$t" != "$BROKEN" ]; then
+        printf "%064d  %s$end" "$n" "$f" > "$2/$f.sha256"
+    elif [ "$HOLDS" != missing ]; then
+        printf '%s' "$HOLDS" > "$2/$f.sha256"
+    fi
 done"#;
     const RECORD: &str = "echo \"${0##*/} $*\" >> \"$CALLS\"";
+
+    /// Each script with the targets it reads a checksum for.
+    const TARGETS: [(&str, &str); 4] = [
+        ("brew-formula.sh", "aarch64-apple-darwin.tar.gz"),
+        ("brew-formula.sh", "x86_64-apple-darwin.tar.gz"),
+        ("brew-formula.sh", "x86_64-unknown-linux-gnu.tar.gz"),
+        ("scoop-manifest.sh", "x86_64-pc-windows-msvc.zip"),
+    ];
 
     /// Installed by a child, so this process never holds a write fd on an
     /// executable another test's fork could inherit (ETXTBSY).
@@ -120,11 +138,12 @@ done"#;
         assert!(ok.success());
     }
 
-    /// What `script` prints for v1.2.3, once it is shown to have run neither
-    /// `tasqx` nor `brew` and to have said nothing on stderr. `PATH` ends at
-    /// the system directories, so a regression cannot reach an installed one.
-    fn render(script: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tasqx-{script}-{}", std::process::id()));
+    /// Runs `script` for v1.2.3 with the checksum of `broken` holding `holds`,
+    /// and shows it ran neither `tasqx` nor `brew`. `PATH` ends at the system
+    /// directories, so a regression cannot reach an installed one.
+    fn run(script: &str, broken: &str, holds: &str) -> Output {
+        let id = std::thread::current().id();
+        let dir = std::env::temp_dir().join(format!("tasqx-pr-{}-{id:?}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         tool(&dir, "gh", GH);
@@ -135,16 +154,20 @@ done"#;
             .arg("v1.2.3")
             .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
             .env("CALLS", dir.join("calls"))
+            .env("BROKEN", broken)
+            .env("HOLDS", holds)
             .output()
             .expect("run bash");
         let calls = fs::read_to_string(dir.join("calls")).unwrap_or_default();
         fs::remove_dir_all(&dir).unwrap();
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(
-            (calls.as_str(), &*stderr),
-            ("", ""),
-            "{script} ran its text"
-        );
+        assert_eq!(calls, "", "{script} ran its text");
+        out
+    }
+
+    /// What `script` prints for a whole release, with nothing on stderr.
+    fn render(script: &str) -> String {
+        let out = run(script, "", "");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{script}");
         assert!(out.status.success(), "{script}: {}", out.status);
         String::from_utf8(out.stdout).unwrap()
     }
@@ -159,14 +182,61 @@ done"#;
     bin.install "tasqx-remote-dir"
 "#;
         assert!(formula.contains(comment), "{formula}");
-        assert!(formula.contains(r#"sha256 "sum-aarch64-apple-darwin.tar.gz""#));
+        for (n, (_, target)) in TARGETS[..3].iter().enumerate() {
+            let pair = format!("{target}\"\n      sha256 \"{:064}\"\n", n + 1);
+            assert!(formula.contains(&pair), "no {pair} in {formula}");
+        }
         assert!(formula.ends_with("\nend\n"), "{formula}");
     }
 
     #[test]
     fn the_manifest_render_runs_nothing() {
         let manifest = render("scoop-manifest.sh");
-        assert!(manifest.contains(r#""hash": "sum-x86_64-pc-windows-msvc.zip""#));
+        assert!(manifest.contains(&format!("\"hash\": \"{:064}\"\n", 4)));
         assert!(manifest.contains("tasqx-v$version-x86_64-pc-windows-msvc.zip"));
+    }
+
+    /// Every way the checksum file of `target` can be wrong has to stop
+    /// `script`, name the file and print no part of a render.
+    fn refuses_a_bad_checksum(script: &str, target: &str) {
+        let file = format!("tasqx-v1.2.3-{target}");
+        let sum = "0".repeat(64);
+        for holds in [
+            "missing",
+            "",
+            "\n",
+            "Not Found\n",
+            &format!("  {file}\n"),
+            &format!("{sum}\n"),
+            &format!("{}  {file}\n", &sum[1..]),
+            &format!("0{sum}  {file}\n"),
+            &format!("{}  {file}\n", "g".repeat(64)),
+            &format!("{sum}  tasqx-v1.2.2-{target}\n"),
+            &format!("{sum}  {file}\n{sum}  {file}\n"),
+        ] {
+            let out = run(script, target, holds);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let seen = format!("{script} with {target} holding {holds:?}: {stderr}");
+            assert!(!out.status.success(), "exit 0 from {seen}");
+            assert!(out.stdout.is_empty(), "a partial render from {seen}");
+            let name = format!("{file}.sha256");
+            assert!(stderr.contains(&name), "unnamed: {seen}");
+        }
+    }
+
+    /// A formula with `sha256 ""` in it once left with exit code 0, and
+    /// `release.yml` opens a pull request with whatever a render that
+    /// succeeded printed.
+    #[test]
+    fn a_bad_checksum_for_any_target_stops_the_formula() {
+        for (script, target) in &TARGETS[..3] {
+            refuses_a_bad_checksum(script, target);
+        }
+    }
+
+    #[test]
+    fn a_bad_checksum_stops_the_manifest() {
+        let (script, target) = TARGETS[3];
+        refuses_a_bad_checksum(script, target);
     }
 }
