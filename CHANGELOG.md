@@ -113,6 +113,39 @@ where the binaries, checksums and installers are.
 - **`note.remove` takes an optional `expected_rev`** (D322), as `note.update`
   does, also as `expected_rev` on the MCP remove tool: a note changed since you
   read it is a `conflict` and stays.
+- **`tasqx setup` says what an item does before it writes anything** (D326). The
+  row under the cursor names what Enter does with it, the access it grants (write
+  access, for the MCP server) and where it goes. A line above the keys counts
+  what is checked and how much of it replaces something of yours. Enter with
+  nothing checked now stays on the screen. If a checked item changed on disk in
+  the meantime, Enter writes nothing, shows the new state and asks again.
+- **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
+  the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
+  doubled space where a command wraps in the source of a page.
+- **`tasqx watch` follows a resized window and no longer flickers** (D321). It
+  kept the width it started with, so a narrowed pane folded its rows, and it
+  cleared the screen before every repaint.
+- **`tasqx watch` keeps up with the clock and gives the terminal back** (D321).
+  It reads the queue again every minute, so a filter such as
+  `due.before:tomorrow` is right after midnight. A daemon that goes away during
+  the first read is waited for. A failed write no longer leaves the shell
+  in the alternate screen with a hidden cursor.
+- **`tasqx watch` shows a compact queue** (D321): whole titles where they fit,
+  the running clock, `blocked`, `! overdue` or the deadline at the right, which
+  part of a long queue is on screen, whether the view is live, and how to
+  leave. A queue over several projects names each task's project from 120
+  columns, or narrower when every title fits beside it. The gauge and tags are
+  in `tasqx list`. Its piped output is unchanged.
+- **A refresh can no longer change which note a removal takes** (D322). The
+  notes browser held a row number while it asked, so a list read again under
+  the question could put another note there. It now holds the note.
+- **A note is removed only by an answer to a question you could see** (D322).
+  Keys typed before the question was on screen are dropped, and the question
+  can no longer be hidden in a small window. A note whose text or revision
+  changed since you read it is kept.
+- **A large document or note opens without a wait** (D322). One megabyte of
+  text with stray `*` or many tabs kept the reader busy for more than four
+  seconds; it now opens in under a quarter of a second.
 
 ### Fixed
 
@@ -143,13 +176,6 @@ where the binaries, checksums and installers are.
   Enter that launched from the chooser chose the first agent before the question
   could be read. Keys typed before the question are now dropped, and it is
   answered with one key: Enter, the agent's number, or `q` to cancel.
-- **`tasqx work` no longer finds an agent in the current directory** (D337)
-- **A held Enter no longer answers `tasqx work`'s agent question** (D338). The
-  Enter that launched from the chooser chose the first agent before the question
-  could be read. Keys typed before the question are now dropped, and it is
-  answered with one key: Enter, the agent's number, or `q` to cancel.
-  could be read. Keys typed before the question are now dropped, and so is an
-  Enter that is still repeating.
 - **`tasqx work` no longer finds an agent in the current directory** (D343)
   through an empty entry in `PATH`, such as a project's own `claude.cmd`. On
   Windows it refuses, as `tasqx setup` does, an agent npm installed in a folder
@@ -264,42 +290,6 @@ where the binaries, checksums and installers are.
   registration is gone.
 - **An empty `PATH` entry no longer offers a client from the current directory**
   (D326).
-
-### Changed
-
-- **`tasqx setup` says what an item does before it writes anything** (D326). The
-  row under the cursor names what Enter does with it, the access it grants (write
-  access, for the MCP server) and where it goes. A line above the keys counts
-  what is checked and how much of it replaces something of yours. Enter with
-  nothing checked now stays on the screen. If a checked item changed on disk in
-  the meantime, Enter writes nothing, shows the new state and asks again.
-- **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
-  the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
-  doubled space where a command wraps in the source of a page.
-- **`tasqx watch` follows a resized window and no longer flickers** (D321). It
-  kept the width it started with, so a narrowed pane folded its rows, and it
-  cleared the screen before every repaint.
-- **`tasqx watch` keeps up with the clock and gives the terminal back** (D321).
-  It reads the queue again every minute, so a filter such as
-  `due.before:tomorrow` is right after midnight. A daemon that goes away during
-  the first read is waited for. A failed write no longer leaves the shell
-  in the alternate screen with a hidden cursor.
-- **`tasqx watch` shows a compact queue** (D321): whole titles where they fit,
-  the running clock, `blocked`, `! overdue` or the deadline at the right, which
-  part of a long queue is on screen, whether the view is live, and how to
-  leave. A queue over several projects names each task's project from 120
-  columns, or narrower when every title fits beside it. The gauge and tags are
-  in `tasqx list`. Its piped output is unchanged.
-- **A refresh can no longer change which note a removal takes** (D322). The
-  notes browser held a row number while it asked, so a list read again under
-  the question could put another note there. It now holds the note.
-- **A note is removed only by an answer to a question you could see** (D322).
-  Keys typed before the question was on screen are dropped, and the question
-  can no longer be hidden in a small window. A note whose text or revision
-  changed since you read it is kept.
-- **A large document or note opens without a wait** (D322). One megabyte of
-  text with stray `*` or many tabs kept the reader busy for more than four
-  seconds; it now opens in under a quarter of a second.
 
 ## 0.17.0
 
