@@ -399,19 +399,28 @@ fn every_merge_of_one_sync_adds_to_one_record() {
     assert_eq!(to, [2, 3], "{kept:?}");
 }
 
-/// An occurrence that the same merge folded into an older copy of itself has
-/// no number, so it takes no record's place.
+/// A second merge puts the only task that moved back on the number it came
+/// with. Nothing changed in the end, so the earlier sync's record is back.
 #[test]
-fn a_task_folded_by_the_merge_that_renumbered_it_is_not_recorded() {
+fn a_sync_that_changed_no_number_in_the_end_leaves_the_earlier_record() {
     let dir = scratch("folded");
-    let mut tally = tally(&dir);
-    let moved = json!({"id": "t", "from": 1, "to": 2});
-    tally.renumbered.add(&json!({
-        "renumbered": [moved],
-        "deduplicated": [{"dropped_id": "t"}],
-    }));
-    assert!(tally.renumbered.changed.is_empty());
-    assert!(!state_path(&dir.join("a.db")).exists());
+    let earlier = json!({"renumbered": [{"id": "e", "from": 8, "to": 9}]});
+    let earlier = renumbered::Renumbered::now(changed::Changed::read(&earlier));
+    let before = State {
+        renumbered: Some(earlier.clone()),
+        ..set_up()
+    };
+    let mut record = Tally::new(&dir.join("a.db"), before).renumbered;
+    let on_disk = || {
+        let state = read_state(&state_path(&dir.join("a.db"))).unwrap().unwrap();
+        state.renumbered.unwrap()
+    };
+    record.add(&json!({"renumbered": [{"id": "t", "from": 1, "to": 2}]}));
+    assert_eq!(on_disk().changed.tasks[0]["to"], 2);
+    let fold = json!({"dropped": 2, "dropped_id": "t", "kept": 1, "kept_id": "k"});
+    record.add(&json!({ "deduplicated": [fold] }));
+    assert!(record.changed.is_empty());
+    assert_eq!(on_disk(), earlier);
 }
 
 #[test]

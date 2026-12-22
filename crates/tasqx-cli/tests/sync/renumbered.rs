@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::held::{HeldSync, Hold};
 use crate::world::{Machine, World};
 
+mod folded;
 mod notes;
 
 /// Two set-up machines with `n` tasks each, all numbered from 1, the first of
@@ -382,11 +383,11 @@ fn numbers(machine: &Machine, title: &str) -> Vec<i64> {
     numbers
 }
 
-/// Review round 2: the first snapshot renumbers an occurrence, and the second
-/// folds it into an older copy of itself. That sync renumbered nothing in the
-/// end, so the record of an earlier one stays.
+/// The first snapshot renumbers an occurrence, and the second folds it into an
+/// older copy of itself. It is named once, with the number it came with and
+/// the one that copy has (D355).
 #[test]
-fn a_sync_whose_moves_were_all_folded_leaves_the_earlier_record() {
+fn a_task_renumbered_and_then_folded_is_named_with_its_last_number() {
     let world = World::new("renumbered-folded");
     let set_up = |m: &Machine, dir: &Path| {
         std::fs::create_dir_all(dir).unwrap();
@@ -407,8 +408,7 @@ fn a_sync_whose_moves_were_all_folded_leaves_the_earlier_record() {
     let a = copy_of(&world, &b, "a");
     set_up(&b, &seeds);
     b.ok(&["sync"]);
-    let earlier = [(1, 3, "seed".to_string())];
-    assert_eq!(kept(&b), earlier);
+    assert_eq!(kept(&b), [(1, 3, "seed".to_string())]);
     let c = copy_of(&world, &b, "c");
 
     // C mints water's next occurrence as #5, and A, later, the same as #3.
@@ -425,7 +425,7 @@ fn a_sync_whose_moves_were_all_folded_leaves_the_earlier_record() {
 
     let out = b.json(&["sync"]);
     assert_eq!(out["snapshots_merged"], 2, "{out}");
-    assert_eq!(out.get("renumbered"), None, "{out}");
+    assert_eq!(out.get("deduplicated"), None, "said as one move: {out}");
     assert_eq!(numbers(&b, "water"), [1, 5], "the later copy was folded");
-    assert_eq!(kept(&b), earlier);
+    assert_eq!(kept(&b), [(3, 5, "water".to_string())]);
 }

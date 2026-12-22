@@ -36,6 +36,7 @@ mod card;
 mod context;
 mod fact;
 mod fit;
+mod folded;
 mod imported;
 mod lifecycle;
 mod links;
