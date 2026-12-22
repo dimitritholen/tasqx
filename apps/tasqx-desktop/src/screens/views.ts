@@ -1,6 +1,7 @@
 import { BLOCKED_FILTER, WORKING_FILTER } from '../api/baseline';
 import type { Query } from '../shell/router';
 import { doneFilter } from '../state/days';
+import { DEFAULT_ROUTE } from '../state/store';
 import type { Cards } from '../state/store';
 
 /**
@@ -35,8 +36,15 @@ export function viewOf(filter: string): SavedViewDef | undefined {
   return SAVED_VIEWS.find((view) => view.filter === spelled);
 }
 
-/** What an address says for `filter`: the view that moves with the days goes by its name, so it is itself again tomorrow (D328). */
-export const filterQuery = (filter: string): { view: string } | { filter: string } => (viewOf(filter)?.id === 'done-week' ? { view: 'done-week' } : { filter });
+/**
+ * What an address says for `filter`: nothing for the default, which the Tasks
+ * link opens too, and the view that moves with the days goes by its name, so
+ * it is itself again tomorrow (D328).
+ */
+export function filterQuery(filter: string): Query {
+  if (filter === DEFAULT_ROUTE.filter) return {};
+  return viewOf(filter)?.id === 'done-week' ? { view: 'done-week' } : { filter };
+}
 
 /** The filter an address asks for, now; undefined when it names none. */
 export const filterOf = (query: Query): string | undefined => SAVED_VIEWS.find((view) => view.id === query['view'])?.filter ?? query['filter'];
