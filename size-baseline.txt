@@ -464,7 +464,6 @@ crates/tasqx-cli/tests/setup/mcp_registration.rs	lines	42	list_reads_the_mcp_reg
 crates/tasqx-cli/tests/show_brief_card.rs	lines	49	next_card_reads_the_full_task_via_task_get
 crates/tasqx-cli/tests/show_brief_card.rs	lines	44	why_card_prints_the_card_then_the_arithmetic
 crates/tasqx-cli/tests/skill_workflow.rs	lines	50	word
-crates/tasqx-cli/tests/sync.rs	file	604
 crates/tasqx-cli/tests/sync.rs	lines	45	two_stores_converge_through_the_folder_remote
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	57	a_daemon_routed_recompute_surfaces_the_in_process_refusal_verbatim
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	50	dry_run_is_the_default_and_apply_is_the_only_way_to_write

@@ -7,7 +7,7 @@ use tasqx_core::remote::{self, Connector};
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::theme::{detect_stderr_cols, Caps, Ctx};
+use crate::theme::Ctx;
 
 use super::answers::{refuse_passphrase_in_set, ADVISED_PASSPHRASE_CHARS};
 use super::asking::{Answers, Asking};
@@ -28,24 +28,32 @@ pub(crate) fn setup(
     let given = parse_set(set)?;
     refuse_passphrase_in_set(&given)?;
     let store = store_path(be)?;
-    let asking = Asking {
-        store: &store,
-        ctx: Ctx::new(ctx.theme.clone(), Caps::detect_stderr()).with_cols(detect_stderr_cols()),
-        env: &|k| std::env::var(k).ok(),
-    };
+    let asking = Asking::of(&store, ctx);
     let answers = match name {
         Some(name) => asking.about(name, given)?,
         None => asking.guided()?,
     };
+    set_up(&asking, ctx, answers)
+}
+
+/// `tasqx sync join <join-code>`: the R2 setup of another computer, here (D354).
+pub(crate) fn join(be: &mut Backend, ctx: &Ctx, code: &str) -> crate::CmdOutcome {
+    let store = store_path(be)?;
+    let asking = Asking::of(&store, ctx);
+    let answers = asking.joined(code)?;
+    set_up(&asking, ctx, answers)
+}
+
+fn set_up(asking: &Asking, ctx: &Ctx, answers: Answers) -> crate::CmdOutcome {
     advise_on(&answers.passphrase);
     let Answers {
         remote,
         made,
-        is_new,
+        became,
         ..
     } = answers;
     apply_setup(
-        &store,
+        asking.store,
         &remote.name,
         &remote.connector,
         &remote.secret_keys(),
@@ -55,11 +63,11 @@ pub(crate) fn setup(
     if let Some(made) = made {
         made.keep();
     }
-    asking.done(is_new);
+    asking.done(&remote.name, became);
     let result = json!({
         "connector": remote.name,
         "connector_version": remote.description.version,
-        "state": state_path(&store).to_string_lossy(),
+        "state": state_path(asking.store).to_string_lossy(),
         "encrypted": true,
     });
     let text = crate::render::sync_set_up(ctx, &result);
@@ -145,7 +153,7 @@ pub(crate) fn apply_setup(
 
 /// `configure`, with what the connector says cleaned of the secrets in
 /// `given`: a refusal is `bad_request`.
-fn configure(
+pub(super) fn configure(
     connector: &Connector,
     name: &str,
     secret: &[String],

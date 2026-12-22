@@ -60,11 +60,14 @@ mod connector;
 mod copy_folder;
 mod facts;
 mod guided;
+mod join_code;
+mod joining;
 mod journal;
 mod layout;
 mod lock;
 mod looking;
 mod naming;
+mod person;
 mod prompt;
 mod renumbered;
 mod run_loop;
@@ -75,12 +78,14 @@ mod snapshots;
 mod state;
 #[cfg(test)]
 mod tests;
+mod trial;
 mod word_passphrase;
 
 pub(crate) use asking::refusal as setup_refusal;
 pub(crate) use connector::{connector_at, describe, short_version};
+pub(crate) use joining::show_code;
 pub(crate) use lock::SyncLock;
-pub(crate) use setup::{apply_setup, setup};
+pub(crate) use setup::{apply_setup, join, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
 use run_loop::{run_loop, Synced, Tally};

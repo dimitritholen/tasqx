@@ -96,4 +96,20 @@ pub(crate) enum SyncAction {
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
     },
+    /// Join the R2 copy of another computer with its join code. Without a code,
+    /// show the join code of this one.
+    ///
+    /// The code holds the settings that are not secret: the account ID, the
+    /// bucket, the Access Key ID and the object key. It shows where it leads
+    /// and asks first. Then you type the R2 secret and the passphrase of the
+    /// copy, which are tried before anything is saved. Without a terminal, put
+    /// them in `TASQX_SYNC_SECRET_ACCESS_KEY` and `TASQX_SYNC_PASSPHRASE`.
+    ///
+    /// Only an R2 setup has a code. For a folder, run `tasqx sync setup` and
+    /// choose the folder that holds the copy.
+    Join {
+        /// The code, as `tasqx sync join` on the other computer shows it.
+        /// Capitals, dashes and spaces do not matter.
+        code: Vec<String>,
+    },
 }

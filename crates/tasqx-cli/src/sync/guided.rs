@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use tasqx_core::ApiError;
 
 use super::cloud_folders::{expand_home, CloudFolder};
-use super::copy_folder::{holds_a_copy_itself, is_in_use, OWN_FOLDER};
+use super::copy_folder::{holds_a_copy_itself, is_in_use, which_hold_a_copy, OWN_FOLDER};
 use super::layout::{self, row, Row};
-use super::prompt::{Key, Person};
+use super::person::{Key, Person};
 use crate::render::san;
 use crate::theme::Ctx;
 
@@ -22,12 +22,22 @@ pub(super) enum Place {
 }
 
 /// Whether the remote holds a copy already, which has a passphrase already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Before {
     Nothing,
-    Copy,
-    /// Only the person knows: tasqx cannot look into a bucket before setup.
+    /// Its snapshot, to try a passphrase on.
+    Copy(Vec<u8>),
+    /// Only the person knows: tasqx cannot look into another connector's remote
+    /// before setup.
     Unknown,
+}
+
+/// A folder that a key or a line chose.
+enum Chosen {
+    /// It is yet to be confirmed.
+    Folder(PathBuf),
+    /// Its path was shown and agreed to.
+    Agreed(PathBuf),
 }
 
 /// Rows past this one have no digit to press.
@@ -49,29 +59,36 @@ impl Dialogue<'_> {
         let folders = &folders[..folders.len().min(MOST_FOLDERS)];
         loop {
             self.list(folders, home);
-            let folder = match self.person.key(&place_keys(folders.len()))? {
+            let chosen = match self.person.key(&place_keys(folders.len()))? {
                 Key::Char('r') => return Ok(Place::R2),
-                Key::Char('p') => self.typed_folder(home)?,
+                Key::Char('p') => self.typed_folder(home)?.map(Chosen::Folder),
                 Key::Char(digit) => digit
                     .to_digit(10)
                     .and_then(|n| folders.get((n as usize).checked_sub(1)?))
                     .map_or(Ok(None), |folder| self.inside(&folder.path))?,
                 Key::Enter => None,
             };
-            if let Some(folder) = folder {
-                if self.confirmed(&folder)? {
+            match chosen {
+                Some(Chosen::Agreed(folder)) => return Ok(Place::Folder(folder)),
+                Some(Chosen::Folder(folder)) if self.confirmed(&folder)? => {
                     return Ok(Place::Folder(folder));
                 }
+                _ => {}
             }
         }
     }
 
     fn list(&mut self, folders: &[CloudFolder], home: Option<&Path>) {
         self.heading("Where should tasqx keep the shared copy?");
+        let copies = which_hold_a_copy(folders);
         let mut rows: Vec<Row> = folders
             .iter()
             .enumerate()
-            .map(|(i, f)| ((i + 1).to_string(), f.name, under_home(&f.path, home)))
+            .map(|(i, f)| {
+                let holds = copies.get(i) == Some(&true);
+                let row = Row::with((i + 1).to_string(), f.name, under_home(&f.path, home));
+                row.marked(if holds { "  has a tasqx copy" } else { "" })
+            })
             .collect();
         if rows.is_empty() {
             self.prose(
@@ -80,8 +97,8 @@ impl Dialogue<'_> {
             );
         }
         rows.extend([
-            ("p".into(), "Another folder", "type its path".into()),
-            ("r".into(), "Cloudflare R2", "a storage bucket".into()),
+            Row::with("p", "Another folder", "type its path"),
+            Row::with("r", "Cloudflare R2", "a storage bucket"),
             row("esc", "Cancel"),
         ]);
         self.rows(&rows);
@@ -119,10 +136,10 @@ impl Dialogue<'_> {
     /// The folder to use in a cloud folder: tasqx's own, or the cloud folder
     /// itself when the person keeps the copy that an earlier setup by path put
     /// right in it. `None` to go back to the list.
-    fn inside(&mut self, cloud: &Path) -> Result<Option<PathBuf>, ApiError> {
+    fn inside(&mut self, cloud: &Path) -> Result<Option<Chosen>, ApiError> {
         let own = cloud.join(OWN_FOLDER);
         if !holds_a_copy_itself(cloud) {
-            return Ok(Some(own));
+            return Ok(Some(Chosen::Folder(own)));
         }
         self.heading("There is a tasqx copy right in this folder already:");
         let path = self.ctx.paint("card.strong", &shown(cloud));
@@ -133,29 +150,34 @@ impl Dialogue<'_> {
             "Leave it, and start a new one in tasqx-sync"
         };
         self.rows(&[
-            row("enter", "Use that copy"),
+            row("enter", "Join that copy"),
             row("n", other),
             row("b", "Back"),
             row("esc", "Cancel"),
         ]);
         let offered = [Key::Enter, Key::Char('n'), Key::Char('b')];
         Ok(match self.person.key(&offered)? {
-            Key::Enter => Some(cloud.to_path_buf()),
-            Key::Char('n') => Some(own),
+            Key::Enter => Some(Chosen::Agreed(cloud.to_path_buf())),
+            Key::Char('n') => Some(Chosen::Folder(own)),
             Key::Char(_) => None,
         })
     }
 
     fn confirmed(&mut self, folder: &Path) -> Result<bool, ApiError> {
-        self.heading("tasqx will keep the shared copy in this folder:");
+        // By its names alone: what is read of a file that is only online is
+        // downloaded, and the person has not agreed to this folder yet.
+        let (heading, agree) = match holds_a_copy_itself(folder) {
+            true => ("There is a tasqx copy in this folder:", "Join this copy"),
+            false => (
+                "tasqx will keep the shared copy in this folder:",
+                "Use this folder",
+            ),
+        };
+        self.heading(heading);
         // Whole on its line, for a terminal to select: never wrapped at a word.
         let path = self.ctx.paint("card.strong", &shown(folder));
         self.person.say(&format!("  {path}\n\n"));
-        self.rows(&[
-            row("enter", "Use this folder"),
-            row("b", "Back"),
-            row("esc", "Cancel"),
-        ]);
+        self.rows(&[row("enter", agree), row("b", "Back"), row("esc", "Cancel")]);
         Ok(self.person.key(&[Key::Enter, Key::Char('b')])? == Key::Enter)
     }
 
@@ -206,6 +228,7 @@ fn place_keys(folders: usize) -> Vec<Key> {
     digits.chain(['p', 'r']).map(Key::Char).collect()
 }
 
+mod joining;
 mod passphrase;
 #[cfg(test)]
 pub(super) mod tests;
