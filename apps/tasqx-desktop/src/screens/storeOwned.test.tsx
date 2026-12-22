@@ -86,18 +86,29 @@ describe('a write that got no answer', () => {
     await screen.findByRole('button', { name: /^I have checked/ });
     return it;
   }
-  const notice = () => screen.getByText(/What you sent .* got no answer/);
+  const notice = () => screen.getByRole('alert');
+  /** With another store open, by its folder and file; the whole path waits for the pointer or the focus. */
+  const says = () => expect(notice()).toHaveTextContent(/^What you sent to a\/tasks\.db/);
 
-  it('names the store it was sent to, and its button ends only that one', async () => {
+  it('names no path while its own store is open', async () => {
     await lost();
-    expect(notice()).toHaveTextContent(`What you sent to ${A.store} got no answer: a note.`);
-    expect(screen.getByRole('button', { name: `I have checked a note, sent to ${A.store}` })).toBeInTheDocument();
+    expect(notice()).toHaveTextContent('What you sent got no answer: a note.');
+    expect(notice()).not.toHaveTextContent('tasks.db');
+    expect(screen.getByRole('button', { name: 'I have checked a note' })).toBeInTheDocument();
+  });
+
+  it('names another store by its folder and file, with the whole path to the pointer and the focus', async () => {
+    const it = await lost();
+    await on(B, it, NOTE_CAPABILITIES);
+    const name = within(notice()).getByText('a/tasks.db');
+    expect(name).toHaveAccessibleDescription(A.store!);
+    expect(name).toHaveAttribute('tabindex', '0');
   });
 
   it('cannot be marked checked while another store is open, and is still asked about there', async () => {
     const it = await lost();
     await on(B, it, NOTE_CAPABILITIES);
-    expect(notice()).toHaveTextContent(`What you sent to ${A.store} got no answer: a note.`);
+    says();
     expect(screen.queryByRole('button', { name: /^I have checked/ })).toBeNull();
     expect(await native.close()).toBe(false);
     expect(listed('Got no answer, so it may already be saved')).toEqual([`a note, sent to ${A.store}`]);
@@ -112,14 +123,15 @@ describe('a write that got no answer', () => {
     await it.user.type(screen.getByLabelText('Capture'), 'held{Enter}');
     await waitFor(() => expect(it.transport.calls.some((call) => call.method === 'note.add')).toBe(true));
     await on(B, it, NOTE_CAPABILITIES);
-    expect(await screen.findByText(/got no answer/)).toHaveTextContent(`What you sent to ${A.store} got no answer: a note.`);
+    await screen.findByRole('alert');
+    says();
     expect(screen.queryByRole('button', { name: /^I have checked/ })).toBeNull();
   });
 
   it('cannot be marked checked while its store is not connected', async () => {
     const it = await lost();
     await act(() => it.controller.stop());
-    expect(notice()).toHaveTextContent(`What you sent to ${A.store} got no answer: a note.`);
+    expect(notice()).toHaveTextContent('What you sent got no answer: a note.');
     expect(screen.queryByRole('button', { name: /^I have checked/ })).toBeNull();
     await on(A, it, NOTE_CAPABILITIES);
     expect(screen.getByRole('button', { name: /^I have checked/ })).toBeInTheDocument();

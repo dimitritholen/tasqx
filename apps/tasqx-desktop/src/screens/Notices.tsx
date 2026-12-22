@@ -5,7 +5,8 @@ import { UpdateNotice } from '../shell/UpdateNotice';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { LeftText } from './LeftText';
-import { sentTo } from '../state/draftOwner';
+import { storeOf } from '../state/draftOwner';
+import { StoreName } from './StoreName';
 import { typedElsewhere, unansweredElsewhere, unansweredNames } from './lost';
 
 /** The task whose own pane is on screen: that says itself what of it got no answer. One that could not be read shows nothing of it. */
@@ -21,17 +22,16 @@ function useTaskShown(): string | null {
 
 /** The writes that got no answer and that nothing else on screen says so of (D336). It ends as in the pane: by the reader. */
 function UnansweredNotice() {
-  const { state, store } = useStore();
+  const { store } = useStore();
   const shown = useTaskShown();
   // Only a store that is connected can be checked: until then nothing here ends it.
   const live = useConnection().state.status === 'live';
-  const to = sentTo(state.ownerLabel);
   const left = unansweredNames(store).filter(([key]) => key !== shown);
   return left.map(([key, name]) => (
     <div className="edit-notice unanswered-notice" role="alert" key={key}>
-      <p>{`What you ${to} got no answer: ${name}. It may already be saved, so check before you try again.`}</p>
+      <p>{`What you sent got no answer: ${name}. It may already be saved, so check before you try again.`}</p>
       {live ? (
-        <Button size="sm" aria-label={`I have checked ${name}, ${to}`} onClick={() => store.fields.checked(key)}>
+        <Button size="sm" aria-label={`I have checked ${name}`} onClick={() => store.fields.checked(key)}>
           I have checked
         </Button>
       ) : null}
@@ -39,14 +39,27 @@ function UnansweredNotice() {
   ));
 }
 
-/** The same of writes to another store: that is where to check, so nothing here ends it (D336). */
+/** The same of writes to another store, which is named: that is where to check, so nothing here ends it (D336, D348). */
 function UnansweredElsewhere() {
   const { state } = useStore();
-  return unansweredElsewhere(state).map(({ key, name, to }) => (
+  return unansweredElsewhere(state).map(({ key, name, label }) => (
     <div className="edit-notice unanswered-notice" role="alert" key={key}>
-      <p>{`What you ${to} got no answer: ${name}. It may already be saved there, so open that store to check before you try again.`}</p>
+      <p>
+        What you sent <Destination label={label} /> got no answer: {name}. It may already be saved there, so open that store to check
+        before you try again.
+      </p>
     </div>
   ));
+}
+
+function Destination({ label }: { label: string }) {
+  const store = storeOf(label);
+  if (store === null) return label;
+  return (
+    <>
+      to <StoreName store={store} />
+    </>
+  );
 }
 
 /** What was typed for another store: no form of this one takes it, so it is here on every screen to copy or let go (D336). */

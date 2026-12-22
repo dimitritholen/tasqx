@@ -20210,6 +20210,7 @@ call refused must be refused.
   store, the pane's too, and only while that store is open and connected can it
   be marked checked. Of another store's, the notice and the question say where
   to check it.
+  (**Amended by D348**: for the store that is open they name none.)
 - **What it says.** One dialog names each thing under one of three headings:
   not saved, with the text; still being sent, so it may or may not be saved; got
   no answer, so it may already be saved. The list follows what happens while it
@@ -20264,3 +20265,20 @@ sent" while its file is written, though no daemon is involved.
 `src/screens/{closing,closingForms,draftStores,leaving,lostWrites,storeOwned,storeSwitch,writesHeard}.test.tsx`,
 `src/state/storeSwitch.test.ts`,
 `e2e/closing.spec.ts`, `e2e/tauri/close.tauri.ts` and `crates/tasqx-core/tests/store_id.rs`.
+
+### D348 — The notice about a write without an answer names a store only when it is not the one open, by its folder and file, with the whole path on hover and focus (task #248; amends D336)
+
+**Decision.** For the store that is open, the notice, the pane's own and their
+"I have checked" say what was sent and no store. For another store the notice
+names the last folder and the file, such as `tasqx/tasks.db`, and shows the whole
+path under the pointer and on keyboard focus. The question that is asked at the
+close still gives the whole path.
+
+**Why.** The path took most of the notice and told the reader nothing: with one
+store open there is no other it could be. Which store it was matters only for one
+that has to be opened to check. The file alone would not tell stores apart,
+because most are called `tasks.db`.
+
+**Where:** `apps/tasqx-desktop/src/screens/{Notices,StoreName,paneParts}.tsx`,
+`src/state/draftOwner.ts` (`storeOf`, `shortStore`); tests in
+`src/screens/{storeOwned,paneUnanswered,lostWrites}.test.tsx`.

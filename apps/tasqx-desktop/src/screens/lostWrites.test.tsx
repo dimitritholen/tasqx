@@ -77,7 +77,7 @@ it.each(CASES)('%s holds the window until the reader has checked, on another scr
   await act(async () => void (window.location.hash = '#/reports'));
   expect(await native.close()).toBe(false);
   await it.user.keyboard('{Escape}');
-  const notice = screen.getByText((text) => /^What you sent to \S+ got no answer: /.test(text) && text.endsWith(`: ${name}. It may already be saved, so check before you try again.`));
+  const notice = screen.getByText(`What you sent got no answer: ${name}. It may already be saved, so check before you try again.`);
   await it.user.click(within(notice.parentElement!).getByRole('button', { name: /^I have checked/ }));
   expect(await native.close()).toBe(true);
 });
@@ -91,7 +91,7 @@ it('an annotation removed in Memory is known by its task, and let go of beside i
   expect(listed()).toEqual(['a change to #5 “Ship it”']);
   await it.user.keyboard('{Escape}');
   expect(screen.getAllByRole('button', { name: /^I have checked/ })).toHaveLength(1);
-  await click(it, 'I have checked what was sent to /tmp/scripted/tasks.db');
+  await click(it, 'I have checked what was sent');
   expect(await native.close()).toBe(true);
 });
 

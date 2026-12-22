@@ -34,10 +34,10 @@ function changeTo(store: DashboardStore, id: string): string {
 export const unansweredNames = (store: DashboardStore): [key: string, name: string][] =>
   Object.entries(store.getState().unanswered).map(([key, what]) => [key, what === true ? changeTo(store, key) : what]);
 
-/** The writes to other stores that got no answer, in words, and where each went: only there can it be checked (D336). */
-export const unansweredElsewhere = ({ elsewhere }: DashboardState): { key: string; name: string; to: string }[] =>
+/** The writes to other stores that got no answer, in words, and the label of the store each went to: only there can it be checked (D336). */
+export const unansweredElsewhere = ({ elsewhere }: DashboardState): { key: string; name: string; label: string }[] =>
   Object.entries(elsewhere).flatMap(([owner, { unanswered, label }]) =>
-    Object.entries(unanswered).map(([key, what]) => ({ key: `${owner}/${key}`, name: what === true ? 'a change to a task' : what, to: sentTo(label) })),
+    Object.entries(unanswered).map(([key, what]) => ({ key: `${owner}/${key}`, name: what === true ? 'a change to a task' : what, label })),
   );
 
 /** One field that someone typed in. */
@@ -201,6 +201,6 @@ export function whatIsLost(store: DashboardStore, writesOut: number): Lost {
   const others = writesOut - sending.size;
   if (others > 0) sending.add(sending.size === 0 ? 'a change' : 'another change');
   for (const what of sentElsewhere(state)) sending.add(what);
-  const elsewhere = unansweredElsewhere(state).map(({ name, to }) => `${name}, ${to}`);
+  const elsewhere = unansweredElsewhere(state).map(({ name, label }) => `${name}, ${sentTo(label)}`);
   return { unsaved, sending: [...sending], unanswered: [...unansweredNames(store).map(([, name]) => name), ...elsewhere] };
 }

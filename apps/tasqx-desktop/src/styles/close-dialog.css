@@ -72,9 +72,35 @@
 
 /* Over the screen, for a write no pane speaks of (D336). */
 .unanswered-notice {
+  position: relative;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-4);
+}
+
+.store-name {
+  text-decoration: underline dotted;
+}
+
+/* Under the notice and never wider than it, so a long path is whole on the smallest window (D348). */
+.store-path {
+  position: absolute;
+  top: 100%;
+  left: var(--space-3);
+  z-index: 2;
+  display: none;
+  max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-raised);
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+
+.store-name:hover + .store-path,
+.store-name:focus + .store-path {
+  display: block;
 }
