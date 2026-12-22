@@ -81,7 +81,7 @@ fn undo_stopped_fixture(e: &Engine) -> Value {
 }
 
 /// stop: the interval reopens, the seconds it folded in come back off, and the
-/// interval starts where it did before — `event_ts - tracked`.
+/// interval starts where it did before.
 #[test]
 fn undo_reopens_the_interval_a_stop_closed() {
     let e = engine();
@@ -97,8 +97,7 @@ fn undo_reopens_the_interval_a_stop_closed() {
     let out = e.event_revert_with(&json!({})).expect("undo the stop");
     assert_eq!(out["reverted"]["op"], "stop");
     assert_eq!(out["restored"]["tracked"], stopped["tracked"]);
-    // The interval was backdated to this instant, so event_ts - tracked must land
-    // exactly on it; a sign flip lands years away.
+    // The instant the interval was backdated to.
     assert_eq!(out["restored"]["interval_started"], "2020-01-01T00:00:00Z");
     assert_eq!(
         e.task_get(&json!({ "ref": out["short_id"].clone() }))
@@ -117,6 +116,52 @@ fn undo_reopens_the_interval_a_stop_closed() {
         "the seconds `stop` folded into the total must come back off, exactly — \
          that is the number every report reads"
     );
+}
+
+/// The `active_since` of the running task, as the row holds it.
+fn undo_active_since(e: &Engine) -> String {
+    let read = "SELECT active_since FROM tasks WHERE status = 'active'";
+    e.conn().query_row(read, [], |r| r.get(0)).expect("a clock")
+}
+
+/// #294: the clock an undo reopens has the start it had before the stop, to the
+/// last digit, so it is still the clock its `start` event opened.
+#[test]
+fn undo_of_a_stop_restores_the_exact_start_of_the_clock() {
+    let e = engine();
+    let (task, _) = undo_fixture(&e);
+    let by_ref = json!({ "ref": task["short_id"].clone() });
+    e.task_start(&by_ref).expect("start");
+    let exact = "2020-01-01T00:00:00.1234567Z";
+    e.conn()
+        .execute(
+            "UPDATE tasks SET active_since = ?1 WHERE status = 'active'",
+            params![exact],
+        )
+        .expect("a start with a fraction of a second");
+    e.task_stop(&by_ref).expect("stop");
+
+    let out = e.event_revert_with(&json!({})).expect("undo the stop");
+    assert_eq!(undo_active_since(&e), exact);
+    assert_eq!(out["restored"]["interval_started"], exact);
+}
+
+/// #294: a `stop` from before the payload named the interval's start (D189)
+/// still reopens, at the event's second minus what it tracked.
+#[test]
+fn undo_of_an_older_stop_computes_the_start_of_the_clock() {
+    let e = engine();
+    undo_stopped_fixture(&e);
+    e.conn()
+        .execute(
+            r#"UPDATE events SET ts = '2020-01-01T02:00:00.5Z',
+               payload = '{"tracked":"PT1H"}' WHERE op = 'stop'"#,
+            [],
+        )
+        .expect("the event as an older build wrote it");
+
+    e.event_revert_with(&json!({})).expect("undo the stop");
+    assert_eq!(undo_active_since(&e), "2020-01-01T01:00:00Z");
 }
 
 /// `undo` of a stop only makes sense on the pending task stop left behind.
