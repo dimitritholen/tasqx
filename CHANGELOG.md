@@ -4,52 +4,139 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
-## Unreleased
+## 0.18.0
+
+The desktop app has a new design, and in its task pane you can now also cancel a
+task, change its tags, checks and links, and correct its annotations. The
+dashboard in the terminal gives its full width to your tasks and has new charts.
+`tasqx sync` names every task that it gives another number. The documentation is
+a new site with a page for each command and a search. Your store needs no
+migration. A few changes can be noticed by scripts and agents, so read the first
+two sections before you upgrade.
+
+### Upgrading
+
+- **Your store keeps its schema.** The first command that opens it writes one
+  thing, a random id for the store (D336). On a read-only file, or while another
+  process is writing, the command runs as usual and a later one writes the id.
+- **Restart `tasqx daemon` and your agent's session** after the upgrade, so that
+  they run the new version.
+- **Going back to 0.17.0 works.** It opens the store, reads what 0.18.0 wrote,
+  and syncs with the same folder. Computers with 0.17.0 and 0.18.0 can also share
+  that folder. A sync by 0.17.0 removes the list of renumbered tasks that `tasqx
+  sync --status` shows. The tasks keep their numbers.
+- **The old MCP tool names still work.** 0.17.0 said that this release would
+  remove them, but it does not. They stay deprecated: use the new names, which are
+  in the tables under 0.17.0.
+
+### Breaking changes
+
+- **MCP: an annotation cannot be replaced by only its own beginning** (D332). Such a
+  body is most often a long annotation that was read cut, and it erased the rest.
+  It is now refused, as it already was for notes and docs. Pass `replace_body:
+  true` when you mean it. Notes take that now too.
+- **MCP: `"project": null` no longer clears a memory doc's project** in
+  `tasqx_memory` (D325). Send `"project": ""`. The older `tasqx_update_memory` and
+  the JSON API are unchanged.
+- **MCP: `tasqx_modify_task` can read a `null` in `set` as "not used"** (D325). A
+  `null` still clears a field, but not when `set` names every field. Then
+  `nulls_hint` lists the fields that kept their value.
+- **MCP: a long `list_projects` or `tasqx_report` no longer comes in one answer**
+  (D325, D332). Both stay inside the response budget, where they could be several
+  times the limit a client accepts. `tasqx_browse` `list_projects` takes `limit`
+  and `offset` and answers `total` and `next_offset`: read on until `next_offset`
+  is null. A report keeps the groups that fit, names the others in
+  `omitted_groups`, and says how to read them. The CLI and the JSON API still
+  answer everything. `project.list` takes the same `limit` and `offset`.
+- **A second `sync` or `sync setup` can stop with exit 5** (D337). Two at once on
+  one store, or beside a disconnect, used to run through each other. Now the
+  second waits up to 5 seconds, or up to 10 when another store in the same folder
+  uses the same connector, and then stops with nothing changed.
+- **The text output of a few commands changed** (D345). `init`, `use`, `archive`
+  and `unarchive` answer in one line, such as `work   created, now your default
+  project`, where the name stood on a line of its own. `done` no longer prints the
+  note about token counts. `--json` is the same.
 
 ### Added
 
+- **The desktop app's task pane does more** (D329). You can cancel a task, add and
+  remove tags, pass or fail a check with evidence, add a link, and remove blockers
+  and links. An annotation can be edited, moved to another task or removed. A removal
+  asks first and says what goes. Something that was changed elsewhere since you
+  read it is not written over, and text you typed stays when you look at another
+  task.
+- **Closing the desktop app asks first when something could be lost** (D336): text
+  you did not save, a change still being sent, or one that got no answer. With
+  none of these the window closes at once.
+- **Every release carries installers for the desktop app** (D334): Windows,
+  macOS on Apple silicon, and Linux, each with a `.sha256`. They are not signed,
+  so your system warns about them. The page
+  [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/Desktop-App.md#get-the-installer)
+  says which file to take and how to go past the warning. The app needs the tasqx
+  CLI with `tasqx daemon` running.
 - **`tasqx sync` names every task that got another number on this machine**
   (D349): the old number, the title and the new number, as `import --merge`
   does. `sync --status` keeps the last ones, `--json` lists them all, and
   "sync now" in `config edit` shows them too.
-- **`event.list` takes `ops`** (D339): only events of these operations, such as
-  `["done", "reopen"]`. The burndown reads its closes and reopens this way, so
-  tags and notes no longer take up its page.
-- **Every release carries installers for the desktop app** (D334): Windows,
-  macOS on Apple silicon, and Linux, each with a `.sha256`. They are not signed,
-  so your system warns about them;
-  [Desktop app](docs/wiki/Desktop-App.md#get-the-installer) says which file
-  to take and how to go past the warning. The app needs the tasqx CLI with
-  `tasqx daemon` running.
+- **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
+  calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
+  one. If you set `dashboard.panels` yourself, add `activity` to see it.
+- **`every monday` is a repeat rule** (D346), as the help of `tasqx modify` already
+  said. It takes one or more days, short or in full, such as `every mon,wed,fri`,
+  and is the same rule as `weekly on mon,wed,fri`, which is how it is shown.
 - **The documentation is a new site** (D335), at the same address and in
   `tasqx docs`. A sidebar lists every page, each command and each JSON API method
   has a page, and the search covers all text and says where each result is.
   Screens fit a phone. Links to the old pages still work. It is still one file
-  that works offline.
-- **`every monday` is a repeat rule** (D346), as the help of `tasqx modify` already
-  said. It takes one or more days, short or in full, such as `every mon,wed,fri`,
-  and is the same rule as `weekly on mon,wed,fri`, which is how it is shown.
-- **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
-  calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
-  one. If you set `dashboard.panels` yourself, add `activity` to see it.
+  that works offline. The home page plays the first four commands.
+- **`tasqx mcp selftest` smoke-tests the MCP server against what is known of
+  your AI client** (D331). It works one task through the server on a temporary
+  store, and says per client (Claude Code, Codex, Gemini CLI, Cursor) whether it
+  would reject a tool, whether the instructions are expected to reach the model,
+  and how large the tool list is. Where no source says, it answers `unknown`.
+  It works offline and does not touch your store. `--client` picks one client,
+  `--json` adds the source of every rule, and the exit code is 1 when a client
+  fails.
+- **`memory.rulings`: the standing rulings for any client** (D332). Until now
+  only an MCP session was handed them. The JSON API method takes the caller's
+  directory, and optionally a task and a byte limit, and answers the same text
+  the MCP handshake carries. `tasqx mcp instructions` now reads through a
+  running daemon like every other read, and accepts `--socket`.
+- **`event.list` takes `ops`** (D339): only events of these operations, such as
+  `["done", "reopen"]`. The burndown reads its closes and reopens this way, so
+  tags and notes no longer take up its page.
+- **`note.remove`, `annotation.remove` and `check.remove` take an optional
+  `expected_rev`** (D322, D329), as `note.update` does. The MCP remove tool takes
+  it too. Something changed since you read it is a `conflict` and stays.
+- **`core.capabilities` answers `store_id`** (D336), a random id that belongs to
+  the store. An export does not carry it.
 
 ### Changed
 
-- **The text of the documentation is rewritten** (D335) in shorter, plainer
-  sentences. Every command, option and sample in it was run against this
-  version. [First tasks](docs/wiki/First-Tasks.md) is new to follow from top to
-  bottom, and `tasqx -h` no longer shows internal decision numbers.
-- **The Desktop app page shows the app** (D335): pictures of the dashboard, the
-  charts and the task pane, light or dark with your system, and what each
-  screen and key does.
+- **The desktop app has a new design** (D307), dark and light. The sidebar counts
+  your open tasks and shows what is running, and the bar at the bottom shows the
+  keys you can use. The task pane starts closed: Enter or `i` opens it. The task
+  list leaves out columns in a small window, so it no longer scrolls sideways.
+  Without a daemon the app is read-only and says so.
+- **The desktop app's dashboard and Charts are new** (D328). They show what is
+  done, late and blocked, and follow what changes elsewhere. A figure opens the
+  tasks it counts. Recent activity names a task by its number, and that opens the
+  task.
+- **The dashboard's task list has the full width** (D313). In a wide window your
+  projects and the charts stand under it. In a narrow one a single panel fills the
+  screen, and a number key or Tab shows another.
+- **The selected task shows its whole title** (D312), on the dashboard, in `pick`
+  and in `tasqx work`, with its urgency, estimate, tags and deadline under it. The
+  other tasks take one line each, with the running time, `blocked`, `overdue` or
+  the deadline at the right. The time of a running task is that of this run, not of
+  all its runs together.
 - **The dashboard's charts are redrawn** (D318). The burndown is a line over a
   round axis with dates, and shows scope beside open work. PULSE is three
   figures, each with its days as a small chart. PULSE and the header count what
   got done over UTC days; `--json` keeps the last 168 hours. PROJECTS and
   EFFORT compare projects with a bar each. EFFORT's bar and value are now the
-  estimate left; they were the larger of that and the time tracked. The charts
-  keep readable rows on a wide window, which the task list gives up when it is
-  long.
+  estimate left; they were the larger of that and the time tracked. In a wide
+  window a long task list gives up a few rows, so that the charts stay readable.
   `chart.*` and `heat.*` are new theme roles.
 - **`enter` opens a task under its own row** (D341), on the dashboard and in
   `pick`. It used to cover the list with a card. Now the task keeps its place,
@@ -79,28 +166,6 @@ where the binaries, checksums and installers are.
   `/ferry` and an Enter held a moment too long applied the search and then
   launched on the best match. Now the key has to be let go and pressed again. On
   a terminal that does not report when a key is let go, wait a second in between.
-- **`tasqx config edit` says things where you act on them** (D323). The help
-  of a setting stands under it instead of in the footer. While you try a theme
-  only the candidate has the cursor, and the saved one is marked `current`.
-  Choosing a connector says what it is for, the connect form explains the field
-  you are in, and the disconnect question names the folder or bucket and says
-  what is removed, what stays on this machine and that the remote is not
-  touched. The key strip offers only the sync keys that can do something.
-- **A refused connect in `config edit` clears the secret fields** and keeps the
-  others (D323). The message and the cursor go to the field it is about.
-- **`memory.rulings`: the standing rulings for any client** (D332). Until now
-  only an MCP session was handed them. The JSON API method takes the caller's
-  directory, and optionally a task and a byte limit, and answers the same text
-  the MCP handshake carries. `tasqx mcp instructions` now reads through a
-  running daemon like every other read, and accepts `--socket`.
-- **`tasqx mcp selftest` smoke-tests the MCP server against what is known of
-  your AI client** (D331). It works one task through the server on a temporary
-  store, and says per client (Claude Code, Codex, Gemini CLI, Cursor) whether it
-  would reject a tool, whether the instructions are expected to reach the model,
-  and how large the tool list is. Where no source says, it answers `unknown`.
-  It works offline and does not touch your store. `--client` picks one client,
-  `--json` adds the source of every rule, and the exit code is 1 when a client
-  fails.
 - **The notes browser previews the selected note and opens it in place**
   (D322). The other notes stay one line each. `x` asks its question next to
   the note, only a plain `y` pressed after the question was on screen removes,
@@ -110,18 +175,27 @@ where the binaries, checksums and installers are.
   keeps its step numbers, nesting and checkboxes, heading levels look
   different from each other, long lines wrap instead of being cut, and the
   source, full ID and creation date come after the text.
-- **`note.remove` takes an optional `expected_rev`** (D322), as `note.update`
-  does, also as `expected_rev` on the MCP remove tool: a note changed since you
-  read it is a `conflict` and stays.
+- **`tasqx config edit` says things where you act on them** (D323). The help
+  of a setting stands under it instead of in the footer. While you try a theme
+  only the candidate has the cursor, and the saved one is marked `current`.
+  Choosing a connector says what it is for, the connect form explains the field
+  you are in, and the disconnect question names the folder or bucket and says
+  what is removed, what stays on this machine and that the remote is not
+  touched. The key strip offers only the sync keys that can do something.
+- **A refused connect in `config edit` clears the secret fields** and keeps the
+  others (D323). The message and the cursor go to the field it is about.
 - **`tasqx setup` says what an item does before it writes anything** (D326). The
   row under the cursor names what Enter does with it, the access it grants (write
   access, for the MCP server) and where it goes. A line above the keys counts
   what is checked and how much of it replaces something of yours. Enter with
   nothing checked now stays on the screen. If a checked item changed on disk in
   the meantime, Enter writes nothing, shows the new state and asks again.
-- **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
-  the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
-  doubled space where a command wraps in the source of a page.
+- **`tasqx watch` shows a compact queue** (D321): whole titles where they fit,
+  the running clock, `blocked`, `! overdue` or the deadline at the right, which
+  part of a long queue is on screen, whether the view is live, and how to
+  leave. A queue over several projects names each task's project from 120
+  columns, or narrower when every title fits beside it. The gauge and tags are
+  in `tasqx list`. Its piped output is unchanged.
 - **`tasqx watch` follows a resized window and no longer flickers** (D321). It
   kept the width it started with, so a narrowed pane folded its rows, and it
   cleared the screen before every repaint.
@@ -130,12 +204,24 @@ where the binaries, checksums and installers are.
   `due.before:tomorrow` is right after midnight. A daemon that goes away during
   the first read is waited for. A failed write no longer leaves the shell
   in the alternate screen with a hidden cursor.
-- **`tasqx watch` shows a compact queue** (D321): whole titles where they fit,
-  the running clock, `blocked`, `! overdue` or the deadline at the right, which
-  part of a long queue is on screen, whether the view is live, and how to
-  leave. A queue over several projects names each task's project from 120
-  columns, or narrower when every title fits beside it. The gauge and tags are
-  in `tasqx list`. Its piped output is unchanged.
+- **An MCP session starts without waiting for a write** (D314). Documents that
+  changed on disk are read again at the first tool or prompt call, not in the
+  handshake, so the line about it is now in the `session` prompt and no longer in
+  the instructions. A server that was started outside a git checkout asks the
+  client for its folder, so that the session gets the right project.
+- **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
+  the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
+  doubled space where a command wraps in the source of a page.
+- **The text of the documentation is rewritten** (D335) in shorter, plainer
+  sentences. Its commands, options and samples were checked against the
+  program. [First tasks](https://github.com/dimitritholen/tasqx/blob/v0.18.0/docs/wiki/First-Tasks.md)
+  is new, to follow from top to bottom.
+- **The Desktop app page shows the app** (D335): pictures of the dashboard, the
+  charts and the task pane, light or dark with your system, and what each
+  screen and key does.
+
+### Fixed
+
 - **A refresh can no longer change which note a removal takes** (D322). The
   notes browser held a row number while it asked, so a list read again under
   the question could put another note there. It now holds the note.
@@ -143,12 +229,11 @@ where the binaries, checksums and installers are.
   Keys typed before the question was on screen are dropped, and the question
   can no longer be hidden in a small window. A note whose text or revision
   changed since you read it is kept.
-- **A large document or note opens without a wait** (D322). One megabyte of
-  text with stray `*` or many tabs kept the reader busy for more than four
-  seconds; it now opens in under a quarter of a second.
-
-### Fixed
-
+- **The terminal screens have their colours in Windows Terminal** (D317). A
+  Windows console was taken for one with 16 colours, so most of the dashboard was
+  grey. In the slate themes projects and tags now have a colour of their own, and
+  a task row shows its priority letter. The grey text of `nord`, `gruvbox`,
+  `dracula` and `solarized` is lighter, so that it can be read on a dark terminal.
 - **`tasqx work` could not start a Codex that npm installed as `codex.cmd`**
   on Windows (D347): its start context held newlines, which a batch file cannot
   take. Through a `.cmd` the context now goes as plain ASCII that `cmd.exe`
@@ -157,6 +242,10 @@ where the binaries, checksums and installers are.
   replaced by its opening and the instruction to read the context file first.
   That file is as private as your temp folder: 0600 on Unix, and on Windows the
   rights of `%TEMP%`, which are your own unless you point `TEMP` elsewhere.
+- **The desktop app no longer waits for ever for an answer** (D328). A request
+  fails after 30 seconds, a report after 10 minutes. When a change got no answer,
+  the app says to check first whether it was saved, because sending it again could
+  make a second copy.
 - **The desktop app's Projects counts, Memory, Graph and Reports follow what
   happens elsewhere** (D350). They showed what they had read until you pressed
   `r` or came back, so what an agent wrote never appeared. Focus, search text and
@@ -186,24 +275,20 @@ where the binaries, checksums and installers are.
   changes.
 - **A held Enter no longer answers `tasqx work`'s agent question** (D344). The
   Enter that launched from the chooser chose the first agent before the question
-  could be read. Keys typed before the question are now dropped, and it is
-  answered with one key: Enter, the agent's number, or `q` to cancel.
+  could be read. Keys typed before the question are now dropped, and an
+  Enter in the first second after it does not count.
 - **`tasqx work` no longer finds an agent in the current directory** (D343)
   through an empty entry in `PATH`, such as a project's own `claude.cmd`. On
   Windows it refuses, as `tasqx setup` does, an agent npm installed in a folder
   with percent signs that `cmd.exe` may expand.
-- **A sync, a setup and a disconnect of one store no longer run at once**
-  (D337). A disconnect during a sync in another window could leave the store
-  looking connected without its passphrase; now the second one waits up to 5
-  seconds and then stops with nothing changed. A setup that fails, or is
-  stopped halfway, leaves the connection you had working: the next sync puts
-  it back. Setting up on another folder or bucket no longer keeps the old one's
-  last sync.
-- **A setup stopped halfway no longer undoes another store's setup** (D351). Two
-  stores in one directory share their connector's settings, and the next sync of
-  the first put its old ones back over a setup the second had finished since. On
-  Windows, a connector that could go on running after tasqx was killed is now
-  stopped with an error.
+- **A disconnect during a sync could leave the store connected without its
+  passphrase** (D337). A sync, a setup and a disconnect of one store no longer run
+  at once. A setup that fails, or is stopped halfway, leaves the connection you had
+  working: the next sync puts it back. Setting up on another folder or bucket no
+  longer keeps the old one's last sync.
+- **A sync connector no longer goes on after tasqx was killed**, on Windows and
+  Linux (D337, D351). When Windows does not let tasqx hold on to a connector, the
+  sync stops with an error.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The
@@ -233,24 +318,20 @@ where the binaries, checksums and installers are.
   `--json` (D323). Both are removed.
 - **The connector list offered files that cannot be run**: on Windows a
   `tasqx-remote-*` file without `.exe`, and anywhere one with an invalid name.
-- **`tasqx_report` stays inside the response budget** (D332). Grouped by
-  project on a store with many projects, it could answer several times the
-  limit an MCP client accepts. It now keeps the groups that fit, names the ones
-  it left out in `omitted_groups`, and says how to read them. `tasqx report`
-  and the JSON API still answer every group.
 - **Two notes could swap places when the system clock stepped back** a few
   milliseconds between them (D338), so `2` named the first one in
   `annotation.move`, `annotation.update` and `annotation.remove`. What one
   process writes now keeps its order when the clock steps back by up to a
   second. After a larger correction, new ids follow the clock again.
-- **An MCP tool's echo or refusal stays inside the budget too** (D332). A
+- **An MCP tool's echo or refusal stays inside the response budget** (D332). A
   write that echoes a very long name, note or checklist leaves that field out
   of its answer, names it and gives the call that returns it. An error that
   quotes a very long argument is cut in the middle. What is stored is whole.
-- **An annotation that was read cut can no longer be written back over the
-  whole one** (D332). Over MCP a body that is only the start of the stored
-  annotation is refused, as it already was for notes and docs. Pass
-  `replace_body: true` when you mean it; notes take it now too.
+- **MCP tools accept `null` for a property a call does not use** (D325). A
+  host that converts the tool schemas for OpenAI strict mode sends every
+  property, with `null` for the unused ones. On the tools that hold several
+  actions nearly every such call was refused. The schemas themselves are
+  unchanged and are not strict ones.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the
@@ -259,24 +340,8 @@ where the binaries, checksums and installers are.
   config it named, and Gemini could migrate the settings of the directory you
   ran setup in. Each tool is now pointed at `DIR` and started there. Links
   inside `DIR` are followed. Setup without `--home` behaves as before.
-- **MCP tools accept `null` for a property a call does not use** (D325). A
-  host that converts the tool schemas for OpenAI strict mode sends every
-  property, with `null` for the unused ones. On the tools that hold several
-  actions nearly every such call was refused. The schemas themselves are
-  unchanged and are not strict ones.
-- **A `null` project no longer clears a memory doc's project through
-  `tasqx_memory`** (D325). `"project": ""` is the clear. The older
-  `tasqx_update_memory` and the JSON API are unchanged.
-- **`tasqx_modify_task` says what a filled-in `set` did not clear** (D325). A
-  `null` in `set` still clears a field, but when `set` names every field the
-  nulls are read as unused, and `nulls_hint` lists the fields that kept their
-  value.
 - **Refused check references name `check` or `id`**, the arguments the tools
   take, not the older `check_id` and `position`.
-- **`tasqx_browse` `list_projects` pages like the other lists** (D325). It
-  takes `limit` and `offset`, answers `total` and `next_offset`, and stays
-  inside the response budget. The `project.list` method takes the same two
-  parameters, and still answers every project when you name no `limit`.
 - **A command the daemon refuses because it already serves 64 clients says so**
   (D327). The daemon closed the connection right after writing the reason, so
   the command could fail with a broken pipe on Linux or an invalid argument on
@@ -292,16 +357,12 @@ where the binaries, checksums and installers are.
   `--force`. Comments in Gemini's `settings.json` are accepted, and
   `CLAUDE_CONFIG_DIR` and `GEMINI_CLI_HOME` are followed when you give no
   `--home`.
-- **`tasqx setup` always says why a step failed.** On Windows, with `--home` on
-  a network share, it could say `codex:mcp  failed: ;` and give no reason. A
-  home where a client installed through npm cannot start is now refused before
-  setup reads anything under it.
 - **`tasqx setup` reports a registration that did not arrive** (D326). It reads
   the client's config back after `mcp add` and fails when the server is not
   there within 2 seconds. If a replacement fails, it says whether your old
   registration is gone.
-- **An empty `PATH` entry no longer offers a client from the current directory**
-  (D326).
+- **`tasqx setup` no longer offers a client from the current directory** through an
+  empty entry in `PATH` (D326).
 - **What `tasqx undo` says to run instead now runs as it stands.** For a change
   it does not take back it could name `tasqx api link.remove {id}`, which
   `tasqx api` refuses. It now names a command, with the task's number, the id
@@ -316,6 +377,8 @@ where the binaries, checksums and installers are.
 - **The help and the messages no longer show internal decision numbers.** Every
   `tasqx <command> -h` and every refusal could end in `(D236)` or `DESIGN.md`,
   which say nothing outside the project.
+- **A terminal without Unicode no longer gets characters it cannot show**, such
+  as `·` and `…`, on the full-screen views.
 
 ## 0.17.0
 
