@@ -37,7 +37,8 @@ pub(in crate::mcp) const fn start_timer() -> ToolSpec {
                     },
                     "claim": {
                         "type": "boolean",
-                        "description": "Claim it in the start's own transaction (D236). Default false."
+                        // D236
+                        "description": "Claim it in the start's own transaction. Default false."
                     },
                     "lease": {
                         "type": "string",
@@ -45,16 +46,18 @@ pub(in crate::mcp) const fn start_timer() -> ToolSpec {
                     },
                     "actor": {
                         "type": "string",
-                        "description": "Who is asking for the clock (D140); filled in with \
+                        // D140, D236
+                        "description": "Who is asking for the clock; filled in with \
                             this connection's id when omitted. Starting while ANOTHER actor \
-                            holds an active clock or a claim (D236) is a `conflict`, not a \
+                            holds an active clock or a claim is a `conflict`, not a \
                             silent stop of their timer; pass `keep: true` to run both. Reconnecting? Pass a stable id."
                     },
                     "include_memory": {
                         "type": "boolean",
+                        // D186
                         "description": format!(
-                            "Add `task.brief`'s memory search, {START_MEMORY_LIMIT} hits \
-                             (D186). Default true; false answers the bare result."
+                            "Add `task.brief`'s memory search, {START_MEMORY_LIMIT} hits. \
+                             Default true; false answers the bare result."
                         )
                     }
                 },
@@ -73,8 +76,9 @@ pub(in crate::mcp) const fn claim_task() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D236
         description: "Lease a task so parallel agents skip it and cannot start, stop or \
-            close it (D236). Claim again to renew. The default holder is this connection, \
+            close it. Claim again to renew. The default holder is this connection, \
             and a restarted server is a NEW holder locked out of its old claims: if you may \
             reconnect, pass the same stable `actor` on the claim AND on every later call \
             (start, stop, complete, cancel, release); `force_claim` passes a stranded claim.",
@@ -105,7 +109,8 @@ pub(in crate::mcp) const fn release_task() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
-        description: "Give up your claim (D236).",
+        // D236
+        description: "Give up your claim.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -141,7 +146,8 @@ pub(in crate::mcp) const fn stop_timer() -> ToolSpec {
                 "properties": {
                     "ref": ref_schema(),
                     "expected_rev": lifecycle_rev_schema(),
-                    "actor": { "type": "string", "description": "Holder (D236)." },
+                    // D236
+                    "actor": { "type": "string", "description": "Claim holder." },
                     "force_claim": { "type": "boolean", "description": "Override another holder's claim." }
                 },
                 "required": ["ref"]
@@ -193,11 +199,12 @@ pub(in crate::mcp) const fn add_tokens() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
+        // D167, D50
         description: "Record token spend on a task after the fact, e.g. a count that arrived \
-            after completion (D167). Send the split counts, or `total_tokens` alone when only \
+            after completion. Send the split counts, or `total_tokens` alone when only \
             one number is known — never both. Stored as a self-report at confidence \
             `medium`, as on `tasqx_complete_task`: nothing can check it, so it is never \
-            `high` (D50); only a session-confirmed transcript or OTLP telemetry earns that. \
+            `high`; only a session-confirmed transcript or OTLP telemetry earns that. \
             Reuse `idempotency_key` on a retry.",
         schema: LazyLock::new(|| {
             json!({

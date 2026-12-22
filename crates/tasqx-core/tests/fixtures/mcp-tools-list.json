@@ -9,11 +9,11 @@
           "readOnlyHint": true,
           "title": "tasqx_next"
         },
-        "description": "What to work on now, in one read: the top task and a summary of the rest (D213). `resume: true` adds what is active and what you touched last. The rendered view alone unless `include_json: true`.",
+        "description": "What to work on now, in one read: the top task and a summary of the rest. `resume: true` adds what is active and what you touched last. The rendered view alone unless `include_json: true`.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection.",
+              "description": "Actor ID. Defaults to this connection.",
               "type": "string"
             },
             "filter": {
@@ -21,7 +21,7 @@
               "type": "string"
             },
             "include_json": {
-              "description": "Also send the JSON block. Default false: read the view (D151).",
+              "description": "Also send the JSON block. Default false: read the view.",
               "type": "boolean"
             },
             "project": {
@@ -46,15 +46,15 @@
           "readOnlyHint": true,
           "title": "tasqx_list_tasks"
         },
-        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget (D292). Rows are compact unless you name `fields` (D152).",
+        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget. Rows are compact unless you name `fields`.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Under @working, others' claims are hidden (D236).",
+              "description": "Under @working, others' claims are hidden.",
               "type": "string"
             },
             "fields": {
-              "description": "Restrict each row to these fields; omit for the compact row, [] for all (D152).",
+              "description": "Restrict each row to these fields; omit for the compact row, [] for all.",
               "items": {
                 "enum": [
                   "_rev",
@@ -125,7 +125,7 @@
           "readOnlyHint": true,
           "title": "tasqx_get_task"
         },
-        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself (D136); read it before starting.",
+        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself; read it before starting.",
         "inputSchema": {
           "properties": {
             "annotations_limit": {
@@ -139,28 +139,28 @@
               "type": "integer"
             },
             "brief": {
-              "description": "Answer the brief (D136): prerequisites' conclusions and memory. Default false.",
+              "description": "Answer the brief: prerequisites' conclusions and memory. Default false.",
               "type": "boolean"
             },
             "explain": {
-              "description": "Add `urgency_breakdown`, the terms `urgency` sums (D1). Default false.",
+              "description": "Add `urgency_breakdown`, the terms `urgency` sums. Default false.",
               "type": "boolean"
             },
             "include_json": {
-              "description": "Also send the JSON block. Default false: read the view (D151).",
+              "description": "Also send the JSON block. Default false: read the view.",
               "type": "boolean"
             },
             "include_rank": {
-              "description": "Add each hit's `rank` (LOWER is better) and `score` (D154).",
+              "description": "Add each hit's `rank` (LOWER is better) and `score`.",
               "type": "boolean"
             },
             "max_body_bytes": {
-              "description": "Cap each body, default 16384; the store is never cut (D148).",
+              "description": "Cap each body, default 16384; the store is never cut.",
               "minimum": 0,
               "type": "integer"
             },
             "memory_limit": {
-              "description": "With `brief`: memory hits, default 5, half kept for docs (D147).",
+              "description": "With `brief`: memory hits, default 5, half kept for docs.",
               "type": "integer"
             },
             "ref": {
@@ -168,7 +168,7 @@
               "type": "string"
             },
             "view": {
-              "description": "\"card\": a box card for a person (D164). Default \"markdown\".",
+              "description": "\"card\": a box card for a person. Default \"markdown\".",
               "enum": [
                 "markdown",
                 "card"
@@ -191,15 +191,15 @@
           "readOnlyHint": true,
           "title": "tasqx_search_memory"
         },
-        "description": "Search memory, docs and task annotations, by meaning and words fused (D196); `via` says which matched (D193). A hit is an excerpt: `tasqx_browse` `get_memory` reads the doc. Best-first, LOWER `rank` is better; `next_offset` pages the rest (D292).",
+        "description": "Search memory, docs and task annotations, by meaning and words fused; `via` says which matched. A hit is an excerpt: `tasqx_browse` `get_memory` reads the doc. Best-first, LOWER `rank` is better; `next_offset` pages the rest.",
         "inputSchema": {
           "properties": {
             "include_rank": {
-              "description": "Add each hit's `rank` (LOWER is better) and `score` (D154).",
+              "description": "Add each hit's `rank` (LOWER is better) and `score`.",
               "type": "boolean"
             },
             "include_unscoped": {
-              "description": "Widen `project` to docs with no project (D250).",
+              "description": "Widen `project` to docs with no project.",
               "type": "boolean"
             },
             "limit": {
@@ -224,7 +224,7 @@
               "type": "string"
             },
             "offset": {
-              "description": "Hits to skip; pass the previous `next_offset` (D292).",
+              "description": "Hits to skip; pass the previous `next_offset`.",
               "minimum": 0,
               "type": "integer"
             },
@@ -250,7 +250,7 @@
               "type": "string"
             },
             "source_prefix": {
-              "description": "Docs whose source starts with this, literally (D240).",
+              "description": "Docs whose source starts with this, literally.",
               "type": "string"
             }
           },
@@ -269,7 +269,7 @@
           "readOnlyHint": true,
           "title": "tasqx_report"
         },
-        "description": "Grouped numbers. `summary`: counts, estimates, tracked time and tokens per group (D69, D97). `outcomes`: per group of CLOSED tasks, rework, calibration, cost, silent and abandonment rates, each beside its `n` (D137).",
+        "description": "Grouped numbers. `summary`: counts, estimates, tracked time and tokens per group. `outcomes`: per group of CLOSED tasks, rework, calibration, cost, silent and abandonment rates, each beside its `n`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -281,7 +281,7 @@
               "type": "string"
             },
             "all": {
-              "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts (D24). (summary)",
+              "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts. (summary)",
               "type": "boolean"
             },
             "filter": {
@@ -325,7 +325,7 @@
               "type": "array"
             },
             "since": {
-              "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms (D97).",
+              "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms.",
               "type": "string"
             },
             "until": {
@@ -348,7 +348,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "List or read docs, notes and projects; `next_offset` pages a list (D292).",
+        "description": "List or read docs, notes and projects; `next_offset` pages a list.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -376,11 +376,11 @@
               "type": "boolean"
             },
             "include_preview": {
-              "description": "The whole doc row (D154). (list_memory)",
+              "description": "The whole doc row. (list_memory)",
               "type": "boolean"
             },
             "include_unscoped": {
-              "description": "Widen `project` to docs with no project (D250). (list_memory)",
+              "description": "Widen `project` to docs with no project. (list_memory)",
               "type": "boolean"
             },
             "limit": {
@@ -411,7 +411,7 @@
               "type": "string"
             },
             "standing": {
-              "description": "true: only standing docs; false: the rest (D156). (list_memory)",
+              "description": "true: only standing docs; false: the rest. (list_memory)",
               "type": "boolean"
             },
             "status": {
@@ -424,7 +424,7 @@
               "type": "string"
             },
             "unscoped_only": {
-              "description": "Only docs with no project (D250). (list_memory)",
+              "description": "Only docs with no project. (list_memory)",
               "type": "boolean"
             }
           },
@@ -447,11 +447,11 @@
           "readOnlyHint": true,
           "title": "tasqx_next"
         },
-        "description": "What to work on now, in one read: the top task and a summary of the rest (D213). `resume: true` adds what is active and what you touched last. The rendered view alone unless `include_json: true`.",
+        "description": "What to work on now, in one read: the top task and a summary of the rest. `resume: true` adds what is active and what you touched last. The rendered view alone unless `include_json: true`.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection.",
+              "description": "Actor ID. Defaults to this connection.",
               "type": "string"
             },
             "filter": {
@@ -459,7 +459,7 @@
               "type": "string"
             },
             "include_json": {
-              "description": "Also send the JSON block. Default false: read the view (D151).",
+              "description": "Also send the JSON block. Default false: read the view.",
               "type": "boolean"
             },
             "project": {
@@ -484,15 +484,15 @@
           "readOnlyHint": true,
           "title": "tasqx_list_tasks"
         },
-        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget (D292). Rows are compact unless you name `fields` (D152).",
+        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget. Rows are compact unless you name `fields`.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Under @working, others' claims are hidden (D236).",
+              "description": "Under @working, others' claims are hidden.",
               "type": "string"
             },
             "fields": {
-              "description": "Restrict each row to these fields; omit for the compact row, [] for all (D152).",
+              "description": "Restrict each row to these fields; omit for the compact row, [] for all.",
               "items": {
                 "enum": [
                   "_rev",
@@ -563,7 +563,7 @@
           "readOnlyHint": true,
           "title": "tasqx_get_task"
         },
-        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself (D136); read it before starting.",
+        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself; read it before starting.",
         "inputSchema": {
           "properties": {
             "annotations_limit": {
@@ -577,28 +577,28 @@
               "type": "integer"
             },
             "brief": {
-              "description": "Answer the brief (D136): prerequisites' conclusions and memory. Default false.",
+              "description": "Answer the brief: prerequisites' conclusions and memory. Default false.",
               "type": "boolean"
             },
             "explain": {
-              "description": "Add `urgency_breakdown`, the terms `urgency` sums (D1). Default false.",
+              "description": "Add `urgency_breakdown`, the terms `urgency` sums. Default false.",
               "type": "boolean"
             },
             "include_json": {
-              "description": "Also send the JSON block. Default false: read the view (D151).",
+              "description": "Also send the JSON block. Default false: read the view.",
               "type": "boolean"
             },
             "include_rank": {
-              "description": "Add each hit's `rank` (LOWER is better) and `score` (D154).",
+              "description": "Add each hit's `rank` (LOWER is better) and `score`.",
               "type": "boolean"
             },
             "max_body_bytes": {
-              "description": "Cap each body, default 16384; the store is never cut (D148).",
+              "description": "Cap each body, default 16384; the store is never cut.",
               "minimum": 0,
               "type": "integer"
             },
             "memory_limit": {
-              "description": "With `brief`: memory hits, default 5, half kept for docs (D147).",
+              "description": "With `brief`: memory hits, default 5, half kept for docs.",
               "type": "integer"
             },
             "ref": {
@@ -606,7 +606,7 @@
               "type": "string"
             },
             "view": {
-              "description": "\"card\": a box card for a person (D164). Default \"markdown\".",
+              "description": "\"card\": a box card for a person. Default \"markdown\".",
               "enum": [
                 "markdown",
                 "card"
@@ -629,15 +629,15 @@
           "readOnlyHint": true,
           "title": "tasqx_search_memory"
         },
-        "description": "Search memory, docs and task annotations, by meaning and words fused (D196); `via` says which matched (D193). A hit is an excerpt: `tasqx_browse` `get_memory` reads the doc. Best-first, LOWER `rank` is better; `next_offset` pages the rest (D292).",
+        "description": "Search memory, docs and task annotations, by meaning and words fused; `via` says which matched. A hit is an excerpt: `tasqx_browse` `get_memory` reads the doc. Best-first, LOWER `rank` is better; `next_offset` pages the rest.",
         "inputSchema": {
           "properties": {
             "include_rank": {
-              "description": "Add each hit's `rank` (LOWER is better) and `score` (D154).",
+              "description": "Add each hit's `rank` (LOWER is better) and `score`.",
               "type": "boolean"
             },
             "include_unscoped": {
-              "description": "Widen `project` to docs with no project (D250).",
+              "description": "Widen `project` to docs with no project.",
               "type": "boolean"
             },
             "limit": {
@@ -662,7 +662,7 @@
               "type": "string"
             },
             "offset": {
-              "description": "Hits to skip; pass the previous `next_offset` (D292).",
+              "description": "Hits to skip; pass the previous `next_offset`.",
               "minimum": 0,
               "type": "integer"
             },
@@ -688,7 +688,7 @@
               "type": "string"
             },
             "source_prefix": {
-              "description": "Docs whose source starts with this, literally (D240).",
+              "description": "Docs whose source starts with this, literally.",
               "type": "string"
             }
           },
@@ -707,7 +707,7 @@
           "readOnlyHint": true,
           "title": "tasqx_report"
         },
-        "description": "Grouped numbers. `summary`: counts, estimates, tracked time and tokens per group (D69, D97). `outcomes`: per group of CLOSED tasks, rework, calibration, cost, silent and abandonment rates, each beside its `n` (D137).",
+        "description": "Grouped numbers. `summary`: counts, estimates, tracked time and tokens per group. `outcomes`: per group of CLOSED tasks, rework, calibration, cost, silent and abandonment rates, each beside its `n`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -719,7 +719,7 @@
               "type": "string"
             },
             "all": {
-              "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts (D24). (summary)",
+              "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts. (summary)",
               "type": "boolean"
             },
             "filter": {
@@ -763,7 +763,7 @@
               "type": "array"
             },
             "since": {
-              "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms (D97).",
+              "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms.",
               "type": "string"
             },
             "until": {
@@ -786,7 +786,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "List or read docs, notes and projects; `next_offset` pages a list (D292).",
+        "description": "List or read docs, notes and projects; `next_offset` pages a list.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -814,11 +814,11 @@
               "type": "boolean"
             },
             "include_preview": {
-              "description": "The whole doc row (D154). (list_memory)",
+              "description": "The whole doc row. (list_memory)",
               "type": "boolean"
             },
             "include_unscoped": {
-              "description": "Widen `project` to docs with no project (D250). (list_memory)",
+              "description": "Widen `project` to docs with no project. (list_memory)",
               "type": "boolean"
             },
             "limit": {
@@ -849,7 +849,7 @@
               "type": "string"
             },
             "standing": {
-              "description": "true: only standing docs; false: the rest (D156). (list_memory)",
+              "description": "true: only standing docs; false: the rest. (list_memory)",
               "type": "boolean"
             },
             "status": {
@@ -862,7 +862,7 @@
               "type": "string"
             },
             "unscoped_only": {
-              "description": "Only docs with no project (D250). (list_memory)",
+              "description": "Only docs with no project. (list_memory)",
               "type": "boolean"
             }
           },
@@ -881,7 +881,7 @@
           "readOnlyHint": false,
           "title": "tasqx_add_task"
         },
-        "description": "Create a task. `checks`, `depends_on` and a first `annotation` land in the same transaction (D213, D291); the answer echoes them with their ids. Rarer fields go in `set`; a future `scheduled` or `wait` parks it in `backlog`.",
+        "description": "Create a task. `checks`, `depends_on` and a first `annotation` land in the same transaction; the answer echoes them with their ids. Rarer fields go in `set`; a future `scheduled` or `wait` parks it in `backlog`.",
         "inputSchema": {
           "properties": {
             "annotation": {
@@ -889,14 +889,14 @@
               "type": "string"
             },
             "checks": {
-              "description": "Acceptance criteria, created open (D213).",
+              "description": "Acceptance criteria, created open.",
               "items": {
                 "type": "string"
               },
               "type": "array"
             },
             "depends_on": {
-              "description": "Tasks this one waits on (D213); an unknown one refuses the add.",
+              "description": "Tasks this one waits on; an unknown one refuses the add.",
               "items": {
                 "type": "string"
               },
@@ -978,22 +978,22 @@
           "readOnlyHint": false,
           "title": "tasqx_start_task"
         },
-        "description": "Start a task: moves it to active and starts its timer, answering with the memory its brief would search (D186). `claim: true` first takes a lease other agents skip (D236), so starting is one call.",
+        "description": "Start a task: moves it to active and starts its timer, answering with the memory its brief would search. `claim: true` first takes a lease other agents skip, so starting is one call.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection.",
+              "description": "Actor ID. Defaults to this connection.",
               "type": "string"
             },
             "claim": {
-              "description": "Claim it in the start's own transaction (D236). Default false.",
+              "description": "Claim it in the start's own transaction. Default false.",
               "type": "boolean"
             },
             "expected_rev": {
               "type": "integer"
             },
             "include_memory": {
-              "description": "Add the memory half, 3 hits (D186). Default true.",
+              "description": "Add the memory half, 3 hits. Default true.",
               "type": "boolean"
             },
             "keep": {
@@ -1032,11 +1032,11 @@
           "readOnlyHint": false,
           "title": "tasqx_complete_task"
         },
-        "description": "Mark a task done; returns the tasks it unblocked. Name what you proved in `checks_passed` and the delivery note in `annotation`, one transaction (D291); spend in `tokens` (D167). Open dependencies are a `conflict` unless `force` (D150).",
+        "description": "Mark a task done; returns the tasks it unblocked. Name what you proved in `checks_passed` and the delivery note in `annotation`, one transaction; spend in `tokens`. Open dependencies are a `conflict` unless `force`.",
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection.",
+              "description": "Actor ID. Defaults to this connection.",
               "type": "string"
             },
             "annotation": {
@@ -1044,7 +1044,7 @@
               "type": "string"
             },
             "checks_passed": {
-              "description": "Checks proved: ids, or 1-based indexes into `checks`, as strings (D138).",
+              "description": "Checks proved: ids, or 1-based indexes into `checks`, as strings.",
               "items": {
                 "type": "string"
               },
@@ -1058,15 +1058,15 @@
               "type": "integer"
             },
             "force": {
-              "description": "Past open dependencies (D150).",
+              "description": "Past open dependencies.",
               "type": "boolean"
             },
             "force_claim": {
-              "description": "Override another holder's claim (D236).",
+              "description": "Override another holder's claim.",
               "type": "boolean"
             },
             "include_retro": {
-              "description": "Add the `retro` block (D222). Default true.",
+              "description": "Add the `retro` block. Default true.",
               "type": "boolean"
             },
             "ref": {
@@ -1078,7 +1078,7 @@
               "type": "string"
             },
             "tokens": {
-              "description": "Self-reported spend: the four counts or `total_tokens` (D167); `model`, `tool`.",
+              "description": "Self-reported spend: the four counts or `total_tokens`; `model`, `tool`.",
               "properties": {
                 "cache_creation_tokens": {
                   "type": "integer"
@@ -1109,7 +1109,7 @@
               "type": "string"
             },
             "view": {
-              "description": "\"card\": a box card for a person (D164). Default \"markdown\".",
+              "description": "\"card\": a box card for a person. Default \"markdown\".",
               "enum": [
                 "markdown",
                 "card"
@@ -1132,7 +1132,7 @@
           "readOnlyHint": false,
           "title": "tasqx_modify_task"
         },
-        "description": "Change a task. `set` writes fields from a map; `cancel`, `reopen`; `accept`, `decline` and `duplicate` settle a triage proposal (D238); `tag`; `add_check` and `set_check` (D138); `depend` adds a prerequisite. On `set` the server pins the task's `_rev` when `expected_rev` is omitted, so a concurrent edit is a `conflict`, with no way to opt out: re-read, re-apply, retry (D75). Deletes are `tasqx_remove`.",
+        "description": "Change a task. `set` writes fields from a map; `cancel`, `reopen`; `accept`, `decline` and `duplicate` settle a triage proposal; `tag`; `add_check` and `set_check`; `depend` adds a prerequisite. On `set` the server pins the task's `_rev` when `expected_rev` is omitted, so a concurrent edit is a `conflict`, with no way to opt out: re-read, re-apply, retry. Deletes are `tasqx_remove`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1152,7 +1152,7 @@
               "type": "string"
             },
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection. (set, cancel, accept, decline, duplicate)",
+              "description": "Actor ID. Defaults to this connection. (set, cancel, accept, decline, duplicate)",
               "type": "string"
             },
             "body": {
@@ -1183,7 +1183,7 @@
               "type": "integer"
             },
             "force_claim": {
-              "description": "Override another holder's claim (D236). (set, cancel, accept, decline, duplicate)",
+              "description": "Override another holder's claim. (set, cancel, accept, decline, duplicate)",
               "type": "boolean"
             },
             "of": {
@@ -1272,7 +1272,7 @@
           "readOnlyHint": false,
           "title": "tasqx_annotate_task"
         },
-        "description": "Annotate a task. `add` (the default) appends a note verbatim, markdown included, and echoes it. `update` replaces a note's body in place (D165); `move` moves it to the task `to` (D211). Removing is `tasqx_remove`.",
+        "description": "Annotate a task. `add` (the default) appends a note verbatim, markdown included, and echoes it. `update` replaces a note's body in place; `move` moves it to the task `to`. Removing is `tasqx_remove`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1297,7 +1297,7 @@
               "type": "integer"
             },
             "include_body": {
-              "description": "Echo the body as proof it was kept (D72). Default true. (add)",
+              "description": "Echo the body as proof it was kept. Default true. (add)",
               "type": "boolean"
             },
             "ref": {
@@ -1324,7 +1324,7 @@
           "readOnlyHint": false,
           "title": "tasqx_work"
         },
-        "description": "Time, claims and spend on a task. `stop` stops its timer; `claim` takes or renews a lease other agents skip and `release` gives it back (D236); `adjust_tracked` corrects tracked time by a signed `delta` with a `reason` (D166); `add_tokens` records spend after the fact, always a self-report (D167). Starting is `tasqx_start_task`.",
+        "description": "Time, claims and spend on a task. `stop` stops its timer; `claim` takes or renews a lease other agents skip and `release` gives it back; `adjust_tracked` corrects tracked time by a signed `delta` with a `reason`; `add_tokens` records spend after the fact, always a self-report. Starting is `tasqx_start_task`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1339,7 +1339,7 @@
               "type": "string"
             },
             "actor": {
-              "description": "Actor ID (D236). Defaults to this connection. (stop, claim, release)",
+              "description": "Actor ID. Defaults to this connection. (stop, claim, release)",
               "type": "string"
             },
             "delta": {
@@ -1351,7 +1351,7 @@
               "type": "integer"
             },
             "force_claim": {
-              "description": "Override another holder's claim (D236). (stop, release)",
+              "description": "Override another holder's claim. (stop, release)",
               "type": "boolean"
             },
             "idempotency_key": {
@@ -1414,7 +1414,7 @@
           "readOnlyHint": false,
           "title": "tasqx_memory"
         },
-        "description": "Write memory. `add` records a doc, the ruling first and the why under it; `standing: true` is read by every session of its scope (D156). `update` edits one in place. Removing is `tasqx_remove`.",
+        "description": "Write memory. `add` records a doc, the ruling first and the why under it; `standing: true` is read by every session of its scope. `update` edits one in place. Removing is `tasqx_remove`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1442,15 +1442,15 @@
               "type": "string"
             },
             "replace_body": {
-              "description": "true: allow a body shorter than the stored one (D305). (update)",
+              "description": "true: allow a body shorter than the stored one. (update)",
               "type": "boolean"
             },
             "source": {
-              "description": "Where it came from; one doc per source (D174).",
+              "description": "Where it came from; one doc per source.",
               "type": "string"
             },
             "standing": {
-              "description": "A ruling every session of its scope reads (D156).",
+              "description": "A ruling every session of its scope reads.",
               "type": "boolean"
             },
             "title": {
@@ -1472,7 +1472,7 @@
           "readOnlyHint": false,
           "title": "tasqx_note"
         },
-        "description": "Quick-capture notes (D241). `add` captures a body; `update` edits one (never write back a body a list cut); `promote` files it as a task or a memory doc in one transaction and archives it. Reading is `tasqx_browse`; removing is `tasqx_remove`.",
+        "description": "Quick-capture notes. `add` captures a body; `update` edits one (never write back a body a list cut); `promote` files it as a task or a memory doc in one transaction and archives it. Reading is `tasqx_browse`; removing is `tasqx_remove`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1568,7 +1568,7 @@
           "readOnlyHint": false,
           "title": "tasqx_remove"
         },
-        "description": "Delete one thing, permanently: a `memory` doc, a `note`, an `annotation` (its body is scrubbed, D113), a `check`, a `dependency` edge, or `tag`s from a task. `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
+        "description": "Delete one thing, permanently: a `memory` doc, a `note`, an `annotation` (its body is scrubbed), a `check`, a `dependency` edge, or `tag`s from a task. `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
         "inputSchema": {
           "properties": {
             "expected_rev": {

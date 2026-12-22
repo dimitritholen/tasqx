@@ -17,15 +17,16 @@ pub(in crate::mcp) const fn complete_task() -> ToolSpec {
         idempotent: false,
         prep: Prep { stamp_client: Some("client"), ..Prep::NONE },
         present: Present { retro: true, closing_card: true, ..Present::NONE },
+        // D167, D50, D188, D150, D236, D153, D164
         description: "Mark a task done. Returns any tasks its completion newly unblocked. \
             Report what this task cost via the *_tokens params, or `total_tokens` alone when \
-            you only know one number (D167): a transcript measurement wins when tasqx finds \
+            you only know one number: a transcript measurement wins when tasqx finds \
             the session that ran this task, and self-report is the fallback, graded `medium` \
-            because nothing can check it (D50, D188). `tool`/`model` are recorded on the \
-            event even with no count. Open dependencies are a `conflict` unless `force` (D150, counted by \
-            `tasqx_outcomes`); another holder's claim, unless `force_claim` (D236). \
-            `view: \"card\"` leads with the task's box card (D153), for a person deciding on \
-            it; a routine completion needs none (D164).",
+            because nothing can check it. `tool`/`model` are recorded on the \
+            event even with no count. Open dependencies are a `conflict` unless `force` (counted by \
+            `tasqx_outcomes`); another holder's claim, unless `force_claim`. \
+            `view: \"card\"` leads with the task's box card, for a person deciding on \
+            it; a routine completion needs none.",
         // The token-count fields carry no `minimum`: the numeric-minimum
         // drift guard cannot probe a bound on a tool with required args,
         // so the floor lives in the engine (opt_u64 refuses negatives)
@@ -64,12 +65,14 @@ pub(in crate::mcp) const fn complete_task() -> ToolSpec {
                 },
                 "total_tokens": {
                     "type": "integer",
-                    "description": "One unsplit count, instead of the four (D167)."
+                    // D167
+                    "description": "One unsplit count, instead of the four."
                 },
                 "checks_passed": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Ids of the acceptance criteria this work proved (D138). \
+                    // D138
+                    "description": "Ids of the acceptance criteria this work proved. \
                         Completing with criteria open or failed is not refused, but \
                         `checks_hint` says so and `tasqx_outcomes` counts it unproven."
                 },
@@ -78,10 +81,12 @@ pub(in crate::mcp) const fn complete_task() -> ToolSpec {
                     "description": "One citation covering `checks_passed`: a test name, an \
                         excerpt of output, a commit sha."
                 },
-                "annotation": { "type": "string", "description": "A delivery note, in the same transaction (D291)." },
+                // D291
+                "annotation": { "type": "string", "description": "A delivery note, in the same transaction." },
                 "force": {
                     "type": "boolean",
-                    "description": "Past open dependencies (D150)."
+                    // D150
+                    "description": "Past open dependencies."
                 },
                 "actor": { "type": "string" },
                 // D155's per-tool cap: these two are described in the tool's
@@ -90,13 +95,15 @@ pub(in crate::mcp) const fn complete_task() -> ToolSpec {
                 "view": {
                     "type": "string",
                     "enum": enum_of(["markdown", "card"]),
-                    "description": "\"card\" puts the D146 box card of the task AS \
+                    // D146, D164
+                    "description": "\"card\" puts the box card of the task AS \
                         COMPLETED, in a text fence, before the JSON, for a PERSON deciding \
-                        on it (D164). Default \"markdown\": the JSON alone."
+                        on it. Default \"markdown\": the JSON alone."
                 },
                 "include_retro": {
                     "type": "boolean",
-                    "description": "Add the `retro` block (D222). Default true."
+                    // D222
+                    "description": "Add the `retro` block. Default true."
                 }
             },
             "required": ["ref"]
@@ -117,9 +124,10 @@ pub(in crate::mcp) const fn cancel_task() -> ToolSpec {
         // task_modify status:cancelled already reached this, but its
         // schema names no status enum, so the reachable path was
         // reachable in principle and undiscoverable in practice.
+        // D11
         description: "Cancel a task: backlog, pending or active moves to cancelled. The \
             row is kept and stops counting in reports. Returns the tasks it newly \
-            unblocked, as a completion does (D11). \
+            unblocked, as a completion does. \
             A task already closed is a conflict, not a no-op.",
         schema: LazyLock::new(|| {
             json!({
@@ -127,7 +135,8 @@ pub(in crate::mcp) const fn cancel_task() -> ToolSpec {
                 "properties": {
                     "ref": ref_schema(),
                     "expected_rev": lifecycle_rev_schema(),
-                    "actor": { "type": "string", "description": "Holder (D236)." },
+                    // D236
+                    "actor": { "type": "string", "description": "Claim holder." },
                     "force_claim": { "type": "boolean", "description": "Override another holder's claim." }
                 },
                 "required": ["ref"]
@@ -145,7 +154,8 @@ pub(in crate::mcp) const fn triage_task() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
-        description: "Settle a task in triage (D238): `accept` makes it pending, \
+        // D238
+        description: "Settle a task in triage: `accept` makes it pending, \
             `decline` cancels it with an optional `reason` note, `duplicate` cancels it, \
             moves its notes to `of` and links the two. A task not in triage is a conflict.",
         schema: LazyLock::new(|| {
@@ -163,7 +173,8 @@ pub(in crate::mcp) const fn triage_task() -> ToolSpec {
                         "description": "The task it duplicates (action `duplicate`)."
                     },
                     "expected_rev": lifecycle_rev_schema(),
-                    "actor": { "type": "string", "description": "Holder (D236)." },
+                    // D236
+                    "actor": { "type": "string", "description": "Claim holder." },
                     "force_claim": { "type": "boolean", "description": "Override another holder's claim." }
                 },
                 "required": ["ref", "action"]

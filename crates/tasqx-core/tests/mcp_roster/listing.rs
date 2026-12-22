@@ -312,3 +312,54 @@ fn work_is_hinted_destructive_because_a_correction_overwrites_time() {
     let tools = listed(&server);
     assert_eq!(hint(&tools, "tasqx_work", "destructiveHint"), true);
 }
+
+/// The decision numbers and design sections `text` names: `D236`, `§9`,
+/// `DESIGN.md`.
+fn decisions_in(text: &str) -> Vec<&str> {
+    let numbered = |word: &&str| {
+        word.strip_prefix('D')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let sections = text.matches(['§']).chain(text.matches("DESIGN"));
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(numbered)
+        .chain(sections)
+        .collect()
+}
+
+/// D367: an agent cannot look a decision number up, and pays for it on every
+/// prompt. Names, parameters and descriptions, on every listing the
+/// server can send, and the instructions and prompts beside them.
+#[test]
+fn nothing_the_server_lists_names_a_decision() {
+    assert_eq!(
+        decisions_in("a (D1) b_D236, §9 DESIGN.md D2x"),
+        ["D1", "D236", "§", "DESIGN"]
+    );
+    let e = engine();
+    let mut faults = Vec::new();
+    for scope in [Scope::Read, Scope::Write] {
+        let server = McpServer::new(&e, scope).with_legacy_tools(true);
+        let current = McpServer::new(&e, scope);
+        for tool in listed(&server).iter().chain(&listed(&current)) {
+            let text = tool.to_string();
+            for found in decisions_in(&text) {
+                faults.push(format!("{}: {found}", tool["name"]));
+            }
+        }
+        for method in ["initialize", "prompts/list"] {
+            let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": {} });
+            let answer = current.handle_message(&request).expect(method);
+            assert!(answer["error"].is_null(), "{answer}");
+            let text = answer.to_string();
+            faults.extend(decisions_in(&text).iter().map(|d| format!("{method}: {d}")));
+        }
+    }
+    faults.sort_unstable();
+    faults.dedup();
+    assert!(
+        faults.is_empty(),
+        "say the reason in words, and keep the number in a source comment:\n{}",
+        faults.join("\n")
+    );
+}

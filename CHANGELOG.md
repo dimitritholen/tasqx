@@ -154,6 +154,9 @@ where the binaries, checksums and installers are.
 - **A title with a mark that turns the direction of text no longer reorders the
   line it is printed in** (#290), in the terminal, the dashboard and the HTML
   report. Right-to-left text keeps its letters and their order.
+- **The descriptions of the MCP tools no longer carry decision numbers** such as
+  (D136) (D367). An agent could not look them up, and Codex and Gemini read the whole
+  list on every prompt.
 
 ## 0.18.0
 

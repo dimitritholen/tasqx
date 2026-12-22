@@ -30,7 +30,8 @@ pub(in crate::mcp) const fn summary() -> ToolSpec {
                     "filter": { "type": "string", "description": "Optional filter DSL to scope the report." },
                     "all": {
                         "type": "boolean",
-                        "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts (D24)."
+                        // D24
+                        "description": "Count cancelled tasks too. By default a report with no status term skips cancelled only — done work always counts."
                     },
                     "metrics": {
                         "type": "array",
@@ -44,7 +45,8 @@ pub(in crate::mcp) const fn summary() -> ToolSpec {
                     },
                     "since": {
                         "type": "string",
-                        "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms (D97)."
+                        // D97
+                        "description": "Window `tracked_total` and the token buckets to spend at or after this instant, not the task's lifetime total — a different axis from `filter`'s `completed.*` terms."
                     },
                     "until": {
                         "type": "string",

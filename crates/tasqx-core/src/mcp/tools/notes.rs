@@ -19,9 +19,10 @@ pub(in crate::mcp) const fn add_note() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D241
         description: "Capture a quick note: an idea, a URL to read later, a throwaway \
             line. Not a task and not memory, so it stays out of `@working`, reports and \
-            `tasqx_search_memory` until `tasqx_promote_note` files it (D241).",
+            `tasqx_search_memory` until `tasqx_promote_note` files it.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -48,10 +49,11 @@ pub(in crate::mcp) const fn list_notes() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
+        // D241
         description: "List notes, newest first, paged like `tasqx_list_tasks`. A \
             body over `max_body_bytes` is cut and marked `body_truncated`; \
             `tasqx_get_note` reads it whole. Never write a cut body back. `query` is a case-insensitive substring, not \
-            a ranked search; each row says `has_links` (D241).",
+            a ranked search; each row says `has_links`.",
         schema: LazyLock::new(|| json!({
             "type": "object",
             "properties": {
@@ -86,9 +88,10 @@ pub(in crate::mcp) const fn get_note() -> ToolSpec {
             fit_body: true,
             ..Present::NONE
         },
+        // D148, D241
         description: "Read one note. A body over `max_body_bytes` is cut and marked \
             `body_truncated` with its real `body_bytes`; raise the cap to that to read \
-            every byte (D148, D241).",
+            every byte.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -115,10 +118,11 @@ pub(in crate::mcp) const fn update_note() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
+        // D241
         description: "Change a note's body, project or status; `status: archived` \
             archives it and `open` brings it back. A body that is a prefix of the stored \
             one, as a `body_truncated` row is, is a `conflict`. An omitted `expected_rev` pins the \
-            current `_rev`, so a concurrent edit is a `conflict` (D241).",
+            current `_rev`, so a concurrent edit is a `conflict`.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -128,7 +132,8 @@ pub(in crate::mcp) const fn update_note() -> ToolSpec {
                     "project": { "type": "string", "description": "New project. Omit to leave unchanged." },
                     "status": { "type": "string", "enum": enum_of(NOTE_STATUSES) },
                     "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the note's current `_rev` when omitted." },
-                    "replace_body": { "type": "boolean", "description": "true: replace the note with the start of itself. Without it such a body is refused, as probably a cut read (D332)." }
+                    // D332
+                    "replace_body": { "type": "boolean", "description": "true: replace the note with the start of itself. Without it such a body is refused, as probably a cut read." }
                 },
                 "required": ["id"]
             })
@@ -145,8 +150,9 @@ pub(in crate::mcp) const fn remove_note() -> ToolSpec {
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D241
         description: "Delete a note for good. Permanent: `tasqx undo` does not cover \
-            notes (D241). Archive it with `tasqx_update_note` to keep it.",
+            notes. Archive it with `tasqx_update_note` to keep it.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -169,10 +175,11 @@ pub(in crate::mcp) const fn promote_note() -> ToolSpec {
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
+        // D241
         description: "File a note as a task or a memory doc in one transaction, then \
             archive it with `promoted_to` naming what it became. The title is `title` or \
             the body's first line; a task gets the full body as a note when it says more. \
-            A promoted note is refused (D241).",
+            A promoted note is refused.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",

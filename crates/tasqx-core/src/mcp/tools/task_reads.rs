@@ -31,10 +31,11 @@ pub(in crate::mcp) const fn list_tasks() -> ToolSpec {
             working_rulings: true,
             ..Present::NONE
         },
+        // D152
         description: "List tasks matching a filter-DSL query — the CLI's grammar, e.g. \
             \"project:work status:pending +api due.before:tomorrow\". Paged: the response \
             carries `count`, `total` and `next_offset`, null once nothing is left. Rows \
-            carry a default field set unless you name `fields` (D152).",
+            carry a default field set unless you name `fields`.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -44,8 +45,8 @@ pub(in crate::mcp) const fn list_tasks() -> ToolSpec {
                         "description": "Filter DSL, e.g. \"status:pending +api\". \"@working\" is the actionable set. Bare words match the title (\"memory explorer\" as a phrase); \"status:any\" is every status. Omit it (or send \"\") for every task."
                     },
                     "actor": {
-                        "type": "string",
-                        "description": "Who chooses: under @working, others' claims are hidden (D236)."
+                        "type": "string", // D236
+                        "description": "Who chooses: under @working, others' claims are hidden."
                     },
                     // No `enum` here: a key may carry a `-` prefix, which a
                     // plain enum of the bare names would forbid. The valid set
@@ -133,17 +134,17 @@ pub(in crate::mcp) const fn get_task() -> ToolSpec {
                     },
                     "max_body_bytes": max_body_bytes_schema(),
                     "include_json": {
-                        "type": "boolean",
+                        "type": "boolean", // D151
                         "description": "Send the machine-readable JSON block beside the \
                              rendered view. Default FALSE: it is one result twice and you \
-                             read the view (D151). True when a SCRIPT parses this."
+                             read the view. True when a SCRIPT parses this."
                     },
                     "view": {
                         "type": "string",
-                        "enum": enum_of(["markdown", "card"]),
+                        "enum": enum_of(["markdown", "card"]), // D146, D164
                         "description": "How the rendered block is spelled. Default \
-                             \"markdown\", the view YOU read; \"card\" is the D146 72-column \
-                             box card in a text fence, for a PERSON deciding on the task (D164), \
+                             \"markdown\", the view YOU read; \"card\" is the 72-column \
+                             box card in a text fence, for a PERSON deciding on the task, \
                              and quotes only the first annotation."
                     },
                     "annotations_offset": {
@@ -153,9 +154,9 @@ pub(in crate::mcp) const fn get_task() -> ToolSpec {
                             pass the previous `annotations_next_offset`."
                     },
                     "explain": {
-                        "type": "boolean",
+                        "type": "boolean", // D1
                         "description": "Add `urgency_breakdown` (`priority`, `due_proximity`, \
-                            `age`, `total`) — the terms `urgency` sums (D1). Default false."
+                            `age`, `total`) — the terms `urgency` sums. Default false."
                     }
                 },
                 "required": ["ref"]
@@ -186,7 +187,8 @@ pub(in crate::mcp) const fn brief_task() -> ToolSpec {
             render: Some(Render::Brief),
             ..Present::NONE
         },
-        description: "Everything you need before starting one task, in ONE call (D136): \
+        // D136
+        description: "Everything you need before starting one task, in ONE call: \
             the task, the tasks it depends on with what each of THEM concluded, what it \
             blocks, and memory found under a query tasqx derives from the task's title, \
             tags and project. Use tasqx_get_task when you only need the task.",
@@ -212,11 +214,11 @@ pub(in crate::mcp) const fn brief_task() -> ToolSpec {
                     },
                     "annotations_limit": {
                         "type": "integer",
-                        "minimum": 0,
+                        "minimum": 0, // D220
                         "description": format!(
                             "The task's most-recent annotations, as on tasqx_get_task; \
                              default {ANNOTATION_PAGE}. Over budget, memory is cut first, \
-                             then this page (D220)."
+                             then this page."
                         )
                     },
                     "annotations_offset": {
@@ -226,17 +228,17 @@ pub(in crate::mcp) const fn brief_task() -> ToolSpec {
                     },
                     "max_body_bytes": max_body_bytes_schema(),
                     "include_json": {
-                        "type": "boolean",
+                        "type": "boolean", // D151
                         "description": "Send the machine-readable JSON block beside the \
                              rendered view. Default FALSE: it is the brief again, snippets \
-                             included (D151). True when a script parses this."
+                             included. True when a script parses this."
                     },
                     "view": {
                         "type": "string",
-                        "enum": enum_of(["markdown", "card"]),
+                        "enum": enum_of(["markdown", "card"]), // D146, D164
                         "description": "How the TASK HALF is spelled. Default \"markdown\", \
-                             the view YOU read; \"card\" is the D146 72-column box card in a \
-                             text fence, for a PERSON deciding on the task (D164). Prerequisites \
+                             the view YOU read; \"card\" is the 72-column box card in a \
+                             text fence, for a PERSON deciding on the task. Prerequisites \
                              and memory hits stay markdown."
                     }
                 },
@@ -260,7 +262,8 @@ pub(in crate::mcp) const fn next() -> ToolSpec {
             render: Some(Render::Next),
             ..Present::NONE
         },
-        description: "The ONE task to work on now (D213): the most urgent unblocked task, \
+        // D213
+        description: "The ONE task to work on now: the most urgent unblocked task, \
             as `tasqx next` picks it, with the first paragraph of its opening note. With \
             `resume: true` it also lists the active tasks (and who holds each clock) and \
             the five open tasks annotated most recently, each with the start of its newest \
@@ -280,13 +283,13 @@ pub(in crate::mcp) const fn next() -> ToolSpec {
                              recently annotated open tasks in the same scope. Default false."
                     },
                     "actor": {
-                        "type": "string",
-                        "description": "Who chooses: others' claims are skipped (D236)."
+                        "type": "string", // D236
+                        "description": "Who chooses: others' claims are skipped."
                     },
                     "include_json": {
-                        "type": "boolean",
+                        "type": "boolean", // D151
                         "description": "Send the machine-readable JSON block beside the \
-                             rendered view. Default FALSE (D151)."
+                             rendered view. Default FALSE."
                     }
                 }
             })

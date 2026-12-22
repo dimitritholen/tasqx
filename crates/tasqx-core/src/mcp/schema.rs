@@ -54,11 +54,12 @@ pub(super) fn max_body_bytes_schema() -> Value {
     json!({
         "type": "integer",
         "minimum": 0,
+        // D148
         "description": format!(
             "Cap each annotation body at this many BYTES in the response; default \
              {ANNOTATION_BODY_CAP}. A longer body is cut on a character boundary and marked \
              with its real size and the call that reads it whole; the store is never \
-             capped (D148)."
+             capped."
         )
     })
 }
