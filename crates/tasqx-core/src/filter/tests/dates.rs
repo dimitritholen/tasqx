@@ -187,6 +187,10 @@ fn a_date_only_deadline_is_due_by_the_end_of_its_day() {
         "a deadline this evening has not"
     );
     assert!(
+        !is_overdue(true, Some("2026-07-19T12:00:00Z"), noon),
+        "a deadline with a time is missed once that instant passes, not at it"
+    );
+    assert!(
         is_overdue(true, Some("2026-07-18T00:00:00Z"), noon),
         "yesterday's date-only deadline is late"
     );
