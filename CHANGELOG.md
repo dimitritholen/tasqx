@@ -44,6 +44,8 @@ where the binaries, checksums and installers are.
   behind, ran over the keys at the bottom, and was out of reach in a small window.
 - **Desktop: a project's task count does not go back to an older one** after an
   archive that was refused (#281).
+- **Desktop: the triage count in the sidebar does not go back for a moment** when
+  you open or leave Triage (#279).
 
 ## 0.18.0
 

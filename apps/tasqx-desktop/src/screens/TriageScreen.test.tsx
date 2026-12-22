@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import type { ApiClient } from '../api/client';
 import type { Capabilities } from '../api/envelope';
-import { settle } from '../test/harness';
+import { settle, SUMMARY } from '../test/harness';
 import { held } from '../test/pane';
 import { fails, taskList, taskRow } from '../test/scripted';
 import { CAPABILITIES, decisions, Desk, elsewhere, grid, heading, openInbox, pane, row, select } from '../test/triage';
@@ -64,6 +64,52 @@ describe('the inbox', () => {
     desk.settle(11, 'accept');
     await elsewhere(it, 11, 'accept');
     await link(2);
+  });
+
+  describe('and the summary, whose count is in the sidebar on other screens', () => {
+    const badge = () => screen.getByRole('link', { name: /^Saved view Triage/ });
+    const says = (count: number) => waitFor(() => expect(badge()).toHaveAccessibleName(`Saved view Triage, ${count} tasks`));
+    const go = async (hash: string, title: string) => {
+      act(() => void (window.location.hash = hash));
+      await screen.findByRole('heading', { level: 1, name: title });
+      await settle();
+    };
+    /** The daemon's own count, but for a read by status that `hold` keeps. */
+    const summaryOf = (desk: Desk, hold: () => unknown = () => undefined) => (params: Record<string, unknown>) => {
+      const count = (desk.list() as { total: number }).total;
+      return (params['group_by'] === 'status' && hold()) || { ...SUMMARY, groups: [{ status: 'triage', count, overdue: 0 }] };
+    };
+
+    it('keep the newer count when Triage is left before the summary is read again', async () => {
+      const desk = new Desk(TITLES);
+      const it = await openInbox(desk, { 'report.summary': summaryOf(desk) });
+      await says(3);
+      const late = held();
+      it.transport.script['report.summary'] = summaryOf(desk, late.answer);
+      desk.settle(11, 'accept');
+      await elsewhere(it, 11, 'accept');
+      await says(2);
+      await waitFor(() => expect(late.waiting()).toBe(1));
+      await go('#/projects', 'Projects');
+      expect(badge()).toHaveAccessibleName('Saved view Triage, 2 tasks');
+    });
+
+    it('keep the newer count when Triage is opened before its list is read again', async () => {
+      const desk = new Desk(TITLES);
+      const it = await openInbox(desk, { 'report.summary': summaryOf(desk) });
+      await says(3);
+      await go('#/projects', 'Projects');
+      desk.settle(11, 'accept');
+      await elsewhere(it, 11, 'accept');
+      await says(2);
+      const late = held();
+      it.transport.script['task.triage_list'] = late.answer;
+      await go('#/triage', 'Triage');
+      expect(late.waiting()).toBe(1);
+      expect(badge()).toHaveAccessibleName('Saved view Triage, 2 tasks');
+      await late.release(desk.list());
+      await says(2);
+    });
   });
 
   it('leaves out who filed a proposal and where it was found when nobody said', async () => {

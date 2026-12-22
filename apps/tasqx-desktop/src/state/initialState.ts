@@ -36,6 +36,7 @@ export function initialState(): DashboardState {
     graphPins: {},
     graphFocus: null,
     triageSaid: null,
+    triageCount: null,
     drafts: {},
     ...NO_FIELDS,
   };

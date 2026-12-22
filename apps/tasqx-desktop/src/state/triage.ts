@@ -2,6 +2,7 @@ import type { ApiClient } from '../api/client';
 import type { EventListResult, EventRow, TaskDetail } from '../api/types';
 import type { Proposal, TriageListResult } from '../api/triage';
 import type { Match } from './paneFields';
+import type { DashboardStore } from './store';
 
 /** The triage inbox (D238, #110): its read, what can be decided of a proposal, and which one comes next. */
 
@@ -15,8 +16,10 @@ export interface Inbox extends TriageListResult {
   at: number;
 }
 
-export async function readInbox(client: ApiClient): Promise<Inbox> {
+export async function readInbox(client: ApiClient, store: DashboardStore): Promise<Inbox> {
+  const read = store.triageReads.begin();
   const result = await client.request<TriageListResult>('task.triage_list', { limit: INBOX_PAGE });
+  store.countTriage(read, result.total);
   return { ...result, at: Date.now() };
 }
 

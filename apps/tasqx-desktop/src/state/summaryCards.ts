@@ -2,6 +2,17 @@ import type { Summary } from '../api/types';
 import { OPEN_STATUSES } from './open';
 import type { DashboardState } from './store';
 
+/** The counts every screen shows: one report plus what it cannot give. */
+export interface SummaryData {
+  report: Summary | null;
+  blocked: number;
+  completed: number;
+  /** How many tasks `@working` lists. */
+  working: number;
+  /** The first open deadline or completion still ahead: when it passes, a count is out of date (D328). */
+  nextMoment: string | null;
+}
+
 /** The six summary cards, derived from the one summary slice. */
 export interface Cards {
   /** Neither finished, dropped nor a proposal: what `OPEN_FILTER` lists, running tasks included. */
@@ -16,7 +27,7 @@ export interface Cards {
   working: number;
 }
 
-function groupCount(summary: Summary | null, status: string): number {
+export function groupCount(summary: Summary | null, status: string): number {
   return summary?.groups.find((group) => group.status === status)?.count ?? 0;
 }
 
