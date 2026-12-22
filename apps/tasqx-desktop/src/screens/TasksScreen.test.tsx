@@ -228,6 +228,16 @@ describe('TasksScreen', () => {
     expect(summary).not.toHaveTextContent('312');
   });
 
+  it('Esc and the Working view leave no filter in the address: it is the default', async () => {
+    const it = await live(baselineScript(PAGE), '#/tasks?filter=%2Bother&sort=due');
+    await it.user.keyboard('{Escape}');
+    expect(window.location.hash).toBe('#/tasks?sort=due');
+    await it.user.selectOptions(screen.getByLabelText('Saved view'), 'blocked');
+    expect(window.location.hash).toBe('#/tasks?filter=%40blocked&sort=due');
+    await it.user.selectOptions(screen.getByLabelText('Saved view'), 'working');
+    expect(window.location.hash).toBe('#/tasks?sort=due');
+  });
+
   it('a filter naming an unknown project says so under the field, over labelled rows, after a refresh too (#145, D307)', async () => {
     // Codex review round 4, finding 2: not_found kept the old rows on screen
     // under the new filter with nothing to say they did not match it.
