@@ -138,7 +138,7 @@ crates/tasqx-cli/src/render/reports.rs	lines	152	outcomes
 crates/tasqx-cli/src/render/reports.rs	lines	81	project_table
 crates/tasqx-cli/src/render/reports.rs	lines	200	report
 crates/tasqx-cli/src/render/reports.rs	lines	76	tokens_recompute
-crates/tasqx-cli/src/render/reports/tests.rs	file	955
+crates/tasqx-cli/src/render/reports/tests.rs	file	946
 crates/tasqx-cli/src/render/reports/tests.rs	lines	57	project_archived_says_what_open_work_it_leaves_behind
 crates/tasqx-cli/src/render/reports/tests.rs	lines	53	tokens_recompute_lists_changes_and_names_apply_only_on_dry_run
 crates/tasqx-cli/src/render/table/cols.rs	lines	46	impl TaskCols::fit
@@ -348,7 +348,6 @@ crates/tasqx-cli/src/verbs/check.rs	lines	50	run_check
 crates/tasqx-cli/src/verbs/export.rs	lines	87	run_export
 crates/tasqx-cli/src/verbs/history.rs	nesting	4	run_history
 crates/tasqx-cli/src/verbs/import.rs	lines	45	run_import
-crates/tasqx-cli/src/verbs/lifecycle.rs	lines	44	run_done
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_claimed_ref
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	7	run_done
 crates/tasqx-cli/src/verbs/lifecycle.rs	args	6	run_start

@@ -19982,3 +19982,33 @@ seconds of the question is ignored, and so is an Enter held for longer than that
 a name, after letting go answers.
 
 **Where:** `crates/tasqx-cli/src/work/agent_question.rs`, `crates/tasqx-cli/src/tui/typed_input.rs`.
+### D345 — The first steps read as one thing each: a project's echo is one line, `done` prints no token note for a person, and a command in the guide scrolls rather than wraps (task #235; amends D126 (i) and amendment 7, #214)
+
+**Decision.**
+(1) A project echo (`init`, `use`, `archive`, `unarchive`) is one line: the
+name in the title's role, then what happened to it, `work   created, now your
+default project`. What finishes the outcome's sentence joins it with a comma
+(`created, default stays work`); the other facts keep the three-cell gap, and a
+line too long for the terminal continues under the facts. A name wider than
+half the terminal keeps a line of its own, as before.
+(2) `tasqx done` on a terminal prints no `note: no token counts were
+self-reported`. `tokens_hint` is unchanged in the JSON API's and MCP's answer
+to `task.done` (D50, D65), and `--json` keeps it whole (D56). The other notes of
+`done` (forced, checks, budget) stay on stderr.
+(3) A command in a terminal block of the guide scrolls sideways where it is
+too long, with the same edge shadow as an output, and is never wrapped; the
+Copy button copies its text, which was always whole. Print still wraps it.
+
+**Why.** The owner read the first steps on the guide's overview: `work` and
+`created   now your default project` read as two unrelated lines. The token
+note is for an agent, which reads `tokens_hint` in its answer; a person cannot
+act on it, and the guide had to say "you can ignore it". The Scoop line broke
+inside its URL on a phone (`scoop-` / `tasqx`), so the command on screen was
+not the one to type.
+
+**Rejected: printing the token note only when stdout is not a terminal.** An
+agent using the CLI gets the hint from `--json`; a pipe is not an agent.
+
+**Where:** `crates/tasqx-cli/src/render/echo/project.rs` (`record`, `clause`),
+`crates/tasqx-cli/src/verbs/lifecycle.rs`, `crates/tasqx-cli/src/render/echo/notes.rs`,
+`crates/tasqx-cli/src/docs/style/terminal.css`, `docs/style/print.css`.

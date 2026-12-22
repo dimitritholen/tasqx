@@ -8,9 +8,9 @@ use crate::render::echo::fit::{fit_facts, join, pack, Give, FACT_GAP};
 use crate::render::{s, san, width, wrap_words};
 use crate::theme::Ctx;
 
-/// A record that is not a task (D126): its name on the first line in the
-/// title's role, what happened under it, and no rail, because the rail is a
-/// task's state.
+/// A record that is not a task (D126): its name in the title's role, then
+/// what happened to it on the same line (D345), and no rail, because the rail
+/// is a task's state. A name too wide to lead a line keeps one of its own.
 pub(super) fn record(
     ctx: &Ctx,
     name: Option<&str>,
@@ -18,27 +18,29 @@ pub(super) fn record(
     droppable: Vec<Fact>,
 ) -> String {
     let mut out = String::new();
+    let budget = ctx.cols.max(20);
+    let mut all: Vec<(Fact, Give)> = Vec::new();
     if let Some(n) = name {
-        out.push_str(&ctx.paint("card.strong", n));
-        out.push('\n');
+        if on_terminal(ctx) && width(n) + FACT_GAP > budget / 2 {
+            out.push_str(&ctx.paint("card.strong", n));
+            out.push('\n');
+        } else {
+            all.push((Fact::new(n, ctx.paint("card.strong", n)), Give::Keep));
+        }
     }
-    let all: Vec<(Fact, Give)> = fixed
-        .into_iter()
-        .map(|f| (f, Give::Keep))
-        .chain(
-            droppable
-                .into_iter()
-                .enumerate()
-                .map(|(i, f)| (f, Give::Drop(u8::try_from(i).unwrap_or(u8::MAX)))),
-        )
-        .collect();
+    all.extend(fixed.into_iter().map(|f| (f, Give::Keep)));
+    all.extend(
+        droppable
+            .into_iter()
+            .enumerate()
+            .map(|(i, f)| (f, Give::Drop(u8::try_from(i).unwrap_or(u8::MAX)))),
+    );
     if !on_terminal(ctx) {
         let facts: Vec<Fact> = all.into_iter().map(|(f, _)| f).collect();
         out.push_str(&join(&facts));
         out.push('\n');
         return out;
     }
-    let budget = ctx.cols.max(20);
     let kept = fit_facts(ctx, &all, budget);
     let indent = width(&kept[0].plain) + FACT_GAP;
     for (i, line) in pack(ctx, &kept, budget, indent).iter().enumerate() {
@@ -85,22 +87,22 @@ pub fn project_created(ctx: &Ctx, result: &Value) -> String {
         .unwrap_or(false);
     let mut fixed = vec![outcome(ctx, "created")];
     if became {
-        fixed.push(Fact::new(
+        fixed.push(clause(Fact::new(
             "now your default project",
             "now your default project",
-        ));
+        )));
     } else {
         let current = result
             .get("current_default")
             .and_then(Value::as_str)
             .map(san);
-        fixed.push(match current {
+        fixed.push(clause(match current {
             Some(d) => Fact::new(
                 format!("default stays {d}"),
                 format!("default stays {}", quiet(ctx, "project", &d)),
             ),
             None => Fact::new("default stays unset", "default stays unset"),
-        });
+        }));
         // D21's way to steer the default, so it never drops.
         fixed.push(Fact::role(
             ctx,
@@ -109,6 +111,12 @@ pub fn project_created(ctx: &Ctx, result: &Value) -> String {
         ));
     }
     record(ctx, Some(&name), fixed, Vec::new())
+}
+
+/// A fact that finishes the sentence of the one before it, `created, now
+/// your default project`, rather than standing apart from it (D345).
+fn clause(fact: Fact) -> Fact {
+    Fact { sep: ", ", ..fact }
 }
 
 /// `tasqx use` (D21): the new default, and the old one, because a silent

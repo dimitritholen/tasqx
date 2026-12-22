@@ -7,28 +7,8 @@ use crate::columns::Column;
 use crate::render::echo::fact::dash;
 use crate::render::{san, width};
 
-/// The one line `done`'s `tokens_hint` becomes on a terminal (D126), on
-/// stderr: its first clause and where the flags are. The "a self-report
-/// already covers this task" variant asks nothing of the reader, so it prints
-/// nothing. `--json` keeps core's text whole (D56).
-pub fn tokens_note(hint: &str, cols: usize, unicode: bool) -> Option<String> {
-    if hint.starts_with(ALREADY_COVERED) {
-        return None;
-    }
-    let first = hint
-        .split(';')
-        .next()
-        .unwrap_or(hint)
-        .split(" — ")
-        .next()
-        .unwrap_or(hint)
-        .trim();
-    let pointer = format!("{}tasqx done --help names the flags", dash(unicode));
-    Some(fit_note(&format!("note: {first}"), &pointer, cols))
-}
-
 /// The one line `done`'s `checks_hint` becomes on a terminal (D138), on stderr
-/// beside the other two notes and by the same rule: its first clause, then
+/// beside the other notes and by the same rule: its first clause, then
 /// where to look. `--json` keeps core's text whole (D56).
 ///
 /// Core emits this key ONLY when a criterion is still open, so every hint that
@@ -40,11 +20,10 @@ pub fn checks_note(hint: &str, cols: usize, unicode: bool) -> Option<String> {
 }
 
 /// The one line `done`'s `budget_hint` becomes on a terminal (D139), on
-/// stderr beside [`tokens_note`] and by the same rule: its first clause, then
+/// stderr beside [`checks_note`] and by the same rule: its first clause, then
 /// where to look. `--json` keeps core's text whole (D56).
 ///
-/// Unlike the tokens hint there is no silent variant: core emits this key ONLY
-/// on an overrun, so every hint that arrives here has something to say.
+/// Core emits this key ONLY on an overrun, so every hint that arrives here has something to say.
 pub fn budget_note(hint: &str, cols: usize, unicode: bool) -> Option<String> {
     let first = hint.split(" (").next().unwrap_or(hint).trim();
     let pointer = format!("{}nothing was blocked", dash(unicode));
@@ -52,7 +31,7 @@ pub fn budget_note(hint: &str, cols: usize, unicode: bool) -> Option<String> {
 }
 
 /// The one line `done`'s `forced: true` becomes on a terminal (D150), on
-/// stderr beside the other two notes and by the same rule: which blockers
+/// stderr beside the other notes and by the same rule: which blockers
 /// were overridden, then what became of the completion. `--json` keeps the
 /// response whole (D56).
 ///
@@ -123,10 +102,6 @@ pub fn similar_notes(result: &Value) -> Vec<String> {
         })
         .collect()
 }
-
-/// How core's hint opens when there is nothing for the reader to do. Pinned
-/// against core by `the_token_note_tracks_cores_hint_wording`.
-pub(crate) const ALREADY_COVERED: &str = "a self-report already covers";
 
 /// `tasqx export`'s note, on stderr because stdout IS the document.
 pub fn export_note(dropped: i64, cols: usize, unicode: bool) -> String {

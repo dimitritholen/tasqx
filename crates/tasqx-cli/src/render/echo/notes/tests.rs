@@ -1,83 +1,33 @@
 //! The notes' wording.
 
 use super::*;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::render::echo::lifecycle::done;
 use crate::render::echo::Titles;
 use crate::theme;
 use crate::theme::{Caps, Ctx};
 
-/// The terminal's sentence for core's `tokens_hint` keys on how core words
-/// the variant that needs nothing from the reader. If core rewords it, this
-/// goes red here rather than the terminal nagging a reader who already
-/// reported.
+/// D345: `tokens_hint` is for an agent, which reads it in the JSON; `done`'s
+/// card never carries it. #214 and D126 (i) had printed it as a stderr note
+/// for a person, who had no use for it.
 #[test]
-fn the_token_note_tracks_cores_hint_wording() {
-    let e = tasqx_core::Engine::open_in_memory().unwrap();
-    let call = |m: &str, p: Value| tasqx_core::dispatch(&e, m, &p).unwrap();
-    call("project.create", json!({ "name": "p" }));
-    call("task.add", json!({ "title": "a", "project": "p" }));
-    call("task.add", json!({ "title": "b", "project": "p" }));
-
-    let bare = call("task.done", json!({ "ref": "1" }));
-    let hint = bare["tokens_hint"]
-        .as_str()
-        .expect("a bare done carries a hint");
-    let note = tokens_note(hint, 200, true).expect("and the reader can act on it");
-    assert!(note.starts_with("note: no token counts"), "{note}");
-
-    call(
-        "token.add",
-        json!({ "ref": "2", "input_tokens": 10, "output_tokens": 5, "source": "self-report", "confidence": "medium", "tool": "claude-code" }),
-    );
-    let covered = call("task.done", json!({ "ref": "2" }));
-    let hint = covered["tokens_hint"]
-        .as_str()
-        .expect("a covered done still hints");
-    assert!(
-        hint.starts_with(ALREADY_COVERED),
-        "core reworded the covered hint: {hint}"
-    );
-    assert_eq!(tokens_note(hint, 200, true), None);
-}
-
-/// #214: `tokens_hint` used to target machine callers only, on the theory
-/// that the CLI `done` verb had no token flags of its own — so printing
-/// the hint would recommend the impossible. `done` now HAS those flags
-/// (`--input-tokens` etc., D50/D65), so the theory no longer holds: a
-/// terminal user who never passes them is exactly the reader the hint is
-/// for, and hiding it is how the feature stayed invisible from its
-/// primary surface. D126 moved it off the card: it is one line on stderr,
-/// after the card, and it still renders exactly once.
-#[test]
-fn done_renders_the_tokens_hint_once_muted() {
+fn done_never_draws_the_tokens_hint() {
     let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
-    let hint = "no token counts were self-reported; log-parse \
-            attribution is a best-effort fallback";
     let result = json!({
         "short_id": 1, "title": "t",
         "status": "done",
         "completed": "2026-07-31T10:00:00Z",
         "unblocked": [],
-        "tokens_hint": hint,
+        "tokens_hint": "no token counts were self-reported; log-parse \
+            attribution is a best-effort fallback",
     });
     let out = done(&ctx, &result, &result, &Titles::new(), crate::clock::now());
     assert!(
         out.contains("done"),
-        "the completion line itself went missing: {out:?}"
+        "the completion line went missing: {out:?}"
     );
-    assert!(
-        !out.contains("self-reported"),
-        "the hint is stderr's: {out:?}"
-    );
-    let note = tokens_note(hint, 200, true).expect("a hint the reader can act on prints");
-    assert_eq!(note.lines().count(), 1, "{note:?}");
-    assert_eq!(
-        note.matches("no token counts were self-reported").count(),
-        1,
-        "the hint should render exactly once: {note:?}"
-    );
+    assert!(!out.contains("self-reported"), "{out:?}");
 }
 
 /// D237: one `note:` line per candidate `similar` names, a task by its short

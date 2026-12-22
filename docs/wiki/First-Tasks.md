@@ -20,8 +20,7 @@ A project is a name that keeps tasks together. It makes no folder.
 <!-- fixture: first-init -->
 ```console
 $ tasqx init work
-work
-created   now your default project
+work   created, now your default project
 ```
 
 Your first project becomes the default. New tasks go there unless you say
@@ -133,10 +132,7 @@ $ tasqx start 1
 $ tasqx done 1
 ▌ #1  Ship the pricing page
 ▌ done today   work   due Fri   +web
-note: no token counts were self-reported
 ```
-
-The line about tokens is for AI agents. You can ignore it.
 
 Finished by mistake? `tasqx undo` puts the task back.
 

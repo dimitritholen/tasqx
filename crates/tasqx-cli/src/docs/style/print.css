@@ -5,7 +5,7 @@
   .shell, .cols { display: block; }
   main { padding: 0; }
   .term, .term pre, .arch { overflow: visible; }
-  .term pre { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; background: none; }
+  .term pre, .term .cmd { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; background: none; }
   .wide { display: inline; }
   .arch svg { min-width: 0; }
   [role=tabpanel][hidden] { display: block !important; }

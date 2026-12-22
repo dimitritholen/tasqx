@@ -8,7 +8,7 @@ use crate::render::echo::imported::imported;
 use crate::render::echo::lifecycle::{added, done, started, stopped};
 use crate::render::echo::links::{annotated, annotation_removed, dep_changed, tag_changed, Change};
 use crate::render::echo::modified::{modified, status_changed};
-use crate::render::echo::notes::{export_note, tokens_note};
+use crate::render::echo::notes::{checks_note, export_note};
 use crate::render::echo::project::{default_switched, project_archived, project_created};
 use crate::render::echo::test_support::{bold_runs, no_color, now, plain, set, task, unicode};
 use crate::render::echo::undone::undone;
@@ -395,9 +395,17 @@ fn bold_is_only_the_outcome_and_the_change_on_every_echo() {
     let mut wrong = Vec::new();
     for (label, ctx) in [("NO_COLOR", no_color(160)), ("mono", mono)] {
         for (name, out, want) in every_echo(&ctx) {
-            // The first line is the title (a project's name); `import` has none.
-            let skip = usize::from(name != "import");
-            let got: Vec<String> = out.lines().skip(skip).flat_map(bold_runs).collect();
+            // The first line is the title; a project's name leads its one line
+            // instead (D345), and `import` has neither.
+            let project = ["init", "use", "archive"]
+                .iter()
+                .any(|p| name.starts_with(p));
+            let got: Vec<String> = if project {
+                out.lines().flat_map(bold_runs).skip(1).collect()
+            } else {
+                let skip = usize::from(name != "import");
+                out.lines().skip(skip).flat_map(bold_runs).collect()
+            };
             if got != want {
                 wrong.push(format!("{label} {name}: bold {got:?}, want {want:?}"));
             }
@@ -435,7 +443,7 @@ fn without_unicode_every_echo_is_ascii() {
             assert!(text.is_ascii(), "{name} is not ASCII:\n{text}");
         }
     }
-    assert!(tokens_note("no counts; x", 200, false).unwrap().is_ascii());
+    assert!(checks_note("1 open; x", 200, false).unwrap().is_ascii());
     assert!(export_note(2, 200, false).is_ascii());
 }
 
