@@ -120,13 +120,37 @@ fn a_bad_file_is_not_changed_and_is_moved_aside_once() {
         assert_eq!(views_read_in(&dir.0).unwrap().as_deref(), Some(bad));
     }
 
-    let name = views_quarantine_in(&dir.0, "[]", 42).unwrap().unwrap();
-    assert_eq!(name, "graph-views.json.corrupt-42.bak");
-    assert_eq!(std::fs::read_to_string(dir.0.join(&name)).unwrap(), "[]");
+    let path = views_quarantine_in(&dir.0, "[]", 42).unwrap().unwrap();
+    assert_eq!(path, dir.0.join("graph-views.json.corrupt-42.bak"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
     assert_eq!(dir.views(), [] as [Value; 0]);
 
     // The other window read the bad file too, and this one saved a view since.
     views_change_in(&dir.0, &[view("A", 1)], &[]).unwrap();
     assert_eq!(views_quarantine_in(&dir.0, "[]", 43).unwrap(), None);
     assert_eq!(dir.names(), ["A"]);
+}
+
+#[test]
+fn a_backup_never_takes_the_place_of_an_earlier_one() {
+    let dir = Scratch::new("backups");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let bad = ["first", "second", "third"];
+    let kept = bad.map(|text| {
+        std::fs::write(dir.0.join(VIEWS_FILE), text).unwrap();
+        views_quarantine_in(&dir.0, text, 42).unwrap().unwrap()
+    });
+    assert_eq!(kept.map(|path| std::fs::read_to_string(path).unwrap()), bad);
+}
+
+#[test]
+fn windows_that_take_a_backup_name_at_once_each_get_their_own() {
+    let dir = Scratch::new("names");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let taken = std::thread::scope(|scope| {
+        let windows = [0; 8].map(|_| scope.spawn(|| backup_in(&dir.0, 42).unwrap()));
+        windows.map(|window| window.join().unwrap())
+    });
+    let own: std::collections::HashSet<_> = taken.iter().collect();
+    assert_eq!(own.len(), taken.len());
 }

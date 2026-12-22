@@ -55,7 +55,7 @@ export interface ViewsStorage {
   read(): Promise<string | null>;
   /** Make the change to the file as it is at that moment, atomically, and answer its new text. */
   change(change: ViewsChange): Promise<string>;
-  /** Move the file aside if it still says `seen`, start an empty one, and answer the name the old one has now. Null when another window was first. */
+  /** Move the file aside if it still says `seen`, start an empty one, and answer the path the old one has now, one no other file had. Null when another window was first. */
   quarantine(seen: string): Promise<string | null>;
 }
 
@@ -127,12 +127,18 @@ export function serializeViews(file: ViewsFile): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
+/** What the file holds, and what the reader must know: a bad one was moved aside, and where to. */
+export interface ViewsRead {
+  file: ViewsFile;
+  notice: string | null;
+}
+
 /**
  * Read the views. A missing file is no views; an unreadable or wrong-schema
  * one is moved aside, replaced with an empty valid file, and reported as a
  * recoverable notice — never thrown, so a bad file cannot keep the screen shut.
  */
-export async function loadViews(storage: ViewsStorage): Promise<{ file: ViewsFile; notice: string | null }> {
+export async function loadViews(storage: ViewsStorage): Promise<ViewsRead> {
   const text = await storage.read();
   if (text === null) return { file: emptyViews(), notice: null };
   const parsed = parseViews(text);
@@ -155,17 +161,17 @@ function inTurn<T>(storage: ViewsStorage, run: () => Promise<T>): Promise<T> {
 }
 
 /** `loadViews`, after the writes before it: a screen built while one is out shows the list with it. */
-export function readViews(storage: ViewsStorage): Promise<{ file: ViewsFile; notice: string | null }> {
+export function readViews(storage: ViewsStorage): Promise<ViewsRead> {
   return inTurn(storage, () => loadViews(storage));
 }
 
-/** Change the views file, a bad one moved aside first. Resolves to what it holds then, other windows' views included. */
-export function changeViews(storage: ViewsStorage, change: ViewsChange): Promise<ViewsFile> {
+/** Change the views file, a bad one moved aside first, which the notice says. Resolves to what it holds then, other windows' views included. */
+export function changeViews(storage: ViewsStorage, change: ViewsChange): Promise<ViewsRead> {
   return inTurn(storage, async () => {
-    await loadViews(storage);
+    const { notice } = await loadViews(storage);
     const parsed = parseViews(await storage.change(change));
     if (!parsed.ok) throw new Error(parsed.reason);
-    return parsed.file;
+    return { file: parsed.file, notice };
   });
 }
 

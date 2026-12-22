@@ -28,9 +28,10 @@ export function useGraphViews() {
 
   async function persist(change: ViewsChange, message?: string): Promise<ViewsFile | null> {
     try {
-      const file = await changeViews(viewsStorage(), change);
+      const { file, notice: problem } = await changeViews(viewsStorage(), change);
       setViews(file);
-      if (message !== undefined) setNotice(message);
+      const news = [problem, message].filter((text) => typeof text === 'string');
+      if (news.length > 0) setNotice(news.join(' '));
       return file;
     } catch (err) {
       setNotice(`Saved graph views could not be written: ${said(err)}`);
