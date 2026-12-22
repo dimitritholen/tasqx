@@ -200,7 +200,52 @@ async function print() {
     await cdp.send("Emulation.setEmulatedMedia", { media: "", features: [] });
 }
 
-const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, phoneMenu, largeText, print];
+// The home page's session: typed once on arrival, all there at once without the
+// script or for a reader who asked for less motion, and stopped or replayed from
+// the keyboard, while nothing on the page moves out of its place.
+const STEPS = `[...document.querySelectorAll("#overview .session li")]`;
+const SESSION = `({
+    playing: document.querySelector("#overview .session").classList.contains("play"),
+    hidden: ${STEPS}.filter((li) => [li, ...li.querySelectorAll("p, .out, .ln")].some((e) =>
+        getComputedStyle(e).opacity !== "1" || e.scrollWidth > e.clientWidth + 1 && e.matches(".ln"))).length,
+    steps: ${STEPS}.length,
+    button: document.querySelector("#overview .session button.replay")?.textContent ?? null,
+    height: document.querySelector("#overview .session").getBoundingClientRect().height,
+})`;
+
+async function sessionPlays() {
+    await open("", { scripts: false });
+    const bare = await page(SESSION);
+    check("without a script the session is all there", bare.steps === 4 && bare.hidden === 0 && !bare.playing, bare);
+
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await open("");
+    const still = await page(SESSION);
+    check("with less motion the session is all there at once", still.hidden === 0 && !still.playing && still.button === "Replay", still);
+    await page(`document.querySelector("#overview .session button.replay").focus()`);
+    await press("Enter");
+    const replayed = await page(SESSION);
+    check("Enter on Replay plays it again", replayed.playing && replayed.button === "Skip", replayed);
+    await press("Enter");
+    const skipped = await page(SESSION);
+    check("Enter on Skip shows it all", !skipped.playing && skipped.hidden === 0 && skipped.button === "Replay", skipped);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+
+    await open("");
+    await page(`window.shifted = 0; new PerformanceObserver((list) => { for (const e of list.getEntries())
+        if (!e.hadRecentInput) window.shifted += e.value; }).observe({ type: "layout-shift" })`);
+    const playing = await page(SESSION);
+    await new Promise((r) => setTimeout(r, 2500));
+    const later = await page(`({ ...${SESSION}, shifted: window.shifted })`);
+    check("on arrival the session plays", playing.playing && playing.hidden > 0 && playing.button === "Skip", playing);
+    check("nothing moves while it plays", later.shifted < 0.001 && later.height === playing.height, { playing, later });
+    await page(`document.querySelector("#overview .session button.replay").focus()`);
+    await press("Enter");
+    const done = await page(SESSION);
+    check("Skip shows it all at its own height", !done.playing && done.hidden === 0 && done.height === playing.height, done);
+}
+
+const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, sessionPlays, phoneMenu, largeText, print];
 
 async function main() {
     const chrome = await launchChrome();

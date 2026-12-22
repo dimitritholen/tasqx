@@ -225,24 +225,90 @@ td { vertical-align: top; }
 
 .usage { margin: 0 0 1.5rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--panel); font-size: 0.875rem;
   line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* The start page: a first task on the left, the ways to install on the right. */
+/* The start page: the title and the session side by side, what sets tasqx apart,
+   then the ways to install and connect an agent. */
 #overview .cols { grid-template-columns: minmax(0, 66rem); }
-#overview h1 { max-width: 46rem; font-size: 2.5rem; line-height: 1.12; letter-spacing: -0.022em; }
-#overview .lead, #overview .text > .grid { max-width: 46rem; }
-.start { display: grid; grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 26.5rem); gap: 0 3rem; align-items: start; }
-.start-task { grid-area: 1 / 1 / 3 / 2; }
-.start h2 { margin: 0 0 0.6rem; font-size: 1.25rem; }
-.start-agent { margin-top: 1.5rem; }
+#overview h1 { max-width: 34rem; font-size: clamp(2.25rem, 3.6vw, 3.4rem); line-height: 1.06; letter-spacing: -0.03em; }
+#overview .lead { max-width: 34rem; }
+@media (min-width: 80.0625rem) {
+  #overview .text { display: grid; grid-template: 1fr auto auto auto 1fr / minmax(0, 0.9fr) minmax(0, 1.1fr); column-gap: 3.5rem; }
+  #overview .text > * { grid-column: 1 / -1; }
+  #overview .text > h1 { grid-area: 2 / 1; }
+  #overview .text > .lead { grid-area: 3 / 1; }
+  #overview .text > .acts { grid-area: 4 / 1; }
+  #overview .text > .session { grid-area: 1 / 2 / 6 / 3; margin: 0; }
+}
+
+.acts p { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0 0 2rem; }
+.acts a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.15rem; border: 1px solid var(--line2);
+  border-radius: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+.acts a:first-child { border-color: var(--accbg); background: var(--accbg); color: var(--onacc); }
+.acts a:hover { border-color: var(--text); }
+
+/* The session: a terminal of its own, every line in the page from the start. */
+.session { position: relative; margin: 0 0 1rem; border: 1px solid var(--line2); border-radius: 12px; overflow: hidden;
+  background: var(--term); color: var(--tfg); }
+.session h2 { margin: 0; padding: 0.6rem 6.5rem 0.6rem 1rem; background: var(--strip); color: var(--onstrip);
+  font: 600 0.875rem/1.4 var(--ui); letter-spacing: 0; }
+.session .replay { position: absolute; top: 0.3rem; right: 0.45rem; min-height: 2rem; padding: 0 0.7rem;
+  border: 1px solid var(--line2); border-radius: 6px; background: var(--term); color: var(--onstrip); font-size: 0.8125rem; }
+.session ol { margin: 0; padding: 0.9rem 1rem 1.1rem; list-style: none; }
+.session li { margin: 0; }
+.session li + li { margin-top: 0.9rem; }
+.session .term { margin: 0; border: 0; border-radius: 0; background: none; }
+/* The command sits on the terminal's ground, and so does its edge shadow. */
+.session .cmdrow { --strip: var(--term); align-items: center; background: none; }
+.session .term .cmd { padding: 0; }
+.session .ln { --n: 0; --t: 0ms; }
+.session .ln::before { color: var(--ta); }
+.session .copy { min-height: 1.6rem; margin: 0 0 0 0.5rem; }
+.session .term .out { padding: 0.15rem 0 0; }
+.session li > p { margin: 0.45rem 0 0; padding: 0.1rem 0 0.1rem 0.85rem; border-left: 2px solid var(--accbg);
+  color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.session li > p :is(strong, code) { color: var(--text); }
+.session li > p code { background: var(--strip); }
+
+/* Playing: hidden by opacity alone, so the height never changes. */
+.session.play li { opacity: 0; }
+.session.play li.on { opacity: 1; }
+.session.play li > p, .session.play .out { opacity: 0; }
+.session.play li.said > p, .session.play li.said .out { opacity: 1; }
+.session.play li.on:not(.said) .ln { display: inline-block; max-width: 0; overflow: hidden; vertical-align: bottom;
+  white-space: pre; border-right: 0.55em solid var(--ta); animation: type var(--t) steps(var(--n)) forwards; }
+@keyframes type { to { max-width: min(calc(var(--n) * 1ch + 0.6em), 100%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .session.play li > p, .session.play .out { transform: translateY(4px); transition: opacity 0.35s, transform 0.35s; }
+  .session.play li.said > p, .session.play li.said .out { transform: none; }
+  .session.play li.said > p { transition-delay: 0.25s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session.play li.on:not(.said) .ln { max-width: none; border: 0; animation: none; }
+}
+@media print {
+  .session.play li, .session.play li > p, .session.play .out { opacity: 1; }
+  .session .ln { display: inline !important; max-width: none !important; border: 0 !important; }
+  .session .replay { display: none; }
+}
+
+/* What sets tasqx apart: a title on the left, what it means on the right. */
+.facts { margin-top: 4.5rem; border-top: 1px solid var(--line); }
+.facts > h2 { margin: 2.25rem 0 0.6rem; font-size: 1.5rem; letter-spacing: -0.015em; }
+.facts > :not(h2) { max-width: 38rem; }
+.facts > p { color: var(--muted); }
+.facts > ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; list-style: none; }
+.facts > ul li { margin: 0; padding: 0.15rem 0.7rem; border: 1px solid var(--line2); border-radius: 999px; font-size: 0.875rem; }
+@media (min-width: 80.0625rem) {
+  .facts { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); column-gap: 3.5rem; }
+  .facts > h2 { grid-column: 1; }
+  .facts > :not(h2) { grid-column: 2; }
+  .facts > h2 + * { margin-top: 2.35rem; }
+}
+
+.start { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 0 3.5rem; align-items: start;
+  margin-top: 4rem; }
+.start h2 { margin: 0 0 0.75rem; font-size: 1.375rem; }
 :is(.start-install, .start-agent) p { color: var(--muted); font-size: 0.875rem; }
 :is(.start-install, .start-agent) .term { margin-bottom: 0.6rem; }
-.start-task ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.start-task li { position: relative; margin: 0 0 1rem; padding-left: 1.6rem; counter-increment: step; }
-.start-task li::before { content: counter(step); position: absolute; left: 0; color: var(--acc); font-weight: 600; }
-.start-task li p { margin: 0 0 0.3rem; }
-.start-task .term { margin: 0; }
-.start-task .cmd { padding: 0.35rem 0.8rem; }
-.start-task .copy { min-height: 1.6rem; margin: 0.1rem 0.3rem; }
-.start-task .out { padding: 0.45rem 0.8rem 0.55rem; }
 
 /* The script turns the headings in here into tabs. */
 [role=tablist] { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--line2); }
@@ -319,9 +385,10 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
   .term .out { padding-inline: 0.7rem; }
   .term .cmd { padding: 0.85rem 0.9rem; }
   .copy { min-height: 2.5rem; }
-  .start-task .term .cmd { padding: 0.65rem 0.8rem; }
-  .start-task .term { margin-left: -1.6rem; }
-  .start-task .copy { min-height: 2.1rem; }
+  .session { margin-inline: -0.5rem; }
+  .session ol { padding: 0.8rem 0.75rem 1rem; }
+  .session .term .cmd { padding: 0; }
+  .session .copy { min-height: 2.1rem; }
   [role=tablist] { justify-content: space-between; gap: 0 0.5rem; }
   [role=tab] { min-height: 2.75rem; }
   .arch figcaption { display: block; }
@@ -410,38 +477,86 @@ body:has(#objects:target, #objects :target, #part-objects :target) #nav-objects 
 <div id="part-overview">
 <section class="page" id="overview" data-in="Start"><span id="h-the-five-ideas-that-shape-everything-else"></span><span id="overview-tbl0-h0"></span><span id="overview-tbl0-h1"></span><div class="cols"><div class="text"><h1>A task manager for you and your coding agent</h1><p class="lead">Your tasks, notes and decisions are in one SQLite file on your own disk. You use
 the terminal or the desktop app. Claude Code, Codex CLI, Gemini CLI and other MCP
-clients work on the same list. No account, no cloud.</p><div class="start"><div class="start-task"><h2 id="h-your-first-task">Your first task</h2>
+clients work on the same list. No account, no cloud.</p><div class="acts">
+<p><a href="#install">Install tasqx</a>
+<a href="#wiki-connect-your-agent">Connect your agent</a></p>
+</div><div class="session"><h2 id="h-your-first-task">Your first task</h2>
 <ol>
-<li>
-<p>Create a project. The first one becomes your default.</p>
-<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx init work</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:40ch"><span class="b">work</span>   <span class="b">created</span>, now your default project
+<li><div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx init work</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:40ch"><span class="b">work</span>   <span class="b">created</span>, now your default project
 </span><span class="slim wrap" style="--w:40ch"><span class="b">work</span>   <span class="b">created</span>, now your default project
-</span></code></pre></div></li>
-<li>
-<p>Add a task. Due date, priority and tag go inside the title.</p>
-<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx add &#39;Ship the pricing page due:friday !high +web&#39;</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:45ch"><span class="ta">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
+</span></code></pre></div>
+<p>A project called <strong>work</strong>. New tasks go here unless you name another.</p>
+</li>
+<li><div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx add &#39;Ship the pricing page due:friday !high +web&#39;</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:45ch"><span class="ta">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
 <span class="ta">▌</span> <span class="b">added</span>   <span class="td">H</span> <span class="td">▄▄▄▄</span> <span class="td">16.6</span>   <span class="tp">work</span>   <span class="tm">due</span> Fri   <span class="tg">+web</span>
 </span><span class="slim wrap" style="--w:45ch"><span class="ta">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
 <span class="ta">▌</span> <span class="b">added</span>   <span class="td">H</span> <span class="td">▄▄▄▄</span> <span class="td">16.6</span>   <span class="tp">work</span>   <span class="tm">due</span> Fri   <span class="tg">+web</span>
-</span></code></pre></div></li>
-<li>
-<p>Ask what to do now.</p>
-<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx next</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:43ch"><span class="tm">next  </span>  <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
+</span></code></pre></div>
+<p>Saved as task <strong>#1</strong>. <code>due:friday</code>, <code>!high</code> and <code>+web</code> became its due date,
+its priority (<strong>H</strong>) and a tag. The bar and the number beside it say how
+urgent it is, from its priority, due date and age.</p>
+</li>
+<li><div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx next</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:43ch"><span class="tm">next  </span>  <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
         <span class="td b">H</span> <span class="td b">▄▄▄▄</span> <span class="td b">16.6</span>   <span class="tp">work</span>   due Fri   <span class="tg">+web</span>
         <span class="tm">tasqx start 1  ·  tasqx why 1</span>
 </span><span class="slim wrap" style="--w:43ch"><span class="tm">next  </span>  <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
         <span class="td b">H</span> <span class="td b">▄▄▄▄</span> <span class="td b">16.6</span>   <span class="tp">work</span>   due Fri   <span class="tg">+web</span>
         <span class="tm">tasqx start 1  ·  tasqx why 1</span>
-</span></code></pre></div></li>
-<li>
-<p>Finish it.</p>
-<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx done 1</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:36ch"><span class="tm">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
+</span></code></pre></div>
+<p>The most urgent open task, and the two commands you would type next: start
+its clock, or ask why it comes first.</p>
+</li>
+<li><div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx done 1</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:36ch"><span class="tm">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
 <span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> Fri   <span class="tg">+web</span>
 </span><span class="slim wrap" style="--w:36ch"><span class="tm">▌</span> <span class="tm">#1</span>  <span class="b">Ship the pricing page</span>
 <span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> Fri   <span class="tg">+web</span>
-</span></code></pre></div></li>
+</span></code></pre></div>
+<p>Finished today. It leaves your open list, and its history stays in the file.</p>
+</li>
 </ol>
-</div><div class="start-install"><h2 id="h-install">Install</h2>
+</div><div class="facts"><h2 id="h-one-file-on-your-disk">One file on your disk</h2>
+<p>Tasks, notes and the decisions you record are in a single SQLite file. There is
+no account and no server.</p>
+<p>Want the same list on a second machine?
+<a href="#wiki-syncing-between-machines">Sync between machines</a> when you choose to.</p>
+<h2 id="h-your-agent-works-on-the-same-list">Your agent works on the same list</h2>
+<p>tasqx speaks MCP. Your coding agent reads the backlog, takes a task, notes what
+it did and closes it, while you watch the same list in the terminal or the
+desktop app.</p>
+<ul>
+<li>Claude Code</li>
+<li>Codex CLI</li>
+<li>Gemini CLI</li>
+<li>Any MCP client</li>
+</ul>
+<h2 id="h-memory-and-briefs">Memory and briefs</h2>
+<p>Decisions you write down stay findable. Before an agent starts a task it reads a
+brief: the task, what blocks it, its checklist and the notes that matter.</p>
+<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx memory search release canary</span></code></pre></div><pre class="out"><code><span class="wide wrap" style="--w:71ch"><span class="tm">&quot;release&quot; &quot;canary&quot;</span>   <span class="b">3 hits</span>
+
+release-process  <span class="tm">docs/release.md</span>  <span class="tm">eb864f1e-e68a-4d96-af89-597bd0d2d52e</span>
+    <span class="tm">…Cut the release branch on Monday, tag after the canary has run…</span>
+Write the migration guide for SDK 3.0  <span class="tm">annotation on #51</span>
+    <span class="tm">some words  …the guide ships WITH the 3.0 release, not after it. A…</span>
+pricing-page-decisions  <span class="tm">0787b26d-9e2e-4be5-ab66-ec953102fad3</span>
+    <span class="tm">some words  …The release of v2 waits for legal to sign off the new…</span>
+
+some words marks a hit that has only some of the words
+</span><span class="slim wrap" style="--w:46ch"><span class="tm">&quot;release&quot; &quot;canary&quot;</span>   <span class="b">3 hits</span>
+
+release-process
+  <span class="tm">eb864f1e-e68a-4d96-af89-597bd0d2d52e</span>
+    <span class="tm">…Cut the release branch on Monday, tag af…</span>
+Write the migration guide for SDK 3.0
+  <span class="tm">annotation on #51</span>
+    <span class="tm">some words  …the guide ships WITH the 3.0…</span>
+pricing-page-decisions
+  <span class="tm">0787b26d-9e2e-4be5-ab66-ec953102fad3</span>
+    <span class="tm">some words  …The release of v2 waits for …</span>
+
+some words marks a hit that has only some of
+the words
+</span></code></pre></div></div><div class="start"><div class="start-install"><h2 id="h-install">Install</h2>
 <div class="tabs"><h3 id="h-homebrew">Homebrew</h3>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">brew install dimitritholen/tasqx/tasqx</span></code></pre></div></div>
 <p>macOS and x86-64 Linux. On 64-bit ARM Linux, use the script.</p>
@@ -7773,6 +7888,46 @@ for (const box of all('.tabs')) {
   });
   box.prepend(make('div', { role: 'tablist', 'aria-label': 'Ways to do this' }, ...tabs));
   pick(tabs, /Windows/.test(navigator.userAgent) ? tabs[1] : tabs[0]);
+}
+// The start page's first commands, typed one after the other the first time the
+// page is opened. Every line is in the page from the start: playing only hides
+// what is still to come, by opacity, so nothing moves. Without the script, or for
+// a reader who asked for less motion, the session is simply all there.
+const session = one('#overview .session');
+if (session) {
+  const steps = all(':scope > ol > li', session);
+  const button = make('button', { type: 'button', class: 'replay' }, 'Replay');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let timers = [];
+  const later = (ms, then) => timers.push(setTimeout(then, ms));
+  const finish = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    session.classList.remove('play');
+    for (const step of steps) step.classList.remove('on', 'said');
+    button.textContent = 'Replay';
+  };
+  const play = () => {
+    finish();
+    session.classList.add('play');
+    button.textContent = 'Skip';
+    let at = 300;
+    for (const step of steps) {
+      const line = one('.ln', step);
+      const chars = line.textContent.length + 2;
+      const typing = still.matches ? 0 : chars * 38;
+      line.style.setProperty('--n', chars);
+      line.style.setProperty('--t', typing + 'ms');
+      later(at, () => step.classList.add('on'));
+      at += typing + 250;
+      later(at, () => step.classList.add('said'));
+      at += still.matches ? 700 : 1500;
+    }
+    later(at, finish);
+  };
+  button.onclick = () => (session.classList.contains('play') ? finish() : play());
+  one('h2', session).after(button);
+  if (!still.matches && session.checkVisibility()) play();
 }
 const nav = one('#nav');
 const menuBox = one('.menu');

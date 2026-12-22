@@ -1,21 +1,87 @@
-/* The start page: a first task on the left, the ways to install on the right. */
+/* The start page: the title and the session side by side, what sets tasqx apart,
+   then the ways to install and connect an agent. */
 #overview .cols { grid-template-columns: minmax(0, 66rem); }
-#overview h1 { max-width: 46rem; font-size: 2.5rem; line-height: 1.12; letter-spacing: -0.022em; }
-#overview .lead, #overview .text > .grid { max-width: 46rem; }
-.start { display: grid; grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 26.5rem); gap: 0 3rem; align-items: start; }
-.start-task { grid-area: 1 / 1 / 3 / 2; }
-.start h2 { margin: 0 0 0.6rem; font-size: 1.25rem; }
-.start-agent { margin-top: 1.5rem; }
+#overview h1 { max-width: 34rem; font-size: clamp(2.25rem, 3.6vw, 3.4rem); line-height: 1.06; letter-spacing: -0.03em; }
+#overview .lead { max-width: 34rem; }
+@media (min-width: 80.0625rem) {
+  #overview .text { display: grid; grid-template: 1fr auto auto auto 1fr / minmax(0, 0.9fr) minmax(0, 1.1fr); column-gap: 3.5rem; }
+  #overview .text > * { grid-column: 1 / -1; }
+  #overview .text > h1 { grid-area: 2 / 1; }
+  #overview .text > .lead { grid-area: 3 / 1; }
+  #overview .text > .acts { grid-area: 4 / 1; }
+  #overview .text > .session { grid-area: 1 / 2 / 6 / 3; margin: 0; }
+}
+
+.acts p { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0 0 2rem; }
+.acts a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.15rem; border: 1px solid var(--line2);
+  border-radius: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+.acts a:first-child { border-color: var(--accbg); background: var(--accbg); color: var(--onacc); }
+.acts a:hover { border-color: var(--text); }
+
+/* The session: a terminal of its own, every line in the page from the start. */
+.session { position: relative; margin: 0 0 1rem; border: 1px solid var(--line2); border-radius: 12px; overflow: hidden;
+  background: var(--term); color: var(--tfg); }
+.session h2 { margin: 0; padding: 0.6rem 6.5rem 0.6rem 1rem; background: var(--strip); color: var(--onstrip);
+  font: 600 0.875rem/1.4 var(--ui); letter-spacing: 0; }
+.session .replay { position: absolute; top: 0.3rem; right: 0.45rem; min-height: 2rem; padding: 0 0.7rem;
+  border: 1px solid var(--line2); border-radius: 6px; background: var(--term); color: var(--onstrip); font-size: 0.8125rem; }
+.session ol { margin: 0; padding: 0.9rem 1rem 1.1rem; list-style: none; }
+.session li { margin: 0; }
+.session li + li { margin-top: 0.9rem; }
+.session .term { margin: 0; border: 0; border-radius: 0; background: none; }
+/* The command sits on the terminal's ground, and so does its edge shadow. */
+.session .cmdrow { --strip: var(--term); align-items: center; background: none; }
+.session .term .cmd { padding: 0; }
+.session .ln { --n: 0; --t: 0ms; }
+.session .ln::before { color: var(--ta); }
+.session .copy { min-height: 1.6rem; margin: 0 0 0 0.5rem; }
+.session .term .out { padding: 0.15rem 0 0; }
+.session li > p { margin: 0.45rem 0 0; padding: 0.1rem 0 0.1rem 0.85rem; border-left: 2px solid var(--accbg);
+  color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.session li > p :is(strong, code) { color: var(--text); }
+.session li > p code { background: var(--strip); }
+
+/* Playing: hidden by opacity alone, so the height never changes. */
+.session.play li { opacity: 0; }
+.session.play li.on { opacity: 1; }
+.session.play li > p, .session.play .out { opacity: 0; }
+.session.play li.said > p, .session.play li.said .out { opacity: 1; }
+.session.play li.on:not(.said) .ln { display: inline-block; max-width: 0; overflow: hidden; vertical-align: bottom;
+  white-space: pre; border-right: 0.55em solid var(--ta); animation: type var(--t) steps(var(--n)) forwards; }
+@keyframes type { to { max-width: min(calc(var(--n) * 1ch + 0.6em), 100%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .session.play li > p, .session.play .out { transform: translateY(4px); transition: opacity 0.35s, transform 0.35s; }
+  .session.play li.said > p, .session.play li.said .out { transform: none; }
+  .session.play li.said > p { transition-delay: 0.25s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session.play li.on:not(.said) .ln { max-width: none; border: 0; animation: none; }
+}
+@media print {
+  .session.play li, .session.play li > p, .session.play .out { opacity: 1; }
+  .session .ln { display: inline !important; max-width: none !important; border: 0 !important; }
+  .session .replay { display: none; }
+}
+
+/* What sets tasqx apart: a title on the left, what it means on the right. */
+.facts { margin-top: 4.5rem; border-top: 1px solid var(--line); }
+.facts > h2 { margin: 2.25rem 0 0.6rem; font-size: 1.5rem; letter-spacing: -0.015em; }
+.facts > :not(h2) { max-width: 38rem; }
+.facts > p { color: var(--muted); }
+.facts > ul { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; list-style: none; }
+.facts > ul li { margin: 0; padding: 0.15rem 0.7rem; border: 1px solid var(--line2); border-radius: 999px; font-size: 0.875rem; }
+@media (min-width: 80.0625rem) {
+  .facts { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); column-gap: 3.5rem; }
+  .facts > h2 { grid-column: 1; }
+  .facts > :not(h2) { grid-column: 2; }
+  .facts > h2 + * { margin-top: 2.35rem; }
+}
+
+.start { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 0 3.5rem; align-items: start;
+  margin-top: 4rem; }
+.start h2 { margin: 0 0 0.75rem; font-size: 1.375rem; }
 :is(.start-install, .start-agent) p { color: var(--muted); font-size: 0.875rem; }
 :is(.start-install, .start-agent) .term { margin-bottom: 0.6rem; }
-.start-task ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.start-task li { position: relative; margin: 0 0 1rem; padding-left: 1.6rem; counter-increment: step; }
-.start-task li::before { content: counter(step); position: absolute; left: 0; color: var(--acc); font-weight: 600; }
-.start-task li p { margin: 0 0 0.3rem; }
-.start-task .term { margin: 0; }
-.start-task .cmd { padding: 0.35rem 0.8rem; }
-.start-task .copy { min-height: 1.6rem; margin: 0.1rem 0.3rem; }
-.start-task .out { padding: 0.45rem 0.8rem 0.55rem; }
 
 /* The script turns the headings in here into tabs. */
 [role=tablist] { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--line2); }

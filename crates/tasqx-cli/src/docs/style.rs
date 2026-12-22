@@ -35,9 +35,10 @@ const RULES: [&str; 9] = [
 /// deep link and the back button work with the script off or broken. Navigation
 /// never touches `history.pushState`: this file is opened over `file://`, whose
 /// origin is `null`, where `pushState` throws.
-const SCRIPTS: [&str; 4] = [
+const SCRIPTS: [&str; 5] = [
     include_str!("style/search.js"),
     include_str!("style/site.js"),
+    include_str!("style/session.js"),
     include_str!("style/nav.js"),
     include_str!("style/find.js"),
 ];

@@ -46,9 +46,10 @@
   .term .out { padding-inline: 0.7rem; }
   .term .cmd { padding: 0.85rem 0.9rem; }
   .copy { min-height: 2.5rem; }
-  .start-task .term .cmd { padding: 0.65rem 0.8rem; }
-  .start-task .term { margin-left: -1.6rem; }
-  .start-task .copy { min-height: 2.1rem; }
+  .session { margin-inline: -0.5rem; }
+  .session ol { padding: 0.8rem 0.75rem 1rem; }
+  .session .term .cmd { padding: 0; }
+  .session .copy { min-height: 2.1rem; }
   [role=tablist] { justify-content: space-between; gap: 0 0.5rem; }
   [role=tab] { min-height: 2.75rem; }
   .arch figcaption { display: block; }

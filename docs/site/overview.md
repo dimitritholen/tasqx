@@ -4,41 +4,84 @@ Your tasks, notes and decisions are in one SQLite file on your own disk. You use
 the terminal or the desktop app. Claude Code, Codex CLI, Gemini CLI and other MCP
 clients work on the same list. No account, no cloud.
 
-<!-- open: start -->
+<!-- open: acts -->
 
-<!-- open: start-task -->
+[Install tasqx](../wiki/Getting-Started.md)
+[Connect your agent](../wiki/Connect-Your-Agent.md)
+
+<!-- close -->
+
+<!-- open: session -->
 
 ## Your first task
 
-1. Create a project. The first one becomes your default.
-
-   <!-- fixture: first-init -->
+1. <!-- fixture: first-init -->
    ```console
    $ tasqx init work
    ```
 
-2. Add a task. Due date, priority and tag go inside the title.
+   A project called **work**. New tasks go here unless you name another.
 
-   <!-- fixture: first-add -->
+2. <!-- fixture: first-add -->
    ```console
    $ tasqx add 'Ship the pricing page due:friday !high +web'
    ```
 
-3. Ask what to do now.
+   Saved as task **#1**. `due:friday`, `!high` and `+web` became its due date,
+   its priority (**H**) and a tag. The bar and the number beside it say how
+   urgent it is, from its priority, due date and age.
 
-   <!-- fixture: first-next -->
+3. <!-- fixture: first-next -->
    ```console
    $ tasqx next
    ```
 
-4. Finish it.
+   The most urgent open task, and the two commands you would type next: start
+   its clock, or ask why it comes first.
 
-   <!-- fixture: first-done -->
+4. <!-- fixture: first-done -->
    ```console
    $ tasqx done 1
    ```
 
+   Finished today. It leaves your open list, and its history stays in the file.
+
 <!-- close -->
+
+<!-- open: facts -->
+
+## One file on your disk
+
+Tasks, notes and the decisions you record are in a single SQLite file. There is
+no account and no server.
+
+Want the same list on a second machine?
+[Sync between machines](../wiki/Syncing-Between-Machines.md) when you choose to.
+
+## Your agent works on the same list
+
+tasqx speaks MCP. Your coding agent reads the backlog, takes a task, notes what
+it did and closes it, while you watch the same list in the terminal or the
+desktop app.
+
+- Claude Code
+- Codex CLI
+- Gemini CLI
+- Any MCP client
+
+## Memory and briefs
+
+Decisions you write down stay findable. Before an agent starts a task it reads a
+brief: the task, what blocks it, its checklist and the notes that matter.
+
+<!-- fixture: memory-search -->
+```console
+$ tasqx memory search release canary
+```
+
+<!-- close -->
+
+<!-- open: start -->
 
 <!-- open: start-install -->
 
