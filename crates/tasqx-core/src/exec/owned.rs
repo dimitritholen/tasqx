@@ -5,7 +5,8 @@
 //! tasqx took that lock and finished. So the child goes when this process goes:
 //!
 //! * **Windows** — the child is put in a job object that kills what is in it
-//!   once its last handle closes, and only this process holds that handle.
+//!   once its last handle closes, and only this process holds that handle. One
+//!   that cannot be put there is stopped, and the run fails (D351).
 //! * **Linux** — the child asks the kernel for `SIGKILL` when the thread that
 //!   started it ends; [`super::run`] waits on that same thread.
 //! * **Elsewhere** (macOS) — nothing ties it; D337 records the cost.
@@ -32,11 +33,56 @@ pub(super) fn spawn(cmd: &mut Command, program: &Path) -> Result<(Child, Tie), E
         program: program.to_path_buf(),
         source,
     })?;
-    let tie = Tie {
-        #[cfg(windows)]
-        _job: job::Job::holding(&child),
+    #[cfg(windows)]
+    return tied(child, job::Job::holding, program);
+    #[cfg(not(windows))]
+    Ok((child, Tie {}))
+}
+
+/// `child` with the job `hold` puts it in. When that fails the child is stopped
+/// and reaped: untied it could outlive this process. A child that has already
+/// ended is refused a job too, and needs none; how it ended is the caller's to
+/// read. Until this returns no child has its request, so none has done
+/// anything.
+#[cfg(windows)]
+fn tied(
+    mut child: Child,
+    hold: impl FnOnce(&Child) -> std::io::Result<job::Job>,
+    program: &Path,
+) -> Result<(Child, Tie), ExecError> {
+    let why = match hold(&child) {
+        Ok(job) => return Ok((child, Tie { _job: Some(job) })),
+        Err(why) => why,
     };
-    Ok((child, tie))
+    if ends_within(&mut child, ENDING) {
+        return Ok((child, Tie { _job: None }));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(ExecError::Spawn {
+        program: program.to_path_buf(),
+        source: std::io::Error::new(
+            why.kind(),
+            format!("Windows did not let tasqx tie it to itself, so it was stopped: {why}"),
+        ),
+    })
+}
+
+/// How long a child that was refused a job gets to end by itself: Windows
+/// refuses one from the moment it starts to end, a little before it has.
+#[cfg(windows)]
+const ENDING: std::time::Duration = std::time::Duration::from_millis(500);
+
+#[cfg(windows)]
+fn ends_within(child: &mut Child, wait: std::time::Duration) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) if started.elapsed() < wait => std::thread::sleep(super::POLL),
+            _ => return false,
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -76,14 +122,13 @@ mod job {
     pub(super) struct Job(HANDLE);
 
     impl Job {
-        /// A new job holding `child`, or `None` when Windows refuses one (the
-        /// child then runs untied, as it did before D337).
-        pub(super) fn holding(child: &Child) -> Option<Job> {
+        /// A new job holding `child`, or why Windows refused one.
+        pub(super) fn holding(child: &Child) -> std::io::Result<Job> {
             // SAFETY: a null name and null security attributes make an unnamed
             // job whose handle is not inherited, so no child holds it open.
             let job = Job(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) });
             if job.0.is_null() {
-                return None;
+                return Err(std::io::Error::last_os_error());
             }
             // SAFETY: the struct is plain data for which all zeroes is valid.
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
@@ -100,7 +145,12 @@ mod job {
                 ) != 0
                     && AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) != 0
             };
-            tied.then_some(job)
+            if tied {
+                Ok(job)
+            } else {
+                // Read before `job` is dropped, which makes a call of its own.
+                Err(std::io::Error::last_os_error())
+            }
         }
     }
 
@@ -169,5 +219,47 @@ mod tests {
             !dir.join("survived").exists(),
             "the child outlived the process that ran it"
         );
+    }
+
+    /// `cmd` started with its request pipe open, as [`super::spawn`] does.
+    #[cfg(windows)]
+    fn started(cmd: &mut Command) -> std::process::Child {
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+        cmd.spawn().unwrap()
+    }
+
+    /// Task #250: it was returned as if it had been tied.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_that_cannot_be_tied_is_stopped_and_the_run_fails() {
+        // Runs for half a minute and reads nothing, so only a kill ends it now.
+        let ping = ["-n", "30", "127.0.0.1"];
+        let mut child = started(Command::new("ping.exe").args(ping));
+        let begun = Instant::now();
+        let mut out = child.stdout.take().unwrap();
+        let refuse = |_: &_| Err(std::io::Error::from_raw_os_error(5));
+        let e = super::tied(child, refuse, Path::new("connector.exe")).err();
+        let said = e.expect("not run untied").to_string();
+        assert!(said.starts_with("cannot run connector.exe: "), "{said}");
+        assert!(said.contains("so it was stopped"), "{said}");
+        // Its end of the pipe closes only when it is gone.
+        std::io::Read::read_to_end(&mut out, &mut Vec::new()).unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(15), "it ran on");
+    }
+
+    /// Windows refuses a job to a child that has ended, whose answer still
+    /// counts.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_that_ended_before_it_was_tied_is_not_an_error() {
+        let mut child = started(Command::new("cmd.exe").args(["/c", "exit 7"]));
+        // `wait` would close the request pipe; `try_wait` keeps it.
+        while child.try_wait().unwrap().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(super::job::Job::holding(&child).is_err(), "no longer so");
+        let (mut child, _tie) =
+            super::tied(child, super::job::Job::holding, Path::new("cmd.exe")).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(7));
     }
 }
