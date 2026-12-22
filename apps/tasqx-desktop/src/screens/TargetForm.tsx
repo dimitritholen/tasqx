@@ -6,11 +6,12 @@ import type { Match } from '../state/paneFields';
 import { Icon } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { Matches } from './findMatches';
+import { FieldNotice } from './FieldNotice';
 import { nodeIcon } from './linkKinds';
 import { PaneInput, usePaneText } from './PaneField';
 import { focusBack, inlineKeys, useFieldFocus } from './paneFocus';
 import { tellApart } from './paneNames';
-import { NotTaken, Refusal } from './paneParts';
+import { NotTaken } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { useMatches } from './useMatches';
 
@@ -124,10 +125,12 @@ function useTarget(props: TargetFormProps) {
 
   async function send(to: Match): Promise<void> {
     if (!enabled) return;
-    await run(async () => {
+    // Sent, the match that was pressed goes with the text; refused, the field is where another is named.
+    const sent = await run(async () => {
       await props.send(to);
       focusBack(form, field);
     });
+    if (!sent) focusBack(form, field);
   }
   const type = (value: string) => {
     typed();
@@ -166,6 +169,7 @@ export function TargetForm(props: TargetFormProps) {
           </Button>
         )}
       </PaneInput>
+      <FieldNotice error={error} />
       <NotTaken method={props.method} />
       {matches !== null && matches.shown.length > 0 && (
         <MatchList matches={matches.shown} list={list} enabled={enabled} onPick={(match) => void send(match)} />
@@ -173,7 +177,6 @@ export function TargetForm(props: TargetFormProps) {
       <p className="pane-hint" role="status">
         {matches === null ? null : matchesSay(matches, props.links === true, props.doing)}
       </p>
-      <Refusal error={error} />
     </form>
   );
 }
