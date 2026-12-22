@@ -17,13 +17,31 @@ interface Counts {
   of: Map<string, ProjectCount>;
 }
 
+/** How long a count may take: somebody waits for it. A report has far more, as it may replay a large store (D296). */
+export const COUNT_LIMIT_MS = 5_000;
+
 const SLOT = 'project-counts';
 const NO_TASKS: ProjectCount = { open: 0, overdue: 0, done: 0 };
 
 const countOf = ({ of }: Counts, project: string): ProjectCount => of.get(project) ?? NO_TASKS;
 
+/** What `read` answers, unless that takes too long. An answer after that is let go. */
+async function inTime<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ApiError('internal', `the daemon did not answer in ${COUNT_LIMIT_MS / 1000} s`)), COUNT_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const readCounts = (client: ApiClient): Promise<Counts> => inTime(countAll(client));
+
 /** Done and not-cancelled task counts per project: `report.summary` can group by one key at a time. */
-async function readCounts(client: ApiClient): Promise<Counts> {
+async function countAll(client: ApiClient): Promise<Counts> {
   const [all, done] = await Promise.all([
     client.request<Summary>('report.summary', { group_by: 'project', metrics: ['count', 'overdue'] }),
     client.request<Summary>('report.summary', { group_by: 'project', filter: 'status:done' }),
@@ -63,7 +81,7 @@ export function useProjectCounts(): ProjectCounts {
     const [count, projects] = await store.fields.comparing(project.id, async () => {
       const counted = await counts.then((all): Counted => countOf(all, project.name), (): Counted => 'unreadable');
       // Last, as the counts may take long: a default that is set meanwhile is in it.
-      return [counted, await readShownProjects(client, store).catch(() => null)] as const;
+      return [counted, await inTime(readShownProjects(client, store)).catch(() => null)] as const;
     });
     still();
     if (store.fields.live().owner !== owner) throw new ApiError('conflict', 'another store was opened; nothing was archived');

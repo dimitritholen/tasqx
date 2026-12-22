@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import type { Harness } from '../test/harness';
 import { button, daemonOf, elsewhere, held, onProjects, row, sentTo, showArchived, three } from '../test/projects';
+import { COUNT_LIMIT_MS } from './projectCounts';
 import { fails, project, PROJECT_CAPABILITIES, SCRIPTED_CAPABILITIES } from '../test/scripted';
 
 /** The default project, and archiving, from the Projects screen (#106). */
@@ -137,6 +138,23 @@ describe('the open tasks of a project', () => {
     expect(question('alpha')).toHaveTextContent('How many open tasks it has could not be read.');
     await confirm(it, 'alpha');
     await waitFor(() => expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]));
+  });
+
+  it('that never come are given up after a few seconds, also on the yes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const it = await onProjects(three(), counting(() => new Promise(() => {})));
+      fireEvent.click(button('Archive alpha'));
+      expect(yes()).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(COUNT_LIMIT_MS + 100));
+      expect(question('alpha')).toHaveTextContent('How many open tasks it has could not be read.');
+      expect(yes()).toBeEnabled();
+      fireEvent.click(yes());
+      await act(() => vi.advanceTimersByTimeAsync(COUNT_LIMIT_MS + 100));
+      expect(sentTo(it, 'project.archive')).toEqual([{ name: 'alpha' }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('are read again on the yes, and one that became late since is asked about first', async () => {
