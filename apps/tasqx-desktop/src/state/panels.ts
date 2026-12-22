@@ -63,6 +63,8 @@ export interface DashSet {
   at: number;
   /** Open, proposed, cancelled, and finished in the last PANEL_DAYS days, in the queue's order. */
   tasks: TaskRow[];
+  /** That order, as `task.list` was asked for it. */
+  sort: string[];
   /** The working set, in the same order. */
   queue: TaskRow[];
   /** Null when the tasks came back full: nothing is counted from a part of them. */
@@ -91,7 +93,7 @@ export async function loadDash(client: ApiClient, sort: string[], tasksAlone: bo
   });
   const at = Date.now();
   const queue = workingOf(tasks, new Set(projects.filter((project) => project.archived).map((project) => project.name)));
-  return { at, tasks, queue, cards: next_offset === null ? countCards(tasks, queue.length, at) : null, storeEmpty: store_empty, events };
+  return { at, tasks, sort, queue, cards: next_offset === null ? countCards(tasks, queue.length, at) : null, storeEmpty: store_empty, events };
 }
 
 /** `@working` as the daemon reads it (`Filter::shelve` in core): ready to work on, and not in an archived project. */

@@ -9,6 +9,7 @@ import { navigate } from '../shell/router';
 import { useLiveRead } from '../state/useLiveRead';
 import { EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
 import { useListFocus } from '../ui/useListFocus';
+import { AppliesLater } from './AppliesLater';
 
 /**
  * `report.summary` as a table: one row per group, a totals row under it. The
@@ -109,13 +110,14 @@ function ReportTable({ groupBy, groups, focus: { list, ...focus } }: { groupBy: 
 interface Report {
   at: number;
   by: GroupBy;
+  period: number;
   data: Summary;
 }
 
 async function readReport(client: ApiClient, by: GroupBy, period: number): Promise<Report> {
   const since = PERIODS[period]?.since;
   const data = await client.request<Summary>('report.summary', { group_by: by, metrics: METRICS, ...(since !== undefined && { since }) });
-  return { at: Date.now(), by, data };
+  return { at: Date.now(), by, period, data };
 }
 
 export function ReportsScreen() {
@@ -161,6 +163,7 @@ export function ReportsScreen() {
           </select>
         </Field>
       </div>
+      <AppliesLater behind={read.data !== undefined && (read.data.by !== groupBy || read.data.period !== period)} />
       <ReadAge read={read} />
       {body()}
     </div>

@@ -18,13 +18,13 @@ src/screens/GraphScreen.tsx	lines	104	Filters
 src/screens/GraphScreen.tsx	lines	238	GraphScreen
 src/screens/GraphScreen.tsx	lines	90	Views
 src/screens/MemoryList.tsx	lines	89	MemoryList
-src/screens/MemoryScreen.tsx	lines	88	MemoryScreen
+src/screens/MemoryScreen.tsx	lines	73	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
 src/screens/TaskTable.tsx	file	387
 src/screens/TaskTable.tsx	lines	147	TaskTable
-src/screens/TasksScreen.tsx	file	332
-src/screens/TasksScreen.tsx	lines	126	TasksScreen
+src/screens/TasksScreen.tsx	file	314
+src/screens/TasksScreen.tsx	lines	125	TasksScreen
 src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell
 src/shell/CommandPalette.tsx	lines	87	CommandPalette

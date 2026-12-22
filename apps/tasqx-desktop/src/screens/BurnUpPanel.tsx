@@ -41,11 +41,13 @@ function NoHistory({ events, read, weeks }: Pick<BurnUpProps, 'events' | 'read' 
   // Told to try again, the old failure is no longer the answer.
   const error = read.error ?? (events instanceof ApiError && read.fresh ? events : null);
   if (error !== null) return <PanelError title="Could not load the history" error={error} onRetry={read.retry} />;
+  if ((events === undefined || events instanceof ApiError) && status !== 'live')
+    return <p className="panel-none">The event log of these {weeks} weeks was not read yet. This applies once tasqx is back.</p>;
   if (events === undefined || events instanceof ApiError)
     return (
       <div className="viz-loading" aria-busy="true">
         <Skeleton />
-        <p>{status === 'live' ? `Reading the event log for ${weeks} weeks…` : `Not connected: the event log of these ${weeks} weeks was not read yet.`}</p>
+        <p>{`Reading the event log for ${weeks} weeks…`}</p>
       </div>
     );
   // Cut short: which days are whole cannot be told, so none is drawn.

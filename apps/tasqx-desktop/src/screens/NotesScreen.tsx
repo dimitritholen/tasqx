@@ -7,6 +7,7 @@ import { DEFAULT_NOTE_FILTERS, noteHeadline } from '../state/notes';
 import type { NoteFilters } from '../state/notes';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
+import { AppliesLater, isSameQuestion } from './AppliesLater';
 import { MEMORY_DEBOUNCE_MS } from './useMemoryQuery';
 import { useForm, useWrites } from './paneWrites';
 import { Dash } from './TaskTable';
@@ -188,6 +189,8 @@ export function NotesScreen() {
           Links only
         </label>
       </div>
+
+      <AppliesLater behind={!isSameQuestion(filters, state.notes.data.filters)} />
 
       <NoteRows notes={state.notes.data.notes} onRetry={() => void store.runNotesQuery(filters)} />
 

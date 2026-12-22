@@ -164,7 +164,7 @@ export function TasksSummary({
   filter: string;
   total: number;
   loading: boolean;
-  /** The read failed: `total` is then none, or that of the list before it. */
+  /** The read failed, or could not be made: `total` is then none, or that of the list before it. */
   failed: boolean;
   cards: Cards;
 }) {

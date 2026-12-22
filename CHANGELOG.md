@@ -77,6 +77,9 @@ where the binaries, checksums and installers are.
   off while the daemon is away, also those of a note, a memory document and a
   link in the graph. What you were typing stays. A screen reader hears once that
   the app is offline and once that it is back.
+- **Offline, the desktop app says that a changed filter applies later** (#298).
+  A new filter, sort, page or search stood over the rows of the one before it, as
+  if they were its answer, and the notice said to filter freely.
 - **Changes of two computers that synced to OneDrive at once are both kept**
   (D352). OneDrive then makes a second copy of the shared file, which sync did
   not know: the changes in it did not arrive, and a later sync could delete them

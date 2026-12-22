@@ -116,6 +116,11 @@
   outline: 0;
 }
 
+.applies-later:empty {
+  display: none;
+}
+
+.applies-later,
 .last-valid {
   color: var(--text-muted);
   font-size: var(--fs-meta);

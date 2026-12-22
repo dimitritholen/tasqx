@@ -4,6 +4,7 @@ import { DEFAULT_MEMORY_FILTERS } from '../state/memory';
 import type { MemoryFilters } from '../state/memory';
 import { useStore } from '../state/store';
 import { EmptyState, Field } from '../ui/primitives';
+import { AppliesLater, isSameQuestion } from './AppliesLater';
 import { MemoryActions } from './MemoryActions';
 import { MemoryList } from './MemoryList';
 import { ProjectOptions } from './ProjectOptions';
@@ -28,6 +29,25 @@ const STANDING_OPTIONS: { value: MemoryFilters['standing']; label: string }[] = 
   { value: 'not_standing', label: 'Not standing' },
 ];
 
+/** Why the list is empty. Nothing, while it does not answer what is asked. */
+function EmptyHint({ storeEmpty, query, behind }: { storeEmpty: boolean; query: string; behind: boolean }) {
+  if (behind) return null;
+  if (storeEmpty) {
+    return (
+      <EmptyState
+        title="Your memory is empty"
+        message={
+          <>
+            Nothing has been imported yet. Import a folder of markdown with the button above or with{' '}
+            <span className="mono">tasqx memory import &lt;dir&gt;</span>, or add a document.
+          </>
+        }
+      />
+    );
+  }
+  return <EmptyState title="No matches" message={query.trim() === '' ? 'Nothing in this scope yet.' : 'Nothing in memory matches this search.'} />;
+}
+
 export function MemoryScreen() {
   const { state } = useStore();
   const [filters, setFilters] = useState<MemoryFilters>(DEFAULT_MEMORY_FILTERS);
@@ -38,28 +58,7 @@ export function MemoryScreen() {
   }
 
   const { data, loading, error } = state.memoryResults;
-
-  function emptyHint() {
-    if (data.storeEmpty) {
-      return (
-        <EmptyState
-          title="Your memory is empty"
-          message={
-            <>
-              Nothing has been imported yet. Import a folder of markdown with the button above or with{' '}
-              <span className="mono">tasqx memory import &lt;dir&gt;</span>, or add a document.
-            </>
-          }
-        />
-      );
-    }
-    return (
-      <EmptyState
-        title="No matches"
-        message={filters.query.trim() === '' ? 'Nothing in this scope yet.' : 'Nothing in memory matches this search.'}
-      />
-    );
-  }
+  const behind = !isSameQuestion(filters, data.filters);
 
   return (
     <div className="screen screen-wide">
@@ -119,7 +118,13 @@ export function MemoryScreen() {
 
       <MemoryActions onChanged={runNow} />
 
-      <MemoryList rows={{ data: data.rows, loading, error }} onRetry={runNow} emptyHint={emptyHint()} />
+      <AppliesLater behind={behind} />
+
+      <MemoryList
+        rows={{ data: data.rows, loading, error }}
+        onRetry={runNow}
+        emptyHint={<EmptyHint storeEmpty={data.storeEmpty} query={filters.query} behind={behind} />}
+      />
     </div>
   );
 }

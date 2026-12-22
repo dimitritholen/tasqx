@@ -53,6 +53,26 @@ test('each screen says when its own copy was read, and one that has none says so
   await expect(notice(page)).toHaveCount(0);
 });
 
+test('a filter that is changed offline says that it applies later, and does once the daemon is back', async ({ page }) => {
+  const later = page.getByRole('main').getByText(/^Applies once tasqx is back\./);
+  const seeded = page.getByRole('row').filter({ hasText: 'Read the snapshot' });
+  await world.app.open(page, '#/tasks');
+  await expect(seeded).toBeVisible();
+  await world.app.stopDaemon();
+  await expect(notice(page)).toBeVisible();
+  await expect(later).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: 'Filter' }).fill('+none');
+  await page.keyboard.press('Enter');
+  await expect(later).toBeVisible();
+  await expect(seeded).toBeVisible();
+
+  await world.app.restartDaemon();
+  await live(page);
+  await expect(later).toHaveCount(0);
+  await expect(page.getByText('No task matches this filter')).toBeVisible();
+});
+
 test('offline offers no write, keeps what was typed, and saves it once the daemon is back', async ({ page }) => {
   await world.app.open(page, '#/tasks?sel=1');
   await page.keyboard.press('i');
