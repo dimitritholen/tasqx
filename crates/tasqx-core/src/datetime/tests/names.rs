@@ -22,8 +22,9 @@ fn due_and_every_accept_the_same_weekday_spellings() {
     ] {
         assert!(weekday(w).is_some(), "{w}");
         assert!(parse_when(&format!("next {w}"), now()).is_ok(), "due {w}");
-        let rule = format!("weekly on {w}");
-        assert!(crate::recur::parse_rule(&rule).is_ok(), "every {w}");
+        for rule in [format!("weekly on {w}"), format!("every {w}")] {
+            assert!(crate::recur::parse_rule(&rule).is_ok(), "{rule}");
+        }
     }
     assert!(weekday("weds").is_none());
     assert!(parse_when("next weds", now()).is_err());

@@ -42,7 +42,7 @@ Options:
           Wait-until date — natural language ok
 
       --repeat <REPEAT>
-          Recurrence rule, e.g. "every 3 days" or "weekly on mon,wed,fri". Clear it with `--clear recurrence`
+          Recurrence rule, e.g. "every 3 days" or "every mon,wed,fri". Clear it with `--clear recurrence`
 
       --remind <REMIND>
           Reminder: a due-anchored offset (-1h, -30m) or an absolute date

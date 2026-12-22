@@ -79,7 +79,7 @@ pub(in crate::mcp) const fn add_task() -> ToolSpec {
                     "estimate": { "type": "string", "description": "Duration: \"4h\", \"90m\", \"1h30m\", \"2d\", \"1w\", or ISO-8601 \"PT4H\"." },
                     "recurrence": {
                         "type": "string",
-                        "description": "Recurrence rule (D2 subset): \"daily\", \"every 3 days\", \"weekly on mon,wed\", \"monthly on day 15\", \"monthly on the last friday\"."
+                        "description": "Recurrence rule (D2 subset): \"daily\", \"every 3 days\", \"every monday\", \"weekly on mon,wed\", \"monthly on day 15\", \"monthly on the last friday\"."
                     },
                     "remind": {
                         "type": "string",
