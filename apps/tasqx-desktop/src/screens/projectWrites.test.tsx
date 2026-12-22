@@ -282,11 +282,46 @@ describe('an answer that something newer overtook', () => {
     expect(screen.queryByText(/old unarchived/)).toBeNull();
   });
 
-  it('is said all the same when the list cannot be read after it', async () => {
+  /** beta made the default, with the list that is read after it not in yet. */
+  async function listHeld() {
+    const daemon = three();
+    daemon.projects = [...daemon.projects, project('gamma')];
+    const it = await onProjects(daemon);
+    const list = it.transport.script['project.list'] as (params: Record<string, unknown>) => unknown;
+    const answer = held(null);
+    it.transport.script['project.list'] = (params: Record<string, unknown>) => {
+      const now = list(params);
+      return answer.reply().then(() => now);
+    };
+    await it.user.click(button('Set default to beta'));
+    await waitFor(() => expect(sentTo(it, 'project.use')).toHaveLength(1));
+    it.transport.script['project.list'] = list;
+    return { it, daemon, answer };
+  }
+
+  it('is not said on a list that a newer one overtook', async () => {
+    const { it, daemon, answer } = await listHeld();
+    daemon.projects = daemon.projects.map((each) => ({ ...each, default: each.name === 'gamma' }));
+    await elsewhere(it, 'use');
+    expect(row('gamma')).toHaveTextContent('default');
+    await answer.release();
+    await waitFor(() => expect(button('Set default to beta')).not.toHaveAttribute('aria-busy'));
+    expect(screen.queryByText(/now the default/)).toBeNull();
+  });
+
+  it('is said when the newer list agrees', async () => {
+    const { it, answer } = await listHeld();
+    await elsewhere(it, 'use');
+    await answer.release();
+    expect(await screen.findByText('beta now the default, was alpha.')).toBeInTheDocument();
+  });
+
+  it('is not said when the list cannot be read after it: the screen says that instead', async () => {
     const it = await onProjects(three());
     it.transport.script['project.list'] = fails('internal', 'no');
     await it.user.click(button('Set default to beta'));
-    expect(await screen.findByText('beta now the default, was alpha.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load projects')).toBeInTheDocument();
+    expect(screen.queryByText(/now the default/)).toBeNull();
   });
 });
 

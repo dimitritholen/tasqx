@@ -1,6 +1,6 @@
 import type { ApiClient } from './client';
 import { ApiError } from './envelope';
-import type { ProjectListResult, Summary, TaskListResult } from './types';
+import type { Project, ProjectListResult, Summary, TaskListResult } from './types';
 import { doneFilter } from '../state/days';
 import { OPEN_STATUSES } from '../state/open';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
@@ -105,17 +105,38 @@ export async function refreshCounts(client: ApiClient, store: DashboardStore): P
   await quiet(store, 'summary', () => readCounts(client, store));
 }
 
-/** What this very read said, also where a later one has the list by now; null when it failed. */
-export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
-  return quiet(store, 'projects', () => readProjects(client, store));
+/** The list that is on screen after it, as `readShownProjects` has it; null when it failed. */
+export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<Project[] | null> {
+  return quiet(store, 'projects', () => readShownProjects(client, store));
+}
+
+/** The newest read of the projects of each store: the one that lands. */
+const newestProjects = new WeakMap<DashboardStore, Promise<Project[] | null>>();
+
+/** Read the projects, and answer what the newest read by then says: an older reply is shown nowhere and says nothing. */
+export async function readShownProjects(client: ApiClient, store: DashboardStore): Promise<Project[] | null> {
+  let read = readProjects(client, store);
+  let projects = await read;
+  for (let newest = newestProjects.get(store); newest !== undefined && newest !== read; newest = newestProjects.get(store)) {
+    read = newest;
+    projects = await read;
+  }
+  return projects;
+}
+
+function readProjects(client: ApiClient, store: DashboardStore): Promise<Project[] | null> {
+  const read = loadProjects(client, store);
+  newestProjects.set(store, read);
+  return read;
 }
 
 /** With the archived ones: Projects says how many there are, and Activity names them (#106). */
-export async function readProjects(client: ApiClient, store: DashboardStore): Promise<ProjectListResult['projects'] | null> {
+async function loadProjects(client: ApiClient, store: DashboardStore): Promise<Project[] | null> {
   const seq = store.beginRead('projects');
   try {
     const result = await client.request<ProjectListResult>('project.list', { include_archived: true });
-    if (store.isLatestRead('projects', seq)) store.setProjects(result.projects);
+    if (!store.isLatestRead('projects', seq)) return null;
+    store.setProjects(result.projects);
     return result.projects;
   } catch (err) {
     if (store.isLatestRead('projects', seq)) throw err;

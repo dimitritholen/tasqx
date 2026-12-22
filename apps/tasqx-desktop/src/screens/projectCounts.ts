@@ -1,6 +1,6 @@
 import { useConnection } from '../api';
 import type { ApiClient } from '../api';
-import { readProjects } from '../api/baseline';
+import { readShownProjects } from '../api/baseline';
 import { ApiError } from '../api/envelope';
 import type { Project, Summary } from '../api/types';
 import { useStore } from '../state/store';
@@ -63,7 +63,7 @@ export function useProjectCounts(): ProjectCounts {
     const [count, projects] = await store.fields.comparing(project.id, async () => {
       const counted = await counts.then((all): Counted => countOf(all, project.name), (): Counted => 'unreadable');
       // Last, as the counts may take long: a default that is set meanwhile is in it.
-      return [counted, await readProjects(client, store).catch(() => null)] as const;
+      return [counted, await readShownProjects(client, store).catch(() => null)] as const;
     });
     still();
     if (store.fields.live().owner !== owner) throw new ApiError('conflict', 'another store was opened; nothing was archived');

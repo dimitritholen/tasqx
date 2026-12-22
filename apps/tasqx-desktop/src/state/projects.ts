@@ -12,8 +12,8 @@ export interface Written<T> {
   answer: T;
   /**
    * Whether the project still is what the write made of it: an answer that
-   * comes late may be about what somebody else has changed since. True when
-   * the list could not be read after it, as nothing says otherwise.
+   * comes late may be about what somebody else has changed since. Only the
+   * newest list says so: false when that could not be read.
    */
   holds: (is: (project: Project, all: Project[]) => boolean) => boolean;
 }
@@ -37,5 +37,5 @@ export async function writeProject<T>(
     throw err;
   }
   const all = await refreshProjects(client, store);
-  return { answer, holds: (is) => all === null || all.some((project) => project.name === params.name && is(project, all)) };
+  return { answer, holds: (is) => all !== null && all.some((project) => project.name === params.name && is(project, all)) };
 }
