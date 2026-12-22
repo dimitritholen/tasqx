@@ -219,7 +219,8 @@ export class PaneFields {
     const heard = this.heard.get(error);
     const to = heard?.to ?? this.live();
     if (typeof heard?.key === 'string' && heard.key !== key) this.setUnanswered(to, heard.key, null);
-    this.setUnanswered(to, key, what);
+    // What is known already has the words for it, as with a project.
+    this.setUnanswered(to, key, keptFor(this.host.read(), to).unanswered[key] ?? what);
   }
 
   private setUnanswered(to: Store, key: string, value: true | string | null): void {

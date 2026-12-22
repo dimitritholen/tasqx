@@ -17,7 +17,8 @@ describe('ProjectsScreen', () => {
   it('lists the projects and walks into Tasks filtered by one', async () => {
     const it = await live(baselineScript(PAGE, { 'project.list': PROJECTS }), '#/projects');
 
-    const rows = screen.getAllByRole('button', { name: /tasqx|old/ });
+    await it.user.click(screen.getByRole('checkbox', { name: /^Show archived/ }));
+    const rows = screen.getAllByRole('button', { name: /^(tasqx|old)/ });
     expect(rows[0]).toHaveTextContent('the task manager');
     expect(rows[0]).toHaveTextContent('default');
     expect(within(rows[1] as HTMLElement).getByText('archived')).toHaveClass('pill');
@@ -34,11 +35,12 @@ describe('ProjectsScreen', () => {
             groups: params['filter'] === 'status:done' ? [{ project: 'tasqx', count: 2 }] : [{ project: 'tasqx', count: 7 }],
           }
         : SUMMARY;
-    await live(baselineScript(PAGE, { 'project.list': PROJECTS, 'report.summary': byProject }), '#/projects');
+    const it = await live(baselineScript(PAGE, { 'project.list': PROJECTS, 'report.summary': byProject }), '#/projects');
+    await it.user.click(screen.getByRole('checkbox', { name: /^Show archived/ }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /tasqx/ })).toHaveTextContent('5 open'));
-    expect(screen.getByRole('button', { name: /tasqx/ })).toHaveTextContent('2 done');
-    expect(screen.getByRole('button', { name: /old/ })).toHaveTextContent('0 open');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^tasqx/ })).toHaveTextContent('5 open'));
+    expect(screen.getByRole('button', { name: /^tasqx/ })).toHaveTextContent('2 done');
+    expect(screen.getByRole('button', { name: /^old/ })).toHaveTextContent('0 open');
   });
 
   it('says it is not connected rather than that there are no projects', () => {

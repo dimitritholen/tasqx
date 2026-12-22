@@ -8,6 +8,7 @@ import { Button, EmptyState, Field } from '../ui/primitives';
 import { MemoryList } from './MemoryList';
 import { Refusal } from './paneParts';
 import { useForm } from './paneWrites';
+import { ProjectOptions } from './ProjectOptions';
 import { useMemoryQuery } from './useMemoryQuery';
 
 /**
@@ -34,7 +35,7 @@ const MEMORY_DOC = 'memory-document';
 
 /** `onAdded` hears whether more was typed since: that is the next document. */
 function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => void; onCancel: () => void }) {
-  const { state, store } = useStore();
+  const { store } = useStore();
   const form = useForm(MEMORY_DOC, 'a memory document', { title: '', body: '', project: '', standing: '' }, ['body']);
   const { values, type, busy, error } = form;
   const { title, body, project, standing } = values;
@@ -62,11 +63,7 @@ function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => void; o
       <Field label="Project" hint="Leave blank for global knowledge">
         <select value={project} onChange={(event) => type('project', event.target.value)}>
           <option value="">Unscoped</option>
-          {state.projects.data.map((item) => (
-            <option value={item.name} key={item.id}>
-              {item.name}
-            </option>
-          ))}
+          <ProjectOptions />
         </select>
       </Field>
       <label>
@@ -136,11 +133,7 @@ export function MemoryScreen() {
         <Field label="Project">
           <select value={filters.project ?? ''} onChange={(event) => patch({ project: event.target.value || null })}>
             <option value="">All</option>
-            {state.projects.data.map((item) => (
-              <option value={item.name} key={item.id}>
-                {item.name}
-              </option>
-            ))}
+            <ProjectOptions />
           </select>
         </Field>
         <Field label="Type">

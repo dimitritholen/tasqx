@@ -5,6 +5,7 @@ import { toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { paneKey } from '../state/paneFields';
 import type { Match } from '../state/paneFields';
+import { liveProjects } from '../state/projects';
 import { useStore } from '../state/store';
 import { isReference } from '../state/taskRef';
 import { lookUp, search, withProjects } from './findMatches';
@@ -49,5 +50,5 @@ export function useMatches(task: TaskDetail, kind: string, links: boolean): Matc
   }, [asked, client, kind, self, store]);
   if (known !== null) return only(known);
   if (asked === null || found?.asked !== asked) return null;
-  return links && !named ? withProjects(found.matches, state.projects.data, words) : found.matches;
+  return links && !named ? withProjects(found.matches, liveProjects(state.projects.data), words) : found.matches;
 }

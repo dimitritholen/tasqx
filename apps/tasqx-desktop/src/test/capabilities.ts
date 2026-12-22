@@ -135,3 +135,16 @@ export const EDIT_CAPABILITIES: Capabilities = {
     'tag.remove': ['ref', 'tags'],
   },
 };
+
+/** `SCRIPTED_CAPABILITIES` plus the writes of the Projects screen (#106). */
+export const PROJECT_CAPABILITIES: Capabilities = {
+  ...SCRIPTED_CAPABILITIES,
+  methods: [...SCRIPTED_CAPABILITIES.methods, 'project.create', 'project.use', 'project.archive', 'project.unarchive'],
+  params: {
+    ...SCRIPTED_CAPABILITIES.params,
+    'project.create': ['name', 'description'],
+    'project.use': ['name'],
+    'project.archive': ['name'],
+    'project.unarchive': ['name'],
+  },
+};

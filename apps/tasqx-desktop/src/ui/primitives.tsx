@@ -1,5 +1,5 @@
 import { cloneElement, Component, useId } from 'react';
-import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactElement, ReactNode, RefObject } from 'react';
 
 import { isMac } from '../platform';
 import { Icon } from './icons';
@@ -14,6 +14,7 @@ type ButtonBase = ComponentPropsWithoutRef<'button'> & {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md';
   loading?: boolean;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 };
 
 /** Labelled button. An icon-only control is an IconButton, which forces a name. */
@@ -24,10 +25,12 @@ export function Button({
   disabled,
   className,
   children,
+  buttonRef,
   ...rest
 }: ButtonBase & { children: ReactNode }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       className={cx('btn', `btn-${variant}`, `btn-${size}`, className)}
       disabled={disabled || loading}
@@ -45,7 +48,7 @@ export function IconButton({
   label,
   className,
   ...rest
-}: Omit<ButtonBase, 'children' | 'variant' | 'size'> & { icon: IconName; label: string }) {
+}: Omit<ButtonBase, 'children' | 'variant' | 'size' | 'buttonRef'> & { icon: IconName; label: string }) {
   return (
     <button type="button" className={cx('icon-btn', className)} aria-label={label} title={label} {...rest}>
       <Icon name={icon} />

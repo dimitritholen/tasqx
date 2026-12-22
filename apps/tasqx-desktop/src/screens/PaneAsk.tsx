@@ -47,23 +47,26 @@ const NOTHING: Asked = { asked: null, said: null, done: null };
 
 /**
  * `gone` says whether an item is known to be no longer there, by its id: one
- * that is only not loaded is not. `wentFirst` says that it went without us.
+ * that is only not loaded is not. `wentFirst` says that it went without us, or
+ * by a write of ours that got no answer. Where the items are of no task, `task`
+ * is null and each is asked about for itself.
  */
 export function useAsk(
-  task: string,
+  task: string | null,
   group: string,
   gone: (key: string) => boolean,
-  wentFirst = (label: string) => `${label} was already gone; nothing was removed.`,
+  wentFirst = (label: string, unanswered: boolean) => (unanswered ? `${label} is gone.` : `${label} was already gone; nothing was removed.`),
 ): Ask {
   const [{ asked, said, done }, set] = useState<Asked>(NOTHING);
   const opener = useRef<HTMLElement | null>(null);
-  const write = useWrite(task, `ask-${group}:${asked?.key ?? ''}`);
-  const unanswered = useUnanswered(task);
+  const subject = task ?? asked?.key ?? '';
+  const write = useWrite(subject, `ask-${group}:${asked?.key ?? ''}`);
+  const unanswered = useUnanswered(subject);
   // For good: an undo that brings the item back does not bring the question
   // back. Not while our own write is out: then it is us the item leaves for.
   if (asked !== null && !write.busy && gone(asked.key)) {
     // A write that got no answer may have been what removed it.
-    set({ ...NOTHING, said: done ?? (unanswered ? `${asked.label} is gone.` : wentFirst(asked.label)) });
+    set({ ...NOTHING, said: done ?? wentFirst(asked.label, unanswered) });
   }
   return {
     question: asked,

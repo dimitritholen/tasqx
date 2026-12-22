@@ -83,6 +83,6 @@ test('at the 640x480 floor the words of a figure on Charts stand in line under i
 
 test('a project with quotes in its name opens its own tasks', async ({ page }) => {
   await world.app.open(page, '#/projects');
-  await page.getByRole('button', { name: QUOTED }).click();
+  await page.getByRole('button', { name: new RegExp(`^${QUOTED}`) }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Pack the boxes' })).toBeVisible();
 });

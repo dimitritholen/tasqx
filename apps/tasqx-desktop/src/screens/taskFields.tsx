@@ -1,5 +1,6 @@
 import { EDIT_LABELS } from '../state/edit';
 import type { EditField } from '../state/edit';
+import { liveProjects } from '../state/projects';
 import { useStore } from '../state/store';
 import { Field } from '../ui/primitives';
 
@@ -17,7 +18,7 @@ export const PRIORITIES = [
 /** The project names to choose from, plus the current one if it is archived or unknown. */
 export function useProjectNames(current: string): string[] {
   const { state } = useStore();
-  const names = state.projects.data.filter((project) => !project.archived).map((project) => project.name);
+  const names = liveProjects(state.projects.data).map((project) => project.name);
   return current === '' || names.includes(current) ? names : [current, ...names];
 }
 

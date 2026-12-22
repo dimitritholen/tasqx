@@ -1,4 +1,52 @@
 /* --- Projects ---------------------------------------------------------- */
+.project-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* What the last write did stays in sight above a long list. */
+.project-said {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: var(--space-2);
+  background: var(--bg-canvas);
+}
+
+/* Empty it takes no room, and stays there for a screen reader to hear what comes in it. */
+.project-said:empty {
+  display: block;
+  margin-top: calc(-1 * var(--section-gap));
+  padding: 0;
+}
+
+.project-counts {
+  flex: none;
+  margin-left: auto;
+}
+
+/* The row and what can be done with it on one line; a question or a refusal under both. */
+.project-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+}
+
+.project-item > :is(.pane-ask, .edit-notice) {
+  flex: 1 0 100%;
+}
+
+.project-acts {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
 .project-list {
   display: flex;
   flex-direction: column;
@@ -8,8 +56,9 @@
 .project-row {
   display: flex;
   gap: var(--space-2);
+  flex: 1 1 0;
   align-items: center;
-  width: 100%;
+  min-width: 0;
   min-height: var(--row-primary);
   padding: 0 var(--space-2);
   border: var(--border-width) solid transparent;
@@ -33,6 +82,7 @@
 
 .project-description {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
