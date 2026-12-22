@@ -269,6 +269,20 @@ it('a graph opened again during its first read is read once more after it', asyn
   expect(ids()).toEqual(['task:c']);
 });
 
+it('a graph that was left again asks nothing more, after its first read or a later one (#270)', async () => {
+  const { graph, asks } = opened();
+  graph.open(request, true);
+  graph.catchUp();
+  graph.leave();
+  await asks[0]!.answer(around('task:b'));
+  expect(asks).toHaveLength(1);
+  void graph.refresh();
+  void graph.refresh();
+  graph.leave();
+  await asks[1]!.answer(around('task:b'));
+  expect(asks).toHaveLength(2);
+});
+
 describe('promoting an edge', () => {
   const guess = graphEdge(ROOT, 'task:b', { kind: 'inferred' });
   const withGuess = graphResult(ROOT, [graphNode(ROOT), graphNode('task:b')], [guess]);
@@ -304,6 +318,9 @@ describe('promoting an edge', () => {
     const { graph, asks, state, close } = await promoting();
     graph.forget();
     close();
+    // A copy of the store has the same graph, with the same guess in it.
+    graph.open({ ...request }, true);
+    await asks[3]!.answer(withGuess);
     const before = state();
     await asks[2]!.answer(link);
     expect(state()).toBe(before);

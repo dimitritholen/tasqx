@@ -19,7 +19,11 @@ export function useGraphFollow(request: GraphRequest | null, supported: boolean,
   useEffect(() => {
     if (!supported) return;
     store.graph.catchUp();
-    return store.reads.watch('graph', () => void store.graph.refresh());
+    const unwatch = store.reads.watch('graph', () => void store.graph.refresh());
+    return () => {
+      unwatch();
+      store.graph.leave();
+    };
   }, [supported, store]);
   useEffect(() => {
     if (!supported || request === null) return;

@@ -74,6 +74,11 @@ export class OpenGraph {
     this.stale ||= this.loading;
   }
 
+  /** The screen is left: opened again it reads the whole anyway. */
+  leave(): void {
+    this.stale = false;
+  }
+
   /**
    * Open a fresh neighbourhood: one `graph.query`, replacing what was loaded.
    * Pins and selection belong to the old graph unless the caller keeps them.

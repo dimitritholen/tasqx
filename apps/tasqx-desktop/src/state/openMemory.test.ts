@@ -116,6 +116,15 @@ describe('coming back to Memory while what is open is still being read', () => {
     expect(asks).toHaveLength(2);
   });
 
+  it('asks nothing more when the screen was left again first (#270)', async () => {
+    const { store, asks } = opened();
+    void store.selectMemoryDoc('d1');
+    store.openMemory.catchUp();
+    store.openMemory.leave();
+    await asks[0]!.answer(doc('First'));
+    expect(asks).toHaveLength(1);
+  });
+
   it('owes nothing to the item opened after it, nor to another store', async () => {
     for (const other of ['item', 'store']) {
       const { store, asks } = opened();
