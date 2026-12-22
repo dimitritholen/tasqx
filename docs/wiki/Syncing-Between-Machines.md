@@ -76,18 +76,18 @@ from the folder, and changes that your cloud app is still bringing.
      new folder. Keep the old folder until all your tasks are on every computer.
 - **A file named `history` is not a file of tasqx.** tasqx keeps a file of its own under that
   name, and does not write over yours. Move your file to another folder.
-- **`tasqx sync` says that two computers were set up apart.** Both made a copy, each with
-  its own passphrase, and your cloud app kept the two. No passphrase opens both, so every
-  computer stops. The second copy is the file with a longer name than `HEAD`. OneDrive
-  puts the name of the computer in it, for example `HEAD-LAPTOP`. If you do not know
-  which computer made it, do step 1 on each of them. Do the steps in this order:
-  1. On the computer that made the second copy, run `tasqx list`. See that its tasks are
-     there. If they are not, do not go on.
-  2. Move that second file, which tasqx names in step 2 of its message, out of the folder,
-     to a folder of your own. Do not move `HEAD`.
-  3. Wait until your cloud app has finished. Then run `tasqx sync setup` on that computer,
-     choose the same folder, and type the passphrase of the copy that stayed.
-  4. Run `tasqx sync` on every computer. The tasks of both are then on each of them.
+- **tasqx says that the folder holds the copies of computers that were set up apart.** Each
+  has its own passphrase, and no passphrase opens them all. So every sync stops there, and
+  changes nothing in the folder. tasqx names the files that your passphrase does not open.
+  To bring all tasks together:
+  1. Leave that folder as it is, and keep it until you see all your tasks on every computer.
+  2. On one computer, run `tasqx sync setup`. Press `p`, type the path of a new folder in
+     your cloud folder, and choose a passphrase. Then run `tasqx sync`.
+  3. When your cloud app has finished, do the same on each other computer, with the same new
+     folder and the same passphrase.
+  4. Run `tasqx sync` once more on every computer.
+
+  Every computer brings the tasks that are in its own task file.
 - **`tasqx sync` says that a snapshot was refused.** This computer has another passphrase
   than the copy. Run `tasqx sync setup` again here, and type the passphrase of the
   computer that made the copy.

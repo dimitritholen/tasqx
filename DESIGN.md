@@ -20688,6 +20688,116 @@ reader is still on the one decided on, in the same store. When somebody else
 handled a proposal the pane stays and says how, from the event log, with a button
 to the next one. A key pressed at that moment would otherwise decide on a
 proposal the reader never saw. A reason that was typed is kept, to copy.
+
+### D354 — A second computer joins with one key for a folder and a join code for R2; the code holds no secret, and a passphrase is tried on the copy before anything is saved (task #239; amends D352 (5))
+
+**Decision.**
+(1) A folder needs no code. The list of `sync setup` marks the cloud folder that has
+a tasqx copy, in `tasqx-sync` or right in it. Names tell, and no file is read, since
+reading an online-only file downloads it. The list waits 40 ms at most for that: a
+folder that does not answer is not marked, and the question about it still tells.
+That question offers to join, and one key does. A copy right in the cloud folder is
+joined with that same one key.
+(2) Before a passphrase for a copy is saved, it has to open that copy. A wrong one is
+asked for again, without echo and once, not twice. The look is `configure` and `pull` of
+the connector itself in a temporary state folder, so the protocol (D198) has no new verb
+and the connector's own rules decide what a whole copy is. What a connector says of a
+failed look loses the secrets it was given, and the R2 secret that it inherits from the
+environment, as with `configure` (D323). It is done for `dir` and `r2` only, because
+tasqx has to know that a trial leaves nothing behind. `r2` keeps its secret in the
+keyring, except when `TASQX_R2_SECRET_ACCESS_KEY` has it (D199), so a trial hands it
+over there. Any other connector is asked about and set up as before. A copy in a folder
+that cannot be read is "not completely here yet".
+(3) So setup sees for itself whether a bucket holds a copy, and the question of D352
+(5) is left for other connectors. `sync setup <connector>` with the passphrase in the
+environment stays as it was: nothing is looked at, and a wrong one shows at the first
+sync. `sync setup` that asks, and `sync join`, do check a passphrase from there.
+(4) R2 has a join code. It holds the account ID, the bucket, the Access Key ID and the
+object key: all that `describe` does not mark secret. The Access Key ID is among them
+because the connector marks it as not secret, it signs nothing without its secret, and
+it is 32 characters to type. When a connector ever marks one of the four secret, no
+code is made. The R2 secret and the passphrase are always typed, or in the
+environment, and are in the code in no form, protected or not.
+(5) The code is `TQX1` and then Crockford's base32 of the four values, each behind its
+length, and a CRC-32. Hexadecimal values are packed two digits to a byte, and the
+usual object key is left out. That is 76 characters for a bucket with a name of five,
+or 94 with a dash after every four. Only letters and digits count, capitals do not,
+and O, I and L are read as 0, 1 and 1. `1` is the version. A CRC finds every wrong
+character and every two that changed places. A mistyped or cut-off code is refused
+before a store is opened, and no error repeats any of it.
+(6) A code does not expire. It opens nothing by itself, so there is nothing to end, and
+an end date would only stop its owner. The word "expired" in the check of task #239
+falls away with that.
+(7) A code is input from a stranger. A value with a control character is refused, and
+the rest is the connector's check, the same as for `--set`. Its length has a limit: 32
+for the account ID, 63 for the bucket, 128 for the Access Key ID and 1024 bytes for the
+object key. The first three are printable ASCII. An object key can have any character
+that is not a control character, as the connector takes it, and is shown with every one
+outside ASCII as its number, so that none is unseen or looks like another. No value is
+shown before the connector's schema is read and says that it is not secret. The bucket
+and the account are shown before anything is asked. A bucket without a copy is not
+joined: a new passphrase here would not be the first computer's.
+(8) `TASQX_R2_ENDPOINT` is not in the code. The connector keeps it nowhere (D199), and a
+code that named a server could send a person's requests to one of its maker's. Where it
+is set, the page with the code says to set it on the other computer too, and a join
+shows the address with the bucket, since that is where the secret's signatures go.
+(9) Setup shows the code once a new copy in R2 is set up, and `sync join` without a code
+shows it again. The code alone goes to stdout. It is read from the `config.json` that
+`tasqx-remote-r2` keeps, as `config edit` does for its line about sync.
+(10) A store has one shared place, so a setup takes the place of the one before. Where a
+person is asked, the question says so before the passphrase: where the store syncs now
+(the path of the folder, or the bucket and the account), that this takes its place, and
+that the old copy stays where it is. This holds for joining a folder, for a new copy in
+one, and for setting up and joining R2. The same place again is said to be set up again.
+`sync join` with a code and no terminal prints it and goes on. `sync setup` without one
+stays as it was. There is no flag for it.
+(11) The questions take a while, so the copy is looked at once more right before the
+save, with the same look as the first. A copy that is gone is not joined, and nothing is
+changed. One that changed and still opens is joined. One that changed and does not open
+has its passphrase asked for again. A copy that came in during the questions about a new
+one is joined too. The look can take minutes and a sync waits 5 seconds for a lock, so
+the locks of the setup (D337) are not held for it. They are held only to compare the
+connection that is replaced with the one that was shown, where another one stops the
+setup, and to write. The write starts with `configure`, which is where a connector
+checks and saves its settings in one verb (D198): `r2` makes one small request in it, as
+in every setup before this one.
+**What stays open** is the moment between that second look and the write. No connector
+can lock a remote. A copy that gets another passphrase in that moment shows at the first
+sync, which stops and merges nothing. If the place is emptied in it, the first sync
+makes a new copy there with the passphrase that was typed. No task is lost in either.
+(12) A passphrase is tried on every snapshot that is there, because a sync merges them
+all and stops at one that it cannot open. One that opens none is wrong. In a folder, one
+that opens some means computers that were set up apart: each made a copy with a
+passphrase of its own, and the cloud app kept them all, under the names it gives to a
+conflict (D200). No passphrase opens them all, so every `sync` stops there before it
+merges or pushes, with a passphrase that opens `HEAD`, a conflict copy or none. So the
+folder stays as it is, and the way out leaves it so: one computer sets up a new folder
+with one passphrase, each other computer joins that, and all of them sync once more.
+That works for any number of copies. `sync`, the join and the sync page give the same
+steps, and `sync` and the join name the files that stay shut. Each computer brings what
+its own store holds. A change that only a copy holds, because its computer was put back
+to an older state, does not come along, but its snapshot is still in the old folder,
+which is why that is to be kept until all tasks are seen everywhere. In a bucket the
+other snapshot can be a damaged one, so there the claim is not made. Until all files of
+a conflict copy have arrived, `dir` does not hand it back (D200), so a sync can still
+push then; it keeps that copy and the snapshot it names.
+
+**Why.** Typing the account ID and the Access Key ID a second time is where a second
+computer went wrong, and a wrong passphrase showed only at the first sync, after setup
+had said that all was well.
+
+**Rejected: a code with the secrets in it, encrypted.** What protects it has to be typed
+too, and whoever sees the code can then guess at it for ever. **Rejected: the code in
+`sync --status`,** which people put in logs and bug reports. **Rejected: a flag for
+showing it.** `join` without a code had no other meaning. **Rejected: a code for a
+folder.** Its path differs between computers. **Rejected: moving a conflict copy out of
+the folder.** That file only names a snapshot, which a later push can remove, and with
+three computers each would name another file. **Accepted cost:** joining fetches the
+copy once before the first sync does it again. **Accepted cost:** a snapshot in a bucket
+that was damaged there looks like a wrong passphrase, since only `dir` can check a hash.
+
+**Where:** `crates/tasqx-cli/src/sync/{join_code,joining,trial,two_passphrases,connection,person,guided,guided/joining,guided/replacing,asking,asking/passphrase,asking/saving,setup,snapshots,copy_folder,layout}.rs`.
+
 ### D355 — `sync` names every number it changed: a note's and a folded occurrence's beside a task's, each from its first value to its last (tasks #251 and #252; amends D349, extends D177, D191 and D241)
 
 **Decision.**
@@ -20975,107 +21085,3 @@ In a browser there is no dialog, and the path is typed. The form that edits a do
 holds to the revision its reader read, as D353 has it for a proposal, and shows the
 stored doc whole above the button that says it was read. For stale
 references the reader names the checkout: no project says where its repository is.
-### D354 — A second computer joins with one key for a folder and a join code for R2; the code holds no secret, and a passphrase is tried on the copy before anything is saved (task #239; amends D352 (5))
-
-**Decision.**
-(1) A folder needs no code. The list of `sync setup` marks the cloud folder that has
-a tasqx copy, in `tasqx-sync` or right in it. Names tell, and no file is read, since
-reading an online-only file downloads it. The list waits 40 ms at most for that: a
-folder that does not answer is not marked, and the question about it still tells.
-That question offers to join, and one key does. A copy right in the cloud folder is
-joined with that same one key.
-(2) Before a passphrase for a copy is saved, it has to open that copy. A wrong one is
-asked for again, without echo and once, not twice. The look is `configure` and `pull` of
-the connector itself in a temporary state folder, so the protocol (D198) has no new verb
-and the connector's own rules decide what a whole copy is. What a connector says of a
-failed look loses the secrets it was given, as with `configure` (D323). It is done for
-`dir` and `r2` only, because tasqx has to know that a trial leaves nothing behind. `r2`
-keeps its secret in the keyring, except when `TASQX_R2_SECRET_ACCESS_KEY` has it
-(D199), so a trial hands it over there. Any other connector is asked about and set up
-as before. A copy in a folder that cannot be read is "not completely here yet".
-(3) So setup sees for itself whether a bucket holds a copy, and the question of D352
-(5) is left for other connectors. `sync setup <connector>` with the passphrase in the
-environment stays as it was: nothing is looked at, and a wrong one shows at the first
-sync. `sync setup` that asks, and `sync join`, do check a passphrase from there.
-(4) R2 has a join code. It holds the account ID, the bucket, the Access Key ID and the
-object key: all that `describe` does not mark secret. The Access Key ID is among them
-because the connector marks it as not secret, it signs nothing without its secret, and
-it is 32 characters to type. When a connector ever marks one of the four secret, no
-code is made. The R2 secret and the passphrase are always typed, or in the
-environment, and are in the code in no form, protected or not.
-(5) The code is `TQX1` and then Crockford's base32 of the four values, each behind its
-length, and a CRC-32. Hexadecimal values are packed two digits to a byte, and the
-usual object key is left out. That is 76 characters for a bucket with a name of five,
-or 94 with a dash after every four. Only letters and digits count, capitals do not,
-and O, I and L are read as 0, 1 and 1. `1` is the version. A CRC finds every wrong
-character and every two that changed places. A mistyped or cut-off code is refused
-before a store is opened, and no error repeats any of it.
-(6) A code does not expire. It opens nothing by itself, so there is nothing to end, and
-an end date would only stop its owner. The word "expired" in the check of task #239
-falls away with that.
-(7) A code is input from a stranger. A value with a control character, or one that is
-not seen or turns the text around, is refused, and the rest is the connector's check,
-the same as for `--set`. Its length has a limit: 32 for the account ID, 63 for the
-bucket, 128 for the Access Key ID and 1024 bytes for the object key. The first three are
-printable ASCII. An object key can have any character that is not a control character,
-as the connector takes it, and is shown with every one outside ASCII as its number, so
-that none is unseen or looks like another. No value is shown before the connector's
-schema is read and says that it is not secret. The bucket and the account are shown
-before anything is asked. A bucket without a copy is not joined: a new passphrase here
-would not be the first computer's.
-(8) `TASQX_R2_ENDPOINT` is not in the code. The connector keeps it nowhere (D199), and a
-code that named a server could send a person's requests to one of its maker's. Where it
-is set, the page with the code says to set it on the other computer too, and a join
-shows the address with the bucket, since that is where the secret's signatures go.
-(9) Setup shows the code once a new copy in R2 is set up, and `sync join` without a code
-shows it again. The code alone goes to stdout. It is read from the `config.json` that
-`tasqx-remote-r2` keeps, as `config edit` does for its line about sync.
-(10) A store has one shared place, so a setup takes the place of the one before. Where a
-person is asked, the question says so before the passphrase: where the store syncs now
-(the path of the folder, or the bucket and the account), that this takes its place, and
-that the old copy stays where it is. This holds for joining a folder, for a new copy in
-one, and for setting up and joining R2. The same place again is said to be set up again.
-`sync join` with a code and no terminal prints it and goes on. `sync setup` without one
-stays as it was. There is no flag for it.
-(11) The questions take a while, so the copy is looked at once more right before the save,
-with the locks of the setup (D337) held. It is the same look as the first. A copy that is
-gone is not joined, and nothing is changed. One that changed and still opens is joined. One
-that changed and does not open has its passphrase asked for again. A copy that came in
-during the questions about a new one is joined too. Under the same locks the connection
-that is replaced is compared with the one that was shown, and another one stops the setup.
-**What stays open** is the moment between that second look and the write: another computer
-or a cloud app holds none of these locks, and no connector can lock a remote. A copy that
-gets another passphrase in that moment shows at the first sync, which stops and merges
-nothing. If the place is emptied in it, the first sync makes a new copy there with the
-passphrase that was typed. No task is lost in either.
-(12) A passphrase is tried on every snapshot that is there, because a sync merges them
-all and stops at one that it cannot open. One that opens none is wrong. In a folder, one
-that opens some means two computers that were set up apart: each made a copy with a
-passphrase of its own, and the cloud app kept both, the second under the name it gives
-to a conflict, `HEAD-<computer>` in OneDrive. No passphrase opens both, so `sync` stops
-on every computer, and setting one up again does not help. `sync` and the join name the
-file that does not open, change nothing, and give the way out as four steps: see with
-`tasqx list` that the computer which made the second copy still has its tasks; move that
-second file out of the folder; set that computer up again with the passphrase of the
-copy that stayed; sync every computer. The order matters: the moved file only names a
-snapshot, which a later sync can remove, so that computer's own tasks are what makes the
-step safe. For that reason no text says to delete it, and none calls it a backup. It is
-always the second copy that moves and never `HEAD`, also where the passphrase opens only
-the second: told by what its own passphrase opens, each computer would move the other's,
-and none would be left. In a bucket the other snapshot can be a damaged one, so there
-the claim is not made.
-
-**Why.** Typing the account ID and the Access Key ID a second time is where a second
-computer went wrong, and a wrong passphrase showed only at the first sync, after setup
-had said that all was well.
-
-**Rejected: a code with the secrets in it, encrypted.** What protects it has to be typed
-too, and whoever sees the code can then guess at it for ever. **Rejected: the code in
-`sync --status`,** which people put in logs and bug reports. **Rejected: a flag for
-showing it.** `join` without a code had no other meaning. **Rejected: a code for a
-folder.** Its path differs between computers. **Accepted cost:** joining fetches the
-copy once before the first sync does it again. **Accepted cost:** a snapshot in a
-bucket that was damaged there looks like a wrong passphrase, since only `dir` can check
-a hash.
-
-**Where:** `crates/tasqx-cli/src/sync/{join_code,joining,trial,two_passphrases,connection,person,guided,guided/joining,guided/replacing,asking,asking/passphrase,asking/saving,setup,snapshots,copy_folder,layout}.rs`.

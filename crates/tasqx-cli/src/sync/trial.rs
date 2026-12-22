@@ -16,7 +16,7 @@ use tasqx_core::remote::{self, Connector, Limits, Values};
 use tasqx_core::ApiError;
 
 use super::asking::{Remote, DIR, R2};
-use super::connector::remote_error_without;
+use super::connector::{remote_error_without, secrets_it_sees, R2_SECRET_ENV};
 use super::guided::Dialogue;
 use super::io_error;
 use super::looking::not_here;
@@ -24,8 +24,6 @@ use super::run_loop::{WorkDir, MAX_ATTEMPTS};
 use super::seal::{self, OpenError};
 use super::setup::configure;
 use super::two_passphrases::{self, Tried};
-
-const R2_SECRET_ENV: &str = "TASQX_R2_SECRET_ACCESS_KEY";
 
 /// The most a trial waits for a folder, as setup does for a copy to arrive.
 const FOLDER_LIMIT: Duration = Duration::from_secs(60);
@@ -63,8 +61,8 @@ pub(super) fn fetch(
     static NEXT: AtomicU32 = AtomicU32::new(MAX_ATTEMPTS + 1);
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let work = WorkDir::new(&std::env::temp_dir(), number)?;
-    let overridden = std::env::var_os(R2_SECRET_ENV).is_some_and(|s| !s.is_empty());
-    let trial = Trial::new(remote, values, work.path().to_path_buf(), overridden);
+    let env = |name: &str| std::env::var(name).ok();
+    let trial = Trial::new(remote, values, work.path().to_path_buf(), &env);
     let (tell, told) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tell.send(trial.run());
@@ -95,13 +93,22 @@ struct Trial {
     connector: Connector,
     name: String,
     secret_keys: Vec<String>,
+    /// What the connector can repeat, and nobody is to see.
+    secrets: Vec<String>,
     values: Values,
     work: PathBuf,
 }
 
 impl Trial {
-    /// `overridden`: the person's own environment gives the R2 secret already.
-    fn new(remote: &Remote, values: &Values, work: PathBuf, overridden: bool) -> Trial {
+    fn new(
+        remote: &Remote,
+        values: &Values,
+        work: PathBuf,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Trial {
+        // The person's own environment gives the R2 secret already.
+        let overridden = env(R2_SECRET_ENV).is_some_and(|s| !s.is_empty());
+        let secret_keys = remote.secret_keys();
         let program = remote.connector.program().to_path_buf();
         let timeout = match remote.name.as_str() {
             DIR => FOLDER_LIMIT,
@@ -117,7 +124,8 @@ impl Trial {
         Trial {
             connector,
             name: remote.name.clone(),
-            secret_keys: remote.secret_keys(),
+            secrets: secrets_it_sees(&secret_keys, values, env),
+            secret_keys,
             values: values.clone(),
             work,
         }
@@ -159,9 +167,7 @@ impl Trial {
 
     /// What the connector said, without the secrets it was given.
     fn said(&self, e: remote::Error) -> ApiError {
-        let secrets = self.secret_keys.iter().filter_map(|k| self.values.get(k));
-        let secrets: Vec<&str> = secrets.map(String::as_str).collect();
-        remote_error_without(e, &secrets)
+        remote_error_without(e, &self.secrets)
     }
 }
 
@@ -212,6 +218,7 @@ pub(super) fn opens(passphrase: &str, copy: &Copy) -> Result<bool, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::asking::tests::unused;
     use super::super::tests::scratch;
     use super::*;
 
@@ -234,19 +241,28 @@ mod tests {
             return;
         };
         let secret = root.display().to_string();
-        let trial = |secret_keys| Trial {
-            connector: Connector::new(program.clone(), scratch("trial-state")),
-            name: "other".into(),
-            secret_keys,
-            values: Values::from([("path".into(), secret.clone())]),
-            work: scratch("trial-work"),
+        let said = |given: &str, inherited: Option<&str>| {
+            let mut remote = unused("other");
+            remote.connector = Connector::new(program.clone(), "unused".into());
+            remote.description.fields = vec![remote::Field {
+                key: "token".into(),
+                label: "Token".into(),
+                secret: true,
+                help: String::new(),
+                help_url: None,
+            }];
+            let env = |name: &str| (name == R2_SECRET_ENV).then(|| inherited.map(String::from))?;
+            let values = Values::from([("token".into(), given.into())]);
+            let mut trial = Trial::new(&remote, &values, scratch("trial-work"), &env);
+            trial.values = Values::from([("path".into(), secret.clone())]);
+            trial.run().unwrap_err().message
         };
-        let e = trial(vec![]).run().unwrap_err();
-        assert!(e.message.contains("HEAD does not hold"), "{e}");
-        assert!(e.message.contains("s3cret"), "it is not repeated: {e}");
-        let e = trial(vec!["path".into()]).run().unwrap_err();
-        assert!(e.message.contains("HEAD does not hold"), "{e}");
-        assert!(!e.message.contains("s3cret"), "{e}");
+        let open = said("", None);
+        assert!(open.contains("s3cret"), "it is not repeated: {open}");
+        for said in [said(&secret, None), said("", Some(&secret))] {
+            assert!(said.contains("HEAD does not hold"), "{said}");
+            assert!(!said.contains("s3cret"), "{said}");
+        }
     }
 
     /// In the keyring it would outlive a trial that was refused.

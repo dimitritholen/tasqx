@@ -51,6 +51,10 @@ struct State {
     /// Answer the next PUT as R2 did on 2026-10-26 (D244).
     reject_early: bool,
     etags: u64,
+    /// The connections still to answer before the rest wait. `None`: none waits.
+    before_hold: Option<usize>,
+    /// A connection waits.
+    is_holding: bool,
 }
 
 pub struct FakeS3 {
@@ -68,7 +72,10 @@ impl FakeS3 {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
                 let state = Arc::clone(&shared);
-                std::thread::spawn(move || serve(stream, port, &state));
+                std::thread::spawn(move || {
+                    wait_while_held(&state);
+                    serve(stream, port, &state);
+                });
             }
         });
         Self { port, state }
@@ -100,8 +107,39 @@ impl FakeS3 {
         self.state.lock().unwrap().reject_early = true;
     }
 
+    /// Answer `more` connections, and let those after them wait for
+    /// [`release`](Self::release), as a slow download does.
+    pub fn hold_after(&self, more: usize) {
+        self.state.lock().unwrap().before_hold = Some(more);
+    }
+
+    pub fn is_holding(&self) -> bool {
+        self.state.lock().unwrap().is_holding
+    }
+
+    pub fn release(&self) {
+        self.state.lock().unwrap().before_hold = None;
+    }
+
     pub fn seen(&self) -> Vec<Seen> {
         self.state.lock().unwrap().seen.clone()
+    }
+}
+
+fn wait_while_held(state: &Mutex<State>) {
+    loop {
+        {
+            let mut st = state.lock().unwrap();
+            match st.before_hold {
+                Some(0) => st.is_holding = true,
+                Some(more) => {
+                    st.before_hold = Some(more - 1);
+                    return;
+                }
+                None => return,
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
