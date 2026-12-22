@@ -197,6 +197,55 @@ fn connecting_to_another_folder_starts_without_the_last_sync() {
     assert_eq!(fresh["synced_at"], Value::Null, "{fresh}");
 }
 
+/// `sync setup dir` at `folder`, killed while its record is on disk.
+fn kill_a_setup_at(m: &Machine, folder: &Path) {
+    let record = m.dir.join("tasks.db.sync.setup");
+    let path = format!("path={}", folder.display());
+    for _ in 0..50 {
+        let mut cmd = m.cmd(&["sync", "setup", "dir", "--set", &path]);
+        let cmd = cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = cmd.spawn().expect("spawn tasqx sync setup");
+        while !record.exists() && child.try_wait().unwrap().is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // On macOS its connector can outlive it (D337, #232).
+        std::thread::sleep(Duration::from_millis(500));
+        if record.exists() {
+            return;
+        }
+    }
+    panic!("every setup ended before it could be killed");
+}
+
+/// Task #249: two stores in one directory share the connector's settings, and
+/// the first one's next command put back what its killed setup had found, over
+/// a setup the second had finished since.
+#[test]
+fn a_killed_setup_leaves_a_later_setup_of_a_store_beside_it_alone() {
+    let world = World::new("killed-beside");
+    let a = synced_machine(&world);
+    let folder = |name: &str| {
+        let folder = world.root.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    };
+    kill_a_setup_at(&a, &folder("killed"));
+
+    let of_b = folder("of-b");
+    let path = format!("path={}", of_b.display());
+    let mut b = a.cmd(&["sync", "setup", "dir", "--set", &path]);
+    let out = b.env("TASQX_DB", a.dir.join("b.db")).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(a.dir.join("b.db.sync.json").is_file(), "a second store");
+    assert_eq!(connector_folder(&a), of_b.display().to_string());
+
+    a.ok(&["sync"]);
+    assert_eq!(connector_folder(&a), of_b.display().to_string());
+    assert!(!a.dir.join("tasks.db.sync.setup").exists());
+}
+
 /// A file held so it can be read and not replaced, as an editor or a virus
 /// scanner holds one on Windows. On Unix it becomes a link to a file in a
 /// read-only directory, since a write lands on the file behind a link. `None`

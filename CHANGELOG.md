@@ -161,6 +161,11 @@ where the binaries, checksums and installers are.
   stopped halfway, leaves the connection you had working: the next sync puts
   it back. Setting up on another folder or bucket no longer keeps the old one's
   last sync.
+- **A setup stopped halfway no longer undoes another store's setup** (D351). Two
+  stores in one directory share their connector's settings, and the next sync of
+  the first put its old ones back over a setup the second had finished since. On
+  Windows, a connector that could go on running after tasqx was killed is now
+  stopped with an error.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The
