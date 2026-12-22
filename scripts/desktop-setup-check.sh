@@ -25,7 +25,12 @@ stop_app() {
     taskkill //PID "$(cat "/proc/$app/winpid" 2>/dev/null)" //T //F >/dev/null 2>&1 || true
     app=""
 }
-trap stop_app EXIT
+scratch=""
+cleanup() {
+    stop_app
+    [ -z "$scratch" ] || rm -rf "$scratch"
+}
+trap cleanup EXIT
 
 # Start the app against a pipe that only listens, and wait for it to dial.
 starts() {
@@ -61,6 +66,38 @@ exe="$installed/tasqx-desktop.exe"
 key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tasqx Desktop'
 registered() { reg query "$key" >/dev/null 2>&1; }
 gone() { [ ! -e "$installed" ] && ! registered; }
+
+# What runs from the install folder, and WebView2's helpers: those run from
+# Microsoft's folder, but on this app's data. A process on its way out can have
+# lost its path already, so the app counts by name then.
+running() {
+    FOLDER="$(cygpath -w "$installed")" DATA="$(cygpath -w "$data")" timeout -k 5 60 powershell -NoProfile -Command "
+        \$ErrorActionPreference = 'Stop'
+        Get-CimInstance Win32_Process | Where-Object {
+            \"\$(\$_.ExecutablePath)\".StartsWith(\"\$env:FOLDER\\\", 'OrdinalIgnoreCase') -or
+            (-not \$_.ExecutablePath -and \$_.Name -eq 'tasqx-desktop.exe') -or
+            (\$_.Name -eq 'msedgewebview2.exe' -and
+                \"\$(\$_.CommandLine)\".IndexOf(\"\$env:DATA\\\", [StringComparison]::OrdinalIgnoreCase) -ge 0)
+        } | ForEach-Object { \"\$(\$_.ProcessId) \$(\$_.Name) \$(\$_.ExecutablePath)\" }" | tr -d '\r'
+}
+
+# taskkill returns before the processes are gone.
+wait_until_closed() {
+    local left=""
+    for _ in $(seq 30); do
+        left="$(running)" || fail "could not list the processes of $installed"
+        [ -n "$left" ] || return 0
+        sleep 1
+    done
+    fail "the app was stopped, but after 30 tries this still runs:"$'\n'"$left"
+}
+
+# Everything that is left, one line each.
+leftovers() {
+    [ ! -e "$installed" ] || find "$installed" | sed 's/^/  file      /'
+    ! registered || echo "  registry  $key"
+    { running || echo "(could not list them)"; } | sed 's/^/  process   /'
+}
 gone || fail "Tasqx Desktop is already installed for this user; not touching it"
 had_data=false
 [ ! -e "$data" ] || had_data=true
@@ -72,19 +109,30 @@ registered || fail "installed, but Windows lists no uninstaller"
 echo "ok    installed: $exe"
 
 starts "$exe"
+wait_until_closed
 
-# The uninstaller hands over to a copy of itself and may return at once.
-timeout -k 5 60 "$installed/uninstall.exe" //S || fail "the uninstaller failed or took over 60 s ($?)"
-for _ in $(seq 30); do
+# uninstall.exe starts a copy of itself, and the copy tries once to delete the
+# original. On a busy machine the original is still exiting by then: it stays
+# behind, and nothing says so. So make that copy here and start it the way
+# uninstall.exe does (`_?=` and the folder, last and unquoted, which Git Bash
+# cannot pass). It also gives the exit code of the uninstall itself.
+scratch="$(mktemp -d)"
+cp "$installed/uninstall.exe" "$scratch/uninstall.exe"
+COPY="$(cygpath -w "$scratch/uninstall.exe")" FOLDER="$(cygpath -w "$installed")" \
+    timeout -k 5 60 powershell -NoProfile -Command "
+        \$ErrorActionPreference = 'Stop'
+        exit (Start-Process \$env:COPY -ArgumentList \"/S _?=\$env:FOLDER\" -Wait -PassThru).ExitCode" ||
+    fail "the uninstaller failed or took over 60 s ($?); left:"$'\n'"$(leftovers)"
+for _ in $(seq 10); do
     if gone; then break; fi
     sleep 1
 done
-gone || fail "uninstalled, but $installed or its registry entry is still there"
+gone || fail "uninstalled, but this is left:"$'\n'"$(leftovers)"
 if ! $had_data; then
     for _ in $(seq 10); do
         if rm -rf "$data" 2>/dev/null; then break; fi
         sleep 1
     done
-    [ ! -e "$data" ] || fail "uninstalled, but the app's data is still in $data"
+    [ ! -e "$data" ] || fail "uninstalled, but the app's data is still in $data"$'\n'"$(leftovers)"
 fi
 echo "ok    uninstalled clean"

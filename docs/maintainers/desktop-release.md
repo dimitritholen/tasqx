@@ -236,6 +236,13 @@ dialled the daemon's address. It installs for the current user, and refuses to
 run where the app is already installed. `--start-only <tasqx-desktop.exe>` does
 the start alone and installs nothing.
 
+It uninstalls only when no process of the app or of its WebView2 runs any more,
+and a failure lists the files, the registry entry and the processes that are
+left. It starts a copy of `uninstall.exe` instead of the file itself. The
+original starts such a copy too, but on a busy machine it can still be exiting
+when the copy tries, once, to delete it, and then `uninstall.exe` stays behind
+without an error.
+
 ## End-to-end tests
 
 `apps/tasqx-desktop/e2e` drives the built frontend in Chromium with Playwright
