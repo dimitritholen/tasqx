@@ -475,3 +475,11 @@ fn an_empty_scope_answers_only_the_keys_on_its_bar() {
     let bar = line_at(&draw(&super::app_of(Vec::new()), 100, 12), 11);
     assert_eq!(bar.trim(), "? keys   q leave");
 }
+
+/// The hint that ends the strip leaves no gutter after it, so the work
+/// chooser says how to search in a window of 56 columns (task #167).
+#[test]
+fn the_chooser_names_its_search_at_56_columns() {
+    let strip = tui::testing::strip(CHOOSE_KEYS, 56, None, true);
+    assert!(strip.contains("/ search"), "{strip:?}");
+}

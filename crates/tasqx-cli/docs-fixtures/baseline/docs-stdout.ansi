@@ -1431,7 +1431,7 @@ through <a href="#wiki-connect-your-agent">MCP</a> sees the same order.</p>
 
 
 
-<span class="gk"> </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">read   </span><span class="ta gk b">s </span><span class="tk gk">start   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">leave</span>
+<span class="gk"> </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">read   </span><span class="ta gk b">s </span><span class="tk gk">start   </span><span class="ta gk b">g/G </span><span class="tk gk">ends   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">leave</span>
 </span><span class="slim wrap" style="--w:45ch"> <span class="ta b">pick   </span><span class="tm">@working   </span><span class="b">14 tasks </span><span class="tm">· </span><span class="td b">1 overdue</span>
 
  <span class="tm">TASKS                             by urgency</span>
@@ -1732,7 +1732,7 @@ change.</p>
 <span class="tf">│                                                                        │</span>
 <span class="tf">│                                                                        │</span>
 <span class="tf">└── </span><span class="tm">1–15 of 15 </span><span class="tf">── </span><span class="tm">[</span><span class="ta">2</span><span class="tm">] projects </span><span class="tf">── </span><span class="tm">[</span><span class="ta">3,4,5,7</span><span class="tm">] metrics </span><span class="tf">─────────────────────┘</span>
-<span class="gk"> </span><span class="ta gk b">tab </span><span class="tk gk">cycle   </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">p </span><span class="tk gk">pick   </span><span class="ta gk b">l </span><span class="tk gk">list   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">close</span>
+<span class="gk"> </span><span class="ta gk b">tab </span><span class="tk gk">cycle   </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">r </span><span class="tk gk">refresh   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">p </span><span class="tk gk">pick   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">close</span>
 </span><span class="slim"><span class="tf">┌</span><span class="ta b">tasqx </span><span class="tm">· 17 open · </span><span class="ta">1 active </span><span class="tm">· </span><span class="td b">1 overdue </span><span class="tm">· </span><span class="ty">1 blocked</span><span class="tf">────┐</span>
 <span class="tf">├</span><span class="ta b">──1─▸TASKS </span><span class="tf">─────────── </span><span class="tm">by urgency · auto-refresh on </span><span class="tf">──┤</span>
 <span class="tf">│  </span><span class="tm">▍ </span><span class="tp">infra </span><span class="td b">— 3 open · 1 overdue                        </span><span class="tf">│</span>
@@ -2152,7 +2152,7 @@ right order. If your text starts with a number or a dash, put <code>--</code> be
 
 
 
-<span class="gk"> </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">a </span><span class="tk gk">archive   </span><span class="ta gk b">t </span><span class="tk gk">task   </span><span class="ta gk b">l </span><span class="tk gk">links   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">quit</span>
+<span class="gk"> </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">a </span><span class="tk gk">archive   </span><span class="ta gk b">t </span><span class="tk gk">task   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">quit</span>
 </span><span class="slim wrap" style="--w:46ch"> <span class="ta b">notes   </span><span class="tm">2 open notes</span>
 
  <span class="tm">NOTES                             newest first</span>
@@ -3710,7 +3710,7 @@ the terminal.</p><h2 id="commands-set-up-and-organise"><span id="cli-topic-proje
 
 
 
-<span class="gk"> </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">read   </span><span class="ta gk b">s </span><span class="tk gk">start   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">leave</span>
+<span class="gk"> </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">/ </span><span class="tk gk">search   </span><span class="ta gk b">enter </span><span class="tk gk">read   </span><span class="ta gk b">s </span><span class="tk gk">start   </span><span class="ta gk b">g/G </span><span class="tk gk">ends   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">leave</span>
 </span><span class="slim wrap" style="--w:45ch"> <span class="ta b">pick   </span><span class="tm">@working   </span><span class="b">14 tasks </span><span class="tm">· </span><span class="td b">1 overdue</span>
 
  <span class="tm">TASKS                             by urgency</span>
@@ -3805,7 +3805,7 @@ the terminal.</p><h2 id="commands-set-up-and-organise"><span id="cli-topic-proje
 <span class="tf">│                                                                        │</span>
 <span class="tf">│                                                                        │</span>
 <span class="tf">└── </span><span class="tm">1–15 of 15 </span><span class="tf">── </span><span class="tm">[</span><span class="ta">2</span><span class="tm">] projects </span><span class="tf">── </span><span class="tm">[</span><span class="ta">3,4,5,7</span><span class="tm">] metrics </span><span class="tf">─────────────────────┘</span>
-<span class="gk"> </span><span class="ta gk b">tab </span><span class="tk gk">cycle   </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">p </span><span class="tk gk">pick   </span><span class="ta gk b">l </span><span class="tk gk">list   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">close</span>
+<span class="gk"> </span><span class="ta gk b">tab </span><span class="tk gk">cycle   </span><span class="ta gk b">j/k </span><span class="tk gk">move   </span><span class="ta gk b">r </span><span class="tk gk">refresh   </span><span class="ta gk b">enter </span><span class="tk gk">open   </span><span class="ta gk b">p </span><span class="tk gk">pick   </span><span class="ta gk b">? </span><span class="tk gk">keys   </span><span class="ta gk b">q </span><span class="tk gk">close</span>
 </span><span class="slim"><span class="tf">┌</span><span class="ta b">tasqx </span><span class="tm">· 17 open · </span><span class="ta">1 active </span><span class="tm">· </span><span class="td b">1 overdue </span><span class="tm">· </span><span class="ty">1 blocked</span><span class="tf">────┐</span>
 <span class="tf">├</span><span class="ta b">──1─▸TASKS </span><span class="tf">─────────── </span><span class="tm">by urgency · auto-refresh on </span><span class="tf">──┤</span>
 <span class="tf">│  </span><span class="tm">▍ </span><span class="tp">infra </span><span class="td b">— 3 open · 1 overdue                        </span><span class="tf">│</span>

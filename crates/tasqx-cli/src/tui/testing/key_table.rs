@@ -56,20 +56,12 @@ pub(crate) enum Input {
     Any,
 }
 
-/// A key table and its screen's handler agree (D62, D302): every key the
-/// table names does something, and every key it leaves out does nothing:
-/// every printable key (unless the state types text), every ctrl-letter,
-/// and enter, esc, tab, S-tab, backspace, delete, the arrows, home, end and
-/// the page keys. A state that any key answers (`Input::Any`) is checked
-/// one way only. `moved` presses one key on a freshly prepared screen and
-/// says whether anything a reader could notice changed: an action, the
-/// state, the status line, the help.
-pub(crate) fn assert_table_agrees(
+/// Every key `table` names does something. Returns their presses.
+fn assert_named_keys_act(
     state: &str,
     table: &[crate::tui::Key],
-    input: Input,
     moved: &dyn Fn(KeyEvent) -> bool,
-) {
+) -> Vec<KeyEvent> {
     let named = presses(table);
     assert!(!named.is_empty(), "{state}: the table names no key");
     for (tok, ev) in &named {
@@ -78,10 +70,29 @@ pub(crate) fn assert_table_agrees(
             "{state}: the table names `{tok}`, which does nothing"
         );
     }
+    named.into_iter().map(|(_, ev)| ev).collect()
+}
+
+/// A key table and its screen's handler agree (D62, D302): every key the
+/// table names does something, and every key it leaves out does nothing:
+/// every printable key (unless the state types text), every ctrl-letter,
+/// and enter, esc, tab, S-tab, backspace, delete, the arrows, home, end and
+/// the page keys. A state that any key answers (`Input::Any`) is checked
+/// one way only. `moved` presses one key on a freshly prepared screen and
+/// says whether anything a reader could notice changed: an action, the
+/// state, the status line, the help. The strip that names the keys is whole
+/// at every width.
+pub(crate) fn assert_table_agrees(
+    state: &str,
+    table: &[crate::tui::Key],
+    input: Input,
+    moved: &dyn Fn(KeyEvent) -> bool,
+) {
+    let named = assert_named_keys_act(state, table, moved);
+    super::assert_strip_is_whole(state, table);
     if input == Input::Any {
         return;
     }
-    let named: Vec<KeyEvent> = named.into_iter().map(|(_, ev)| ev).collect();
     let plain = (' '..='~').map(KeyCode::Char).chain([
         KeyCode::Enter,
         KeyCode::Esc,
