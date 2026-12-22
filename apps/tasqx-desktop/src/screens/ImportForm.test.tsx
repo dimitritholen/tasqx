@@ -59,13 +59,24 @@ describe('importing a folder of markdown', () => {
   });
 
   it('names the files that failed, says nothing was imported and keeps the path', async () => {
-    const failed = [{ path: '\\\\?\\C:\\notes\\bad.md', reason: 'cannot read \\\\?\\C:\\notes\\bad.md: not UTF-8' }];
+    const failed = [{ path: '\\\\?\\C:\\notes\\bad.md', reason: 'it is not text in UTF-8' }];
     const it = await opened({ 'memory.import': fails('bad_request', '1 file cannot be read', { failed }) });
     await it.user.type(path(), 'C:/notes');
     await it.user.click(button('Import'));
-    expect(await screen.findByText('Nothing was imported. This file cannot be:')).toBeInTheDocument();
-    expect(screen.getByText('C:\\notes\\bad.md: not UTF-8')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing was imported, because of this file:')).toBeInTheDocument();
+    expect(screen.getByText('C:\\notes\\bad.md: it is not text in UTF-8')).toBeInTheDocument();
     expect(path()).toHaveValue('C:/notes');
+  });
+
+  it('shows every file that failed, however many there are', async () => {
+    const failed = Array.from({ length: 23 }, (_, at) => ({ path: `/notes/${at}.md`, reason: 'it was not found' }));
+    const it = await opened({ 'memory.import': fails('bad_request', '23 files cannot be read', { failed }) });
+    await it.user.type(path(), '/notes{Enter}');
+    expect(await screen.findByText('Nothing was imported, because of these 23 files:')).toBeInTheDocument();
+    expect(screen.queryByText('/notes/22.md: it was not found')).toBeNull();
+    await it.user.click(button('Show all 23'));
+    expect(screen.getByText('/notes/22.md: it was not found')).toBeInTheDocument();
+    expect(button('Show the first 20')).toHaveFocus();
   });
 
   it('says any other refusal in the words of the daemon', async () => {
@@ -95,6 +106,7 @@ describe('importing a folder of markdown', () => {
     await it.user.type(path(), 'x');
     await it.user.click(button('Choose folder…'));
     await waitFor(() => expect(path()).toHaveValue('C:\\notes'));
+    expect(path()).toHaveFocus();
     await it.user.click(button('Choose folder…'));
     await waitFor(() => expect(dialog).toHaveBeenCalledTimes(2));
     expect(path()).toHaveValue('C:\\notes');
@@ -103,6 +115,20 @@ describe('importing a folder of markdown', () => {
     expect(path()).toHaveValue('C:\\notes');
     await it.user.type(path(), '2');
     expect(screen.queryByText(/^The folder dialog could not be opened/)).toBeNull();
+  });
+
+  it('gives the focus back to its button when the dialog is closed, wherever that left it', async () => {
+    const it = await opened();
+    vi.spyOn(platform, 'isTauri').mockReturnValue(true);
+    let close: (path: string | null) => void = () => undefined;
+    const dialog = vi.spyOn(platform, 'pickFolder').mockImplementation(() => new Promise((done) => (close = done)));
+    await it.user.type(path(), 'x');
+    await it.user.click(button('Choose folder…'));
+    await it.user.click(button('Choose folder…'));
+    expect(dialog).toHaveBeenCalledTimes(1);
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => close(null));
+    expect(button('Choose folder…')).toHaveFocus();
   });
 
   it('keeps the form that was opened anew after its import was let go', async () => {
@@ -128,7 +154,7 @@ describe('importing a folder of markdown', () => {
 });
 
 describe('reading every imported file again', () => {
-  const NONE = { checked: 0, refreshed: [], missing: [], unchanged: 0, rekeyed: [], rekey_blocked: [] };
+  const NONE = { checked: 0, refreshed: [], missing: [], failed: [], unchanged: 0, rekeyed: [], rekey_blocked: [] };
 
   it('says what changed and which files were not found', async () => {
     const it = await open({
@@ -139,6 +165,13 @@ describe('reading every imported file again', () => {
     expect(sentTo(it, 'memory.refresh')).toEqual([{}]);
     expect(button('notes/runbook.md')).toBeInTheDocument();
     expect(button('/notes/old.md')).toBeInTheDocument();
+  });
+
+  it('names the files without text, whose documents stay', async () => {
+    const it = await open({ 'memory.refresh': { ...NONE, checked: 1, failed: [{ id: 'd2', source: null, origin_path: '/notes/empty.md', reason: 'it has no text' }] } });
+    await it.user.click(button('Refresh from files'));
+    expect(await screen.findByText('0 changed, 0 the same, 1 not taken, of 1 from a file.')).toBeInTheDocument();
+    expect(button('/notes/empty.md').closest('li')).toHaveTextContent('/notes/empty.md: it has no text');
   });
 
   it('says so when no doc came from a file', async () => {

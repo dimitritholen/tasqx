@@ -21,8 +21,8 @@ function NotImported({ error }: { error: ApiError | null }) {
   if (failed.length === 0) return <Refusal error={error} />;
   return (
     <Refusal error={null}>
-      <p>{`Nothing was imported. ${failed.length === 1 ? 'This file' : `These ${failed.length} files`} cannot be:`}</p>
-      <Some of={failed} row={({ path, reason }) => <li key={path}>{`${plainPath(path)}: ${reason.replace(`cannot read ${path}: `, '')}`}</li>} />
+      <p>{`Nothing was imported, because of ${failed.length === 1 ? 'this file' : `these ${failed.length} files`}:`}</p>
+      <Some of={failed} row={({ path, reason }) => <li key={path}>{`${plainPath(path)}: ${reason}`}</li>} />
     </Refusal>
   );
 }

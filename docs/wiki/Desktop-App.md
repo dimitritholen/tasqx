@@ -81,7 +81,7 @@ Select a document to read it on the right. **Edit** changes its title, its text,
 its project and whether it is standing. A standing document is sent to every
 agent session when it starts, in its project or, without one, in every project.
 When the document changes while you edit it, the form keeps what you typed and
-saves nothing until you press **I have read it**.
+saves nothing until you press **I have read it**, under the text as it is stored now.
 
 **Import files** reads a folder of markdown, or one `.md` file. Choose the folder
 or type its whole path. Each `.md` file in it becomes a document; folders inside
@@ -92,7 +92,8 @@ reads the files, so the path is one on the computer of the daemon.
 An imported document stays tied to its file. An edit in the app stays until the
 file changes or is imported again; then the text of the file replaces it. To keep
 a change, make it in the file. **Refresh from files** reads every file that
-changed again, and **Refresh from its file** does that for the open document.
+changed again, and **Refresh from its file** does that for the open document. When
+a file is gone or empty, its document stays as it was and the app names the file.
 
 **Stale references** finds the files and names in a document that are gone from
 its repository. Give the folder of the repository and press **Check**. It works for

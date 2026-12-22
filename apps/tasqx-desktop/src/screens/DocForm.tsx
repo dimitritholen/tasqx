@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
 import type { MemoryDoc } from '../api/types';
@@ -9,6 +9,7 @@ import { inlineKeys } from './paneFocus';
 import { NotTaken } from './paneParts';
 import { useWrites } from './paneWrites';
 import { StandingField } from './StandingField';
+import { StoredNow } from './StoredNow';
 import { useProjectNames } from './taskFields';
 import { useDocForm } from './useDocForm';
 
@@ -66,6 +67,8 @@ interface DocFormProps {
 export function DocForm({ doc, byHand, onClose, onSaved }: DocFormProps) {
   const { values, type, drop, isTyped, busy, error, changes, save, reading } = useDocForm(doc);
   const { can } = useWrites();
+  // Once it moved, what is stored stays to be read beside the edit, also after the yes to it.
+  const [openedOn] = useState(reading.rev);
   const form = useRef<HTMLFormElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   const isWhole = values.title.trim() !== '' && values.body.trim() !== '';
@@ -100,8 +103,11 @@ export function DocForm({ doc, byHand, onClose, onSaved }: DocFormProps) {
     >
       {doc.origin_path != null && <FromFile path={doc.origin_path} />}
       <DocFields values={values} type={type} body={body}>
-        <FieldNotice field={body} error={error} reading={reading} />
-        {reading.changed && <p className="muted">What is stored now is under this form. What you typed is still in it, and nothing is saved.</p>}
+        <FieldNotice field={body} error={error} reading={reading}>
+          <p className="muted">What you typed is still in the form, and nothing is saved.</p>
+          <StoredNow doc={doc} />
+        </FieldNotice>
+        {!reading.changed && openedOn !== doc._rev && <StoredNow doc={doc} />}
       </DocFields>
       <NotTaken method="memory.update" />
       <div className="memory-add-actions">

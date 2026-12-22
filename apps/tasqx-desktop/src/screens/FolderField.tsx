@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isTauri, pickFolder } from '../platform';
 import { Button, Field } from '../ui/primitives';
@@ -14,14 +14,20 @@ interface FolderFieldProps {
 export function FolderField({ label, hint, value, onChange }: FolderFieldProps) {
   const [choosing, setChoosing] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
+  const field = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   async function choose(): Promise<void> {
+    // Not disabled meanwhile: a button that is would lose the focus the reader comes back to.
+    if (choosing) return;
     setChoosing(true);
     setFailed(undefined);
     try {
       const path = await pickFolder();
       if (path !== null) onChange(path);
+      (path === null ? button : field).current?.focus();
     } catch (err) {
       setFailed(`The folder dialog could not be opened: ${String(err)}. Type the path instead.`);
+      field.current?.focus();
     } finally {
       setChoosing(false);
     }
@@ -33,10 +39,10 @@ export function FolderField({ label, hint, value, onChange }: FolderFieldProps) 
   return (
     <div className="folder-field">
       <Field label={label} hint={hint} error={failed}>
-        <input type="text" value={value} autoComplete="off" spellCheck={false} onChange={(event) => write(event.target.value)} />
+        <input ref={field} type="text" value={value} autoComplete="off" spellCheck={false} onChange={(event) => write(event.target.value)} />
       </Field>
       {isTauri() && (
-        <Button size="sm" disabled={choosing} onClick={() => void choose()}>
+        <Button size="sm" buttonRef={button} aria-busy={choosing || undefined} onClick={() => void choose()}>
           Choose folder…
         </Button>
       )}

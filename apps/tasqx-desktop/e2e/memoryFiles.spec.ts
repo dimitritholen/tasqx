@@ -67,7 +67,11 @@ test('a doc that changes under its form is not written over', async ({ page }) =
   await edit(page).click();
   await inspector(page).getByLabel('Title').fill('Deploy and roll back');
   world.app.cli('memory', 'update', stored('Deploy runbook').id, '--body', 'ask the owner first');
-  await expect(inspector(page).getByRole('region', { name: 'Stored now' })).toContainText('ask the owner first');
+  const now = inspector(page).getByRole('region', { name: 'Stored now' });
+  await expect(now).toContainText('ask the owner first');
+  const yes = await inspector(page).getByRole('button', { name: 'I have read it' }).boundingBox();
+  const text = (await now.boundingBox())!;
+  expect(text.y + text.height).toBeLessThanOrEqual(yes!.y);
   await expect(save(page)).toBeDisabled();
   await expect(inspector(page).getByLabel('Title')).toHaveValue('Deploy and roll back');
   await inspector(page).getByRole('button', { name: 'I have read it' }).click();
@@ -96,8 +100,8 @@ test('a folder with a file that cannot be read imports nothing and names it', as
   await world.app.open(page, '#/memory');
   await importFolder(page, dir);
   const form = page.getByRole('form', { name: 'Import files' });
-  await expect(form.getByText('Nothing was imported. This file cannot be:')).toBeVisible();
-  await expect(form.getByRole('listitem')).toContainText('bad.md');
+  await expect(form.getByText('Nothing was imported, because of this file:')).toBeVisible();
+  await expect(form.getByRole('listitem')).toHaveText(/bad\.md: it is not text in UTF-8$/);
   await expect(result(page, 'Good')).toHaveCount(0);
 });
 
@@ -123,6 +127,11 @@ test('an edit of an imported doc is told what its file does to it, and a refresh
   await page.getByRole('button', { name: 'Refresh from files' }).click();
   await expect(page.getByText(/^1 changed, \d+ the same, 1 not found, of \d+ from a file\.$/)).toBeVisible();
   await expect(inspector(page).getByRole('region', { name: 'Body' })).toContainText('as written last of all');
+
+  writeFileSync(join(dir, 'plan.md'), '');
+  await inspector(page).getByRole('button', { name: 'Refresh from its file' }).click();
+  await expect(inspector(page).getByText(/plan\.md was not taken: it has no text\. The document stays as it was\.$/)).toBeVisible();
+  expect(stored('Plan').body).toContain('as written last of all');
 });
 
 test('the text of an imported doc stays text', async ({ page }) => {
