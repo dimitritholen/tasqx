@@ -36,8 +36,8 @@ clients work on the same list. No account, no cloud.
    $ tasqx next
    ```
 
-   The most urgent open task, and the two commands you would type next: start
-   its clock, or ask why it comes first.
+   The most urgent task you can work on now, and the two commands you would
+   type next: start its clock, or ask why it comes first.
 
 4. <!-- fixture: first-done -->
    ```console

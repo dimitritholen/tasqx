@@ -10,6 +10,8 @@
 // <site.html> is what `tasqx docs --out` writes. CHROME names the browser, as for
 // snap-web.mjs. Exits 1 with every check that failed.
 
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -200,52 +202,140 @@ async function print() {
     await cdp.send("Emulation.setEmulatedMedia", { media: "", features: [] });
 }
 
-// The home page's session: typed once on arrival, all there at once without the
-// script or for a reader who asked for less motion, and stopped or replayed from
-// the keyboard, while nothing on the page moves out of its place.
-const STEPS = `[...document.querySelectorAll("#overview .session li")]`;
+// The home page's session: typed once when Home is the first page shown, all
+// there at once without the script, for a reader who asks for less motion, or
+// behind a deep link, and stopped or replayed from the keyboard, while nothing
+// painted disappears and nothing on the page moves out of its place.
+const STEPS = `[...document.querySelectorAll("#overview .session > ol > li")]`;
 const SESSION = `({
     playing: document.querySelector("#overview .session").classList.contains("play"),
     hidden: ${STEPS}.filter((li) => [li, ...li.querySelectorAll("p, .out, .ln")].some((e) =>
         getComputedStyle(e).opacity !== "1" || e.scrollWidth > e.clientWidth + 1 && e.matches(".ln"))).length,
     steps: ${STEPS}.length,
     button: document.querySelector("#overview .session button.replay")?.textContent ?? null,
+    shown: document.querySelector("#overview .session button.replay")?.checkVisibility() ?? false,
     height: document.querySelector("#overview .session").getBoundingClientRect().height,
 })`;
+const SKIP = `document.querySelector("#overview .session button.replay")`;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function sessionPlays() {
     await open("", { scripts: false });
     const bare = await page(SESSION);
     check("without a script the session is all there", bare.steps === 4 && bare.hidden === 0 && !bare.playing, bare);
 
-    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-    await open("");
-    const still = await page(SESSION);
-    check("with less motion the session is all there at once", still.hidden === 0 && !still.playing && still.button === "Replay", still);
-    await page(`document.querySelector("#overview .session button.replay").focus()`);
-    await press("Enter");
-    const replayed = await page(SESSION);
-    check("Enter on Replay plays it again", replayed.playing && replayed.button === "Skip", replayed);
-    await press("Enter");
-    const skipped = await page(SESSION);
-    check("Enter on Skip shows it all", !skipped.playing && skipped.hidden === 0 && skipped.button === "Replay", skipped);
-    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
-
     await open("");
     await page(`window.shifted = 0; new PerformanceObserver((list) => { for (const e of list.getEntries())
-        if (!e.hadRecentInput) window.shifted += e.value; }).observe({ type: "layout-shift" })`);
+        if (!e.hadRecentInput) window.shifted += e.value; }).observe({ type: "layout-shift", buffered: true })`);
     const playing = await page(SESSION);
-    await new Promise((r) => setTimeout(r, 2500));
+    await wait(2500);
     const later = await page(`({ ...${SESSION}, shifted: window.shifted })`);
     check("on arrival the session plays", playing.playing && playing.hidden > 0 && playing.button === "Skip", playing);
     check("nothing moves while it plays", later.shifted < 0.001 && later.height === playing.height, { playing, later });
-    await page(`document.querySelector("#overview .session button.replay").focus()`);
+    check("the session keeps the height it has without a script", later.height === bare.height, { bare, later });
+    await page(`${SKIP}.focus()`);
     await press("Enter");
     const done = await page(SESSION);
     check("Skip shows it all at its own height", !done.playing && done.hidden === 0 && done.height === playing.height, done);
+    await press("Enter");
+    check("Enter on Replay plays it again", (await page(SESSION)).playing, await page(SESSION));
 }
 
-const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, sessionPlays, phoneMenu, largeText, print];
+// What is not shown yet cannot be reached, and a screen reader reads it all at once.
+async function sessionHidesWhatIsToCome() {
+    await open("");
+    const seen = await page(`(() => {
+        const toCome = ${STEPS}.filter((li) => getComputedStyle(li).opacity !== "1");
+        const reached = toCome.flatMap((li) => [...li.querySelectorAll("button, a")]).filter((b) => {
+            b.focus();
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return document.activeElement === b || b.contains(hit);
+        }).length;
+        return { toCome: toCome.length, reached };
+    })()`);
+    check("a step still to come takes no focus and no click", seen.toCome > 0 && seen.reached === 0, seen);
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    const text = nodes.filter((n) => !n.ignored).map((n) => n.name?.value ?? "").join(" ");
+    const copies = nodes.filter((n) => !n.ignored && n.role?.value === "button" && n.name?.value === "Copy").length;
+    await page(`${SKIP}.click()`);
+    const after = (await cdp.send("Accessibility.getFullAXTree")).nodes
+        .filter((n) => !n.ignored && n.role?.value === "button" && n.name?.value === "Copy").length;
+    check("a screen reader gets the whole session while it plays",
+        ["tasqx done 1", "Finished today."].every((t) => text.includes(t)), text.slice(0, 200));
+    check("a hidden step's controls are not in the accessibility tree", copies === after - 4, { copies, after });
+}
+
+// Less motion asked for halfway stops it; Replay then hides nothing.
+async function sessionHonoursLessMotion() {
+    await open("");
+    await wait(900);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await settle();
+    const now = await page(SESSION);
+    check("asking for less motion while it plays shows it all", !now.playing && now.hidden === 0, now);
+    await page(`${SKIP}?.click(); ${SKIP}?.click()`);
+    const replay = await page(SESSION);
+    check("with less motion Replay hides nothing", !replay.playing && replay.hidden === 0, replay);
+    await open("");
+    const still = await page(SESSION);
+    check("with less motion the session is all there at once", still.hidden === 0 && !still.playing && !still.shown, still);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+}
+
+// Home plays when it is the first page shown; a reader who comes to it later, or
+// leaves it halfway and comes back, finds it finished.
+async function sessionPlaysOnlyOnArrival() {
+    await open("#filters");
+    await wait(1200);
+    await page(`location.hash = "overview"`);
+    await settle();
+    const deep = await page(SESSION);
+    check("behind a deep link Home is finished", !deep.playing && deep.hidden === 0, deep);
+    await open("");
+    await wait(900);
+    await page(`location.hash = "filters"`);
+    await settle();
+    await page(`location.hash = "overview"`);
+    await settle();
+    const back = await page(SESSION);
+    check("left halfway, Home is finished on return", !back.playing && back.hidden === 0, back);
+}
+
+// A guide that arrives slowly: what was painted before the script stays, in place.
+async function sessionOnASlowLoad() {
+    const html = readFileSync(resolve(siteArg), "utf8");
+    const cut = html.lastIndexOf("<script>");
+    const server = createServer(async (_, res) => {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.write(html.slice(0, cut));
+        await wait(1500);
+        res.end(html.slice(cut));
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+        await cdp.send("Emulation.setScriptExecutionDisabled", { value: false });
+        await navigate(cdp, "about:blank");
+        const loaded = cdp.next("Page.loadEventFired");
+        await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/` });
+        await wait(900);
+        const early = await page(SESSION);
+        await loaded;
+        await settle();
+        const late = await evalJs(cdp, `new Promise((done) => {
+            let shifted = 0;
+            new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.hadRecentInput) shifted += e.value; })
+                .observe({ type: "layout-shift", buffered: true });
+            setTimeout(() => done({ ...${SESSION}, shifted }), 200);
+        })`, { awaitPromise: true });
+        check("nothing painted before the script disappears", early.hidden === early.steps || late.hidden === 0, { early, late });
+        check("a slow script moves nothing", late.height === early.height && late.shifted < 0.001, { early, late });
+    } finally {
+        server.close();
+    }
+}
+
+const CHECKS = [oldLinksWithoutScript, searchFinds, searchForgetsTheLastQuery, searchOpensTheTab, sessionPlays, sessionHidesWhatIsToCome, sessionHonoursLessMotion, sessionPlaysOnlyOnArrival, sessionOnASlowLoad, phoneMenu, largeText, print];
 
 async function main() {
     const chrome = await launchChrome();
