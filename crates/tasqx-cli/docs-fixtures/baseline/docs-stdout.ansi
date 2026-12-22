@@ -3037,8 +3037,8 @@ for the agent.</p>
 <nav class="pn" aria-label="Previous and next page"><a class="previous" href="#wiki-settings-and-themes"><span>Previous</span>Settings and themes</a><a class="next" href="#wiki-syncing-between-machines"><span>Next</span>Sync between machines</a></nav></div></div></section>
 </div>
 <div id="part-wiki-syncing-between-machines">
-<section class="page" id="wiki-syncing-between-machines" data-in="Settings and data"><div class="cols"><div class="text"><h1>Sync between machines</h1><p class="lead">Use the same tasks on two or more computers. Each computer has its own complete copy,
-so you can work without a network. <code>tasqx sync</code> sends your changes to one shared place
+<section class="page" id="wiki-syncing-between-machines" data-in="Settings and data"><div class="cols"><div class="text"><h1>Sync between machines</h1><p class="lead">Use the same tasks on two or more computers. Each computer has its own copy of the
+tasks, so you can work without a network. <code>tasqx sync</code> sends your changes to one shared place
 and gets the changes of the others.</p>
 <p>The shared place is a folder, or a storage bucket at Cloudflare R2.</p>
 <h2 id="wiki-syncing-between-machines--the-no-account-start--a-shared-folder">The no-account start: a shared folder</h2>
@@ -3062,7 +3062,9 @@ before it writes anything. Press <code>p</code> to type the path of another fold
 or <code>o</code> to type your own, of several words. tasqx encrypts everything with it before it
 goes to the folder. <strong>Keep it somewhere safe,</strong> and not only on this computer. Without
 it nobody can read the copy in the folder. The six words are on a page of their own.
-They are gone when you leave it, also from the history of your terminal.</p>
+They are gone when you leave it, also from the history of your terminal. If the window
+is too small to show the whole page, tasqx asks you to make it larger. If tasqx does not
+know that your terminal can forget a page, it shows no words, and you type your own.</p>
 </li>
 <li>
 <p>Sync:</p>
@@ -3074,6 +3076,12 @@ for its passphrase. Type the <strong>same passphrase</strong>.</p>
 </li>
 </ol>
 <p>From then on, run <code>tasqx sync</code> when you start and when you stop working.</p>
+<p><strong>Everything in the <code>tasqx-sync</code> folder belongs to tasqx.</strong> Keep no files of your own in
+it, and no copies of its files: tasqx can merge such a copy and then remove it.</p>
+<p><strong>Use the same version of tasqx on all computers.</strong> 0.18.0 and older do not know the
+second copy that OneDrive makes <a href="#wiki-syncing-between-machines--when-two-computers-write-at-the-same-moment">when two computers write at the same
+moment</a>. They can delete the changes in it
+from the folder.</p>
 <h3 id="wiki-syncing-between-machines--when-setup-does-not-find-or-take-your-folder">When setup does not find or take your folder</h3>
 <ul>
 <li><strong>Your folder is not in the list.</strong> tasqx looks where the cloud apps say their folder
@@ -3087,9 +3095,17 @@ by path can have put it there. Setup says so. Press Enter to use it.</li>
 until you open it. Setup waits a minute at most, and then says what is missing. Press
 Esc to stop the wait. See that the cloud app runs and is signed in, let it finish, and
 try again. <code>tasqx sync</code> also stops then, and does not write over the copy.</li>
-<li><strong>The cloud app has finished, and the file <code>HEAD</code> is still not there.</strong> Look for it in the
-deleted files of your cloud app, and put it back. If you cannot, empty the folder and
-run <code>tasqx sync</code> on every computer. Each has its own complete copy of the tasks.</li>
+<li><strong>The cloud app has finished, and the copy is still not complete.</strong> Do not delete
+anything in the folder. It can hold tasks that no computer has.
+<ol>
+<li>Look for the missing file in the deleted files of your cloud app, and put it back.</li>
+<li>If that does not help, run <code>tasqx sync</code> on the computer with the newest tasks.</li>
+<li>If that does not help either, run <code>tasqx sync setup</code> on every computer, and choose a
+new folder. Keep the old folder until all your tasks are on every computer.</li>
+</ol>
+</li>
+<li><strong>A file named <code>history</code> is not a file of tasqx.</strong> tasqx keeps a file of its own under that
+name, and does not write over yours. Move your file to another folder.</li>
 <li><strong><code>tasqx sync</code> says that it cannot decrypt the copy.</strong> Two computers that you set up at
 the same time each have their own passphrase. Run <code>tasqx sync setup</code> again on the second
 one, and type the passphrase of the first.</li>
