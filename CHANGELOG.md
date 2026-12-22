@@ -112,6 +112,12 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
+- **`tasqx work` could not start a Codex that npm installed as `codex.cmd`**
+  on Windows (D347): its start context held newlines, which a batch file cannot
+  take. The context now goes as plain ASCII that `cmd.exe` leaves alone, so a
+  task title with quotes, `%` or `&` arrives as written. A context too long for
+  the command line, as most briefs are for `cmd.exe`, is replaced by its opening
+  and the instruction to read the context file first.
 - **The burndown shows imported tasks as open until they were completed** (D339).
   A finished task that was imported without its history was open on no day, and
   looked like work that arrived and was done on one. The dashboard,

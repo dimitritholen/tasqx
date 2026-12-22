@@ -4,19 +4,30 @@
 use serde_json::{json, Value};
 use tasqx_core::markdown::DetailOpts;
 
+use super::command_line::toml_string;
+
+/// The start context, and its opening: who launched the agent, on which task,
+/// and the actor to pass, which is all a context too long for the command
+/// line keeps besides the file's path (D347).
+pub(super) struct StartContext {
+    pub(super) opening: String,
+    pub(super) text: String,
+}
+
 /// The start context: who launched the agent and on what, the task's brief
 /// (the markdown of `tasqx_get_task` with `brief: true`), what "done" means or that it must be
 /// asked, and the standing rulings `task.brief` ranked for the task (D246).
-pub(super) fn start_context(brief: &Value, actor: &str, opts: &DetailOpts) -> String {
+pub(super) fn start_context(brief: &Value, actor: &str, opts: &DetailOpts) -> StartContext {
     let task = &brief["task"];
     let sid = task["short_id"].as_i64().unwrap_or(0);
-    let mut out = format!(
+    let opening = format!(
         "# tasqx work: task #{sid}\n\n\
          You were launched by `tasqx work` to work on task #{sid}. It is claimed for this \
          session as `{actor}`: pass `actor: \"{actor}\"` on every tasqx tool call about it, \
          or the claim refuses the call. Its timer is running; tasqx stops it and releases \
          the claim when you exit.\n\n"
     );
+    let mut out = opening.clone();
     out.push_str(&tasqx_core::markdown::task_brief(brief, opts));
     if task["checks"].as_array().is_none_or(Vec::is_empty) {
         out.push_str(
@@ -30,7 +41,7 @@ pub(super) fn start_context(brief: &Value, actor: &str, opts: &DetailOpts) -> St
         out.push_str(rulings.trim_end());
         out.push('\n');
     }
-    out
+    StartContext { opening, text: out }
 }
 
 /// The one hook command, for every event and every session (D248): Codex
@@ -68,7 +79,9 @@ fn claude_settings() -> String {
 }
 
 /// How each agent CLI takes the context (D245, verified against claude 2.x
-/// and codex-cli 0.164): Claude reads a file, Codex a TOML string.
+/// and codex-cli 0.164, and codex-cli 0.179's `-c`, which reads its value as
+/// TOML): Claude reads a file, Codex a TOML string, the whole `context` or
+/// what [`super::command_line`] puts in its place.
 pub(super) fn agent_args(
     agent: &str,
     session: &str,
@@ -86,11 +99,7 @@ pub(super) fn agent_args(
         ],
         _ => [
             "-c".into(),
-            format!(
-                "developer_instructions={}",
-                toml_edit::Value::from(context).to_string().trim()
-            )
-            .into(),
+            format!("developer_instructions={}", toml_string(context)).into(),
         ]
         .into_iter()
         .chain(codex_hooks())
@@ -105,17 +114,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_gets_the_context_as_one_toml_string_that_survives_quotes_and_newlines() {
-        let ctx = "line \"one\"\nback\\slash 'q' \u{7}";
-        let args = agent_args("codex", "s", std::path::Path::new("/x"), ctx);
-        assert_eq!(args[0], "-c");
-        let arg = args[1].to_str().unwrap();
-        let value = arg.strip_prefix("developer_instructions=").unwrap();
-        let doc: toml_edit::DocumentMut = format!("v = {value}").parse().unwrap();
-        assert_eq!(doc["v"].as_str(), Some(ctx));
-    }
-
-    #[test]
     fn a_context_without_checks_asks_for_done_and_carries_the_briefs_rulings_section() {
         let opts = DetailOpts {
             time: TimeFormat::Iso,
@@ -125,7 +123,7 @@ mod tests {
             "task": { "short_id": 7, "title": "T", "project": "a", "checks": [] },
             "rulings_section": "Standing rulings for project a.\n- mine: its gist\n",
         });
-        let ctx = start_context(&brief, "work:claude:1", &opts);
+        let ctx = start_context(&brief, "work:claude:1", &opts).text;
         assert!(
             ctx.contains("tasqx_modify_task with action: \"add_check\""),
             "{ctx}"
@@ -139,7 +137,7 @@ mod tests {
             "task": { "short_id": 7, "title": "T", "checks": [{ "body": "it works", "state": "open" }] },
             "rulings_section": null,
         });
-        let ctx = start_context(&checked, "a", &opts);
+        let ctx = start_context(&checked, "a", &opts).text;
         assert!(!ctx.contains("add_check"), "{ctx}");
         assert!(ctx.contains("it works"), "{ctx}");
         assert!(!ctx.contains("Standing rulings"), "{ctx}");

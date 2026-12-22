@@ -11,9 +11,10 @@ use crate::theme::Ctx;
 use crate::tui::pick_screen::gone_or;
 use crate::{exit_after_output, verbs, CmdOutcome};
 
-use super::agent_args::{agent_args, start_context};
+use super::agent_args::start_context;
 use super::agent_choice::program;
 use super::codex_sessions::{codex_sessions, record_sessions};
+use super::command_line::launch_args;
 use super::questions::Target;
 use super::store_calls::{cleanup, reconnect};
 
@@ -63,16 +64,15 @@ pub(super) fn launch(
     };
     let context = start_context(&brief, &actor, &opts);
     let path = std::env::temp_dir().join(format!("tasqx-work-{session}.md"));
+    let args = launch_args(agent, &program, &session, &path, &context)?;
     // Owner-only and never over an existing file: the brief and the rulings
     // are nobody else's to read in a shared temp dir.
-    verbs::write_new(&path, &context)
-        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))?;
+    write_private(&path, &context.text)?;
     // Codex picks its own session id, and its SessionStart hook appends it
     // here (D256); created the same way, so the hook only ever appends.
     let sessions = (agent == "codex").then(|| path.with_extension("sessions"));
     if let Some(file) = &sessions {
-        verbs::write_new(file, "")
-            .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", file.display())))?;
+        write_private(file, "")?;
     }
     // The agent's own tasqx (its MCP server, a `tasqx` it runs) must reach
     // the store this claim is in: the daemon this process routed through, or
@@ -148,7 +148,7 @@ pub(super) fn launch(
             .env_remove("TASQX_WORK_CWD")
             .env_remove("TASQX_WORK_SINCE");
         child
-            .args(agent_args(agent, &session, &path, &context))
+            .args(&args)
             .env("TASQX_WORK_TASK", sid.to_string())
             .env("TASQX_WORK_SESSION", &session)
             .env("TASQX_WORK_CONTEXT", &path)
@@ -185,6 +185,12 @@ pub(super) fn launch(
         json!({ "launched": true, "short_id": sid, "agent": agent, "session_id": session, "exit_code": code }),
         String::new(),
     ))
+}
+
+/// `text` in a new file at `path` that only its owner can read.
+fn write_private(path: &std::path::Path, text: &str) -> Result<(), ApiError> {
+    verbs::write_new(path, text)
+        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))
 }
 
 #[cfg(test)]

@@ -82,3 +82,58 @@ impl Drop for StubDaemon {
         let _ = std::fs::remove_file(&self.addr);
     }
 }
+
+/// `source`, one Rust file, compiled to an executable: a stand-in for a
+/// program a test needs a real `.exe` of. The rustc beside the cargo that runs
+/// the test, else the one on `PATH`.
+pub fn compiled_exe(tag: &str, source: &str) -> Vec<u8> {
+    let at = scratch(tag);
+    std::fs::write(at.join("stand_in.rs"), source).unwrap();
+    let rustc = std::env::var_os("CARGO")
+        .map(|c| Path::new(&c).with_file_name(format!("rustc{}", std::env::consts::EXE_SUFFIX)))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| "rustc".into());
+    let exe = format!("stand_in{}", std::env::consts::EXE_SUFFIX);
+    let out = Command::new(rustc)
+        .args(["--edition", "2021", "-o", &exe, "stand_in.rs"])
+        .current_dir(&at)
+        .output()
+        .expect("run rustc");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let built = std::fs::read(at.join(&exe)).unwrap();
+    let _ = std::fs::remove_dir_all(&at);
+    built
+}
+
+/// The `.cmd` shim `npm install -g` leaves for `name` on Windows, in npm's own
+/// text, which runs `node` beside it or on `PATH` with every argument (`%*`).
+/// One line is the stand-ins' own: it names the client in `TASQX_FAKE_CLI`, as
+/// the `node` it runs cannot tell from its own name.
+pub fn npm_shim(name: &str) -> String {
+    format!(
+        r#"@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+SET "TASQX_FAKE_CLI={name}"
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+"%_prog%"  %*
+"#
+    )
+    .replace('\n', "\r\n")
+}

@@ -3,7 +3,7 @@
 //! copy of the start context and the task as the store holds it mid-session,
 //! then exits with a chosen code. The real binaries are never run.
 //!
-//! Unix only, but for `npm_shims`: the fake agent is a `#!/bin/sh` script, and
+//! Unix only, but for `codex_shim` and `npm_shims`: the fake agent is a `#!/bin/sh` script, and
 //! the spawn path under test is the same code on every platform. The `.cmd`
 //! shim npm installs on Windows is not, and is tested there.
 
@@ -16,6 +16,8 @@ mod cleanup;
 mod codex_done;
 #[cfg(unix)]
 mod codex_hook;
+#[cfg(windows)]
+mod codex_shim;
 #[cfg(unix)]
 mod launch;
 #[cfg(windows)]
