@@ -53,8 +53,9 @@ These parts help when agents work side by side:
   agents then do not get it. See [`tasqx claim`](Working-on-Tasks.md#tasqx-claim).
 - **Forgotten tasks.** An active task that nobody works on any more is
   [pointed out](Finding-Tasks.md#tasks-without-progress), with who holds it or who started it.
-- **Proposals.** Run `tasqx config set mcp.add_status triage`. Each task an agent adds
-  then waits for your answer. See [`tasqx triage`](Working-on-Tasks.md#tasqx-triage).
+- **Proposals.** Run `tasqx config set mcp.add_status triage`. A task an agent adds
+  then waits for your answer, unless the agent gives it a status. See
+  [`tasqx triage`](Working-on-Tasks.md#tasqx-triage).
 - **The same task twice.** When an agent adds a task, the answer has `similar`: open
   tasks that look like it.
 - **Pull requests.** Your CI can start and finish a task when its pull request opens

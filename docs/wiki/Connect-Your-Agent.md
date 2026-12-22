@@ -136,7 +136,8 @@ have looked at them:
 tasqx config set mcp.add_status triage
 ```
 
-Answer them with [`tasqx triage`](Working-on-Tasks.md#tasqx-triage).
+A task does not wait when the agent gives it a status itself. Answer the others with
+[`tasqx triage`](Working-on-Tasks.md#tasqx-triage).
 
 ### Use fewer tools
 

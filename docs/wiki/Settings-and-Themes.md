@@ -45,7 +45,7 @@ of `config list` says which one it was.
 | `detail.time_format` | `both` | How a time is written: `iso`, `relative` ("2 hours ago") or `both` |
 | `work.agent` | not set | The agent [`tasqx work`](Several-Agents.md#tasqx-work) starts: `claude` or `codex` |
 | `work.codex_hook_hint` | `true` | Whether `tasqx work` still has to tell you how to trust its Codex hook |
-| `mcp.add_status` | `pending` | With `triage`, a task from an agent waits for [your answer](Working-on-Tasks.md#tasqx-triage) |
+| `mcp.add_status` | `pending` | With `triage`, a task that an agent adds without a status waits for [your answer](Working-on-Tasks.md#tasqx-triage) |
 | `tasks.stalled_after` | `24h` | After how long an active task counts as [without progress](Finding-Tasks.md#tasks-without-progress): `90m`, `24h` or `3d`. `off` or `0` is never |
 | `tokens.enabled` | `false` | Lets the daemon [count tokens](../guides/token-accounting.md) from agent logs |
 | `otlp.enabled` | `false` | Lets the daemon receive token counts from an agent |

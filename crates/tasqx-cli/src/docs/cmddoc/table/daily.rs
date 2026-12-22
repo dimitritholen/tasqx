@@ -41,7 +41,7 @@ pub(super) const DAILY: &[CmdDoc] = &[
         notes: &[
             "Inline sugar: `+tag`, `project:p` (or `proj:`), `!high`, `due:…`, `scheduled:…` (or `sched:`), `wait:…`, `repeat:…` (or `every:`/`recur:`), `remind:…`, `est:4h` (or `estimate:`).",
             "A bare add lands in the default project (`tasqx use` to change it).",
-            "--triage files the task as a proposal: it stays out of `@working`, `next` and the urgency ranking until `tasqx accept`. --discovered-from links it to the task it was found on. Tasks an agent adds over MCP land in triage when `mcp.add_status` is `triage`.",
+            "--triage files the task as a proposal: it stays out of `@working`, `next` and the urgency ranking until `tasqx accept`. --discovered-from links it to the task it was found on. When `mcp.add_status` is `triage`, a task an agent adds over MCP without a status lands in triage too.",
             "Anywhere a command takes a `<ref>`, it accepts either the short id you see in the table (`1`) or the full UUID. Short ids are for your fingers; UUIDs are stable forever and are what `export` carries.",
         ],
         see_also: &["modify", "use", "list", "next"],
