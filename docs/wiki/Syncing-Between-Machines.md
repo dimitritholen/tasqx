@@ -1,7 +1,7 @@
 # Sync between machines
 
-Use the same tasks on two or more computers. Each computer has its own complete copy,
-so you can work without a network. `tasqx sync` sends your changes to one shared place
+Use the same tasks on two or more computers. Each computer has its own copy of the
+tasks, so you can work without a network. `tasqx sync` sends your changes to one shared place
 and gets the changes of the others.
 
 The shared place is a folder, or a storage bucket at Cloudflare R2.
@@ -29,7 +29,9 @@ work, and so do Syncthing and a network drive.
    or `o` to type your own, of several words. tasqx encrypts everything with it before it
    goes to the folder. **Keep it somewhere safe,** and not only on this computer. Without
    it nobody can read the copy in the folder. The six words are on a page of their own.
-   They are gone when you leave it, also from the history of your terminal.
+   They are gone when you leave it, also from the history of your terminal. If the window
+   is too small to show the whole page, tasqx asks you to make it larger. If tasqx does not
+   know that your terminal can forget a page, it shows no words, and you type your own.
 
 4. Sync:
 
@@ -42,6 +44,14 @@ work, and so do Syncthing and a network drive.
    for its passphrase. Type the **same passphrase**.
 
 From then on, run `tasqx sync` when you start and when you stop working.
+
+**Everything in the `tasqx-sync` folder belongs to tasqx.** Keep no files of your own in
+it, and no copies of its files: tasqx can merge such a copy and then remove it.
+
+**Use the same version of tasqx on all computers.** 0.18.0 and older do not know the
+second copy that OneDrive makes [when two computers write at the same
+moment](#when-two-computers-write-at-the-same-moment). They can delete the changes in it
+from the folder.
 
 ### When setup does not find or take your folder
 
@@ -56,9 +66,14 @@ From then on, run `tasqx sync` when you start and when you stop working.
   until you open it. Setup waits a minute at most, and then says what is missing. Press
   Esc to stop the wait. See that the cloud app runs and is signed in, let it finish, and
   try again. `tasqx sync` also stops then, and does not write over the copy.
-- **The cloud app has finished, and the file `HEAD` is still not there.** Look for it in the
-  deleted files of your cloud app, and put it back. If you cannot, empty the folder and
-  run `tasqx sync` on every computer. Each has its own complete copy of the tasks.
+- **The cloud app has finished, and the copy is still not complete.** Do not delete
+  anything in the folder. It can hold tasks that no computer has.
+  1. Look for the missing file in the deleted files of your cloud app, and put it back.
+  2. If that does not help, run `tasqx sync` on the computer with the newest tasks.
+  3. If that does not help either, run `tasqx sync setup` on every computer, and choose a
+     new folder. Keep the old folder until all your tasks are on every computer.
+- **A file named `history` is not a file of tasqx.** tasqx keeps a file of its own under that
+  name, and does not write over yours. Move your file to another folder.
 - **`tasqx sync` says that it cannot decrypt the copy.** Two computers that you set up at
   the same time each have their own passphrase. Run `tasqx sync setup` again on the second
   one, and type the passphrase of the first.
