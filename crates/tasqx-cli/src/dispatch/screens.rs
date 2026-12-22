@@ -78,7 +78,8 @@ pub(super) fn gate(cli: &Cli, ctx: &Ctx) -> Result<Window, ApiError> {
             return Err(e);
         }
     }
-    // `sync setup` without a connector asks for one, and refuses here too.
+    // `sync setup` without a connector asks for one, and refuses here too. So does
+    // `sync join` with a mistake in its code.
     if let Some(Command::Sync(Sync { action, .. })) = &cli.command {
         sync::setup_refusal(action.as_ref())?;
     }

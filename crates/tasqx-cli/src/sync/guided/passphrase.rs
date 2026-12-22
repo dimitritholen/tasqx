@@ -4,18 +4,18 @@ use tasqx_core::ApiError;
 
 use super::{Before, Dialogue};
 use crate::render::width;
-use crate::sync::layout::{self, row};
-use crate::sync::prompt::Key;
+use crate::sync::layout::{self, row, Row};
+use crate::sync::person::Key;
 use crate::sync::secret_screen::{Size, View};
 use crate::sync::word_passphrase::propose;
 use crate::theme::{Caps, Ctx};
 
 impl Dialogue<'_> {
     /// Whether the remote holds a copy, which has a passphrase already.
-    pub(in crate::sync) fn holds_a_copy(&mut self, before: Before) -> Result<bool, ApiError> {
+    pub(in crate::sync) fn holds_a_copy(&mut self, before: &Before) -> Result<bool, ApiError> {
         match before {
             Before::Nothing => Ok(false),
-            Before::Copy => Ok(true),
+            Before::Copy(_) => Ok(true),
             Before::Unknown => self.is_there_a_copy(),
         }
     }
@@ -23,14 +23,14 @@ impl Dialogue<'_> {
     fn is_there_a_copy(&mut self) -> Result<bool, ApiError> {
         self.heading("Is there already a tasqx copy, from this or another computer?");
         self.rows(&[
-            ("y".into(), "Yes", "type its passphrase".into()),
-            ("n".into(), "No", "make a new passphrase".into()),
+            Row::with("y", "Yes", "type its passphrase"),
+            Row::with("n", "No", "make a new passphrase"),
             row("esc", "Cancel"),
         ]);
         Ok(self.person.key(&[Key::Char('y'), Key::Char('n')])? == Key::Char('y'))
     }
 
-    /// The passphrase of a copy that is there, twice as
+    /// The passphrase of a copy that it cannot be tried on, twice as
     /// [`AskTwice`](crate::sync::answers::AskTwice) wants it.
     pub(in crate::sync) fn passphrase_of_the_copy(&mut self) -> Result<(String, String), ApiError> {
         self.heading("Type the passphrase of the copy that is there");

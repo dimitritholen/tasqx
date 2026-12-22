@@ -1,0 +1,100 @@
+use super::super::asking::tests::{unused, with, OF_THE_COPY};
+use super::super::asking::Became;
+use super::super::guided::tests::Does;
+use super::super::tests::scratch;
+use super::*;
+
+fn settings() -> Values {
+    [
+        ("account_id", "0123456789abcdef0123456789abcdef"),
+        ("bucket", "tasqx"),
+        ("access_key_id", "AKIDTEST"),
+        ("object_key", "k"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .into()
+}
+
+#[test]
+fn a_person_sees_where_a_code_leads_before_anything_is_asked() {
+    let (got, person) = with(vec![], |_, d| {
+        d.code_leads_to(&settings(), Some("dir"));
+        d.agrees_to_join()
+    });
+    assert!(got.is_err(), "Esc joined");
+    for shown in ["tasqx", "0123456789abcdef0123456789abcdef", "AKIDTEST"] {
+        assert!(person.said.contains(shown), "{}", person.said);
+    }
+    assert!(
+        person.said.contains("syncs through `dir` now"),
+        "{}",
+        person.said
+    );
+    let mut odd = settings();
+    odd.insert("bucket".into(), "a\u{1b}[2Jb".into());
+    let (_, person) = with(vec![], |_, d| d.code_leads_to(&odd, None));
+    assert!(!person.said.contains('\u{1b}'), "{:?}", person.said);
+    assert!(!person.said.contains("takes the place"), "{}", person.said);
+}
+
+#[test]
+fn a_code_joins_with_the_passphrase_of_the_copy_only() {
+    let does = vec![Does::TypeOnce("another"), Does::TypeOnce(OF_THE_COPY)];
+    let (got, person) = with(does, |a, d| a.join(d, unused("r2"), settings()));
+    let answers = got.unwrap();
+    assert_eq!(answers.passphrase, OF_THE_COPY);
+    assert_eq!(answers.became, Became::Joined);
+    assert!(person.said.contains("not the passphrase of this copy"));
+    assert_eq!(person.pages, "", "a new passphrase was proposed");
+}
+
+/// The first computer has not synced. A passphrase made up here would not be
+/// the one it uses.
+#[test]
+fn a_bucket_without_a_copy_is_not_joined() {
+    let (got, person) = with(vec![], |a, d| {
+        let empty = Asking {
+            store: a.store,
+            ctx: crate::sync::guided::tests::plain(100),
+            env: a.env,
+            fetch: &|_, _, _| Ok(None),
+        };
+        empty.join(d, unused("r2"), settings()).map(|_| ())
+    });
+    let why = got.unwrap_err().message;
+    assert!(
+        why.contains("Run `tasqx sync` on the first computer"),
+        "{why}"
+    );
+    assert_eq!(person.said, "");
+}
+
+#[test]
+fn the_page_after_a_new_copy_gives_the_whole_command() {
+    let (_, person) = with(vec![], |_, d| d.is_set_up_with("TQX1-ABCD", true));
+    let said = person.said;
+    assert!(said.contains("\n  tasqx sync join TQX1-ABCD\n"), "{said}");
+    assert!(said.contains("TASQX_R2_ENDPOINT"), "{said}");
+}
+
+/// Whatever else stands in the connector's file stays out of the code.
+#[test]
+fn only_the_settings_of_a_code_are_read_from_the_connector_s_file() {
+    let root = scratch("joining-saved");
+    let store = root.join("tasks.db");
+    let dir = root.join("remotes/r2");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut config = json!(settings());
+    config["secret_access_key"] = json!("s3cret");
+    std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+    let (saved, _) = with(vec![], |a, _| {
+        let here = Asking {
+            store: &store,
+            ctx: crate::sync::guided::tests::plain(100),
+            env: a.env,
+            fetch: a.fetch,
+        };
+        here.saved().unwrap()
+    });
+    assert_eq!(saved, settings());
+}

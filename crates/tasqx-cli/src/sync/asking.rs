@@ -1,25 +1,30 @@
 //! Where the answers of `sync setup` come from: the command line, the
 //! environment, a named connector's own questions, or the dialogue.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use tasqx_core::remote::{self, Connector};
 use tasqx_core::ApiError;
 
 use crate::command::SyncAction;
-use crate::theme::Ctx;
+use crate::theme::{detect_stderr_cols, Caps, Ctx};
 
 use super::answers::{collect_passphrase, collect_values, Ask, AskTwice, PASSPHRASE_ENV};
 use super::cloud_folders::Machine;
 use super::connector::{connector_at, describe};
-use super::copy_folder::{Held, Made, Stopped};
+use super::copy_folder::{Made, Stopped};
 use super::guided::{Before, Dialogue, Place};
-use super::looking::{held, not_here, prepare, taken};
+use super::join_code;
+use super::joining::has_own_address;
+use super::looking::{has_a_copy, prepare};
 use super::prompt::{self, AtTerminal};
+use super::trial::{fetch, Fetch};
 
 /// The connector that keeps the copy in a folder.
-const DIR: &str = "dir";
+pub(super) const DIR: &str = "dir";
+
+/// The connector that keeps it in a Cloudflare R2 bucket.
+pub(super) const R2: &str = "r2";
 
 /// A connector that is installed, and what it said of itself.
 pub(super) struct Remote {
@@ -36,13 +41,26 @@ impl Remote {
     }
 }
 
+/// What this computer is, once it is set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Became {
+    /// The first one, of a copy that is yet to be made.
+    New,
+    /// One more, of a copy that is there.
+    Joined,
+    /// Not known, because the passphrase was given and nobody was asked.
+    Unsaid,
+}
+
+/// Looks at what the remote holds.
+type Look<'a> = dyn Fn(&mut Dialogue) -> Result<Before, ApiError> + 'a;
+
 /// All that a setup needs to know.
 pub(super) struct Answers {
     pub(super) remote: Remote,
     pub(super) values: remote::Values,
     pub(super) passphrase: String,
-    /// It is for a copy that is yet to be made.
-    pub(super) is_new: bool,
+    pub(super) became: Became,
     /// The folder that was made for the copy, to keep once setup is done.
     pub(super) made: Option<Made>,
 }
@@ -52,29 +70,33 @@ pub(super) struct Asking<'a> {
     pub(super) store: &'a Path,
     pub(super) ctx: Ctx,
     pub(super) env: &'a dyn Fn(&str) -> Option<String>,
+    pub(super) fetch: &'a Fetch<'a>,
 }
 
-fn stdin_is_terminal() -> bool {
+pub(super) fn stdin_is_terminal() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal()
 }
 
 /// Whether the dialogue can be held. It shows a passphrase, which must not
 /// land in the file that stderr was sent to.
-fn can_show() -> bool {
+pub(super) fn can_show() -> bool {
     use std::io::IsTerminal;
     stdin_is_terminal() && std::io::stderr().is_terminal()
 }
 
-/// Refuse a `sync setup` that names no connector and cannot ask for one,
-/// before a store is opened.
+/// Refuse, before a store is opened, a `sync setup` that names no connector
+/// and cannot ask for one, and a `sync join` with a mistake in its code.
 pub(crate) fn refusal(action: Option<&SyncAction>) -> Result<(), ApiError> {
-    let Some(SyncAction::Setup {
-        connector: None,
-        set,
-    }) = action
-    else {
-        return Ok(());
+    let set = match action {
+        Some(SyncAction::Setup {
+            connector: None,
+            set,
+        }) => set,
+        Some(SyncAction::Join { code }) if !code.is_empty() => {
+            return join_code::read(&code.join(" ")).map(|_| ());
+        }
+        _ => return Ok(()),
     };
     if set.is_empty() && can_show() {
         return Ok(());
@@ -90,8 +112,21 @@ pub(crate) fn refusal(action: Option<&SyncAction>) -> Result<(), ApiError> {
     )))
 }
 
+impl<'a> Asking<'a> {
+    /// The questions about `store`, laid out for stderr, where they are asked.
+    pub(super) fn of(store: &'a Path, ctx: &Ctx) -> Asking<'a> {
+        let caps = Caps::detect_stderr();
+        Asking {
+            store,
+            ctx: Ctx::new(ctx.theme.clone(), caps).with_cols(detect_stderr_cols()),
+            env: &|k| std::env::var(k).ok(),
+            fetch: &fetch,
+        }
+    }
+}
+
 impl Asking<'_> {
-    fn remote(&self, name: &str) -> Result<Remote, ApiError> {
+    pub(super) fn remote(&self, name: &str) -> Result<Remote, ApiError> {
         let connector = connector_at(self.store, name)?;
         let description = describe(&connector)?;
         let name = name.to_string();
@@ -106,29 +141,35 @@ impl Asking<'_> {
     pub(super) fn about(&self, name: &str, given: remote::Values) -> Result<Answers, ApiError> {
         let remote = self.remote(name)?;
         let values = self.values(&remote, given)?;
-        let (passphrase, is_new) = if can_show() {
+        // A script gives the passphrase, and its remote is not looked at.
+        let asks = can_show() && (self.env)(PASSPHRASE_ENV).is_none();
+        let (passphrase, became) = if asks {
             let mut person = AtTerminal::new();
             let mut dialogue = Dialogue {
                 person: &mut person,
                 ctx: &self.ctx,
             };
             dialogue.gap();
-            self.passphrase(&mut dialogue, &|d| self.before(d, name, &values))?
+            self.passphrase(&mut dialogue, &|d| self.before(d, &remote, &values))?
         } else {
             let ask = prompt::passphrase;
             let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
-            (collect_passphrase(self.env, ask)?, false)
+            (collect_passphrase(self.env, ask)?, Became::Unsaid)
         };
         Ok(Answers {
             remote,
             values,
             passphrase,
-            is_new,
+            became,
             made: None,
         })
     }
 
-    fn values(&self, remote: &Remote, given: remote::Values) -> Result<remote::Values, ApiError> {
+    pub(super) fn values(
+        &self,
+        remote: &Remote,
+        given: remote::Values,
+    ) -> Result<remote::Values, ApiError> {
         let ask = |f: &remote::Field| prompt::ask(f);
         let ask = stdin_is_terminal().then_some(&ask as &Ask);
         collect_values(
@@ -140,75 +181,48 @@ impl Asking<'_> {
         )
     }
 
-    /// The passphrase, and whether it is a new one: from the environment, else
-    /// asked for. `look` looks at the remote, and only when there is something
-    /// to ask.
-    ///
-    /// It looks again once a new passphrase is agreed on, which is right before
-    /// the answers are saved. Setup takes a while, and another computer's copy
-    /// can have come in: a new passphrase could not open that one.
-    fn passphrase(
-        &self,
-        dialogue: &mut Dialogue,
-        look: &dyn Fn(&mut Dialogue) -> Result<Before, ApiError>,
-    ) -> Result<(String, bool), ApiError> {
-        if (self.env)(PASSPHRASE_ENV).is_some() {
-            return Ok((collect_passphrase(self.env, None)?, false));
+    /// Say what is left to do, once it is set up. For a person: a script that
+    /// gave its answers has not asked.
+    pub(super) fn done(&self, name: &str, became: Became) {
+        if became == Became::Unsaid || !can_show() {
+            return;
         }
-        let before = look(dialogue)?;
-        if !dialogue.holds_a_copy(before)? {
-            let new = self.ask(dialogue, |d| d.new_passphrase())?;
-            if look(dialogue)? != Before::Copy {
-                return Ok((new, true));
-            }
-            dialogue.a_copy_came_in();
-        }
-        let of_the_copy = self.ask(dialogue, |d| d.passphrase_of_the_copy())?;
-        Ok((of_the_copy, false))
-    }
-
-    fn ask(
-        &self,
-        dialogue: &mut Dialogue,
-        question: impl Fn(&mut Dialogue) -> Result<(String, String), ApiError>,
-    ) -> Result<String, ApiError> {
-        let dialogue = RefCell::new(dialogue);
-        let ask = || question(&mut dialogue.borrow_mut());
-        collect_passphrase(self.env, Some(&ask))
-    }
-
-    /// Say what was set up, once it is.
-    pub(super) fn done(&self, is_new: bool) {
-        if is_new {
-            let mut person = AtTerminal::new();
-            Dialogue {
-                person: &mut person,
-                ctx: &self.ctx,
-            }
-            .is_set_up();
-        }
-    }
-
-    /// What the remote of a named connector holds, as far as tasqx can see.
-    fn before(
-        &self,
-        dialogue: &mut Dialogue,
-        name: &str,
-        values: &remote::Values,
-    ) -> Result<Before, ApiError> {
-        let folder = values.get("path").map(|p| PathBuf::from(p.trim()));
-        match folder.filter(|p| name == DIR && p.is_absolute()) {
-            None if name == DIR => Ok(Before::Nothing),
-            None => Ok(Before::Unknown),
-            Some(folder) => match held(dialogue, &folder) {
-                Ok(Held::Copy) => Ok(Before::Copy),
-                Ok(Held::Arriving(why)) => Err(ApiError::bad_request(not_here(&folder, &why))),
-                Ok(Held::Taken(file)) => Err(ApiError::bad_request(taken(&file))),
-                Err(Stopped::Cancelled(e)) => Err(e),
-                // What else is wrong with the folder is the connector's to say.
-                _ => Ok(Before::Nothing),
+        let mut person = AtTerminal::new();
+        let mut dialogue = Dialogue {
+            person: &mut person,
+            ctx: &self.ctx,
+        };
+        match became {
+            Became::Joined => dialogue.has_joined(),
+            // A code that cannot be made now can be asked for later.
+            _ => match (name == R2).then(|| self.code().ok()).flatten() {
+                Some(code) => dialogue.is_set_up_with(&code, has_own_address()),
+                None => dialogue.is_set_up(),
             },
         }
+    }
+
+    /// What the remote holds, as far as tasqx can see before it is set up.
+    pub(super) fn before(
+        &self,
+        dialogue: &mut Dialogue,
+        remote: &Remote,
+        values: &remote::Values,
+    ) -> Result<Before, ApiError> {
+        match remote.name.as_str() {
+            DIR => {
+                let folder = values.get("path").map(|p| PathBuf::from(p.trim()));
+                let folder = folder.filter(|p| p.is_absolute());
+                // What is wrong with the path is the connector's to say.
+                if !folder.map_or(Ok(false), |f| has_a_copy(dialogue, &f))? {
+                    return Ok(Before::Nothing);
+                }
+            }
+            R2 => {}
+            _ => return Ok(Before::Unknown),
+        }
+        let copy = (self.fetch)(dialogue, remote, values)?;
+        Ok(copy.map_or(Before::Nothing, Before::Copy))
     }
 
     /// `tasqx sync setup`: the whole dialogue.
@@ -244,11 +258,11 @@ impl Asking<'_> {
                 }
             };
             let values = remote::Values::from([("path".to_string(), path)]);
-            let look = |d: &mut Dialogue| self.before(d, DIR, &values);
-            let (passphrase, is_new) = self.passphrase(dialogue, &look)?;
+            let look = |d: &mut Dialogue| self.before(d, &remote, &values);
+            let (passphrase, became) = self.passphrase(dialogue, &look)?;
             return Ok(Answers {
                 passphrase,
-                is_new,
+                became,
                 values,
                 made: Some(made),
                 remote,
@@ -257,13 +271,14 @@ impl Asking<'_> {
     }
 
     fn guided_r2(&self, dialogue: &mut Dialogue) -> Result<Answers, ApiError> {
-        let remote = self.remote("r2")?;
+        let remote = self.remote(R2)?;
         let values = self.values(&remote, remote::Values::new())?;
         dialogue.gap();
-        let (passphrase, is_new) = self.passphrase(dialogue, &|_| Ok(Before::Unknown))?;
+        let look = |d: &mut Dialogue| self.before(d, &remote, &values);
+        let (passphrase, became) = self.passphrase(dialogue, &look)?;
         Ok(Answers {
             passphrase,
-            is_new,
+            became,
             values,
             made: None,
             remote,
@@ -271,5 +286,6 @@ impl Asking<'_> {
     }
 }
 
+mod passphrase;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

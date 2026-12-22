@@ -111,3 +111,31 @@ fn a_computer_set_up_with_another_passphrase_hears_how_to_join() {
     b.ok(&["sync"]);
     assert!(b.export().to_string().contains("from a"));
 }
+
+/// A secret never travels in argv, where shell history and `ps` would keep
+/// it: `--set` of a field `describe` marks secret is refused before the
+/// connector's `configure` runs, naming the two ways in (D201).
+/// `tasqx-remote-r2` is the connector with a secret field; the refusal comes
+/// before any request, so no bucket is needed.
+#[test]
+fn a_secret_field_in_set_is_refused_and_nothing_is_recorded() {
+    let world = World::new("secret");
+    world.install_binary("tasqx-remote-r2");
+    let a = world.machine("a");
+    let (code, out, err) = a.run(&["sync", "setup", "r2", "--set", "secret_access_key=hunter2"]);
+    assert_eq!(code, 2, "bad_request:\n{out}{err}");
+    assert!(err.contains("secret_access_key"), "names the field: {err}");
+    assert!(
+        err.contains("TASQX_SYNC_SECRET_ACCESS_KEY"),
+        "names the env var: {err}"
+    );
+    assert!(err.contains("prompt"), "names the prompt: {err}");
+    assert!(!err.contains("hunter2"), "never echoes the value: {err}");
+    assert!(!a.state_file().exists());
+
+    // Off a terminal, a missing secret names the env var as the way in.
+    let (code, _, err) = a.run(&["sync", "setup", "r2"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("TASQX_SYNC_SECRET_ACCESS_KEY"), "{err}");
+    assert!(!a.state_file().exists());
+}

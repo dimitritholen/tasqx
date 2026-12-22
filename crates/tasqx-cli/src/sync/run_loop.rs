@@ -35,10 +35,10 @@ impl Remote for Connector {
 }
 
 /// A directory for one attempt, private to this user, gone when dropped.
-struct WorkDir(PathBuf);
+pub(super) struct WorkDir(PathBuf);
 
 impl WorkDir {
-    fn new(root: &Path, attempt: u32) -> Result<WorkDir, ApiError> {
+    pub(super) fn new(root: &Path, attempt: u32) -> Result<WorkDir, ApiError> {
         let dir = root.join(format!("tasqx-sync-{}-{attempt}", std::process::id()));
         // Never into a directory somebody else made: a leftover of our own
         // (a crashed run under a recycled pid) is cleared first, and then the
@@ -57,6 +57,10 @@ impl WorkDir {
             .create(&dir)
             .map_err(io_error(format!("cannot create {}", dir.display())))?;
         Ok(WorkDir(dir))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
     }
 }
 

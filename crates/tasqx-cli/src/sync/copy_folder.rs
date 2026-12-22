@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use tasqx_core::ApiError;
 
+use super::cloud_folders::CloudFolder;
 use reading::look;
 
 /// What tasqx calls the folder it makes inside a cloud folder.
@@ -161,6 +162,21 @@ pub(super) fn holds_a_copy_itself(root: &Path) -> bool {
         let has = |name: &str| names.iter().any(|n| n == name);
         has("snapshots") && (has("HEAD") || has("history") || has(".HEAD.icloud"))
     })
+}
+
+/// Which of `folders` hold a tasqx copy, right in them or in tasqx's own folder,
+/// by the names alone. Empty when a folder does not answer at once: the list
+/// that this marks is not to wait for a cloud client.
+pub(super) fn which_hold_a_copy(folders: &[CloudFolder]) -> Vec<bool> {
+    const AT_ONCE: Duration = Duration::from_millis(40);
+    let paths: Vec<PathBuf> = folders.iter().map(|f| f.path.clone()).collect();
+    let (tell, told) = mpsc::channel();
+    std::thread::spawn(move || {
+        let holds =
+            |p: &PathBuf| holds_a_copy_itself(&p.join(OWN_FOLDER)) || holds_a_copy_itself(p);
+        let _ = tell.send(paths.iter().map(holds).collect());
+    });
+    told.recv_timeout(AT_ONCE).unwrap_or_default()
 }
 
 /// The names in `root`, none when it does not exist, without those that a

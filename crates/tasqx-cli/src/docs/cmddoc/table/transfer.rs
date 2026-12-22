@@ -81,7 +81,8 @@ pub(super) const TRANSFER: &[CmdDoc] = &[
         aliases: &[],
         method: "store.import + store.export",
         summary: "Sync this store with its remote: pull, merge, push.",
-        usage: "tasqx sync [--status] | tasqx sync setup [<connector>] [--set KEY=VALUE]...",
+        usage: "tasqx sync [--status] | tasqx sync setup [<connector>] [--set KEY=VALUE]... | \
+                tasqx sync join [<join-code>]",
         examples: &[
             ex_norun(
                 "tasqx sync setup",
@@ -92,10 +93,16 @@ pub(super) const TRANSFER: &[CmdDoc] = &[
                 "a shared folder as the remote",
             ),
             ex_norun("tasqx sync setup r2", "a Cloudflare R2 bucket; asks for each setting"),
+            ex_norun("tasqx sync join", "on the first computer: show the join code of its R2 setup"),
+            ex_norun(
+                "tasqx sync join <join-code>",
+                "on the other one: asks for the R2 secret and the passphrase",
+            ),
             ex_norun_plain("tasqx sync"),
             ex_norun_plain("tasqx sync --status"),
         ],
-        notes: &["`sync setup` without a connector asks. One key picks a OneDrive, Dropbox or iCloud Drive folder found on this computer, `p` another folder, `r` R2. tasqx makes its own folder, `tasqx-sync`, in a cloud folder and shows the path before it writes. For a new copy it proposes a passphrase of six random words, or takes your own; keep it, because without it nobody can read the copy. A folder that holds a tasqx copy already keeps it, and setup asks for its passphrase. A copy that is not completely downloaded is waited for, a minute at most, and then refused with the reason. Without a terminal, name the connector and pass `--set`.",
+        notes: &["`sync setup` without a connector asks. One key picks a OneDrive, Dropbox or iCloud Drive folder found on this computer, `p` another folder, `r` R2. tasqx makes its own folder, `tasqx-sync`, in a cloud folder and shows the path before it writes. For a new copy it proposes a passphrase of six random words, or takes your own; keep it, because without it nobody can read the copy. A folder that holds a tasqx copy is marked, one key joins it, and setup asks for its passphrase. That passphrase is tried on the copy first: a wrong one is asked for again, and nothing is saved. A copy that is not completely downloaded is waited for, a minute at most, and then refused with the reason. Without a terminal, name the connector and pass `--set`.",
+                 "`sync join <join-code>` sets up R2 with the join code of another computer. The code holds the account ID, the bucket, the Access Key ID and the object key, and no secret: you type the R2 secret and the passphrase, which are tried on the copy before anything is saved. tasqx shows where a code leads and asks before it uses it. Capitals, dashes and spaces do not matter, and a mistyped code is refused. A code does not expire. `sync join` without a code shows the one of this computer. Without a terminal, put the secrets in `TASQX_SYNC_SECRET_ACCESS_KEY` and `TASQX_SYNC_PASSPHRASE`. A folder needs no code.",
                  "One remote per store. The remote is a connector, `tasqx-remote-<name>` on PATH; `sync setup` asks it what it needs, hands it your answers, and once it accepts them records its name in `<store>.sync.json` beside the store — never in config.toml, so two stores can sync to two remotes. The connector keeps its own settings and secrets; tasqx keeps none.",
                  "A secret field is never taken from `--set`, which shell history and `ps` would keep: answer it at the prompt, which does not echo, or put it in `TASQX_SYNC_<KEY>` (the key upper-cased, e.g. `TASQX_SYNC_SECRET_ACCESS_KEY`), read once and never stored.",
                  "Every snapshot is encrypted before the connector sees it (XChaCha20-Poly1305 under an Argon2id key), so a folder or a bucket only ever holds ciphertext. Your own passphrase is asked for twice at a prompt that does not echo, or read from `TASQX_SYNC_PASSPHRASE`; never `--set`. Every machine syncing with the remote needs the same one. It is kept in `<store>.sync.key` beside the store, readable by you alone, and `sync --status` says whether one is set. A snapshot that is not encrypted, or will not open with this passphrase, stops the sync before anything is merged.",

@@ -62,6 +62,8 @@ pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             Some(SyncAction::Setup { connector, set }) => {
                 sync::setup(be, ctx, connector.as_deref(), &set)
             }
+            Some(SyncAction::Join { code }) if code.is_empty() => sync::show_code(be, ctx),
+            Some(SyncAction::Join { code }) => sync::join(be, ctx, &code.join(" ")),
             None if status => sync::status(be, ctx),
             None => sync::run(be, ctx),
         },

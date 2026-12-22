@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::super::prompt::cancelled;
+use super::super::seal::{seal, SyncKey};
 use super::super::secret_screen::{Size, View};
 use super::super::tests::scratch;
 use super::super::word_passphrase::WORDS;
@@ -15,6 +16,7 @@ pub(in crate::sync) enum Does {
     Press(Key),
     Type(&'static str),
     TypePath(PathBuf),
+    TypeOnce(&'static str),
     TypeTwice(&'static str),
 }
 
@@ -81,6 +83,14 @@ impl Person for Script {
         }
     }
 
+    fn passphrase(&mut self) -> Result<String, ApiError> {
+        match self.does.pop_front() {
+            None => Err(cancelled()),
+            Some(Does::TypeOnce(text)) => Ok(text.into()),
+            _ => panic!("asked for the passphrase of a copy:\n{}", self.said),
+        }
+    }
+
     fn passphrase_twice(&mut self) -> Result<(String, String), ApiError> {
         match self.does.pop_front() {
             Some(Does::TypeTwice(text)) => Ok((text.into(), text.into())),
@@ -128,6 +138,17 @@ fn new_passphrase(mut person: Script) -> (Result<(String, String), ApiError>, Sc
     (got, person)
 }
 
+/// A copy that `passphrase` opens.
+pub(in crate::sync) fn sealed(passphrase: &str) -> Vec<u8> {
+    seal(&SyncKey::cheap(passphrase), b"tasks").unwrap()
+}
+
+/// A folder that has the names of a copy, and files that are none.
+fn plant(root: &Path) {
+    std::fs::create_dir_all(root.join("snapshots")).unwrap();
+    std::fs::write(root.join("HEAD"), "x").unwrap();
+}
+
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -154,19 +175,63 @@ fn one_key_picks_a_cloud_folder_and_its_own_folder_is_shown_first() {
 #[test]
 fn a_copy_right_in_the_cloud_folder_is_pointed_out() {
     let root = scratch("guided-root-copy");
-    std::fs::create_dir_all(root.join("snapshots")).unwrap();
-    std::fs::write(root.join("HEAD"), "x").unwrap();
+    plant(&root);
     let folders = [CloudFolder {
         name: "Dropbox",
         path: root.clone(),
     }];
-    let (got, said) = place(&folders, vec![press('1'), ENTER, ENTER]);
+    // Its path was shown, so the key that joins it is the last one.
+    let (got, said) = place(&folders, vec![press('1'), ENTER]);
     assert_eq!(got.unwrap(), Place::Folder(root.clone()));
     assert!(said.contains("a tasqx copy right in this folder"), "{said}");
     let (got, _) = place(&folders, vec![press('1'), press('n'), ENTER]);
     assert_eq!(got.unwrap(), Place::Folder(root.join("tasqx-sync")));
     let (_, said) = place(&folders, vec![press('1'), press('b')]);
     assert_eq!(said.matches("Where should tasqx").count(), 2, "{said}");
+}
+
+/// The files of the copy hold no version, so only their names can have told.
+#[test]
+fn a_folder_with_a_copy_is_marked_in_the_list_and_one_key_joins_it() {
+    let root = scratch("guided-join");
+    plant(&root.join("full/tasqx-sync"));
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    let folders = ["empty", "full"].map(|name| CloudFolder {
+        name: "Dropbox",
+        path: root.join(name),
+    });
+    // The list does not wait for a slow disk, so ask until it did answer.
+    let marked = (0..50).map(|_| which_hold_a_copy(&folders));
+    assert!(marked.into_iter().any(|m| m == [false, true]));
+
+    let (got, said) = place(&folders, vec![press('2'), ENTER]);
+    assert_eq!(got.unwrap(), Place::Folder(root.join("full/tasqx-sync")));
+    let (_, question) = said
+        .split_once("There is a tasqx copy in this folder:")
+        .unwrap();
+    assert!(question.contains("Join this copy"), "{said}");
+    assert!(question.contains("tasqx-sync"), "{said}");
+    let marks = said.matches("has a tasqx copy").count();
+    assert!(marks <= 1, "{said}");
+    let (_, said) = place(&folders, vec![press('1')]);
+    assert!(said.contains("tasqx will keep the shared copy"), "{said}");
+}
+
+#[test]
+fn a_wrong_passphrase_says_so_and_asks_again() {
+    let copy = sealed("the first one's");
+    let does = ["the wrong one", "", "the first one's"].map(Does::TypeOnce);
+    let mut person = Script::new(does);
+    let ctx = plain(100);
+    let mut dialogue = Dialogue {
+        person: &mut person,
+        ctx: &ctx,
+    };
+    assert_eq!(dialogue.passphrase_of(&copy).unwrap(), "the first one's");
+    let said = words(&person.said);
+    let refusal = "That is not the passphrase of this copy. Nothing was changed.";
+    assert_eq!(said.matches(refusal).count(), 2, "{said}");
+    assert!(!said.contains("the wrong one"), "{said}");
 }
 
 #[test]
@@ -277,10 +342,10 @@ fn only_a_bucket_is_asked_about_and_a_copy_gets_no_proposal() {
         person: &mut person,
         ctx: &plain(56),
     };
-    assert!(dialogue.holds_a_copy(Before::Copy).unwrap());
-    assert!(!dialogue.holds_a_copy(Before::Nothing).unwrap());
-    assert!(dialogue.holds_a_copy(Before::Unknown).unwrap());
-    assert!(!dialogue.holds_a_copy(Before::Unknown).unwrap());
+    assert!(dialogue.holds_a_copy(&Before::Copy(vec![])).unwrap());
+    assert!(!dialogue.holds_a_copy(&Before::Nothing).unwrap());
+    assert!(dialogue.holds_a_copy(&Before::Unknown).unwrap());
+    assert!(!dialogue.holds_a_copy(&Before::Unknown).unwrap());
     let (first, _) = dialogue.passphrase_of_the_copy().unwrap();
     assert_eq!(first, "the old one");
     assert!(person.said.contains("passphrase of the copy that is there"));
@@ -299,8 +364,12 @@ fn every_line_but_a_long_path_fits_in_56_columns() {
     dialogue.list(&[], None);
     let _ = dialogue.confirmed(Path::new("/x"));
     let _ = dialogue.new_passphrase();
-    let _ = dialogue.holds_a_copy(Before::Unknown);
+    let _ = dialogue.holds_a_copy(&Before::Unknown);
     dialogue.is_set_up();
+    dialogue.has_joined();
+    let _ = dialogue.agrees_to_join();
+    dialogue.about_the_code(true);
+    let _ = dialogue.passphrase_of(&sealed("x"));
     dialogue.refused(&"a reason of several words ".repeat(5));
     let all = person.said + &person.pages;
     for line in all.lines().filter(|l| !l.contains(long)) {

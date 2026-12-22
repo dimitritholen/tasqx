@@ -9,40 +9,11 @@ use ratatui::crossterm::terminal;
 use tasqx_core::remote::Field;
 use tasqx_core::ApiError;
 
+use super::person::{Key, Person};
 use super::secret_screen::{has_a_page, SecretScreen, Size, View};
 use crate::theme::Caps;
 use crate::tui::discard_typed_input;
 use crate::tui::list::KeyGate;
-
-/// A key that answers a question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Key {
-    Enter,
-    Char(char),
-}
-
-/// Who setup talks to: the terminal, or a test's script.
-pub(super) trait Person {
-    /// Show `text`, which ends in a line break.
-    fn say(&mut self, text: &str);
-    /// The first of `offered` that is pressed. Esc and Ctrl-C cancel setup.
-    fn key(&mut self, offered: &[Key]) -> Result<Key, ApiError>;
-    /// The first of `offered` that is pressed while `page` is shown where the
-    /// terminal does not keep it. `None`, with nothing shown, when it has no
-    /// such place. Enter counts only while the whole page is in view.
-    fn key_on_a_page(
-        &mut self,
-        page: &dyn Fn(Size) -> View,
-        offered: &[Key],
-    ) -> Result<Option<Key>, ApiError>;
-    /// Wait until `done`, which waits for a moment itself and then tells. Esc
-    /// and Ctrl-C cancel setup.
-    fn until(&mut self, done: &mut dyn FnMut(Duration) -> bool) -> Result<(), ApiError>;
-    /// A line of text, which echoes.
-    fn line(&mut self, label: &str) -> Result<String, ApiError>;
-    /// The passphrase, typed twice, which does not echo.
-    fn passphrase_twice(&mut self) -> Result<(String, String), ApiError>;
-}
 
 /// The person at this terminal. What is said goes to stderr.
 pub(super) struct AtTerminal {
@@ -142,6 +113,13 @@ impl Person for AtTerminal {
 
     fn line(&mut self, label: &str) -> Result<String, ApiError> {
         line(label)
+    }
+
+    fn passphrase(&mut self) -> Result<String, ApiError> {
+        show("Sync passphrase");
+        let typed = secret()?;
+        self.say("\n");
+        Ok(typed)
     }
 
     fn passphrase_twice(&mut self) -> Result<(String, String), ApiError> {
