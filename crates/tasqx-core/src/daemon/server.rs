@@ -11,7 +11,7 @@ use interprocess::local_socket::ListenerNonblockingMode;
 
 use super::admission::{Admission, MAX_CONCURRENT_CLIENTS};
 use super::connection::handle_conn;
-use super::drain::{drain_connections, reap_finished};
+use super::drain::{leave, reap_finished};
 use super::events::{max_event_rowid, poll_loop};
 use super::hub::Hub;
 use super::idle::{
@@ -20,10 +20,10 @@ use super::idle::{
 };
 use super::lock_recover;
 use super::options::DaemonOptions;
-use super::refused::RefusedClients;
+use super::refused::{limit_reached, RefusedClients};
 use super::reminders::reminder_loop;
 use super::shared::Shared;
-use super::socket::{bind, cleanup};
+use super::socket::bind;
 use super::token_attribution::attribution_loop;
 use crate::engine::Engine;
 use crate::log::Logger;
@@ -109,7 +109,7 @@ pub(super) fn serve_scoped(
     // something is going on, or the feature is off and the value is never read.
     let mut idle_since: Option<Instant> = None;
     // Every admitted connection's thread, so shutdown can wait for their
-    // writers to drain (see [`drain_connections`]) instead of returning into a
+    // writers to drain (see [`leave`]) instead of returning into a
     // process exit that kills them mid-flush. Reaped as connections end, so a
     // long-lived daemon holds handles for its live clients, not its history.
     let mut conns: Vec<thread::JoinHandle<()>> = Vec::new();
@@ -181,7 +181,7 @@ pub(super) fn serve_scoped(
                     conns.push(crate::log::spawn(move || handle_conn(stream, sh, permit)));
                 } else {
                     admission.note_rejection("client", &*shared.logger);
-                    refused.refuse(stream, Instant::now());
+                    refused.refuse(stream, &limit_reached(), Instant::now());
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -194,8 +194,7 @@ pub(super) fn serve_scoped(
     // An error return is also a shutdown signal for the supervised threads;
     // otherwise the serve call would fail while its poller/scheduler leaked.
     shutdown.store(true, Ordering::Relaxed);
-    drain_connections(conns, &*shared.logger);
-    cleanup(socket);
+    leave(listener, conns, refused, &*shared.logger);
     result
 }
 

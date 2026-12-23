@@ -2,6 +2,9 @@
 
 use serde_json::{json, Map, Value};
 
+/// What a client is told whose request a stopping daemon did not run.
+pub(super) const SHUTTING_DOWN: &str = "daemon is shutting down; the request was not applied";
+
 /// A transport-level refusal: the daemon did not run the request at all.
 ///
 /// Deliberately carries no `id`, which is what makes `Conn::request` surface

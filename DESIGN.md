@@ -21279,3 +21279,33 @@ and its own client only.
 
 **Where:** `crates/tasqx-core/src/engine/memory/{refresh,origin_probe,import,replace_guard}.rs`
 and `src/dispatch/envelope.rs`.
+
+### D371 — A daemon that leaves still accepts who connects, to say that it leaves (task #247; extends D5 and D327)
+
+**Problem.** The system lets a client connect for as long as the socket is there,
+accepted or not. Once the daemon had decided to leave it accepted nobody. A client
+that came just then read a closed connection, which does not say whether its write
+landed. While the daemon waited for a connection that was still busy, up to 31 s,
+such a client waited with it.
+
+**Decision.** From the shutdown flag until the socket closes, every newcomer is
+accepted and refused with the words an admitted client gets: the daemon is shutting
+down, the request was not applied. The socket closes after one last look, and the
+daemon then stays at most a second for the last refused ones to read it.
+
+**The name belongs to one daemon.** On Unix the name is a file, and the next daemon
+can bind there as soon as it is gone. A daemon removes it once, and only while it is
+the file it bound itself (device and inode, compared with its listener still open).
+The listener's own removal at its end is off: that one took whatever had the name, so
+a daemon that left could remove the socket of the one after it, which then ran where
+nobody could reach it. That could happen before this decision too, in the moment
+between the two removals, and the last look above made that moment longer. A daemon
+that waits for its last calls keeps its name, so the next one is refused with "address
+in use", as before: it goes by whether a connection is taken, not by the answer.
+
+**Not the cause of the 30 s in #247.** An idle daemon has no connection to wait for,
+so its late client read the closed pipe within a millisecond. The test itself was
+stuck: its first client connected on the daemon's own thread, and when the wait for
+readiness was faster, that connect waited for an accept that only this thread does.
+
+**Where:** `crates/tasqx-core/src/daemon/{drain,refused,socket}.rs`.

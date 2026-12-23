@@ -16,7 +16,9 @@ use super::admission::ClientPermit;
 use super::conn_state::ConnectionIoState;
 #[cfg(unix)]
 use super::conn_state::CLIENT_SEND_TIMEOUT;
-use super::envelopes::{internal_error_envelope, recompute_refusal_envelope, unavailable_envelope};
+use super::envelopes::{
+    internal_error_envelope, recompute_refusal_envelope, unavailable_envelope, SHUTTING_DOWN,
+};
 use super::events::pump;
 use super::frame::{read_frame_capped, MAX_FRAME_BYTES};
 use super::hub::OUT_QUEUE_CAP;
@@ -91,9 +93,7 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                 // "not applied". Refusing up front makes the answer true: this
                 // request did not run, retry against the next daemon.
                 if sh.shutdown.load(Ordering::Relaxed) {
-                    let refusal = unavailable_envelope(
-                        "daemon is shutting down; the request was not applied",
-                    );
+                    let refusal = unavailable_envelope(SHUTTING_DOWN);
                     // Queued, not written here: the writer owns the send half.
                     // It drains what is already queued before exiting, so this
                     // frame still reaches the socket. A send error only means
@@ -185,9 +185,7 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     // ("daemon closed the connection", exit 1), and a stray
                     // refusal frame would reach its renderer instead.
                     if stopping && sub_id.is_none() {
-                        let refusal = unavailable_envelope(
-                            "daemon is shutting down; the request was not applied",
-                        );
+                        let refusal = unavailable_envelope(SHUTTING_DOWN);
                         let _ = out_tx.send(format!("{refusal}\n"));
                     }
                     break;

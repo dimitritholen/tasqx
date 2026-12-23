@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::*;
 use crate::daemon::admission::Admission;
 use crate::daemon::client::{try_connect, Frame};
-use crate::daemon::socket::{bind, cleanup};
+use crate::daemon::socket::bind;
 use crate::daemon::tests::{client_test_socket, shared, with_deadline};
 use crate::engine::Engine;
 
@@ -65,7 +65,6 @@ fn a_request_arriving_after_shutdown_is_refused_instead_of_committed_unanswered(
     );
 
     server.join().expect("connection thread");
-    cleanup(&socket);
 }
 
 /// A connection that shutdown tears down before a request frame is READ
@@ -111,7 +110,6 @@ fn a_shutdown_teardown_sends_the_refusal_before_eof() {
     }
 
     server.join().expect("connection thread");
-    cleanup(&socket);
 }
 
 /// Frames already queued when shutdown lands must still reach the socket.
@@ -157,7 +155,6 @@ fn frames_queued_before_shutdown_are_flushed_not_discarded() {
     );
 
     server.join().expect("connection thread");
-    cleanup(&socket);
 }
 
 /// D357: an import by path does its file work before it asks for the engine
@@ -182,5 +179,4 @@ fn an_import_reads_its_folder_while_another_call_holds_the_engine() {
     assert_eq!(answer["error"]["code"], "bad_request", "{answer}");
     sh.shutdown.store(true, Ordering::Relaxed);
     let _ = server.join();
-    cleanup(&socket);
 }

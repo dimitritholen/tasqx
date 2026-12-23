@@ -8,7 +8,7 @@ use interprocess::local_socket::prelude::*;
 use super::*;
 use crate::daemon::client::try_connect;
 use crate::daemon::envelopes::unavailable_envelope;
-use crate::daemon::socket::{bind, cleanup};
+use crate::daemon::socket::bind;
 use crate::daemon::stand_in::scripted_daemon;
 use crate::daemon::tests::{client_test_socket, with_deadline};
 use crate::error::ApiError;
@@ -302,7 +302,6 @@ fn a_refusal_from_a_daemon_that_already_closed_is_read_past_the_failed_send() {
             "a connection whose send failed is not used again"
         );
     }
-    cleanup(&socket);
 }
 
 /// A failed send does not prove that the daemon stopped writing, so the
@@ -318,7 +317,6 @@ fn the_read_after_a_failed_send_is_short() {
         conn.refusal_behind(io::Error::from(io::ErrorKind::BrokenPipe))
     });
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
-    cleanup(&socket);
 }
 
 /// Only the transport's own refusal is one. An id-less `bad_request` is
@@ -488,5 +486,4 @@ fn request_correlates_responses_and_retains_events_for_the_next_refresh() {
     );
 
     server.join().expect("scripted server");
-    cleanup(&socket);
 }
