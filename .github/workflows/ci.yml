@@ -300,11 +300,20 @@ jobs:
           tool: cargo-llvm-cov@0.8.6
           fallback: none
       - uses: Swatinem/rust-cache@v2
+      # The tests alone: a failing one fails the job here, whatever becomes of
+      # the reports.
       - name: Run instrumented workspace tests
-        run: cargo llvm-cov --workspace --all-targets --branch --json --output-path coverage.json
+        run: cargo llvm-cov --no-report --workspace --all-targets --branch
+      # One process killed while it wrote its profile must not cost the report
+      # (task #302). The script names what it leaves out and fails when that is
+      # most of them; then nothing is rendered. `shell: bash` adds pipefail,
+      # without which `tee` hides a report that failed.
       - name: Render reports
         if: always()
+        shell: bash
         run: |
+          scripts/coverage-profiles.sh target/llvm-cov-target
+          cargo llvm-cov report --branch --json --output-path coverage.json
           cargo llvm-cov report --branch --html
           cargo llvm-cov report --branch --summary-only | tee coverage-summary.txt
       - name: Publish summary
