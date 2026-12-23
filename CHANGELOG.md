@@ -11,6 +11,9 @@ where the binaries, checksums and installers are.
 - **Put this version on every computer that syncs through OneDrive** (D352).
   0.18.0 and older do not know the second copy that OneDrive makes when two
   computers sync at once, and can delete the changes in it from the folder.
+  0.18.0 can also refuse to sync for a while after you archive its default project on
+  another computer (D372). It goes on after the next sync that sends something from a
+  computer with this version.
 
 ### Added
 
@@ -100,6 +103,11 @@ where the binaries, checksums and installers are.
   It came in without a line there, so an open screen did not show it.
 - **A link that you removed does not come back from another computer** (D366) when it
   went from or to a project that you had made on both.
+- **A project that you archived stays archived after a sync** (D372). `tasqx sync` and
+  `tasqx import --merge` opened it again when the shared copy was from before that.
+  Now the last thing somebody did counts, on whichever computer: archive it, bring it
+  back, or make it the default. If an earlier version opened one of your projects
+  again, the first sync archives it: `tasqx unarchive <project>` brings it back.
 - **An empty file no longer empties its memory document** (D357). `tasqx memory
   import --refresh`, and the refresh when an agent session starts, replaced the
   text of a document with nothing when its file was empty at that moment. Now the

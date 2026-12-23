@@ -321,6 +321,8 @@ Agents cannot sync. There is no MCP tool for it.
 - **Notes, checks, tags and dependencies** of both sides are kept. If you removed one,
   it is removed everywhere.
 - **Tracked time** of both sides is added up.
+- **You archived a project,** or brought one back. The last change wins. Tasks that you
+  added to it on the other computer meanwhile come over, and it stays archived.
 - **You finished the same repeating task on both.** You get one next task, not two. On
   one of the computers its number can then be gone.
   [`tasqx sync` says which task has it now](#tasqx-sync).

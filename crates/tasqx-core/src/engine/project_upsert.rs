@@ -16,8 +16,8 @@ pub(super) struct UpsertedProject {
 /// Name, not id, because `name` is what a task points at and what the UNIQUE
 /// constraint protects: a destination that already knows `work` keeps its own
 /// id and `created` (its history is real and the payload's is not more true).
-/// `archived` is still the document's to set, unconditionally — D37's own
-/// rule, and D22 already treats archiving as a normal, repeatable write.
+/// `archived` is the caller's to set, unconditionally: a restore passes the
+/// document's flag (D37), and a merge what both logs say (D372).
 /// `description` is not: a project row carries no `modified` stamp (unlike a
 /// task's, D185), so there is no later-wins comparison to make, only a
 /// present-vs-absent one. When the destination already has a real (non-blank)
