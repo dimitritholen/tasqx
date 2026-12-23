@@ -114,6 +114,9 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 getrandom = "0.4"
 # The derived key is wiped when dropped. Already in the graph.
 zeroize = "1.9"
+# The mark of the place where a store syncs (D366), and the hash that the fake
+# bucket of `tasqx-remote-r2`'s tests checks. Already built for the connectors.
+sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]
 # The SIGTERM/SIGHUP/SIGQUIT half of D26's terminal-safety guarantee: the
@@ -137,9 +140,6 @@ libc = "0.2"
 # same target dir, and one run's truncating write is the other's empty read
 # (#87). Already in `Cargo.lock` through the build graph, so it adds no package.
 tempfile = "3.27"
-# The fake bucket of `tasqx-remote-r2`'s tests, which `tests/sync/join.rs` shares,
-# checks the hash of a body. Already in `Cargo.lock` through that connector.
-sha2 = "0.11"
 # `test_support`'s silent daemon and reply-deadline override, for the store
 # probe's deadline tests (D296). Core's own tests already build it with this
 # feature, so a workspace test run compiles nothing new.

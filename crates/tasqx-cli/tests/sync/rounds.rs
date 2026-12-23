@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::{add_copy, copy_of};
 use crate::held::HeldSync;
-use crate::world::{Machine, World};
+use crate::world::{Machine, World, DUE};
 
 /// `machine` on a folder of its own, synced, and that folder.
 fn push_alone(world: &World, machine: &Machine) -> PathBuf {
@@ -28,7 +28,7 @@ fn set_up_at(machine: &Machine, folder: &std::path::Path) {
 fn seed(world: &World) -> Machine<'_> {
     let seed = world.machine("seed");
     seed.ok(&["init", "home"]);
-    seed.ok(&["add", "water", "due:today", "every:day"]);
+    seed.ok(&["add", "water", DUE, "every:day"]);
     seed
 }
 
@@ -105,7 +105,7 @@ fn to_retry<'w>(world: &'w World, folds: bool) -> Machine<'w> {
     a.set_up();
     b.set_up();
     a.ok(&["init", "home"]);
-    a.ok(&["add", "water", "due:today", "every:day"]);
+    a.ok(&["add", "water", DUE, "every:day"]);
     a.ok(&["sync"]);
     b.ok(&["sync"]);
     a.ok(&["add", "unrelated"]);
@@ -225,7 +225,7 @@ fn a_number_given_here_that_another_machine_has_too_is_named() {
 fn a_dropped_dependency_is_named_by_the_number_its_task_has() {
     let world = World::new("rounds-dependency");
     let seed = seed(&world);
-    seed.ok(&["add", "brush", "due:today", "every:day"]);
+    seed.ok(&["add", "brush", DUE, "every:day"]);
     let [b, d, e] = ["b", "d", "e"].map(|name| copy_of(&world, &seed, name));
     d.ok(&["done", "2"]);
     b.ok(&["done", "2"]);

@@ -29,7 +29,7 @@ fn status_says_not_set_up_until_setup_and_then_names_the_connector_and_the_last_
     let after = a.json(&["sync", "--status"]);
     assert_eq!(after["version"], synced["version"], "{after}");
     assert!(after["synced_at"].is_string(), "{after}");
-    let text = a.ok(&["sync", "--status"]);
+    let text = a.status_then();
     assert!(
         text.contains("today"),
         "a relative day, not an instant: {text}"

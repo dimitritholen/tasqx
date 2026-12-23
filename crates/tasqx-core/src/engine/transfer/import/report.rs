@@ -5,7 +5,7 @@ use super::*;
 impl ImportState {
     pub(super) fn report(
         self,
-        events_logged: i64,
+        own_log: OwnLog,
         default_project: Option<String>,
         dry_run: bool,
         deduplicated: Vec<Value>,
@@ -28,7 +28,11 @@ impl ImportState {
             "docs_imported": self.docs_imported,
             "docs_declared": self.docs_declared,
             "events_imported": self.events_imported,
-            "events_logged": events_logged,
+            "events_logged": own_log.logged,
+            // D366: a sync tells by these what the merge wrote from what
+            // somebody else did around it.
+            "log_before": own_log.before,
+            "log_after": own_log.after,
             // D181: how many of the document's links this store now holds —
             // including one it already held under another id, which is the
             // same edge stated twice, not a second one.

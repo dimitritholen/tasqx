@@ -1,13 +1,14 @@
 //! `tasqx sync --automatic`, which the daemon starts: a sync that asks nobody
 //! and pushes only what is news to the remote.
 
-use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tasqx_core::remote::Snapshot;
 use tasqx_core::{ApiError, ErrorCode};
 
-use super::{ending, is_where_it_was, report};
+use super::gate::Gate;
+use super::{ending, is_on, is_where_it_was, report};
 use crate::backend::Backend;
 use crate::sync::lock::By;
 use crate::sync::run_loop::Tally;
@@ -15,13 +16,14 @@ use crate::sync::state::store_path;
 use crate::theme::Ctx;
 
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
-    ending::with_the_daemon();
+    let gate = Arc::new(Gate::new(|| !is_on()));
+    ending::with_the_daemon(Arc::clone(&gate));
     let store = store_path(be)?;
-    let ended = crate::sync::sync_once(be, &store, By::Itself);
+    let ended = crate::sync::sync_once(be, &store, By::Itself, &gate);
     match &ended {
         Ok(did) => report::went_well(&store, did),
-        // Another one has the lock, or other computers push all the time. It
-        // comes back soon.
+        // Another one has the lock or waits for it, it was turned off, or other
+        // computers push all the time. It comes back soon.
         Err(e) if e.code == ErrorCode::Conflict => {}
         Err(e) => report::failed(&store, e),
     }
@@ -56,7 +58,8 @@ pub(in crate::sync) fn may_go_on(be: &mut Backend, tally: &mut Tally) -> Result<
         tally.changed_here = true;
         return Ok(());
     };
-    tally.changed_here = last_event(be)? != mark;
+    tally.sees(Some(&mark));
+    tally.finds(Some(&last_event(be)?));
     let found = be.call("event.list", &json!({ "id": mark, "limit": 1 }));
     if mark.is_empty() || found?["count"] == 1 {
         return Ok(());
@@ -85,27 +88,6 @@ pub(in crate::sync) fn has_news(tally: &Tally, found: &[Snapshot]) -> Result<New
             false => News::There,
         },
     )
-}
-
-/// Whether `export` holds an event of a task or a note that `snapshot` lacks:
-/// a cloud client can put another computer's copy in the place of ours, and say
-/// nothing.
-///
-/// Not whether they differ. Two stores that hold the same history can differ for
-/// good, in the number of a task or the words of a project, and a merge joins
-/// projects by name and docs by source, so the events of those are under an id
-/// that the other store does not have. Each would push over the other for ever.
-pub(in crate::sync) fn has_more(export: &Value, snapshot: &[u8]) -> bool {
-    let Ok(snapshot) = serde_json::from_slice::<Value>(snapshot) else {
-        return true;
-    };
-    fn ids(doc: &Value) -> HashSet<&str> {
-        let events = doc["events"].as_array().map(Vec::as_slice);
-        let events = events.unwrap_or_default().iter();
-        let events = events.filter(|e| e["entity"] == "task" || e["entity"] == "note");
-        events.filter_map(|event| event["id"].as_str()).collect()
-    }
-    !ids(export).is_subset(&ids(&snapshot))
 }
 
 #[cfg(test)]

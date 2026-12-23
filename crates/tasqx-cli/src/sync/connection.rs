@@ -37,9 +37,14 @@ impl Connection {
         let Some(state) = read_state(&state_path(store))? else {
             return Ok(None);
         };
-        let saved = saved_settings(store, &state.connector)?;
+        Connection::saved(store, &state.connector).map(Some)
+    }
+
+    /// The one that `connector` has settings for beside `store`.
+    pub(super) fn saved(store: &Path, connector: &str) -> Result<Connection, ApiError> {
+        let saved = saved_settings(store, connector)?;
         let text = |key: &str| saved.get(key).and_then(Value::as_str).map(str::to_string);
-        Ok(Some(Connection::new(&state.connector, text)))
+        Ok(Connection::new(connector, text))
     }
 
     /// The one that a setup with these answers makes.

@@ -78,6 +78,9 @@ impl Keeper {
                     }
                 }
             }
+            if self.times.tells {
+                eprintln!("tasqx daemon: automatic sync has looked");
+            }
         }
     }
 

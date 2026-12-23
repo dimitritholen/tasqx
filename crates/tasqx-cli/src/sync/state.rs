@@ -59,13 +59,15 @@ pub(super) fn journal_path(store: &Path) -> PathBuf {
 /// connector with no version; a sync fills the other two in, and `renumbered`
 /// when it changed numbers here, which stays until another sync does. `event`
 /// is the last one in the store's log that the remote holds: what comes after it
-/// is what an automatic sync has to push (D366).
+/// is what an automatic sync has to push (D366). `settings` marks where it
+/// syncs, so that one only goes where a person has synced or set up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct State {
     pub(crate) connector: String,
     pub(crate) version: Option<String>,
     pub(crate) synced_at: Option<String>,
     pub(crate) event: Option<String>,
+    pub(crate) settings: Option<String>,
     pub(crate) renumbered: Option<Renumbered>,
 }
 
@@ -91,6 +93,7 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
         version: field("version"),
         synced_at: field("synced_at"),
         event: field("event"),
+        settings: field("settings"),
         renumbered: Renumbered::read(&v),
     }))
 }
@@ -114,6 +117,9 @@ pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
     });
     if let Some(event) = &state.event {
         body["event"] = json!(event);
+    }
+    if let Some(settings) = &state.settings {
+        body["settings"] = json!(settings);
     }
     if let Some(last) = &state.renumbered {
         last.put(&mut body);
@@ -187,6 +193,7 @@ mod tests {
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
             event: Some("e".into()),
+            settings: Some("s".into()),
             renumbered: Some(Renumbered {
                 at: "2026-09-27T10:00:00Z".into(),
                 open: true,
@@ -204,6 +211,7 @@ mod tests {
             version: None,
             synced_at: None,
             event: None,
+            settings: None,
             renumbered: None,
         };
         write_state(&path, &set_up_only).unwrap();

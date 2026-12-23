@@ -11,10 +11,17 @@ use super::connector::remote_error;
 use super::io_error;
 use super::journal;
 use super::state::lock_path;
+use super::turns;
 
 /// How long a sync, a setup or a disconnect waits for a lock before it is
 /// refused.
 pub(crate) const WAIT: Duration = Duration::from_secs(5);
+
+/// How long a sync by hand waits for an automatic one that is sending (D366).
+/// Cut off there it could leave the lock of the folder behind, which refuses
+/// every push for 150 seconds. A push of some megabytes takes seconds, and one
+/// that waits for the push of another computer 30.
+const WAIT_FOR_A_PUSH: Duration = Duration::from_secs(120);
 
 /// How often a waiting one tries again.
 const POLL: Duration = Duration::from_millis(50);
@@ -47,11 +54,16 @@ impl SyncLock {
     /// back from its journal, so whatever runs next starts from a whole
     /// connection. Refused, it is a retryable `conflict` ending in `refused`.
     pub(crate) fn store(store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
-        SyncLock::store_by(By::Person, store, refused)
+        SyncLock::store_within(Waits::of(WAIT), store, refused)
     }
 
+    /// The same for a sync.
     pub(super) fn store_by(by: By, store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
-        let lock = take(&lock_path(store), by.waits(), "this store's sync", refused)?;
+        SyncLock::store_within(by.waits(), store, refused)
+    }
+
+    fn store_within(waits: Waits, store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
+        let lock = take(&lock_path(store), waits, "this store's sync", refused)?;
         journal::recover(store, refused)?;
         Ok(lock)
     }
@@ -62,11 +74,21 @@ impl SyncLock {
     /// it is held, those settings are put back when a setup of any of these
     /// stores was stopped halfway (D351).
     pub(crate) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
-        SyncLock::connector_by(By::Person, store, name, refused)
+        SyncLock::connector_within(Waits::of(WAIT), store, name, refused)
     }
 
+    /// The same for a sync.
     pub(super) fn connector_by(
         by: By,
+        store: &Path,
+        name: &str,
+        refused: &str,
+    ) -> Result<SyncLock, ApiError> {
+        SyncLock::connector_within(by.waits(), store, name, refused)
+    }
+
+    fn connector_within(
+        waits: Waits,
         store: &Path,
         name: &str,
         refused: &str,
@@ -77,17 +99,35 @@ impl SyncLock {
                 .map_err(io_error(format!("cannot create {}", parent.display())))?;
         }
         let what = format!("a store that shares the `{name}` connector's settings with this one");
-        let lock = take(&path, by.waits(), &what, refused)?;
+        let lock = take(&path, waits, &what, refused)?;
         journal::put_back_shared(store, name, refused)?;
         Ok(lock)
     }
 }
 
+/// How long to wait for a lock.
+#[derive(Debug, Clone, Copy)]
+struct Waits {
+    any: Duration,
+    /// For an automatic sync that says it cannot stop halfway, when that is
+    /// longer.
+    busy: Option<Duration>,
+}
+
+impl Waits {
+    const fn of(any: Duration) -> Waits {
+        Waits { any, busy: None }
+    }
+}
+
 impl By {
-    fn waits(self) -> Duration {
+    fn waits(self) -> Waits {
         match self {
-            By::Person => WAIT,
-            By::Itself => Duration::ZERO,
+            By::Person => Waits {
+                any: WAIT,
+                busy: Some(WAIT_FOR_A_PUSH),
+            },
+            By::Itself => Waits::of(Duration::ZERO),
         }
     }
 }
@@ -97,40 +137,14 @@ fn connector_lock_path(store: &Path, name: &str) -> Result<PathBuf, ApiError> {
     Ok(dir.with_file_name(format!("{name}.lock")))
 }
 
-/// Where somebody who waits for the lock at `lock` says so (D366).
-fn turn_of(lock: &Path) -> PathBuf {
-    lock.with_extension("turn")
+/// The locks of a sync of `store` through the connector `name`.
+pub(super) fn locks(store: &Path, name: &str) -> Result<Vec<PathBuf>, ApiError> {
+    Ok(vec![lock_path(store), connector_lock_path(store, name)?])
 }
 
-/// Where to look for somebody who waits for a lock of this sync.
-pub(super) fn turns(store: &Path, name: &str) -> Result<Vec<PathBuf>, ApiError> {
-    let locks = [lock_path(store), connector_lock_path(store, name)?];
-    Ok(locks.iter().map(|lock| turn_of(lock)).collect())
-}
-
-/// Whether somebody waits at `turn`: they share a lock on it for as long as
-/// they do, which the system lets go of when they are gone.
-pub(super) fn somebody_waits(turn: &Path) -> bool {
-    let file = File::options().write(true).open(turn);
-    file.is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
-}
-
-/// Say at `turn` that somebody waits, once. It is told to an automatic sync
-/// alone, so what fails here only makes the wait longer.
-fn say_so(turn: &Path, said: &mut Option<File>) {
-    if said.is_none() {
-        let options = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(turn);
-        *said = options.ok().filter(|file| file.try_lock_shared().is_ok());
-    }
-}
-
-/// Lock `path`, waiting up to `wait` for whoever holds it; `what` names the
-/// holder in the refusal.
-fn take(path: &Path, wait: Duration, what: &str, refused: &str) -> Result<SyncLock, ApiError> {
+/// Lock `path`, waiting for whoever holds it; `what` names the holder in the
+/// refusal.
+fn take(path: &Path, waits: Waits, what: &str, refused: &str) -> Result<SyncLock, ApiError> {
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -138,23 +152,40 @@ fn take(path: &Path, wait: Duration, what: &str, refused: &str) -> Result<SyncLo
         .open(path)
         .map_err(io_error(format!("cannot open {}", path.display())))?;
     let started = Instant::now();
+    let Waits {
+        any: mut wait,
+        mut busy,
+    } = waits;
     let mut turn = None;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(SyncLock { _file: file }),
-            Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
-                say_so(&turn_of(path), &mut turn);
-                std::thread::sleep(POLL);
-            }
-            Err(TryLockError::WouldBlock) => return Err(busy(wait, what, refused)),
+            Err(TryLockError::WouldBlock) => {}
             Err(TryLockError::Error(e)) => {
                 return Err(io_error(format!("cannot lock {}", path.display()))(e))
             }
         }
+        if let Some(longer) = busy.take_if(|_| turns::is_busy(path)) {
+            wait = longer;
+            tell_of_the_wait(longer);
+        }
+        if started.elapsed() >= wait {
+            return Err(refusal(wait, what, refused));
+        }
+        turns::say_so(path, &mut turn);
+        std::thread::sleep(POLL);
     }
 }
 
-fn busy(wait: Duration, what: &str, refused: &str) -> ApiError {
+fn tell_of_the_wait(longer: Duration) {
+    eprintln!(
+        "tasqx: an automatic sync is sending or merging and cannot stop halfway. This sync waits \
+         for it, at most {} seconds.",
+        longer.as_secs()
+    );
+}
+
+fn refusal(wait: Duration, what: &str, refused: &str) -> ApiError {
     ApiError::new(
         ErrorCode::Conflict,
         format!(
@@ -167,75 +198,4 @@ fn busy(wait: Duration, what: &str, refused: &str) -> ApiError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::tests::scratch;
-    use super::*;
-
-    #[test]
-    fn a_second_holder_waits_then_is_refused_and_gets_it_once_the_first_lets_go() {
-        let store = scratch("lock").join("tasks.db");
-        let first = SyncLock::store(&store, "nothing was synced").unwrap();
-        let started = Instant::now();
-        let wait = Duration::from_millis(200);
-        let e = take(&lock_path(&store), wait, "x", "nothing was set up").err();
-        let e = e.expect("held");
-        assert!(started.elapsed() >= wait, "it waited");
-        assert_eq!(e.code, ErrorCode::Conflict);
-        assert!(e.is_retryable());
-        assert!(e
-            .message
-            .ends_with("so nothing was set up; try again once it has"));
-        drop(first);
-        // Not at once: a child that another test starts right now has a copy of
-        // every open file until it runs its program, and so of the lock (#269).
-        take(&lock_path(&store), WAIT, "x", "nothing was set up").unwrap();
-        assert!(lock_path(&store).is_file(), "the file stays");
-    }
-
-    /// D366: how an automatic sync hears that a person waits for its lock.
-    #[test]
-    fn whoever_waits_says_so_until_it_has_the_lock_or_gives_up() {
-        let store = scratch("lock-turn").join("tasks.db");
-        let turn = turn_of(&lock_path(&store));
-        assert_eq!(turn, store.with_file_name("tasks.db.sync.turn"));
-        let held = SyncLock::store_by(By::Itself, &store, "x").unwrap();
-        assert!(SyncLock::store_by(By::Itself, &store, "x").is_err());
-        assert!(!turn.exists(), "one that does not wait says nothing");
-        let waiting = {
-            let store = store.clone();
-            std::thread::spawn(move || SyncLock::store(&store, "nothing was synced"))
-        };
-        let started = Instant::now();
-        while !somebody_waits(&turn) {
-            assert!(started.elapsed() < WAIT, "nobody said so");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        drop(held);
-        let _theirs = waiting.join().unwrap().expect("it is their turn");
-        assert!(!somebody_waits(&turn), "nobody waits any more");
-    }
-
-    /// Review round 1: with `WAIT` at zero every other test still passed.
-    #[test]
-    fn a_lock_let_go_within_the_wait_is_taken_and_not_refused() {
-        let store = scratch("lock-wait").join("tasks.db");
-        let first = SyncLock::store(&store, "nothing was synced").unwrap();
-        let letting_go = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(500));
-            drop(first);
-        });
-        SyncLock::store(&store, "nothing was set up").expect("it waits for the holder");
-        letting_go.join().unwrap();
-    }
-
-    #[test]
-    fn the_connector_lock_sits_beside_its_folder_and_is_one_for_two_stores() {
-        let dir = scratch("lock-connector");
-        let a = SyncLock::connector(&dir.join("a.db"), "dir", "nothing was set up").unwrap();
-        assert!(dir.join("remotes").join("dir.lock").is_file());
-        let path = dir.join("remotes").join("dir.lock");
-        let e = take(&path, Duration::ZERO, "x", "nothing was set up").err();
-        assert_eq!(e.expect("one lock for both").code, ErrorCode::Conflict);
-        drop(a);
-    }
-}
+mod tests;

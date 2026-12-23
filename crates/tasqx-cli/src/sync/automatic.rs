@@ -9,6 +9,9 @@
 //! when the daemon does or a person waits for it ([`ending`]), and writes how
 //! it went ([`report`]) for `tasqx sync --status`.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use tasqx_core::{remote, ApiError};
 
 use super::connector::R2_SECRET_ENV;
@@ -17,23 +20,35 @@ use super::state::{read_state, state_path, store_path, State};
 use crate::backend::Backend;
 
 mod ending;
+mod gate;
 mod keeper;
+mod more;
 mod plan;
 mod report;
 mod run;
+mod settings;
 mod standing;
 
-pub(super) use ending::for_a_person;
+pub(super) use gate::Gate;
 pub(crate) use keeper::keep;
+pub(super) use more::has_more;
 pub(crate) use plan::Times;
 pub(crate) use report::forget;
 pub(super) use report::forget_failure;
 pub(crate) use run::run;
-pub(super) use run::{has_more, has_news, last_event, may_go_on, News};
+pub(super) use run::{has_news, last_event, may_go_on, News};
+pub(super) use settings::{are_confirmed, mark};
 pub(super) use standing::standing;
 
 /// The setting that turns it on.
 pub(crate) const SETTING: &str = "sync.automatic";
+
+/// What an automatic sync does once it has `locks`: go no further than `gate`
+/// lets it.
+pub(super) fn heed(gate: &Arc<Gate>, locks: Vec<PathBuf>) {
+    gate.has(locks);
+    ending::with_the_gate(Arc::clone(gate));
+}
 
 /// Whether it is on, read from the file every time: the daemon asks for as long
 /// as it runs, and another process writes it.
@@ -59,12 +74,21 @@ pub(crate) fn told_when_set(be: &mut Backend, key: &str, value: &str) -> Vec<Str
             let env = |name: &str| std::env::var(name).ok();
             let names = only_in_the_environment(&state.connector, &env);
             told.extend((!names.is_empty()).then(|| about_the_environment(&names)));
+            if state.settings.is_none() {
+                let once = settings::NOT_SEEN.strip_prefix("sync: ");
+                told.extend(once.map(|once| format!("{}.", capital(once))));
+            }
         }
         Ok(None) => told.push("Sync is not set up yet: `tasqx sync setup` does that.".into()),
         // Every command on sync says so.
         Err(_) => {}
     }
     told
+}
+
+fn capital(text: &str) -> String {
+    let (first, rest) = text.split_at(1);
+    first.to_uppercase() + rest
 }
 
 /// What only a shell knows of the connection of this store, which a daemon

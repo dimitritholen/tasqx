@@ -21284,16 +21284,21 @@ All of it counts on the monotonic clock, so a clock that is put back moves nothi
 and a computer that slept syncs once.
 
 **What asks for a push.** `<store>.sync.json` gets `event`: the last event in the
-store's log when it was exported for the sync that ended well. The store changed when
-the last event in the log is another one. A merge writes events too, and the mark is
-taken after it, so what came in is no change. After a merge, a store that had not
-changed pushes only if it has an event of a task or a note that the snapshot lacks,
-which happens when a cloud client put another computer's copy over ours. It does not
-compare the documents, as a sync by hand does: two stores with the same history can
-differ for good, in the number of a task (D177), the words of a project (D190) or the
-ids of a project and a doc that a merge joined by name and by source (D183). Each would
-push over the other every five minutes. A sync by hand still compares and may push
-once more than needed; that is as it was.
+store's log that this sync sent or that its own merge wrote. The store changed when the
+last event in the log is another one. `store.import` answers `log_before` and
+`log_after`, the last event before and after its transaction: one that is before a merge
+and not known came from somebody who worked here during the pull, so the sync still
+pushes. A daemon that does not answer them makes it push once more than needed.
+
+After a merge, a store that had not changed pushes only if it has something that the
+snapshot lacks, which happens when a cloud client put another computer's copy over ours.
+That is an event, or a task, note, project, memory doc or link under none of the names
+that a merge knows it by: a project also by its name, a doc by its source, a link by its
+two ends and its relation. It does not compare the documents, as a sync by hand does:
+two stores with the same history can differ for good, in the number of a task (D177) or
+the words of a project (D190), and each would push over the other every five minutes. An
+edit that came in without its history, and that the snapshot lacks, is not seen. A sync
+by hand still compares and may push once more than needed; that is as it was.
 
 When the remote is at the version of the last sync, nothing is merged: with no
 change here nothing is opened either, and with one the copy is opened, to see that
@@ -21307,12 +21312,31 @@ hold `event` was replaced or put back from an older copy, and is not mixed with 
 shared one. `event.list` takes an `id` for that. A setup forgets `event`, so the next
 automatic sync opens the copy.
 
+**It syncs only where a person last did.** The stores in one folder share the settings of
+a connector (#229), so the setup of one can move another. A setup and a sync by hand
+that ended well write `settings` in `<store>.sync.json`, and an automatic sync that finds
+another place stops for a person. `settings` is a hash of the connector and the folder,
+or the account, the bucket and the object. No key is in it, so a new key asks nothing. Of
+another connector nobody knows which settings are secret, so its mark is when they were
+written, and not what they are. A store that was set up before this has no mark. It does
+not get one by itself, because its settings can have been moved already: it waits for one
+`tasqx sync`, and `config set sync.automatic true` says so.
+
 **A person goes first.** The locks of D337 stay the only ones. An automatic sync
 takes each only when it is free and records no failure when it is not. Whoever waits
 for a lock now shares a lock on a file beside it (`<store>.sync.turn`,
-`remotes/<name>.turn`). An automatic sync that sees one has 2 seconds left and ends,
-well within the 5 seconds that the other waits. A push that is cut off there is what
-a killed sync leaves: everything merged stays, and the next one goes on.
+`remotes/<name>.turn`). An automatic sync that sees one ends at once, well within the
+5 seconds that the other waits, unless it is in a merge or a push. A merge is finished
+until its new numbers are written down, as no later sync would name them. A push is
+finished because a connector that is cut off leaves the lock of the folder behind, and
+that refuses the person for 150 seconds. For as long as either takes, the automatic sync
+locks one more file (`.busy`). A `tasqx sync` by hand that sees it says that it waits, and
+waits for 2 minutes at most: a connector waits 30 seconds for the lock of the folder, and
+one push takes seconds. `sync setup` and `sync disconnect` still wait 5 seconds.
+
+**Off is off.** A running sync reads the setting as long as it runs, and ends in the same
+way when it is turned off. Nothing is merged or sent after that, except by a push that
+has begun.
 
 **Where it shows.** `sync --status` alone: on or off, whether a daemon answered, when
 the last one that went well was, its numbers, and the failure with since when, how
@@ -21325,16 +21349,26 @@ for every task, project and note in the document, and a `memory.add` for every d
 also when it changed none. With a sync every five minutes that is the size of the
 store, many times a day, in the log and in every open screen. Now a merge logs a row
 it wrote. A restore still logs each one, and an export carries none of them (#1116).
+A link that a merge wrote and a default project that it filled in had no event at all, so
+no sync and no open screen saw them; both have one now. The events of a project that a
+merge joined by name go to the project that stays, as those of a doc did (D183), and the
+next merge moves the ones that an earlier one left under the other id.
 
 **`daemon.idle_timeout`:** each automatic sync is a client, so a timeout over 5
 minutes never passes while it is on, and a shorter one ends both.
+
+**Known limits.** A successor that an undo removed can come back from the shared copy
+(#312). A daemon that is gone leaves its sync 2 seconds for the merge or the push it is
+in; when that is longer, or the computer goes down, the lock of the folder can stay
+behind for 150 seconds, and a new number can go unnamed.
 
 **Rejected.** A thread that runs the connectors in the daemon: a stuck one would hold
 up its shutdown. A watch on the shared folder: it exists for one connector only, and
 a cloud app writes there all the time. A notification when it fails: the owner of a
 laptop without a network would get one every half hour.
 
-**Where:** `crates/tasqx-cli/src/sync/automatic/`, `sync/lock.rs`, `sync/run_loop.rs`,
+**Where:** `crates/tasqx-cli/src/sync/automatic/`, `sync/lock.rs`, `sync/turns.rs`,
+`sync/run_loop.rs`,
 `sync/guided/automatic.rs`, `render/echo/sync_automatic.rs`, `serve/daemon_process.rs`,
 and `engine/transfer/import/own_log.rs` in the core.
 

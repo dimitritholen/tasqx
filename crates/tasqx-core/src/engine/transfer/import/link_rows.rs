@@ -174,36 +174,60 @@ impl ImportState {
                     self.links_imported += 1;
                     continue;
                 }
-                // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: the rule the
-                // annotations upsert states in full. Nothing writes
-                // `created_by` here, so re-importing a row leaves whatever the
-                // store holds and a new one takes the column's `'user'`
-                // default — the value `link.add` is the only writer of.
-                tx.execute(
-                    "INSERT INTO links \
-                     (id, from_type, from_id, to_type, to_id, relation, metadata, created) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
-                     ON CONFLICT(id) DO UPDATE SET \
-                     from_type=excluded.from_type, from_id=excluded.from_id, \
-                     to_type=excluded.to_type, to_id=excluded.to_id, \
-                     relation=excluded.relation, metadata=excluded.metadata, \
-                     created=excluded.created",
-                    params![
-                        lid,
-                        from.0.as_str(),
-                        from.1,
-                        to.0.as_str(),
-                        to.1,
-                        relation,
-                        metadata,
-                        created
-                    ],
-                )?;
+                let edge = json!({
+                    "from": node_id(&from),
+                    "to": node_id(&to),
+                    "relation": relation,
+                });
+                write_link(tx, &lid, [&from, &to], (metadata, created), &edge)?;
                 self.links_imported += 1;
             }
         }
         Ok(link_remap)
     }
+}
+
+/// Write the row of link `id` between `ends`, and log it when that changed
+/// anything (D366): `edge` is what it says.
+///
+/// ON CONFLICT DO UPDATE, never INSERT OR REPLACE: the rule the annotations
+/// upsert states in full. Nothing writes `created_by` here, so re-importing a
+/// row leaves whatever the store holds and a new one takes the column's `'user'`
+/// default, the value `link.add` is the only writer of.
+fn write_link(
+    tx: &rusqlite::Transaction,
+    id: &str,
+    [from, to]: [&(NodeType, String); 2],
+    (metadata, created): (Option<String>, String),
+    edge: &Value,
+) -> Result<(), ApiError> {
+    let changed = tx.execute(
+        "INSERT INTO links \
+         (id, from_type, from_id, to_type, to_id, relation, metadata, created) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
+         ON CONFLICT(id) DO UPDATE SET \
+         from_type=excluded.from_type, from_id=excluded.from_id, \
+         to_type=excluded.to_type, to_id=excluded.to_id, \
+         relation=excluded.relation, metadata=excluded.metadata, \
+         created=excluded.created \
+         WHERE (from_type, from_id, to_type, to_id, relation, metadata, created) IS NOT \
+         (excluded.from_type, excluded.from_id, excluded.to_type, excluded.to_id, \
+         excluded.relation, excluded.metadata, excluded.created)",
+        params![
+            id,
+            from.0.as_str(),
+            from.1,
+            to.0.as_str(),
+            to.1,
+            edge["relation"].as_str(),
+            metadata,
+            created
+        ],
+    )?;
+    if changed > 0 {
+        insert_event(tx, Entity::Link, id, "import", edge)?;
+    }
+    Ok(())
 }
 
 /// Resolve one end of an imported link to the row it names HERE (D181).

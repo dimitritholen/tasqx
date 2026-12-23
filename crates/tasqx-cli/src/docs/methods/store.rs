@@ -96,7 +96,7 @@ pub(super) const STORE: &[Row] = &[
         "store.import",
         &["tasks"],
         "<code>{imported, projects_imported, projects_created, docs_imported, docs_declared, \
-         events_imported, events_logged, links_imported, default_project, renumbered, \
+         events_imported, events_logged, log_before, log_after, links_imported, default_project, renumbered, \
          docs_merged, notes_imported, notes_renumbered, dry_run, merged, project_description_conflicts, \
          deduplicated}</code>. \
          A task already in \

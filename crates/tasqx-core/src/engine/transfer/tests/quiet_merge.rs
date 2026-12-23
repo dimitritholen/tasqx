@@ -34,7 +34,7 @@ fn a_merge_that_brings_nothing_leaves_the_log_alone() {
     let a = filled();
     let b = Engine::open_in_memory().unwrap();
     let first = merge(&b, &a);
-    assert_eq!(first["events_logged"], json!(5), "{first}");
+    assert_eq!(first["events_logged"], json!(6), "{first}");
 
     let before = log_length(&b);
     let again = merge(&b, &a);
@@ -61,4 +61,39 @@ fn a_restore_still_logs_each_row() {
     let doc = a.store_export(&json!({})).unwrap();
     let restored = a.store_import(&doc).unwrap();
     assert_eq!(restored["events_logged"], json!(5), "{restored}");
+}
+
+/// Review round 1: a sync and an open screen know of a write by its event, and
+/// a document need not have a history.
+#[test]
+fn a_link_and_a_default_that_come_without_history_are_logged() {
+    let a = filled();
+    let b = Engine::open_in_memory().unwrap();
+    let mut doc = a.store_export(&json!({})).unwrap();
+    doc["merge"] = json!(true);
+    doc["default_project"] = Value::Null;
+    b.store_import(&doc).unwrap();
+
+    let task = |i: usize| format!("task:{}", doc["tasks"][i]["id"].as_str().unwrap());
+    let link = json!({
+        "id": "01900000-0000-7000-8000-000000000001",
+        "created_at": "2026-12-22T10:00:00Z",
+        "from": task(0), "to": task(1), "relation": "references",
+    });
+    let mut brings = doc.clone();
+    brings.as_object_mut().unwrap().remove("events");
+    brings["links"] = json!([link]);
+    let brought = b.store_import(&brings).unwrap();
+    assert_eq!(brought["events_logged"], json!(1), "{brought}");
+    let again = b.store_import(&brings).unwrap();
+    assert_eq!(again["events_logged"], json!(0), "{again}");
+    brings["links"][0]["metadata"] = json!({ "why": "x" });
+    let changed = b.store_import(&brings).unwrap();
+    assert_eq!(changed["events_logged"], json!(1), "{changed}");
+
+    brings["default_project"] = json!("home");
+    let default = b.store_import(&brings).unwrap();
+    assert_eq!(default["events_logged"], json!(1), "{default}");
+    let again = b.store_import(&brings).unwrap();
+    assert_eq!(again["events_logged"], json!(0), "{again}");
 }

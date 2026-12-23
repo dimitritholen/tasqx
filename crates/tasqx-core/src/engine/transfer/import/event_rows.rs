@@ -55,19 +55,7 @@ impl ImportState {
                         .push((eid, entity_id, op, payload.to_string(), ts, actor));
                     continue;
                 }
-                // D183: a doc event naming an id this import merged away lands
-                // under the doc that kept the source, the way a link event
-                // passes through `link_remap` below. Nothing is staged for it:
-                // the docs pass runs ABOVE this one, so the table already knows
-                // where every doc in this document landed.
-                let entity_id = match entity {
-                    Entity::Doc => self
-                        .remap
-                        .get(&(NodeType::Memory, entity_id.clone()))
-                        .cloned()
-                        .unwrap_or(entity_id),
-                    _ => entity_id,
-                };
+                let entity_id = self.landed(entity, entity_id);
                 let n = tx.execute(
                     "INSERT OR IGNORE INTO events (id, entity, entity_id, op, payload, ts, actor) \
                      VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -82,6 +70,9 @@ impl ImportState {
                     ],
                 )?;
                 self.events_imported += n as i64;
+                if n == 0 && entity == Entity::Project {
+                    rehome_project_event(tx, &eid, &entity_id)?;
+                }
                 if entity == Entity::Task {
                     if n > 0 {
                         self.fresh_events.insert(eid.clone());
@@ -103,6 +94,25 @@ impl ImportState {
             }
         }
         Ok(())
+    }
+
+    /// The row that an event of `id` belongs to here. D183: a doc event naming
+    /// an id this import merged away lands under the doc that kept the source,
+    /// the way a link event passes through `link_remap` below, and a project
+    /// event under the project that kept the name (D366): under an id that no
+    /// project here has, the next export would leave it out. Nothing is staged
+    /// for it: both passes run ABOVE this one, so the table already knows where
+    /// every row in this document landed.
+    fn landed(&self, entity: Entity, id: String) -> String {
+        let kind = match entity {
+            Entity::Doc => NodeType::Memory,
+            Entity::Project => NodeType::Project,
+            _ => return id,
+        };
+        match self.remap.get(&(kind, id.clone())) {
+            Some(here) => here.clone(),
+            None => id,
+        }
     }
 
     pub(super) fn replay_link_events(
@@ -134,6 +144,21 @@ impl ImportState {
         }
         Ok(())
     }
+}
+
+/// D366: an event that this store has from before [`ImportState::landed`] knew
+/// projects names one that is not here. It moves to `project`, where it belongs.
+fn rehome_project_event(
+    tx: &rusqlite::Transaction,
+    event: &str,
+    project: &str,
+) -> Result<(), ApiError> {
+    tx.execute(
+        "UPDATE events SET entity_id = ?2 WHERE id = ?1 AND entity_id <> ?2 \
+         AND entity_id NOT IN (SELECT id FROM projects)",
+        params![event, project],
+    )?;
+    Ok(())
 }
 
 /// #800(c): rewrite a staged link event's `payload` so a `memory` end D183's

@@ -1,6 +1,7 @@
 //! Two computers and a remote in memory, each synced as the daemon does it.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::sync::run_loop::run_loop;
@@ -30,6 +31,17 @@ impl Computer {
         crate::sync::finish(&mut self.be, ended, tally)
     }
 
+    /// The same for the daemon, which `closed` stops.
+    fn syncs_until(&mut self, closed: &Arc<AtomicBool>, remote: &Fake) -> Result<Value, ApiError> {
+        let before = read_state(&state_path(&self.db)).unwrap().unwrap();
+        let closed = Arc::clone(closed);
+        let gate = Arc::new(Gate::new(move || closed.load(Ordering::SeqCst)));
+        let tally = Tally::new(&self.db, before).by(By::Itself);
+        let mut tally = tally.through(&gate);
+        let ended = run_loop(&mut self.be, remote, &self.dir, &key(), &mut tally);
+        crate::sync::finish(&mut self.be, ended, tally)
+    }
+
     /// Whether it pushed.
     fn syncs(&mut self, remote: &Fake) -> bool {
         self.syncs_by(By::Itself, remote).unwrap()["pushed"] == true
@@ -51,6 +63,96 @@ impl Computer {
         let doc = json!({ "title": "Rules", "body": words, "source": "rules.md" });
         self.be.call("memory.add", &doc).unwrap();
         self.be.call("note.add", &json!({ "body": words })).unwrap();
+        self.links_the_doc_to_the_project();
+    }
+
+    /// Both ends are rows that each computer has under an id of its own.
+    fn links_the_doc_to_the_project(&mut self) {
+        let doc = self.export()["docs"][0]["id"].clone();
+        let link = json!({
+            "from": format!("memory:{}", doc.as_str().unwrap()),
+            "to": "project:garden",
+            "relation": "references",
+        });
+        self.be.call("link.add", &link).unwrap();
+    }
+
+    fn export(&mut self) -> Value {
+        self.be.call("store.export", &json!({})).unwrap()
+    }
+
+    /// How many of `section` it has.
+    fn count(&mut self, section: &str) -> usize {
+        self.export()[section].as_array().unwrap().len()
+    }
+}
+
+/// One thing of each kind that a person or an agent makes, and where an export
+/// has it.
+const KINDS: [(&str, &str, &str); 4] = [
+    ("projects", "project.create", r#"{"name": "local-late"}"#),
+    ("docs", "memory.add", r#"{"title": "Late", "body": "x"}"#),
+    ("notes", "note.add", r#"{"body": "late"}"#),
+    (
+        "links",
+        "link.add",
+        r#"{"from": "task:1", "to": "task:2", "relation": "references"}"#,
+    ),
+];
+
+/// Two computers that hold the same two tasks and are at rest.
+fn at_rest(world: &str, remote: &Fake) -> (Computer, Computer) {
+    let mut a = Computer::new(world, "a");
+    let mut b = Computer::new(world, "b");
+    add(&mut a.be, "One");
+    add(&mut a.be, "Two");
+    a.syncs(remote);
+    b.syncs(remote);
+    assert!(!a.syncs(remote) && !b.syncs(remote));
+    (a, b)
+}
+
+/// Review round 1: only what the merge itself wrote is no change of ours.
+#[test]
+fn a_change_of_any_kind_during_an_incoming_pull_is_still_sent() {
+    for (section, method, params) in KINDS {
+        let remote = empty();
+        let (mut a, mut b) = at_rest(&format!("late-{section}"), &remote);
+        add(&mut b.be, "From b");
+        assert!(b.syncs(&remote));
+        let db = a.db.clone();
+        *remote.after_pull.borrow_mut() = Some(Box::new(move || {
+            let here = tasqx_core::Engine::open(db.to_str().unwrap()).unwrap();
+            let params = serde_json::from_str(params).unwrap();
+            Backend::Local(here).call(method, &params).unwrap();
+        }));
+        let before = b.count(section);
+        a.syncs(&remote);
+        if a.is_dirty() {
+            a.syncs(&remote);
+        }
+        b.syncs(&remote);
+        assert_eq!(b.count(section), before + 1, "{section}");
+        assert!(!a.syncs(&remote) && !b.syncs(&remote), "{section}: at rest");
+    }
+}
+
+/// Review round 1: a cloud client puts an older copy back.
+#[test]
+fn a_change_of_any_kind_that_the_cloud_lost_is_sent_again() {
+    for (section, method, params) in KINDS {
+        let remote = empty();
+        let (mut a, mut b) = at_rest(&format!("undone-{section}"), &remote);
+        let older = remote.snapshots.borrow().clone();
+        let params = serde_json::from_str(params).unwrap();
+        a.be.call(method, &params).unwrap();
+        assert!(a.syncs(&remote));
+        *remote.snapshots.borrow_mut() = older;
+        let before = b.count(section);
+        assert!(a.syncs(&remote), "{section} is not in what is there now");
+        b.syncs(&remote);
+        assert_eq!(b.count(section), before + 1, "{section}");
+        assert!(!a.syncs(&remote) && !b.syncs(&remote), "{section}: at rest");
     }
 }
 
@@ -124,6 +226,47 @@ fn a_change_made_during_a_sync_stays_one_to_push() {
     assert!(a.syncs(&remote));
 }
 
+/// Review round 1: it was turned off, or a person came, while it pulled.
+#[test]
+fn nothing_is_merged_or_sent_once_it_has_to_give_way() {
+    let remote = empty();
+    let (mut a, mut b) = at_rest("gives-way", &remote);
+    let turn_off_during_the_pull = || {
+        let closed = Arc::new(AtomicBool::new(false));
+        let close = Arc::clone(&closed);
+        let hook = move || close.store(true, Ordering::SeqCst);
+        *remote.after_pull.borrow_mut() = Some(Box::new(hook));
+        closed
+    };
+    let pushes = remote.pushes.borrow().len();
+    add(&mut a.be, "Mine");
+    let gone = a.syncs_until(&turn_off_during_the_pull(), &remote);
+    assert_eq!(gone.unwrap_err().code, ErrorCode::Conflict);
+    assert_eq!(remote.pushes.borrow().len(), pushes, "nothing was sent");
+    assert!(a.is_dirty(), "it is still to be sent");
+
+    assert!(a.syncs(&remote));
+    let gone = b.syncs_until(&turn_off_during_the_pull(), &remote);
+    assert_eq!(gone.unwrap_err().code, ErrorCode::Conflict);
+    assert!(!titles(&mut b.be).contains(&"Mine".to_string()));
+    b.syncs(&remote);
+    assert!(titles(&mut b.be).contains(&"Mine".to_string()));
+}
+
+/// A push that has begun is seen through.
+#[test]
+fn a_push_that_has_begun_is_finished_and_written_down() {
+    let remote = empty();
+    let mut a = Computer::new("begun", "a");
+    add(&mut a.be, "Mine");
+    let closed = Arc::new(AtomicBool::new(false));
+    let close = Arc::clone(&closed);
+    let hook: crate::sync::tests::Hook = Box::new(move |_| close.store(true, Ordering::SeqCst));
+    *remote.before_push.borrow_mut() = Some(hook);
+    assert_eq!(a.syncs_until(&closed, &remote).unwrap()["pushed"], true);
+    assert!(!a.is_dirty());
+}
+
 #[test]
 fn a_push_that_lost_the_race_takes_the_other_in_and_goes_again() {
     let remote = empty();
@@ -131,12 +274,28 @@ fn a_push_that_lost_the_race_takes_the_other_in_and_goes_again() {
     let mut b = Computer::new("race", "b");
     a.syncs(&remote);
     b.syncs(&remote);
-    add(&mut a.be, "From a");
     add(&mut b.be, "From b");
-    assert!(a.syncs(&remote));
     assert!(b.syncs(&remote));
-    assert!(!a.syncs(&remote));
+    let theirs = remote.snapshots.borrow()[0].1.clone();
+    // B's push gets in between A's pull and A's push.
+    remote.snapshots.borrow_mut()[0].0 = "before-b".into();
+    let mut theirs = Some(vec![("b-was-first".to_string(), theirs)]);
+    *remote.before_push.borrow_mut() = Some(Box::new(move |snapshots| {
+        if let Some(theirs) = theirs.take() {
+            *snapshots = theirs;
+        }
+    }));
+    add(&mut a.be, "From a");
+    let did = a.syncs_by(By::Itself, &remote).unwrap();
+    assert_eq!(
+        (&did["pushed"], &did["attempts"]),
+        (&json!(true), &json!(2)),
+        "{did}"
+    );
     assert_eq!(titles(&mut a.be), ["From a", "From b"]);
+    b.syncs(&remote);
+    assert_eq!(titles(&mut b.be), ["From a", "From b"]);
+    assert!(!a.syncs(&remote) && !b.syncs(&remote));
 }
 
 /// A computer that is set up again with another passphrase does not lock the

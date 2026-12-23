@@ -1,6 +1,7 @@
 //! The loop of pull, merge, export and push, and its attempts.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 use tasqx_core::remote::{self, Connector, PushOutcome, Snapshot};
@@ -8,7 +9,7 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 
-use super::automatic::{self, News};
+use super::automatic::{self, Gate, News};
 use super::connector::remote_error;
 use super::io_error;
 use super::lock::By;
@@ -111,6 +112,11 @@ pub(super) struct Tally {
     /// Whether the store changed since its last sync. Only an automatic sync
     /// looks.
     pub(super) changed_here: bool,
+    /// The last event of the log that is accounted for: the remote holds it, or
+    /// a merge of this sync wrote it.
+    known: Option<String>,
+    /// Asked before each merge and push.
+    pub(super) gate: Arc<Gate>,
 }
 
 impl Tally {
@@ -123,11 +129,39 @@ impl Tally {
             renumbered: Record::new(store, before),
             by: By::Person,
             changed_here: false,
+            known: None,
+            gate: Arc::new(Gate::open()),
         }
     }
 
     pub(super) fn by(self, by: By) -> Tally {
         Tally { by, ..self }
+    }
+
+    pub(super) fn through(self, gate: &Arc<Gate>) -> Tally {
+        Tally {
+            gate: Arc::clone(gate),
+            ..self
+        }
+    }
+
+    /// `last`, and all before it, is accounted for.
+    pub(super) fn sees(&mut self, last: Option<&str>) {
+        self.known = last.map(str::to_string);
+    }
+
+    /// The log ends in `last`. When that is not what is accounted for, somebody
+    /// did something here, which is still to be sent.
+    pub(super) fn finds(&mut self, last: Option<&str>) {
+        self.changed_here |= last.unwrap_or_default() != self.known.as_deref().unwrap_or_default();
+        self.sees(last);
+    }
+
+    /// Only what the merge wrote itself is no change of this store. A daemon
+    /// from before it said so leaves that open, and then it is one.
+    fn finds_around(&mut self, result: &Value) {
+        self.finds(result["log_before"].as_str());
+        self.sees(result["log_after"].as_str());
     }
 
     /// Count one `store.import` result: a task the store did not hold is new;
@@ -140,6 +174,7 @@ impl Tally {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let imported = result.get("imported").and_then(Value::as_u64).unwrap_or(0);
+        self.finds_around(result);
         self.snapshots += 1;
         self.tasks_new += imported.saturating_sub(merged.len() as u64);
         self.tasks_updated += merged
@@ -223,21 +258,29 @@ fn one_attempt(
     }
     let pulled = open_snapshots(remote.folder(), &work.0, found, key)?;
     for snapshot in pulled.iter().filter(|_| news == News::There) {
+        let gate = Arc::clone(&tally.gate);
+        // Until its numbers are written down: no later sync would name them.
+        let _hold = gate.hold()?;
         let result = merge(be, snapshot)?;
         tally.add(be, &result);
     }
     // Before the export: one that comes between the two is in it, and is pushed
     // once more. The other way round it would be missed.
     let event = automatic::last_event(be)?;
+    tally.finds(Some(&event));
     let (doc, export) = export(be, &work.0)?;
     if let [only] = pulled.as_slice() {
         if !has_to_push(tally, only, &export) {
             return Ok(Some(ended(only.version.clone(), event, false)));
         }
     }
+    let hold = tally.gate.hold()?;
     let outcome = push_snapshot(remote, &work.0, &doc, head.as_deref(), key)?;
     Ok(match outcome {
-        PushOutcome::Pushed { version } => Some(ended(version, event, true)),
+        PushOutcome::Pushed { version } => {
+            hold.has_sent();
+            Some(ended(version, event, true))
+        }
         PushOutcome::Conflict => None,
     })
 }

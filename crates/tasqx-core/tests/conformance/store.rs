@@ -100,6 +100,8 @@ const R_STORE_IMPORT: Shape = &[&[
     // #1116: the rows the import wrote about itself, beside the ones it
     // carried in.
     req("events_logged", Ty::Int),
+    nul("log_before", Ty::Str),
+    nul("log_after", Ty::Str),
     // D181: how many links the document restored. Always present, zero for a
     // document written before the section existed — the same rule every other
     // counter here follows.
