@@ -8,6 +8,8 @@ use super::*;
 use crate::error::ErrorCode;
 
 #[cfg(test)]
+mod archived_projects;
+#[cfg(test)]
 mod child_owners;
 #[cfg(test)]
 mod crafted;

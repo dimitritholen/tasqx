@@ -1,5 +1,6 @@
 //! `store.import`: the passes over a document, in order, in one transaction.
 
+mod archive_log;
 mod children;
 mod dependencies;
 mod doc_rows;
@@ -82,7 +83,7 @@ impl Engine {
         // Pass 0: projects, before any task, so a task's `project` can be checked
         // against the document's own records rather than against whatever the
         // destination happened to already hold.
-        st.import_projects(&tx, declared.as_deref())?;
+        st.import_projects(&tx, declared.as_deref(), p)?;
         st.import_docs(&tx, p)?;
         st.import_notes(&tx, p)?;
         st.import_events(&tx, p)?;
@@ -123,7 +124,7 @@ impl Engine {
         // store that has none; otherwise the standing one wins. It is validated
         // either way, so the same document is not coherent in one store and
         // incoherent in another.
-        let default_project = import_default_project(&tx, want_default)?;
+        let default_project = import_default_project(&tx, want_default, merge)?;
         // D191: two stores that both completed one recurring occurrence each
         // spawned its successor; fold every pair of copies into one.
         let deduplicated = recur_dedupe::fold_duplicate_occurrences(&tx, &st.payload_task_events)?;

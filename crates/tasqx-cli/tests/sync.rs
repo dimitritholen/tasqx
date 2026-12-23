@@ -31,6 +31,8 @@ mod setup;
 mod status;
 #[path = "sync/two_passphrases.rs"]
 mod two_passphrases;
+#[path = "sync/undone.rs"]
+mod undone;
 #[path = "sync/world.rs"]
 mod world;
 

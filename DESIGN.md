@@ -2060,7 +2060,7 @@ agent has `project` on `task.add` and should name it, not silently re-aim the hu
 **Decision:** `project.use` on an archived project is a `conflict` (exit 5) naming it, and so is
 `project.archive` on a project that is **already** archived — no verb may name an archived project,
 that one included (`store.import` restoring the flag from a document is the one write that still
-can).
+can; a merge goes by the logs, D372).
 Symmetrically, `project.archive` on the project that **is** the current default clears the default
 in the same transaction and reports `default_cleared: true` (always present, `false` otherwise) in
 its result and its `archive` event.
@@ -21471,3 +21471,45 @@ stuck: its first client connected on the daemon's own thread, and when the wait 
 readiness was faster, that connect waited for an accept that only this thread does.
 
 **Where:** `crates/tasqx-core/src/daemon/{drain,refused,socket}.rs`.
+
+### D372 — On a merge, the logs of both stores say whether a project is archived, not the document's flag (task #308; amends D22 and D37, follows D189 and D197)
+
+**Problem.** A project that was archived here came back open with the next sync. A
+merge took `archived` from the document as it was (D37), and a project has no
+`modified` that says which side is newer. The copy in the shared place was from
+before the archive.
+
+**Decision.** A merge reads the project events of both logs, and the latest one in
+D189's order decides: after an `archive` the project is archived; after an
+`unarchive`, a `create` or a `use` it is open, as each of those is only possible on
+one that is open where it was done. Events and projects are joined by name, which
+every project event has: the ids of one project can differ (D37). Two events at one
+instant are ordered by their ids, the same everywhere.
+
+- **No `archive` or `unarchive` in either log:** the document's flag, as before. That
+  is an old store or a document made by hand. When only this store has one, what is
+  here stays: such a document does not say when it was so.
+- **The archived project is the default here:** the merge clears it, as
+  `project.archive` does (D22), and its `import` event says `default_cleared`.
+- **The document's default is archived after the merge:** it is skipped. The copy in
+  the shared place still names it, and a refusal would stop every sync from then on.
+  A restore still refuses such a document.
+- **Somebody added tasks to it elsewhere after the archive:** they come over, and it
+  stays archived. It can hold open tasks anyway (D89), and a new task says nothing
+  about the archive.
+
+A restore, so an import without `merge`, still takes the flag. It writes no event of
+that, so a later merge goes by the log again, which is D197's limit too.
+
+**With 0.18.0 on the other computer.** That one still takes the flag of what it
+pulls, also over its own archive. But its events travel, so what was done there
+counts here. A project that such a sync opened again, with nobody having asked for
+that, is archived again by the first merge of this version. When the project was the
+default there, 0.18.0 pushes a copy that names an archived default, and then refuses
+that copy itself. Its work is in the copy already, and its syncs go on after the next
+push of a computer with this version.
+
+**Rejected: a `modified` on projects.** It is a new column and a new field in the
+document, which older stores do not have, for what the log already says.
+
+**Where:** `engine/transfer/import/{archive_log,project_rows}.rs`.

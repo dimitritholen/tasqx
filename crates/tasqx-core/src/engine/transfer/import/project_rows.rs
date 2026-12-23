@@ -1,6 +1,7 @@
 //! Projects: the rows a document declares, the one a task only names, and the
 //! default.
 
+use super::archive_log::{clear_default, ArchiveLog};
 use super::*;
 
 /// One `projects` entry of a document, read and validated.
@@ -43,9 +44,18 @@ impl ImportState {
         &mut self,
         tx: &rusqlite::Transaction,
         declared: Option<&[Value]>,
+        p: &Value,
     ) -> Result<(), ApiError> {
+        // D372: on a merge the logs say what is archived. A flag of a document
+        // is only what was so when it was written.
+        let log = match self.merge {
+            true => ArchiveLog::of_both(tx, p)?,
+            false => ArchiveLog::default(),
+        };
         for pv in declared.unwrap_or_default() {
-            self.import_project(tx, parse_project(pv)?)?;
+            let mut project = parse_project(pv)?;
+            project.archived = log.says(&project.name).unwrap_or(project.archived);
+            self.import_project(tx, project)?;
         }
         Ok(())
     }
@@ -91,9 +101,13 @@ impl ImportState {
                 .insert((NodeType::Project, payload_id), row_id.clone());
         }
         self.projects_imported += 1;
+        let default_cleared = self.merge && archived && clear_default(tx, &name)?;
         // D366: a merge logs what it changed.
-        if !self.merge || changed {
-            let payload = json!({ "name": name, "archived": archived });
+        if !self.merge || changed || default_cleared {
+            let mut payload = json!({ "name": name, "archived": archived });
+            if default_cleared {
+                payload["default_cleared"] = json!(true);
+            }
             insert_event(tx, Entity::Project, &row_id, "import", &payload)?;
         }
         Ok(())
@@ -160,8 +174,15 @@ impl ImportState {
 pub(super) fn import_default_project(
     tx: &rusqlite::Transaction,
     want_default: Option<String>,
+    merge: bool,
 ) -> Result<Option<String>, ApiError> {
     let standing = get_config(tx, DEFAULT_PROJECT_KEY)?;
+    // D372: what a merge knows to be archived can still be the default in a
+    // copy from before that. It is none then, and no reason to refuse the rest.
+    let want_default = match want_default {
+        Some(name) if merge && is_archived(tx, &name)? => None,
+        other => other,
+    };
     if let Some(name) = &want_default {
         let row: Option<(String, i64)> = tx
             .query_row(
@@ -196,4 +217,12 @@ pub(super) fn import_default_project(
     }
     let default_project = standing.or_else(|| want_default.clone());
     Ok(default_project)
+}
+
+fn is_archived(tx: &rusqlite::Transaction, name: &str) -> Result<bool, ApiError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE name = ?1 AND archived <> 0)",
+        params![name],
+        |r| r.get(0),
+    )?)
 }
