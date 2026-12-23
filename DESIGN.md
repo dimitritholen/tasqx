@@ -21349,14 +21349,24 @@ has begun.
 **Where it shows.** `sync --status` alone: on or off, whether a daemon answered, when
 the last one that went well was, its numbers, and the failure with since when, how
 many tries and whose turn it is. It is in `<store>.sync.auto.json`, without titles, and
-without the secrets that the process knows (D323). A setup and a disconnect remove it.
-No other command says or waits for anything.
+without the secrets that the process knows (D323). A setup, once it is complete, and a
+disconnect remove it. No other command says or waits for anything.
+
+**What a sync says is of the connection it had** (task #315). It writes how it ended while it
+holds the store's lock, which a setup and a disconnect need too. When it could not say it
+itself, because it hung or was killed, the daemon does, under the same lock and only if the
+connector, the id of its setup and the time of the last sync are what they were before. When
+one of them is not, a person came between the end of a failed sync and the moment that the
+daemon saw it: the wait for a person or after a failure is then over at the next look. A sync
+that a signal ended is a failure. One that gives way ends its connector by the group that it
+leads (outside Windows), so it first leaves that group, and its exit code says that it gave way.
 
 **`import --merge` logs only what it changed.** Each merge wrote an `import` event
 for every task, project and note in the document, and a `memory.add` for every doc,
 also when it changed none. With a sync every five minutes that is the size of the
 store, many times a day, in the log and in every open screen. Now a merge logs a row
-it wrote. A restore still logs each one, and an export carries none of them (#1116).
+it wrote. A restore still logs each one, except a link that is here already in the same
+words and a default project that stands. An export carries none of them (#1116).
 A link that a merge wrote and a default project that it filled in had no event at all, so
 no sync and no open screen saw them; both have one now. The events of a project that a
 merge joined by name go to the project that stays, as those of a doc did (D183), and the
@@ -21372,12 +21382,16 @@ the removal, in what made the link, and in the events that an earlier merge stor
 came. A link that was made again after the removal stays (D197).
 
 **`daemon.idle_timeout`:** each automatic sync is a client, so a timeout over 5
-minutes never passes while it is on, and a shorter one ends both.
+minutes never passes while they go well, and a shorter one ends both. The wait after a
+failure, up to 30 minutes or 6 hours, can be longer than the timeout. The daemon then stops
+before the next try. The wiki says to leave the timeout off for who wants automatic sync.
 
 **Known limits.** A successor that an undo removed can come back from the shared copy
 (#312). A daemon that is gone leaves its sync 2 seconds for the merge or the push it is
 in; when that is longer, or the computer goes down, the lock of the folder can stay
-behind for 150 seconds, and a new number can go unnamed.
+behind for 150 seconds, and a new number can go unnamed. A tasqx from before this decision
+that sets up a connector of somebody's own does not renew `remotes/<name>.setup`, so a newer
+one that shares its folder does not see that the place changed, and can sync there.
 
 **Rejected.** A thread that runs the connectors in the daemon: a stuck one would hold
 up its shutdown. A watch on the shared folder: it exists for one connector only, and

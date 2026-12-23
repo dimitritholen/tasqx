@@ -1,6 +1,7 @@
 //! `tasqx sync --automatic`, which the daemon starts: a sync that asks nobody
 //! and pushes only what is news to the remote.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -19,17 +20,24 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let gate = Arc::new(Gate::new(|| !is_on()));
     ending::with_the_daemon(Arc::clone(&gate));
     let store = store_path(be)?;
-    let ended = crate::sync::sync_once(be, &store, By::Itself, &gate);
-    match &ended {
-        Ok(did) => report::went_well(&store, did),
-        // Another one has the lock or waits for it, it was turned off, or other
-        // computers push all the time. It comes back soon.
-        Err(e) if e.code == ErrorCode::Conflict => {}
-        Err(e) => report::failed(&store, e),
-    }
-    let did = ended?;
+    let did = crate::sync::sync_once(be, &store, By::Itself, &gate)?;
     let text = crate::render::synced(ctx, &did);
     Ok((did, text))
+}
+
+/// Keep how a sync `ended` for `tasqx sync --status`. The store's lock is still
+/// held, so no setup or disconnect comes between the two.
+pub(in crate::sync) fn keep_how(store: &Path, by: By, ended: &Result<Value, ApiError>) {
+    match (by, ended) {
+        (By::Person, Ok(_)) => report::forget_failure(store),
+        // Whoever started it hears why.
+        (By::Person, Err(_)) => {}
+        (By::Itself, Ok(did)) => report::went_well(store, did),
+        // Another one has the lock or waits for it, it was turned off, or other
+        // computers push all the time. It comes back soon.
+        (By::Itself, Err(e)) if e.code == ErrorCode::Conflict => {}
+        (By::Itself, Err(e)) => report::failed(store, e),
+    }
 }
 
 /// What an automatic sync has to do with what the remote holds.

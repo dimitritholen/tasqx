@@ -166,7 +166,7 @@ impl Plan {
     }
 
     /// The one that was due has ended. `written`: what it left the connection
-    /// at, which is not a person's doing.
+    /// at, which is not a person's doing. `None` when one came since.
     pub(super) fn ended(&mut self, now: Instant, how: Ended, written: Option<SystemTime>) {
         self.written = Some(written);
         self.burst = None;

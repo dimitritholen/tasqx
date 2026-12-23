@@ -56,12 +56,23 @@ pub(super) fn with_the_gate(gate: Arc<Gate>) {
 fn now() -> ! {
     sweep(std::process::id());
     #[cfg(unix)]
-    // SAFETY: both calls take and give numbers only. The group is ended only
-    // when this process leads it, so it is one that the keeper made for it.
+    end_the_group();
+    std::process::exit(GAVE_WAY)
+}
+
+/// End the connector, by the group that this process leads. It first goes to the
+/// group of the daemon, to live on and say that it gave way: the daemon takes a
+/// sync that a signal ended for a failure. Without a daemon nobody asks.
+#[cfg(unix)]
+fn end_the_group() {
+    // SAFETY: all of them take and give numbers only. The group is ended only
+    // when this process leads it, so it is one that the keeper made for it, and
+    // its number stays its own as long as this process is there.
     unsafe {
-        if libc::getpgrp() == libc::getpid() {
-            libc::kill(0, libc::SIGKILL);
+        let own = libc::getpid();
+        if libc::getpgrp() == own {
+            libc::setpgid(0, libc::getpgid(libc::getppid()));
+            libc::kill(-own, libc::SIGKILL);
         }
     }
-    std::process::exit(GAVE_WAY)
 }

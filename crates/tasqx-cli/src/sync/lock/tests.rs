@@ -116,8 +116,10 @@ fn the_longer_wait_ends_when_the_holder_is_no_longer_busy() {
     let busy = turns::say_busy(std::slice::from_ref(&lock));
     let calm = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
+        // Before it: `take` can see that it is gone before this thread goes on.
+        let calm_from = Instant::now();
         drop(busy);
-        Instant::now()
+        calm_from
     });
     let waits = Waits {
         any: Duration::from_millis(400),

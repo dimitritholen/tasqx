@@ -32,8 +32,14 @@ start it either.
 You need this only if you want reminders or automatic sync without thinking of it. tasqx
 does not set it up for you.
 
+**If you set `TASQX_DB` in your shell,** a daemon that starts this way does not know that. It
+opens the default task file, and yours gets no reminders and no automatic sync. So name your
+task file with `--db` in the steps below. `tasqx config store`, in your shell, says which file
+that is.
+
 **Windows.** Press `Win`+`R`, type `shell:startup` and press Enter. In the folder that opens,
-make a shortcut to `tasqx daemon`. It opens a window when you sign in. Leave that open, or
+make a shortcut to `tasqx daemon`, or to `tasqx daemon --db C:\Users\me\my-tasks.db` for a task
+file of your own. It opens a window when you sign in. Leave that open, or
 minimize it.
 
 **Linux with systemd.** Save this as `~/.config/systemd/user/tasqx.service`, with the path
@@ -47,7 +53,9 @@ ExecStart=/usr/local/bin/tasqx daemon
 WantedBy=default.target
 ```
 
-Then run `systemctl --user enable --now tasqx`.
+For a task file of your own, the line is
+`ExecStart=/usr/local/bin/tasqx daemon --db /home/me/my-tasks.db`. Then run
+`systemctl --user enable --now tasqx`.
 
 **macOS.** Save this as `~/Library/LaunchAgents/tasqx.plist`, with the path that
 `command -v tasqx` prints:
@@ -63,6 +71,15 @@ Then run `systemctl --user enable --now tasqx`.
   <key>RunAtLoad</key><true/>
 </dict>
 </plist>
+```
+
+For a task file of your own, name it in the list of `ProgramArguments`:
+
+```xml
+  <array>
+    <string>/opt/homebrew/bin/tasqx</string><string>daemon</string>
+    <string>--db</string><string>/Users/me/my-tasks.db</string>
+  </array>
 ```
 
 Then run `launchctl load ~/Library/LaunchAgents/tasqx.plist`.
@@ -118,8 +135,10 @@ tasqx config set daemon.idle_timeout 30
 
 A daemon with a connected program, or with a reminder that is close, keeps running. So does
 one with [automatic sync](Syncing-Between-Machines.md#sync-by-itself), which works every
-5 minutes. With fewer than 5 minutes here, the daemon can stop first, and automatic sync
-stops with it.
+5 minutes, as long as that goes well. After a failure it waits longer before it tries again:
+up to 30 minutes, or 6 hours when it needs you. The daemon can stop during that wait, and
+automatic sync then stops with it until you start the daemon again. The same happens when you
+set fewer than 5 minutes here. To keep automatic sync going, leave this at `0`.
 
 **How many programs.** At most 64 programs can be connected at the same time. The next
 one gets an error that says `client limit`.

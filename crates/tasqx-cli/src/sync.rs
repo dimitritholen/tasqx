@@ -115,15 +115,29 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
     let result = sync_once(be, &store, By::Person, &Arc::new(Gate::open()))?;
-    automatic::forget_failure(&store);
     let text = crate::render::synced(ctx, &result);
     Ok((result, text))
 }
 
-/// Sync `store` and answer how it went.
+const REFUSED: &str = "nothing was synced";
+
+/// Sync `store`, keep how it went and answer it.
 fn sync_once(be: &mut Backend, store: &Path, by: By, gate: &Arc<Gate>) -> Result<Value, ApiError> {
-    const REFUSED: &str = "nothing was synced";
-    let _lock = SyncLock::store_by(by, store, REFUSED)?;
+    let (_lock, ended) = match SyncLock::store_by(by, store, REFUSED) {
+        Ok(lock) => (Some(lock), sync_locked(be, store, by, gate)),
+        Err(e) => (None, Err(e)),
+    };
+    automatic::keep_how(store, by, &ended);
+    ended
+}
+
+/// The sync itself, with the store's lock held.
+fn sync_locked(
+    be: &mut Backend,
+    store: &Path,
+    by: By,
+    gate: &Arc<Gate>,
+) -> Result<Value, ApiError> {
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
     let _connector = SyncLock::connector_by(by, store, &name, REFUSED)?;

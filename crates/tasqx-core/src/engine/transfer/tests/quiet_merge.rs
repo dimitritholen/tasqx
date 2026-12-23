@@ -97,3 +97,31 @@ fn a_link_and_a_default_that_come_without_history_are_logged() {
     let again = b.store_import(&brings).unwrap();
     assert_eq!(again["events_logged"], json!(0), "{again}");
 }
+
+/// Task #315: a merge moves the project events that an earlier one left under an
+/// id which no project here has, and it knows them by their id alone.
+#[test]
+fn a_project_event_with_the_id_of_another_event_leaves_that_one_alone() {
+    let e = filled();
+    let events = |e: &Engine, entity: &str| {
+        let events = e.store_export(&json!({})).unwrap()["events"].clone();
+        let events = events.as_array().unwrap().iter();
+        let of = events.filter(|event| event["entity"] == entity);
+        of.cloned().collect::<Vec<_>>()
+    };
+    let tasks = events(&e, "task");
+    let mut stray = events(&e, "project")[0].clone();
+    stray["id"] = tasks[0]["id"].clone();
+    let doc = json!({ "merge": true, "tasks": [], "events": [stray] });
+    e.store_import(&doc).unwrap();
+    assert_eq!(events(&e, "task"), tasks);
+
+    let project = events(&e, "project")[0].clone();
+    let file = "UPDATE events SET entity_id = 'not here' WHERE id = ?1";
+    e.conn
+        .execute(file, params![project["id"].as_str()])
+        .unwrap();
+    let doc = json!({ "merge": true, "tasks": [], "events": [project] });
+    e.store_import(&doc).unwrap();
+    assert_eq!(events(&e, "project"), [project], "it still moves its own");
+}

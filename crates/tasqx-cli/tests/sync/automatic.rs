@@ -470,3 +470,94 @@ fn a_remote_that_comes_back_is_synced_again() {
         std::fs::read(world.remote().join("HEAD")).unwrap() != before
     });
 }
+
+/// Task #315: written after the sync had let go of its lock, how it ended could
+/// land after a disconnect. The report is a pipe here, which holds the sync at
+/// the moment that it touches the report.
+#[cfg(unix)]
+#[test]
+fn how_a_sync_ended_is_written_before_it_lets_go_of_the_store() {
+    let world = World::new("auto-report");
+    let a = world.machine("a");
+    set_up_and_on(&a);
+    let key = std::fs::read(a.key_file()).unwrap();
+    // One by hand that goes well, and an automatic one that does not.
+    for (args, key) in [(&["sync"][..], Some(key)), (&["sync", "--automatic"], None)] {
+        match key {
+            Some(key) => std::fs::write(a.key_file(), key).unwrap(),
+            None => std::fs::remove_file(a.key_file()).unwrap(),
+        }
+        let report = a.dir.join("tasks.db.sync.auto.json");
+        let _ = std::fs::remove_file(&report);
+        let made = Command::new("mkfifo").arg(&report).status().unwrap();
+        assert!(made.success());
+        let mut sync = a.cmd(args);
+        let mut sync = sync.stdin(Stdio::piped()).spawn().unwrap();
+        // `wait` closes it, and an automatic one then ends as with its daemon.
+        let _daemon = sync.stdin.take();
+        let mut pipe = None;
+        until("the sync reads the report", || {
+            pipe = open_once_it_is_read(&report);
+            pipe.is_some()
+        });
+        assert!(!nothing_syncs(&a), "{args:?} had let go of the store");
+        // With a failure, so that both write it anew: a file, which can be read.
+        let earlier = br#"{"failed": {}}"#;
+        std::io::Write::write_all(&mut pipe.take().unwrap(), earlier).unwrap();
+        sync.wait().unwrap();
+        let failed = args.len() == 2;
+        assert_eq!(automatic(&a)["failed"].is_object(), failed, "{args:?}");
+        std::fs::remove_file(&report).unwrap();
+    }
+}
+
+/// The end of a pipe to write in, once somebody has opened the other.
+#[cfg(unix)]
+fn open_once_it_is_read(pipe: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut open = std::fs::File::options();
+    open.write(true).custom_flags(libc::O_NONBLOCK);
+    open.open(pipe).ok()
+}
+
+/// Task #315: a sync that the daemon starts leads a group, and one that gives
+/// way ends its connector by that group. It killed itself with it, and could not
+/// be told from one that the system killed.
+#[cfg(unix)]
+#[test]
+fn a_sync_that_gives_way_says_so_and_takes_its_connector_along() {
+    let world = World::new("auto-gives-way");
+    world.install_as("own");
+    let a = world.machine("a");
+    let path = format!("path={}", world.remote().display());
+    a.ok(&["sync", "setup", "own", "--set", &path]);
+    a.ok(&["config", "set", "sync.automatic", "true"]);
+    let pulls = world.root.join("pulls");
+    hangs(&world.root.join("bin").join("tasqx-remote-own"), &pulls);
+
+    let mut sync = a.cmd(&["sync", "--automatic"]);
+    std::os::unix::process::CommandExt::process_group(&mut sync, 0);
+    let mut sync = sync.stdin(Stdio::piped()).spawn().unwrap();
+    let _daemon = sync.stdin.take();
+    until("it pulls", || pulls.exists());
+    let group = -libc::pid_t::try_from(sync.id()).unwrap();
+    a.ok(&["config", "set", "sync.automatic", "false"]);
+    let ended = sync.wait().unwrap();
+    assert_eq!(ended.code(), Some(75), "{ended}");
+    // SAFETY: `kill` takes two numbers; signal 0 only asks whether the group has
+    // a process.
+    until("its group is gone", || unsafe { libc::kill(group, 0) } != 0);
+}
+
+/// Make `connector` one that says in `pulls` that it was started, and stays. What
+/// it waits for has no tie to its `tasqx` but the group. Another process writes
+/// it: a file that this one has open for writing cannot be run.
+#[cfg(unix)]
+fn hangs(connector: &Path, pulls: &Path) {
+    std::fs::remove_file(connector).unwrap();
+    let text = format!("#!/bin/sh\nsleep 300 &\n: > '{}'\nwait\n", pulls.display());
+    let mut write = Command::new("sh");
+    write.args(["-c", "printf %s \"$1\" > \"$0\" && chmod +x \"$0\""]);
+    let written = write.arg(connector).arg(text).status().unwrap();
+    assert!(written.success());
+}
