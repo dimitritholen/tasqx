@@ -4,67 +4,58 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
-## Unreleased
+## 0.19.0
+
+tasqx can now sync by itself, and setting sync up takes a few keys: it finds your
+OneDrive, Dropbox or iCloud Drive folder, and a second computer joins without
+typing it all again. Several faults that could lose or bring back changes between
+computers are gone. The desktop app has a screen for the proposals of your agents,
+manages projects and edits memory documents. And tasqx points out tasks that were
+started and then left. Your store needs no migration.
 
 ### Upgrading
 
-- **Put this version on every computer that syncs through OneDrive** (D352).
-  0.18.0 and older do not know the second copy that OneDrive makes when two
-  computers sync at once, and can delete the changes in it from the folder.
-  0.18.0 can also refuse to sync for a while after you archive its default project on
-  another computer (D372). It goes on after the next sync that sends something from a
-  computer with this version.
+- **Put 0.19.0 on every computer that syncs,** and do it first where the shared
+  folder is in OneDrive (D352). 0.18.0 and older do not know the second copy that
+  OneDrive makes when two computers sync at once, and can delete the changes in it
+  from the folder. In any cloud folder they can delete changes of another computer
+  that are still coming in (D361). Replace the connector, `tasqx-remote-dir` or
+  `tasqx-remote-r2`, too: a part of the fix is in it. Homebrew and Scoop do that for
+  you.
+- **Restart `tasqx daemon` and your agent's session** after the upgrade, so that
+  they run the new version. Update the desktop app and `tasqx` together: with an
+  older daemon the app shows no urgency gauge and no burn-up.
+- **Your store stays as it is.** 0.19.0 opens the store of 0.18.0 without a change to
+  it. Computers with 0.18.0 and 0.19.0 can share one folder until all have the new
+  version, apart from the two faults above.
+- **0.18.0 can refuse to sync after you archive its default project on another
+  computer** (D372). It says that `default_project` names an archived project. Nothing
+  is lost. Run `tasqx sync` on a computer with 0.19.0, and then again on that one.
+- **A project that an older sync opened again is archived again** by the first sync of
+  0.19.0 (D372). If you do want it open, run `tasqx unarchive <project>`.
+- **Automatic sync is off until you turn it on.** If you set sync up with 0.18.0 or
+  older, also run `tasqx sync` once.
+- **Going back to 0.18.0 works.** It opens the store, reads what 0.19.0 wrote, and
+  syncs with the same folder. It does warn at every command about a setting that it
+  does not know. So first run `tasqx config unset sync.automatic` and `tasqx config
+  unset tasks.stalled_after`, if you set them.
 
 ### Added
 
-- **tasqx points out active tasks without progress** (D359): when nothing happened
-  to an active task for 24 hours, `list` and the dashboard mark it with `▷` and
-  `stalled 3d`, and `list`, `next` and `tasqx_next` name it and say how to finish
-  it, stop it or go on. `tasqx list @stalled` shows them all. If another agent
-  has claimed the task or started its clock, the line says who. tasqx never stops
-  or closes a task by itself, and leaves its time alone. `tasks.stalled_after`
-  sets another time, or `off`.
-- **The desktop app marks a task without progress too** (D359, #291), with `▷` and
-  `stalled 3d` in the task list and on the dashboard. The task pane says for how
-  long, and who has claimed the task.
 - **Automatic sync** (D366): the daemon can run `tasqx sync` for you, 10 seconds
   after your last change and every 5 minutes for what your other computers sent.
   It is off until you turn it on: with `y` at the end of `sync setup` and `sync
   join`, or with `tasqx config set sync.automatic true`. It works only while
-  `tasqx daemon` runs, and nothing starts that for you. If you set sync up with
-  0.18.0 or older, run `tasqx sync` once first. A `tasqx sync` that you run goes
-  first. `tasqx sync --status` shows when it last ran, what it did, and
+  `tasqx daemon` runs, and nothing starts that for you. A `tasqx sync` that
+  you run goes first. `tasqx sync --status` shows when it last ran, what it did, and
   what to do when it fails; no other command says anything of it. See
-  [Sync by itself](docs/wiki/Syncing-Between-Machines.md#sync-by-itself).
-- **`event.list` takes an `id`** (D366), to ask whether the log has one event, and
-  `store.import` answers `log_before` and `log_after`, the last event before and
-  after it.
-- **The desktop app manages projects** (#106): add one, set the default, archive
-  and unarchive, on the Projects screen. Before you archive, it says how many
-  open tasks are left in the project and whether it is your default. **Show
-  archived** lists the archived ones.
+  [Sync by itself](https://github.com/dimitritholen/tasqx/blob/v0.19.0/docs/wiki/Syncing-Between-Machines.md#sync-by-itself).
 - **`tasqx sync setup` finds your cloud folder** (D352): it lists the OneDrive,
   Dropbox and iCloud Drive folders on this computer, and one key picks one.
   tasqx makes its own folder in it and shows the path first. For a new copy it
   proposes a passphrase of six random words, which you can replace, and which your
   terminal does not keep. Typing a path, R2, and `sync setup dir --set path=...`
   in a script work as before.
-- **The desktop app edits memory documents and imports a folder of markdown**
-  (D357). A document can be changed in the pane; when someone else changes it
-  meanwhile, your text stays and nothing is written over. **Import files** takes a
-  folder and says what was added, changed and skipped, **Refresh from files**
-  reads changed files again, and **Stale references** lists the names a document
-  uses that its repository no longer has. See
-  [Desktop app](docs/wiki/Desktop-App.md#memory).
-- **`memory.import` takes a `path`, and `memory.refresh` an `id`** (D357), for
-  programs that use the daemon: it reads the folder itself, at most 2,000 files
-  and 64 MiB. MCP tools cannot pass a path.
-- **The desktop app has a triage inbox** (D353): the proposals agents filed,
-  oldest first, with the tool that filed each and the task it was found on.
-  Accept with `y`, decline with `x` and a reason, or mark a duplicate with `u`;
-  the next proposal is then selected. **Triage** under Tasks opens it, and so do
-  its tile on the dashboard and `g i`. See
-  [Desktop app](docs/wiki/Desktop-App.md#triage).
 - **A second computer joins an existing sync with little typing** (D354). `tasqx
   sync setup` marks the cloud folder that has a tasqx copy, and one key joins it.
   For R2 there is a join code: setup shows it on the first computer, and `tasqx
@@ -73,9 +64,99 @@ where the binaries, checksums and installers are.
   tasqx tries both before it saves anything. `tasqx sync join` shows the code
   again. A computer that already syncs is told where, and that the new place takes
   over, before it is asked for the passphrase.
+- **tasqx points out active tasks without progress** (D359): when nothing happened
+  to an active task for 24 hours, `list`, the dashboard and the desktop app mark it
+  with `▷` and `stalled 3d`. `list`, `next` and `tasqx_next` name it and say how to
+  finish it, stop it or go on. `tasqx list @stalled` shows them all. If another agent
+  has claimed the task or started its clock, the line says who. tasqx never stops
+  or closes a task by itself, and leaves its time alone. `tasks.stalled_after`
+  sets another time, or `off`.
+- **The desktop app has a triage inbox** (D353): the proposals agents filed,
+  oldest first, with the tool that filed each and the task it was found on.
+  Accept with `y`, decline with `x` and a reason, or mark a duplicate with `u`;
+  the next proposal is then selected. **Triage** under Tasks opens it, and so do
+  its tile on the dashboard and `g i`. See
+  [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.19.0/docs/wiki/Desktop-App.md#triage).
+- **The desktop app manages projects** (#106): add one, set the default, archive
+  and unarchive, on the Projects screen. Before you archive, it says how many
+  open tasks are left in the project and whether it is your default. **Show
+  archived** lists the archived ones.
+- **The desktop app edits memory documents and imports a folder of markdown**
+  (D357). A document can be changed in the pane; when someone else changes it
+  meanwhile, your text stays and nothing is written over. **Import files** takes a
+  folder and says what was added, changed and skipped, **Refresh from files**
+  reads changed files again, and **Stale references** lists the names a document
+  uses that its repository no longer has. See
+  [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.19.0/docs/wiki/Desktop-App.md#memory).
+- **The JSON API answers a few more questions,** for programs that use it.
+  `memory.import` takes a `path` and reads the folder itself, at most 2,000 files and
+  64 MiB, and `memory.refresh` takes the `id` of one document (D357). `event.list`
+  takes an `id`, to ask whether the log has one event (D366), and `statuses`, to say
+  what each event made of its task (D369). `store.import` answers `log_before` and
+  `log_after`, the last event before and after it. `core.capabilities` answers
+  `urgency_full`, the urgency at which a gauge is full. MCP tools cannot pass a path.
+
+### Changed
+
+- **The history has only what a sync changed** (D366). Each `tasqx sync` and `tasqx
+  import --merge` added a line for every task, project, note and document, also when
+  nothing was new. So `undo` now also works after a sync that brought nothing. A link
+  or a default project that a sync does bring in has a line now, and an open screen
+  shows it.
+- **The descriptions of the MCP tools no longer carry decision numbers** such as
+  (D136) (D367). An agent could not look them up, and Codex and Gemini read the whole
+  list on every prompt. The tools and what they take are the same.
+- **Desktop: on Graph the wheel scrolls, and `Ctrl` with the wheel zooms**
+  (#284). Every turn of the wheel over the drawing zoomed it, also when you only
+  scrolled past. A pinch on a touchpad still zooms, and on a Mac so does `⌘` with
+  the wheel.
 
 ### Fixed
 
+- **Changes of two computers that synced to OneDrive at once are both kept**
+  (D352). OneDrive then makes a second copy of the shared file, which sync did
+  not know: the changes in it did not arrive, and a later sync could delete them
+  from the folder.
+- **A sync does not delete the changes of another computer while your cloud app is
+  still bringing them** (D361). The changes can arrive before the file that points
+  to them. tasqx now keeps such a file until it has seen it unused on seven later
+  days, so the shared folder can be a little larger for a while.
+- **A shared folder whose file `HEAD` is missing is no longer taken for an empty
+  one** and written over (D352). A file named `history` that is not tasqx's is
+  not written over either: setup and sync stop and ask you to move it.
+- **Computers that were set up apart in one folder, each with its own passphrase, are
+  told how to get out of it** (D354). Every sync stopped there. `tasqx sync` now gives
+  the steps to bring all tasks together in a new folder. The old one stays as it is.
+  See [Sync between machines](https://github.com/dimitritholen/tasqx/blob/v0.19.0/docs/wiki/Syncing-Between-Machines.md#when-setup-does-not-find-or-take-your-folder).
+- **A project that you archived stays archived after a sync** (D372). `tasqx sync` and
+  `tasqx import --merge` opened it again when the shared copy was from before that.
+  Now the last thing somebody did counts, on whichever computer: archive it, bring it
+  back, or make it the default.
+- **`undo` of `done` on a repeating task stays undone after a sync** (D373). The next
+  task that `undo` had removed came back from the shared copy or another computer. Now
+  it goes there too, once that computer has 0.19.0, unless somebody has done something
+  with it or edited the task it came from: then it stays, also here.
+- **A link that you removed does not come back from another computer** (D366) when it
+  went from or to a project that you had made on both.
+- **`tasqx sync` names every number that changed, not only those of tasks**
+  (D355). A quick note that got another number is named by its first words, in
+  `import` too. When you finished one repeating task on two computers, `sync`
+  says which of the two numbers is gone and which one to use. With `--json` they
+  are in `notes_renumbered` and `deduplicated`, two keys that are there only
+  when there is something to say. `sync --status` and `config edit` show them
+  too.
+- **A second try no longer erases what a failed sync changed** (D355). The status
+  named the numbers of a sync that failed or was stopped, until the next one
+  changed a number too. Now it names those of both.
+- **Two computers that sync to one Windows folder at the same moment no longer
+  stop each other** (#280). A sync that came just as another one finished could
+  fail with "Access is denied" on the folder's lock. It now tries again for a
+  second.
+- **An empty file no longer empties its memory document** (D357). `tasqx memory
+  import --refresh`, and the refresh when an agent session starts, replaced the
+  text of a document with nothing when its file was empty at that moment. Now the
+  document stays as it was and the file is named. `memory.refresh` lists such
+  files under `failed`.
 - **A slow disk or network share no longer holds up everybody** (D370). While
   `memory import` or its `--refresh` waited for the file a document came from,
   every other command and agent that uses the daemon waited too. Now only that one
@@ -88,141 +169,63 @@ where the binaries, checksums and installers are.
   work. Now it hears at once that the daemon is shutting down and that nothing was
   applied. On Linux and macOS, a daemon that stops no longer removes the socket of
   one that was started right after it.
-- **A sync does not delete the changes of another computer while your cloud app is
-  still bringing them** (D361). The changes can arrive before the file that points
-  to them. tasqx now keeps such a file until it has seen it unused on seven later
-  days, so the shared folder can be a little larger for a while.
-- **Two computers that sync to one Windows folder at the same moment no longer
-  stop each other** (#280). A sync that came just as another one finished could
-  fail with "Access is denied" on the folder's lock. It now tries again for a
-  second.
-- **A sync no longer writes a line in the history of everything it did not
-  change** (D366). Each `tasqx sync` and `tasqx import --merge` added one for every
-  task, project, note and document, also when nothing was new.
-- **A link or a default project that a sync brings in is in the history** (D366).
-  It came in without a line there, so an open screen did not show it.
-- **A link that you removed does not come back from another computer** (D366) when it
-  went from or to a project that you had made on both.
-- **A project that you archived stays archived after a sync** (D372). `tasqx sync` and
-  `tasqx import --merge` opened it again when the shared copy was from before that.
-  Now the last thing somebody did counts, on whichever computer: archive it, bring it
-  back, or make it the default. If an earlier version opened one of your projects
-  again, the first sync archives it: `tasqx unarchive <project>` brings it back.
-- **`undo` of `done` on a repeating task stays undone after a sync** (D373). The next
-  task that `undo` had removed came back from the shared copy or another computer. Now
-  it goes there too, unless somebody has done something with it or edited the task it
-  came from: then it stays, also here.
-- **An empty file no longer empties its memory document** (D357). `tasqx memory
-  import --refresh`, and the refresh when an agent session starts, replaced the
-  text of a document with nothing when its file was empty at that moment. Now the
-  document stays as it was and the file is named. `memory.refresh` lists such
-  files under `failed`.
-- **The desktop app's offline notice says when each screen was last read**
-  (D363), instead of `planned · #127`. A screen that has read nothing yet says
-  that, and shows no empty list or zeros. Every button that changes something is
-  off while the daemon is away, also those of a note, a memory document and a
-  link in the graph. What you were typing stays. A screen reader hears once that
-  the app is offline and once that it is back.
-- **Offline, the desktop app says that a changed filter applies later** (#298).
-  A new filter, sort, page or search stood over the rows of the one before it, as
-  if they were its answer, and the notice said to filter freely.
-- **Offline, a task or a memory result that was not read yet says so** (#299), and
-  loads by itself once tasqx is back. The pane showed a skeleton for as long as the
-  daemon was away, or an error that asked you to try again.
-- **The desktop app no longer starts dark in the light theme** (#304). The window
-  was dark for a moment, and then faded to light.
-- **Desktop: the label of a selected or hovered node on the Graph reads in the dark
-  theme too** (#305). It was light text on a white box. The text on the lines also
-  follows when you switch the theme.
-- **Desktop: a selection on the Graph can be cleared** (#256), with a click on the
-  empty canvas or with `Esc`, after the pane is closed. The graph then shows what
-  changed meanwhile. Before, one click on a node made every later change wait for
-  **Show the changes**.
-- **Desktop: text typed for another store names that store briefly** (#254), by its
-  folder and file, in the notice and in the question when you close the window. The
-  whole path shows under the pointer and on keyboard focus.
-- **Desktop: a task that an agent cancelled, and whose cancel was undone, is drawn
-  right on the days between** (D369, #41), in the burn-up and under Open on the
-  dashboard. The app now asks tasqx what each change did, with the new `statuses`
-  of `event.list`, and reads the full mark of its urgency gauge from
-  `core.capabilities`. With an older tasqx running it shows no gauge and no
-  burn-up, and says to update.
-- **Desktop: "Show older" and "Load more" keep what they loaded** (#270). When a
-  change elsewhere made the app read again and that read failed, the older notes of
-  a task or the next page of Notes were dropped, without an error for the task.
-- **Desktop: when something is refused because the task changed, the app says what
-  changed** (D368, #306), such as `Not marked done: builder-2 has claimed it.` It
-  showed revision numbers and a `tasqx show` command. A refused Stop of the running
-  card is also shown while that task is being edited. And a click on the selected
-  node of the Graph opens the pane again after `Esc` closed it.
-- **Desktop: Done, Start, Stop, Reopen and Cancel do not land on a task that
-  changed since you saw it** (D368, #276). When someone else claimed, finished or
-  stopped it meanwhile, the app says so and changes nothing; Cancel also when the
-  clock started or stopped. A new note, date or title does not stop Done. A key or
-  a Stop that is refused while the task's pane is closed is now shown over the screen.
-- **Changes of two computers that synced to OneDrive at once are both kept**
-  (D352). OneDrive then makes a second copy of the shared file, which sync did
-  not know: the changes in it did not arrive, and a later sync could delete them
-  from the folder.
-- **A shared folder whose file `HEAD` is missing is no longer taken for an empty
-  one** and written over (D352). A file named `history` that is not tasqx's is
-  not written over either: setup and sync stop and ask you to move it.
-- **Desktop: the drawing on Graph scrolls with its box** (#255). It stayed
-  behind, ran over the keys at the bottom, and was out of reach in a small window.
-- **Desktop: on Graph the wheel scrolls, and `Ctrl` with the wheel zooms**
-  (#284). Every turn of the wheel over the drawing zoomed it, also when you only
-  scrolled past. A pinch on a touchpad still zooms, and on a Mac so does `⌘` with
-  the wheel. The keys at the bottom say it.
-- **Desktop: a project's task count does not go back to an older one** after an
-  archive that was refused (#281).
-- **Desktop: the triage count in the sidebar does not go back for a moment** when
-  you open or leave Triage (#279).
-- **Desktop: Back from Charts to a proposal opens its pane again** (#283).
-- **`tasqx sync` names every number that changed, not only those of tasks**
-  (D355). A quick note that got another number is named by its first words, in
-  `import` too. When you finished one repeating task on two computers, `sync`
-  says which of the two numbers is gone and which one to use. With `--json` they
-  are in `notes_renumbered` and `deduplicated`, two keys that are there only
-  when there is something to say. `sync --status` and `config edit` show them
-  too.
-- **A second try no longer erases what a failed sync changed** (D355). The status
-  named the numbers of a sync that failed or was stopped, until the next one
-  changed a number too. Now it names those of both.
-- **A terminal without Unicode shows your own text as you typed it** (#262). A
-  `·` in the name of who claimed a task, a `—` in the title of what blocks it and a
-  `•` in a memory doc's preview became a `-`. The dashboard and `pick` also no
-  longer go back to an old place in an open task when a refresh changed its text.
-- **`tasqx import FILE` reads a file that starts with a UTF-8 byte order mark**
-  (#267), which Windows PowerShell 5.1 writes. `tasqx mcp serve` takes one in front
-  of its first line too.
-- **`tasqx unarchive` no longer says that every open task is back in `next`**
-  (#274). It says that they count again in the working list, as their dates allow.
-- **Computers that were set up apart in one cloud folder, each with its own
-  passphrase, are told how to get out of it** (D354). The advice was to set one up
-  again with the other's passphrase, and both still stopped. `tasqx sync` now gives
-  the steps to bring all tasks together in a new folder. The old one stays as it is.
-  See [Sync between machines](docs/wiki/Syncing-Between-Machines.md#when-setup-does-not-find-or-take-your-folder).
 - **`next` takes a project whose name has a space or a quote in it** (#293), in
   `task.next` and `tasqx_next`. It looked for a project named by the first word
   and refused. The `tasqx list` command that `archive` and `unarchive` print
   quotes such a name too.
 - **`undo` of a stop gives the clock back its exact start** (#294). It was
-  rounded to the second, so tasqx no longer knew who had started that clock.
+  rounded to the second.
+- **`tasqx unarchive` no longer says that every open task is back in `next`**
+  (#274). It says that they count again in the working list, as their dates allow.
+- **`tasqx import FILE` reads a file that starts with a UTF-8 byte order mark**
+  (#267), which Windows PowerShell 5.1 writes. `tasqx mcp serve` takes one in front
+  of its first line too.
 - **A title with a mark that turns the direction of text no longer reorders the
   line it is printed in** (#290), in the terminal, the dashboard and the HTML
   report. Right-to-left text keeps its letters and their order.
-- **The descriptions of the MCP tools no longer carry decision numbers** such as
-  (D136) (D367). An agent could not look them up, and Codex and Gemini read the whole
-  list on every prompt.
 - **`--json` no longer prints control characters from your own text raw** (#258).
   A title with U+007F or U+0080 to U+009F in it could give your terminal commands.
   They are now `\u` escapes, in `tasqx api` and `tasqx export` too, and the JSON
   reads back as the same text.
+- **A terminal without Unicode shows your own text as you typed it** (#262). A
+  `·` in the name of who claimed a task, a `—` in the title of what blocks it and a
+  `•` in a memory doc's preview became a `-`. The dashboard and `pick` also no
+  longer go back to an old place in an open task when a refresh changed its text.
 - **`tasqx work` cleans up after one that was killed** (#253). Its brief and the
   list of Codex sessions stayed in the temp folder. The next `tasqx work` removes
-  them, once the agent of that run has ended too. The claim and the clock stay:
-  [Several agents](docs/wiki/Several-Agents.md#when-tasqx-itself-was-ended) says
+  them, once the agent of that run has ended too. It leaves what 0.18.0 and older
+  left there, in files that begin with `tasqx-work-`. The claim and the clock stay:
+  [Several agents](https://github.com/dimitritholen/tasqx/blob/v0.19.0/docs/wiki/Several-Agents.md#when-tasqx-itself-was-ended) says
   how to give the task back.
+- **Desktop: Done, Start, Stop, Reopen and Cancel do not land on a task that
+  changed since you saw it** (D368). When someone else claimed, finished or stopped it
+  meanwhile, the app changes nothing and says what happened, such as `Not marked done:
+  builder-2 has claimed it.` It showed revision numbers and a `tasqx show` command.
+  Cancel is also refused when the clock started or stopped. A new note, date or title
+  does not stop Done. You see the refusal also while the task's pane is closed or you
+  are editing the task.
+- **Desktop: without the daemon, each screen says how old it is** (D363). The offline
+  notice says when the screen was last read, instead of `planned · #127`. A screen,
+  task or memory result that was not read yet says that, and loads by itself once
+  tasqx is back; it showed an empty list, zeros, or a skeleton without end. A new
+  filter, sort, page or search says that it applies later. Every button that changes
+  something is off, and what you were typing stays. A screen reader hears once that
+  the app is offline and once that it is back.
+- **Desktop: the Graph can be read and used in more places.** The label of a selected
+  node is no longer light text on a white box in the dark theme (#305). The drawing
+  scrolls with its box, and stays in reach in a small window (#255). A click on the
+  empty canvas or `Esc` clears the selection, and the graph then shows what changed
+  meanwhile (#256): before, one click on a node made every later change wait for
+  **Show the changes**.
+- **Desktop: a task that an agent cancelled, and whose cancel was undone, is drawn
+  right on the days between** (D369), in the burn-up and under Open on the dashboard.
+- **Desktop: "Show older" and "Load more" keep what they loaded** (#270), also when a
+  change elsewhere makes the app read again and that read fails.
+- **The desktop app no longer starts dark in the light theme** (#304). The window
+  was dark for a moment, and then faded to light.
+- **Desktop: text typed for another store names that store by its folder and file**
+  (#254), in the notice and in the question when you close the window. The whole path
+  shows under the pointer and on keyboard focus.
 
 ## 0.18.0
 
