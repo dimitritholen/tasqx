@@ -21386,8 +21386,7 @@ minutes never passes while they go well, and a shorter one ends both. The wait a
 failure, up to 30 minutes or 6 hours, can be longer than the timeout. The daemon then stops
 before the next try. The wiki says to leave the timeout off for who wants automatic sync.
 
-**Known limits.** A successor that an undo removed can come back from the shared copy
-(#312). A daemon that is gone leaves its sync 2 seconds for the merge or the push it is
+**Known limits.** A daemon that is gone leaves its sync 2 seconds for the merge or the push it is
 in; when that is longer, or the computer goes down, the lock of the folder can stay
 behind for 150 seconds, and a new number can go unnamed. A tasqx from before this decision
 that sets up a connector of somebody's own does not renew `remotes/<name>.setup`, so a newer
@@ -21513,3 +21512,46 @@ push of a computer with this version.
 document, which older stores do not have, for what the log already says.
 
 **Where:** `engine/transfer/import/{archive_log,project_rows}.rs`.
+
+### D373 — A merge removes the next occurrence that an `undo` of `done` removed elsewhere, unless somebody did something with it (task #312; extends D191, D197 and D215)
+
+**Problem.** `undo` of `done` on a repeating task deletes the next occurrence that the
+completion made (D215). Another computer that already had it sent it back: to a merge,
+a task that is not here is a new one. With the shared copy that this computer itself
+had pushed before, it came back even without another computer.
+
+**Decision.** The log says which one it was, so nothing new is written. The `undo` has
+`restored.removed_spawn`, and it names the `done` it reverted, whose `completed` is the
+instant at which the occurrence was `created`. A merge first writes everything, and
+then deletes each occurrence of that task from that instant, whether it was here or
+came with the document. It does so before D191's fold, which would otherwise join the
+old one to the one that took its place.
+
+**In doubt it stays,** as a task too many is better than work that is gone. Both sides
+are together by then, so work on either counts. It stays when:
+
+- its log is more than its own `add`, or lacks that, or its `_rev` is not 1. This is
+  the test that `undo` itself makes, and it covers a copy that a fold made of two.
+- a dependency, a link to it or to its note, or a task that came from it exists.
+- the task is done again and that completion made no other occurrence. `done` makes
+  none for a day that has one (D191), so this can be the one it counts on.
+
+When the task was done again and that did make a new occurrence, the new one stays and
+the old one goes, also with another date.
+
+**What it says.** An occurrence that came with the document and goes again was never
+here, so it is not counted, not named as renumbered, and not logged. One that was here
+leaves an `import` event with `removed_spawn` on the task it came from, so a screen and
+a sync see it. A second merge finds nothing to do.
+
+**A restore is as it was,** and puts the occurrence back. A later merge removes it
+again while nobody has touched it, which is D197's limit.
+
+**With 0.18.0 on the other computer.** That one keeps its occurrence and sends it at
+each sync by hand, and it goes here each time. An automatic sync does not push for it,
+so nothing goes back and forth. An `undo` made with 0.18.0 counts too.
+
+**Rejected: the id of the occurrence in the `undo` event.** It is one more field in the
+document, and each undo from before it would stay unsolved.
+
+**Where:** `engine/transfer/import/undone_occurrences.rs`, `engine/undo/completion.rs`.
