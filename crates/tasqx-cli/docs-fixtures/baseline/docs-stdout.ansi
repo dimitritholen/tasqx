@@ -3482,9 +3482,14 @@ wins, field by field.</li>
 <li><strong>Notes, checks, tags and dependencies</strong> of both sides are kept. If you removed one,
 it is removed everywhere.</li>
 <li><strong>Tracked time</strong> of both sides is added up.</li>
+<li><strong>You archived a project,</strong> or brought one back. The last change wins. Tasks that you
+added to it on the other computer meanwhile come over, and it stays archived.</li>
 <li><strong>You finished the same repeating task on both.</strong> You get one next task, not two. On
 one of the computers its number can then be gone.
 <a href="#wiki-syncing-between-machines--tasqx-sync"><code>tasqx sync</code> says which task has it now</a>.</li>
+<li><strong>You took back <code>done</code> on a repeating task</strong> with <code>tasqx undo</code>. The next task goes on
+the other computer too, unless you have already done something with it there, or
+edited the repeating task since.</li>
 <li><strong>A new task can get another number.</strong> If both computers made a task 7, one of them
 gets a new number on the other computer. So task 7 here can be task 12 there.
 <a href="#wiki-syncing-between-machines--tasqx-sync"><code>tasqx sync</code> names each one</a>. The tasks you made on this computer keep

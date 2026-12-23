@@ -5,6 +5,7 @@
 //! it went: the `undo` has `removed_spawn`, and the `done` it reverted has the
 //! instant at which the occurrence was made.
 
+use super::as_made::is_as_made;
 use super::*;
 use crate::engine::undo::delete_occurrence;
 
@@ -16,19 +17,28 @@ struct Untouched {
     created: String,
 }
 
-/// Every occurrence of a task with an `undo`, as `done` left it: one event, its
-/// own `add`, and nothing that points to it. The merge has brought both sides
-/// together by now, so this sees the work of both.
+/// Every occurrence of a task with an `undo` that nobody worked on, by its own
+/// row and log and by what points to it: one event, its `add`, and none of what
+/// work leaves behind. The merge has brought both sides together by now, so this
+/// sees the work of both.
 const UNTOUCHED: &str = "SELECT id, short_id, spawned_from, created FROM tasks t \
-    WHERE rev = 1 \
+    WHERE rev = 1 AND modified = created AND status IN ('backlog', 'pending') \
+    AND completed IS NULL AND active_since IS NULL AND delivered_annotation_id IS NULL \
+    AND tracked_seconds = 0 AND tracked_adjustment_seconds = 0 \
+    AND claimed_by IS NULL AND claim_expires IS NULL \
     AND spawned_from IN (SELECT entity_id FROM events WHERE op = 'undo') \
+    AND id NOT IN (SELECT spawned_from FROM tasks WHERE spawned_from IS NOT NULL) \
     AND (SELECT group_concat(op) FROM events e WHERE e.entity = 'task' \
          AND e.entity_id = t.id AND e.op NOT IN ('briefed', 'import')) = 'add' \
-    AND NOT EXISTS (SELECT 1 FROM tasks WHERE spawned_from = t.id) \
+    AND NOT EXISTS (SELECT 1 FROM token_usage WHERE task_id = t.id) \
+    AND NOT EXISTS (SELECT 1 FROM task_git_refs WHERE task_id = t.id) \
     AND NOT EXISTS (SELECT 1 FROM dependencies WHERE task_id = t.id OR depends_on_id = t.id) \
-    AND NOT EXISTS (SELECT 1 FROM links WHERE t.id IN (from_id, to_id) \
-         OR from_id IN (SELECT id FROM annotations WHERE task_id = t.id) \
-         OR to_id IN (SELECT id FROM annotations WHERE task_id = t.id))";
+    AND NOT EXISTS (SELECT 1 FROM links WHERE from_type = 'task' AND from_id = t.id) \
+    AND NOT EXISTS (SELECT 1 FROM links WHERE to_type = 'task' AND to_id = t.id) \
+    AND NOT EXISTS (SELECT 1 FROM annotations n JOIN links l \
+         ON l.from_type = 'annotation' AND l.from_id = n.id WHERE n.task_id = t.id) \
+    AND NOT EXISTS (SELECT 1 FROM annotations n JOIN links l \
+         ON l.to_type = 'annotation' AND l.to_id = n.id WHERE n.task_id = t.id)";
 
 impl ImportState {
     /// The last of the tasks' passes: `written` are those of the document.
@@ -51,8 +61,20 @@ impl ImportState {
         tx: &rusqlite::Transaction,
         written: &mut Vec<(String, i64)>,
     ) -> Result<(), ApiError> {
+        // One log per task, however many occurrences came from it.
+        let mut undone: HashMap<String, HashSet<Timestamp>> = HashMap::new();
         for o in untouched(tx)? {
-            if !was_undone(tx, &o)? || is_counted_on(tx, &o)? {
+            if !undone.contains_key(&o.spawned_from) {
+                let instants = undone_completions(tx, &o.spawned_from)?;
+                undone.insert(o.spawned_from.clone(), instants);
+            }
+            let was_undone =
+                parse_ts(&o.created).is_some_and(|made| undone[&o.spawned_from].contains(&made));
+            if !was_undone
+                || self.was_higher(&o.id)
+                || !is_as_made(tx, &o.id, &o.spawned_from)?
+                || is_counted_on(tx, &o)?
+            {
                 continue;
             }
             delete_occurrence(tx, &o.id)?;
@@ -71,6 +93,13 @@ impl ImportState {
         }
         Ok(())
     }
+
+    /// Whether the document had the task at a higher `_rev` than the 1 it has
+    /// here: the merge keeps this store's when nothing else differs.
+    fn was_higher(&self, id: &str) -> bool {
+        let mut merged = self.merged.iter();
+        merged.any(|m| m.id == id && m.rev_target > 2)
+    }
 }
 
 fn untouched(tx: &rusqlite::Transaction) -> Result<Vec<Untouched>, ApiError> {
@@ -86,21 +115,27 @@ fn untouched(tx: &rusqlite::Transaction) -> Result<Vec<Untouched>, ApiError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Whether an `undo` took back the completion that made `o`, and `o` with it.
-fn was_undone(tx: &rusqlite::Transaction, o: &Untouched) -> Result<bool, ApiError> {
-    let log = Engine::stored_task_events(tx, &o.spawned_from, &HashSet::new())?;
+/// The instants at which `task` was completed and an `undo` took that back, with
+/// the occurrence it made.
+fn undone_completions(
+    tx: &rusqlite::Transaction,
+    task: &str,
+) -> Result<HashSet<Timestamp>, ApiError> {
+    let log = Engine::stored_task_events(tx, task, &HashSet::new())?;
     let undone: HashSet<&str> = log
         .iter()
         .filter(|e| e.op == "undo" && !e.payload["restored"]["removed_spawn"].is_null())
         .filter_map(|e| e.payload["reverted"].as_str())
         .collect();
-    let made = parse_ts(&o.created);
-    let mut made_by = log
+    let completed =
+        |e: &field_merge::LoggedEvent| e.payload["completed"].as_str().and_then(parse_ts);
+    let (gone, stands): (Vec<_>, Vec<_>) = log
         .iter()
         .filter(|e| e.op == "done")
-        .filter(|e| made.is_some() && e.payload["completed"].as_str().and_then(parse_ts) == made)
-        .peekable();
-    Ok(made_by.peek().is_some() && made_by.all(|e| undone.contains(e.id.as_str())))
+        .partition(|e| undone.contains(e.id.as_str()));
+    let stands: HashSet<Timestamp> = stands.into_iter().filter_map(completed).collect();
+    let gone = gone.into_iter().filter_map(completed);
+    Ok(gone.filter(|at| !stands.contains(at)).collect())
 }
 
 /// Whether `o` can be what comes after a later completion: `done` makes no second

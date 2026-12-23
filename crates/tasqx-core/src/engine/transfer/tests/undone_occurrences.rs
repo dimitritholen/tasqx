@@ -175,8 +175,8 @@ fn an_occurrence_that_somebody_worked_on_elsewhere_stays() {
     }
 }
 
-/// The new occurrence stays and the old one goes, on the same day and on
-/// another.
+/// The new occurrence stays and the old one goes. With R on another day, nothing
+/// says any more what the old one was made of, so that stays as well.
 #[test]
 fn done_again_after_the_undo_leaves_the_new_occurrence() {
     for moved in [false, true] {
@@ -188,11 +188,13 @@ fn done_again_after_the_undo_leaves_the_new_occurrence() {
         }
         tick(&[&a, &b]);
         done(&a, &r);
-        let new = ids(&a);
+        let new = ids(&a).pop().expect("the new one");
+        assert_ne!(new, o);
         settle(&b, &a);
-        assert_eq!(ids(&a), new, "moved: {moved}");
-        assert_eq!(ids(&b), new, "moved: {moved}");
-        assert_ne!(new, [o]);
+        for e in [&a, &b] {
+            assert!(ids(e).contains(&new), "moved: {moved}");
+            assert_eq!(ids(e).contains(&o), moved, "moved: {moved}");
+        }
     }
 }
 
@@ -252,4 +254,176 @@ fn a_restore_brings_the_occurrence_back() {
     let restored = json!({ "tasks": tasks, "projects": copy["projects"] });
     a.store_import(&restored).unwrap();
     assert_eq!(ids(&a), [o]);
+}
+
+/// O as somebody can hand it to a plain import, which leaves its log and its
+/// `_rev` as they were.
+fn edited(row: &Value, how: &str) -> Value {
+    let mut row = row.clone();
+    let (pointer, value) = match how {
+        "title" => ("/title", json!("Mine")),
+        "status" => ("/status", json!("cancelled")),
+        "priority" => ("/priority", json!("H")),
+        "project" => ("/project", json!("Mine")),
+        "due" => ("/due", json!("2099-05-05T00:00:00Z")),
+        "scheduled" => ("/scheduled", json!("2099-01-01T00:00:00Z")),
+        "wait" => ("/wait", json!("2099-01-01T00:00:00Z")),
+        "estimate" => ("/estimate", json!("PT2H")),
+        "recurrence" => ("/recurrence", json!("every week")),
+        "remind" => ("/remind", json!("-1h")),
+        "budget" => ("/budget_tokens", json!(5000)),
+        "tags" => ("/tags", json!(["mine"])),
+        "tracked" => ("/tracked_seconds", json!(1234)),
+        "modified" => ("/modified", json!("2099-01-01T00:00:00Z")),
+        "note" => ("/annotations/0/body", json!("Mine")),
+        "no note" => ("/annotations", json!([])),
+        "check passed" => ("/checks/0/state", json!("passed")),
+        "evidence" => ("/checks/0/evidence", json!("Mine")),
+        "check" => ("/checks/0/body", json!("Mine")),
+        "no check" => ("/checks", json!([])),
+        "tokens" => (
+            "/tokens",
+            json!([{ "id": "m-1", "tool": "t", "source": "self-report",
+                     "confidence": "low", "input_tokens": 9,
+                     "created": "2026-01-01T00:00:00Z" }]),
+        ),
+        "branch" => (
+            "/git_refs",
+            json!([{ "id": "g-1", "kind": "branch", "ref": "mine", "state": "open",
+                     "created": "2026-01-01T00:00:00Z", "modified": "2026-01-01T00:00:00Z" }]),
+        ),
+        other => panic!("{other}"),
+    };
+    match row.pointer_mut(pointer) {
+        Some(at) => *at = value,
+        None => row[&pointer[1..]] = value,
+    }
+    row
+}
+
+const EDITS: [&str; 22] = [
+    "title",
+    "status",
+    "priority",
+    "project",
+    "due",
+    "scheduled",
+    "wait",
+    "estimate",
+    "recurrence",
+    "remind",
+    "budget",
+    "tags",
+    "tracked",
+    "modified",
+    "note",
+    "no note",
+    "check passed",
+    "evidence",
+    "check",
+    "no check",
+    "tokens",
+    "branch",
+];
+
+/// Put O back into `e` with a plain import, and answer what that made of it.
+fn restore(e: &Engine, row: &Value) -> Value {
+    e.store_import(&json!({ "tasks": [row] })).unwrap();
+    content(e, row["id"].as_str().unwrap())
+}
+
+/// The row without its `_rev`, which a merge raises when it writes.
+fn content(e: &Engine, id: &str) -> Value {
+    let mut row = exported_row(e, id);
+    row.as_object_mut().unwrap().remove("_rev");
+    row
+}
+
+/// Every store hears of the others, in one of two orders.
+fn go_round([a, b, c]: [&Engine; 3], a_first: bool) {
+    let round = match a_first {
+        true => [(a, b), (b, a), (c, b), (a, c)],
+        false => [(b, a), (a, b), (c, a), (b, c)],
+    };
+    for (into, from) in round {
+        merge_into(into, from);
+    }
+}
+
+/// A plain import puts other work under the same `_rev`, and its own event does
+/// not travel, so the log says nothing of it: what O is has to say it.
+#[test]
+fn an_occurrence_with_other_content_stays_in_every_store() {
+    for how in EDITS {
+        for a_first in [true, false] {
+            let Pair { a, b, o, .. } = both_have_the_next_one();
+            let c = Engine::open_in_memory().unwrap();
+            merge_into(&c, &a);
+            let mine = restore(&b, &edited(&exported_row(&b, &o), how));
+            assert_eq!(exported_row(&b, &o)["_rev"], json!(1), "{how}");
+            undo(&a);
+            // C holds O as it was made. At one `modified` it keeps that over B's,
+            // lets it go, and takes B's as a new one the next time.
+            for _ in 0..2 {
+                go_round([&a, &b, &c], a_first);
+            }
+            settle(&a, &b);
+            settle(&b, &c);
+            for e in [&a, &b, &c] {
+                assert_eq!(content(e, &o), mine, "{how}, a first: {a_first}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_restore_with_other_content_stays_after_the_next_merge() {
+    for how in EDITS {
+        let Pair { a, b, o, .. } = both_have_the_next_one();
+        undo(&a);
+        let mine = restore(&a, &edited(&exported_row(&b, &o), how));
+        let nothing = json!({ "tasks": [], "merge": true });
+        a.store_import(&nothing).unwrap();
+        assert_eq!(content(&a, &o), mine, "{how}");
+        merge_into(&b, &a);
+        settle(&b, &a);
+        for e in [&a, &b] {
+            assert_eq!(content(e, &o), mine, "{how}");
+        }
+    }
+}
+
+/// A higher `_rev` is work as well, on the side the merge does not take too.
+#[test]
+fn an_occurrence_that_one_side_holds_at_a_higher_rev_stays() {
+    for here in [true, false] {
+        let Pair { a, b, o, .. } = both_have_the_next_one();
+        undo(&a);
+        let row = exported_row(&b, &o);
+        let mut later = row.clone();
+        later["_rev"] = json!(3);
+        if here {
+            restore(&b, &later);
+        }
+        // What a third store sends that knows of the undo and still has O.
+        let mut doc = a.store_export(&json!({})).unwrap();
+        let sent = if here { row } else { later };
+        doc["tasks"].as_array_mut().unwrap().push(sent);
+        doc["merge"] = json!(true);
+        b.store_import(&doc).unwrap();
+        assert_eq!(ids(&b), [o], "here: {here}");
+    }
+}
+
+/// `undo` itself never comes to an O that an import changed: the import is what
+/// happened last.
+#[test]
+fn a_local_undo_does_not_reach_past_an_edited_restore() {
+    for how in EDITS {
+        let Pair { a, b, o, .. } = both_have_the_next_one();
+        restore(&a, &edited(&exported_row(&b, &o), how));
+        let refused = a.event_revert_with(&json!({})).unwrap_err();
+        assert!(refused.message.contains("import"), "{}", refused.message);
+        assert_eq!(ids(&a), [o], "{how}");
+    }
 }

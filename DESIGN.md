@@ -21500,6 +21500,10 @@ instant are ordered by their ids, the same everywhere.
 A restore, so an import without `merge`, still takes the flag. It writes no event of
 that, so a later merge goes by the log again, which is D197's limit too.
 
+**Limits.** With clocks that are minutes apart, D189's order decides, as everywhere in
+a merge. A sync always sends whole snapshots: a document made by hand with an `archive`
+event but without the project, or with events that have no id or time, is not covered.
+
 **With 0.18.0 on the other computer.** That one still takes the flag of what it
 pulls, also over its own archive. But its events travel, so what was done there
 counts here. A project that such a sync opened again, with nobody having asked for
@@ -21530,14 +21534,33 @@ old one to the one that took its place.
 **In doubt it stays,** as a task too many is better than work that is gone. Both sides
 are together by then, so work on either counts. It stays when:
 
-- its log is more than its own `add`, or lacks that, or its `_rev` is not 1. This is
-  the test that `undo` itself makes, and it covers a copy that a fold made of two.
+- its log is more than its own `add`, or lacks that, or its `_rev` is not 1, here or in
+  the document. This covers a copy that a fold made of two.
+- it is not what `done` makes of the task it came from. A plain import puts other work
+  under the same `_rev`, and its `import` event does not travel, so the log alone cannot
+  say that nobody touched it.
 - a dependency, a link to it or to its note, or a task that came from it exists.
 - the task is done again and that completion made no other occurrence. `done` makes
   none for a day that has one (D191), so this can be the one it counts on.
 
 When the task was done again and that did make a new occurrence, the new one stays and
-the old one goes, also with another date.
+the old one goes.
+
+**What is compared** is the occurrence with what completing its task, as that is after
+the merge, would make at the instant of `created`. The `add` event has only the title,
+status, rule and origin, so it is not enough. These must be equal: title, project,
+priority, estimate, rule, budget, tags, due, scheduled, wait and remind (moved by the
+same code that `done` uses), the one note with its date, and each check, open and
+without evidence. It has no tracked time, claim, delivered note, token measurement or
+branch, it is open, and `modified` is `created`. When the task was edited after the
+`undo`, for example moved to another day, the two differ and the old occurrence stays,
+as nothing says which of them changed.
+
+The merge can keep an untouched copy here over an edited one with the same `modified`.
+Then the copy here goes, and the edited one comes in as new when it is sent again.
+
+The `undo` command needs none of this. An import is an event here, so it is the last
+thing that happened, and `undo` refuses to reach past it.
 
 **What it says.** An occurrence that came with the document and goes again was never
 here, so it is not counted, not named as renumbered, and not logged. One that was here
@@ -21545,7 +21568,9 @@ leaves an `import` event with `removed_spawn` on the task it came from, so a scr
 a sync see it. A second merge finds nothing to do.
 
 **A restore is as it was,** and puts the occurrence back. A later merge removes it
-again while nobody has touched it, which is D197's limit.
+again while it is as `done` made it, which is D197's limit. With clocks that are
+minutes apart, D189's order decides which state of the task stands, as everywhere in a
+merge.
 
 **With 0.18.0 on the other computer.** That one keeps its occurrence and sends it at
 each sync by hand, and it goes here each time. An automatic sync does not push for it,
@@ -21554,4 +21579,5 @@ so nothing goes back and forth. An `undo` made with 0.18.0 counts too.
 **Rejected: the id of the occurrence in the `undo` event.** It is one more field in the
 document, and each undo from before it would stay unsolved.
 
-**Where:** `engine/transfer/import/undone_occurrences.rs`, `engine/undo/completion.rs`.
+**Where:** `engine/transfer/import/{undone_occurrences,as_made}.rs`,
+`engine/task/spawn.rs`, `engine/undo/completion.rs`.
