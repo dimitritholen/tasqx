@@ -67,6 +67,12 @@ where the binaries, checksums and installers are.
   call waits. A document that someone changes meanwhile is not written over: a
   refresh does the others and names it under `failed`, and an import is refused
   with `conflict`.
+- **A command that reaches the daemon just as it stops is told so** (D371). It
+  got a closed connection that did not say whether its change was saved, and
+  waited up to half a minute for that when the daemon was still finishing other
+  work. Now it hears at once that the daemon is shutting down and that nothing was
+  applied. On Linux and macOS, a daemon that stops no longer removes the socket of
+  one that was started right after it.
 - **A sync does not delete the changes of another computer while your cloud app is
   still bringing them** (D361). The changes can arrive before the file that points
   to them. tasqx now keeps such a file until it has seen it unused on seven later

@@ -540,8 +540,8 @@ crates/tasqx-core/src/board.rs	lines	41	stream_events
 crates/tasqx-core/src/board.rs	args	6	respond_with
 crates/tasqx-core/src/daemon/client/request.rs	lines	47	impl Conn::exchange
 crates/tasqx-core/src/daemon/client/request/tests.rs	lines	55	a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer
-crates/tasqx-core/src/daemon/client/request/tests.rs	lines	66	request_correlates_responses_and_retains_events_for_the_next_refresh
-crates/tasqx-core/src/daemon/connection.rs	lines	97	handle_conn
+crates/tasqx-core/src/daemon/client/request/tests.rs	lines	65	request_correlates_responses_and_retains_events_for_the_next_refresh
+crates/tasqx-core/src/daemon/connection.rs	lines	93	handle_conn
 crates/tasqx-core/src/daemon/connection.rs	nesting	4	handle_conn
 crates/tasqx-core/src/daemon/events.rs	lines	44	pump_locked
 crates/tasqx-core/src/daemon/frame.rs	lines	42	read_frame_capped
@@ -550,7 +550,7 @@ crates/tasqx-core/src/daemon/reminders.rs	args	7	reminder_tick
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	47	a_failed_fire_is_retried_on_the_next_tick_rather_than_dropped
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	52	a_write_landing_during_the_fire_window_is_still_scheduled
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	43	reminder_failures_are_tracked_per_task
-crates/tasqx-core/src/daemon/server.rs	lines	108	serve_scoped
+crates/tasqx-core/src/daemon/server.rs	lines	107	serve_scoped
 crates/tasqx-core/src/daemon/stand_in.rs	nesting	5	scripted_daemon
 crates/tasqx-core/src/daemon/token_attribution.rs	lines	99	attribution_tick
 crates/tasqx-core/src/daemon/token_attribution.rs	args	6	attribution_tick
@@ -892,7 +892,7 @@ crates/tasqx-core/tests/conformance/mcp_tools.rs	nesting	5	every_mcp_tool_hands_
 crates/tasqx-core/tests/conformance/vocabulary.rs	lines	49	check_field
 crates/tasqx-core/tests/daemon/attribution.rs	lines	103	attribution_does_not_run_when_the_opt_in_is_off
 crates/tasqx-core/tests/daemon/idle_shutdown.rs	lines	99	observe_a_reminder_holding_the_daemon
-crates/tasqx-core/tests/daemon/idle_shutdown.rs	lines	46	telemetry_arriving_holds_the_daemon_open_and_silence_then_releases_it
+crates/tasqx-core/tests/daemon/idle_telemetry.rs	lines	46	telemetry_arriving_holds_the_daemon_open_and_silence_then_releases_it
 crates/tasqx-core/tests/daemon/push.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
 crates/tasqx-core/tests/daemon/push.rs	nesting	4	subscriber_receives_push_from_external_write
 crates/tasqx-core/tests/daemon/records.rs	lines	65	a_codex_drift_warning_during_attribution_reaches_the_configured_logger

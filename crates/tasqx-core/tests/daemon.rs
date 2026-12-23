@@ -12,6 +12,8 @@
 mod attribution;
 #[path = "daemon/idle_shutdown.rs"]
 mod idle_shutdown;
+#[path = "daemon/idle_telemetry.rs"]
+mod idle_telemetry;
 #[path = "daemon/push.rs"]
 mod push;
 #[path = "daemon/records.rs"]

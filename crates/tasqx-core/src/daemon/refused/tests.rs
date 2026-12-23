@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader};
 use std::thread;
 
 use super::*;
-use crate::daemon::socket::{bind, cleanup, connect_stream};
+use crate::daemon::socket::{bind, connect_stream};
 use crate::daemon::tests::client_test_socket;
 
 /// #163, the daemon's half, with a client that has none of [`Conn`]'s
@@ -16,7 +16,7 @@ fn a_refused_client_can_finish_sending_and_then_read_why() {
     let mut client = connect_stream(&socket).expect("connect");
     let mut refused = RefusedClients::default();
     let start = Instant::now();
-    refused.refuse(listener.accept().expect("accept"), start);
+    refused.refuse(listener.accept().expect("accept"), &limit_reached(), start);
     refused.drain(start);
 
     let script = thread::spawn(move || -> io::Result<String> {
@@ -36,7 +36,6 @@ fn a_refused_client_can_finish_sending_and_then_read_why() {
 
     refused.drain(start + REFUSED_HOLD);
     assert!(refused.held.is_empty(), "the hold ends at its deadline");
-    cleanup(&socket);
 }
 
 /// Whether the other end of `client` is closed, asked without reading: a
@@ -56,7 +55,7 @@ fn an_unread_refusal_does_not_outlive_its_hold_or_the_daemon() {
     let now = Instant::now();
     let refuse = |refused: &mut RefusedClients| {
         let client = connect_stream(&socket).expect("connect");
-        refused.refuse(listener.accept().expect("accept"), now);
+        refused.refuse(listener.accept().expect("accept"), &limit_reached(), now);
         client
     };
 
@@ -67,7 +66,6 @@ fn an_unread_refusal_does_not_outlive_its_hold_or_the_daemon() {
     let mut left = refuse(&mut refused);
     drop(refused);
     assert!(peer_closed(&mut left), "the daemon left, but it is open");
-    cleanup(&socket);
 }
 
 #[test]
@@ -87,10 +85,9 @@ fn refused_connections_are_held_up_to_a_bound() {
     let mut clients = Vec::new();
     for _ in 0..=MAX_REFUSED_HELD {
         clients.push(connect_stream(&socket).expect("connect"));
-        refused.refuse(listener.accept().expect("accept"), now);
+        refused.refuse(listener.accept().expect("accept"), &limit_reached(), now);
     }
     assert_eq!(refused.held.len(), MAX_REFUSED_HELD);
     assert!(peer_closed(&mut clients[0]), "evicted, but still open");
     assert!(!peer_closed(&mut clients[1]), "the rest are kept");
-    cleanup(&socket);
 }

@@ -78,15 +78,86 @@ fn check_unix_socket_path_length(socket: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// A daemon's listener, and the name clients find it by.
+///
+/// On Unix that name is a file, and it stays when the listener closes. This
+/// removes it, once, and only while it is the file this listener was bound to:
+/// as soon as it is gone the next daemon may bind there, and that one's file is
+/// not ours to remove.
+#[derive(Debug)]
+pub(super) struct Bound {
+    // Before the listener, so that it drops first. An open listener keeps its
+    // inode, so no other file can have the same number while it is compared.
+    #[cfg(unix)]
+    file: SocketFile,
+    listener: Listener,
+}
+
+impl std::ops::Deref for Bound {
+    type Target = Listener;
+
+    fn deref(&self) -> &Listener {
+        &self.listener
+    }
+}
+
+impl Bound {
+    /// Let nobody new find the listener, which stays open for who came already.
+    /// Nothing to do for a Windows pipe, whose name goes with its last handle.
+    pub(super) fn remove_name(&mut self) {
+        #[cfg(unix)]
+        self.file.remove();
+    }
+}
+
+#[cfg(unix)]
+#[derive(Debug)]
+struct SocketFile {
+    path: String,
+    /// Device and inode; `None` once there is nothing of ours to remove.
+    id: Option<(u64, u64)>,
+}
+
+#[cfg(unix)]
+impl SocketFile {
+    fn at(path: &str) -> Self {
+        Self {
+            path: path.to_string(),
+            id: Self::id(path),
+        }
+    }
+
+    fn id(path: &str) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some((meta.dev(), meta.ino()))
+    }
+
+    fn remove(&mut self) {
+        let ours = self.id.take();
+        if ours.is_some() && ours == Self::id(&self.path) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SocketFile {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
 /// Bind a blocking listener at `socket`. On Unix a stale socket file left by a
 /// crashed daemon is removed first (DESIGN §2: no custom lockfile, but a dead
 /// path must not wedge a restart).
-pub(super) fn bind(socket: &str) -> io::Result<Listener> {
+pub(super) fn bind(socket: &str) -> io::Result<Bound> {
     #[cfg(windows)]
     {
         let s = win_pipe_name(socket);
         let name = s.as_str().to_ns_name::<GenericNamespaced>()?;
-        ListenerOptions::new().name(name).create_sync()
+        let listener = ListenerOptions::new().name(name).create_sync()?;
+        Ok(Bound { listener })
     }
     #[cfg(unix)]
     {
@@ -98,13 +169,15 @@ pub(super) fn bind(socket: &str) -> io::Result<Listener> {
         }
         check_unix_socket_path_length(socket)?;
         let name = socket.to_fs_name::<GenericFilePath>()?;
-        let listener = ListenerOptions::new().name(name).create_sync()?;
-        if let Err(error) = std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
-        {
-            let _ = std::fs::remove_file(socket);
-            return Err(error);
-        }
-        Ok(listener)
+        // The listener's own reclaim removes whatever has the name when it drops,
+        // the next daemon's file too.
+        let listener = ListenerOptions::new()
+            .name(name)
+            .reclaim_name(false)
+            .create_sync()?;
+        let file = SocketFile::at(socket);
+        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Bound { file, listener })
     }
 }
 
@@ -128,19 +201,6 @@ fn remove_if_stale(socket: &str) {
     let p = std::path::Path::new(socket);
     if p.exists() && connect_stream(socket).is_err() {
         let _ = std::fs::remove_file(p);
-    }
-}
-
-/// Remove the Unix socket file on clean shutdown (no-op for Windows pipes,
-/// which vanish with the last handle).
-pub(super) fn cleanup(socket: &str) {
-    #[cfg(unix)]
-    {
-        let _ = std::fs::remove_file(socket);
-    }
-    #[cfg(windows)]
-    {
-        let _ = socket;
     }
 }
 

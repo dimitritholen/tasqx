@@ -215,6 +215,22 @@ pub(super) fn start_daemon_observing_result(
     mpsc::Receiver<io::Result<()>>,
     thread::JoinHandle<()>,
 ) {
+    let started = spawn_daemon(db, sock, options);
+    wait_until_serving(sock);
+    started
+}
+
+/// [`start_daemon_observing_result`] without the wait, for a test whose own
+/// client has to be the first one there.
+pub(super) fn spawn_daemon(
+    db: &str,
+    sock: &str,
+    options: daemon::DaemonOptions,
+) -> (
+    Arc<AtomicBool>,
+    mpsc::Receiver<io::Result<()>>,
+    thread::JoinHandle<()>,
+) {
     let shutdown = Arc::new(AtomicBool::new(false));
     let sd = shutdown.clone();
     let owned_db = db.to_string();
@@ -225,7 +241,6 @@ pub(super) fn start_daemon_observing_result(
         let result = daemon::serve_with_options(engine, &sk, sd, options);
         let _ = result_tx.send(result);
     });
-    wait_until_serving(sock);
     (shutdown, result_rx, server)
 }
 

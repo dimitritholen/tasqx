@@ -1,9 +1,15 @@
-//! Ending the connection threads: reaped while serving, waited for at shutdown.
+//! Ending the connection threads: reaped while serving, waited for at shutdown,
+//! with whoever still connects refused.
 
 use std::thread;
 use std::time::{Duration, Instant};
 
+use interprocess::local_socket::prelude::*;
+
 use super::conn_state::CLIENT_SEND_TIMEOUT;
+use super::envelopes::SHUTTING_DOWN;
+use super::refused::{RefusedClients, MAX_REFUSED_HELD};
+use super::socket::Bound;
 use crate::log::Logger;
 
 /// How long a stopping daemon waits for its connection threads to finish
@@ -27,6 +33,51 @@ use crate::log::Logger;
 /// abandoning it loses nothing — and the giving-up is announced on stderr
 /// because this function cannot prove that from where it stands.
 const SHUTDOWN_DRAIN_DEADLINE: Duration = Duration::from_secs(CLIENT_SEND_TIMEOUT.as_secs() + 1);
+
+/// How long a stopping daemon stays for the clients it refused at the last
+/// moment to read why. Those that are waiting for an answer read it at once.
+const LAST_REFUSAL_HOLD: Duration = Duration::from_secs(1);
+
+/// End a daemon that has set its shutdown flag: wait for its connections, and
+/// close the socket (#247).
+///
+/// The system lets a client connect for as long as the socket is there, whether
+/// or not anybody accepts it. So the newcomers are accepted and told that the
+/// daemon leaves and did not run their request. Nobody did, and such a client
+/// waited until the drain was over, and then read a closed connection that does
+/// not say whether its write landed.
+pub(super) fn leave(
+    mut listener: Bound,
+    conns: Vec<thread::JoinHandle<()>>,
+    mut refused: RefusedClients,
+    logger: &dyn Logger,
+) {
+    drain_connections(conns, logger, || {
+        refuse_newcomers(&listener, &mut refused);
+        refused.drain(Instant::now());
+    });
+    // The name goes first where it is a file, so nobody can come after the last
+    // look and before the listener closes.
+    listener.remove_name();
+    refuse_newcomers(&listener, &mut refused);
+    drop(listener);
+    let until = Instant::now() + LAST_REFUSAL_HOLD;
+    while refused.any() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+        refused.drain(Instant::now());
+    }
+}
+
+/// Refuse every client that is waiting to be accepted, up to as many as can be
+/// held at once.
+fn refuse_newcomers(listener: &Bound, refused: &mut RefusedClients) {
+    for _ in 0..MAX_REFUSED_HELD {
+        let Ok(stream) = listener.accept() else {
+            return;
+        };
+        refused.refuse(stream, SHUTTING_DOWN, Instant::now());
+    }
+}
 
 /// Join every finished connection thread and keep the live ones.
 ///
@@ -56,7 +107,13 @@ pub(super) fn reap_finished(conns: &mut Vec<thread::JoinHandle<()>>) {
 /// a connection that outlives the deadline is a reader parked on an empty queue
 /// (see [`SHUTDOWN_DRAIN_DEADLINE`]), and abandoning it is announced rather
 /// than silent because "nothing was lost" is an inference, not an observation.
-pub(super) fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>, logger: &dyn Logger) {
+///
+/// `meanwhile` runs once per look at the threads.
+fn drain_connections(
+    mut conns: Vec<thread::JoinHandle<()>>,
+    logger: &dyn Logger,
+    mut meanwhile: impl FnMut(),
+) {
     let deadline = Instant::now() + SHUTDOWN_DRAIN_DEADLINE;
     loop {
         reap_finished(&mut conns);
@@ -66,6 +123,7 @@ pub(super) fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>, logger: 
         if Instant::now() >= deadline {
             break;
         }
+        meanwhile();
         thread::sleep(Duration::from_millis(10));
     }
     logger.log(

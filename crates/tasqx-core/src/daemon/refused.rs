@@ -1,4 +1,5 @@
-//! The connections refused over the client limit (D327).
+//! The connections refused over the client limit (D327), or because the daemon is
+//! leaving (#247).
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
@@ -15,9 +16,16 @@ use super::envelopes::unavailable_envelope;
 const REFUSED_HOLD: Duration = Duration::from_secs(5);
 
 /// How many refused connections are kept at once; the oldest makes room.
-const MAX_REFUSED_HELD: usize = 64;
+pub(super) const MAX_REFUSED_HELD: usize = 64;
 
-/// The connections refused over the client limit, kept open until each client
+/// What a client over the limit is told.
+pub(super) fn limit_reached() -> String {
+    format!(
+        "daemon client limit ({MAX_CONCURRENT_CLIENTS}) reached; retry after a client disconnects"
+    )
+}
+
+/// The refused connections, kept open until each client
 /// has had time to read why (D327).
 ///
 /// Closing one right after the refusal was written lost the refusal: a client
@@ -34,12 +42,10 @@ pub(super) struct RefusedClients {
 }
 
 impl RefusedClients {
-    /// Tell the client why it is refused, and keep the connection. The id-less
+    /// Tell the client `why` it is refused, and keep the connection. The id-less
     /// response is transport-level: it does not answer any one request.
-    pub(super) fn refuse(&mut self, mut stream: Stream, now: Instant) {
-        let response = unavailable_envelope(&format!(
-            "daemon client limit ({MAX_CONCURRENT_CLIENTS}) reached; retry after a client disconnects"
-        ));
+    pub(super) fn refuse(&mut self, mut stream: Stream, why: &str, now: Instant) {
+        let response = unavailable_envelope(why);
         let told = stream
             .set_nonblocking(true)
             .and_then(|()| stream.write_all(format!("{response}\n").as_bytes()));
@@ -58,6 +64,11 @@ impl RefusedClients {
             self.held.pop_front();
         }
         self.held.push_back((stream, now + REFUSED_HOLD));
+    }
+
+    /// Whether a refused client may still have to read why.
+    pub(super) fn any(&self) -> bool {
+        !self.held.is_empty()
     }
 
     /// Discard what the refused clients have sent, and close the connections
