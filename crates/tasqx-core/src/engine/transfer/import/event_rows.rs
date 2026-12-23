@@ -158,8 +158,8 @@ fn rehome_project_event(
     project: &str,
 ) -> Result<(), ApiError> {
     tx.execute(
-        "UPDATE events SET entity_id = ?2 WHERE id = ?1 AND entity_id <> ?2 \
-         AND entity_id NOT IN (SELECT id FROM projects)",
+        "UPDATE events SET entity_id = ?2 WHERE id = ?1 AND entity = 'project' \
+         AND entity_id <> ?2 AND entity_id NOT IN (SELECT id FROM projects)",
         params![event, project],
     )?;
     Ok(())

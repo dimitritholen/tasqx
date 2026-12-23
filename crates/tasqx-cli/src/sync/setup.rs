@@ -185,8 +185,9 @@ impl Setup<'_> {
             renumbered,
         };
         write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;
+        journal.finish()?;
         automatic::forget(store);
-        journal.finish()
+        Ok(())
     }
 }
 
@@ -213,3 +214,6 @@ pub(super) fn configure(
         remote::Configured::Ok => Ok(()),
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

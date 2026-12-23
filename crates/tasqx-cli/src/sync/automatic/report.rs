@@ -86,7 +86,7 @@ fn told(store: &Path, message: &str) -> String {
 }
 
 /// A person synced, so what failed before is over.
-pub(crate) fn forget_failure(store: &Path) {
+pub(super) fn forget_failure(store: &Path) {
     let mut report = read(store);
     let had_one = report.as_object_mut().and_then(|r| r.remove("failed"));
     if had_one.is_some() {

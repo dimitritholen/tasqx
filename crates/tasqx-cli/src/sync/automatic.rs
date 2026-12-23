@@ -23,6 +23,7 @@ mod ending;
 mod gate;
 mod keeper;
 mod more;
+mod outcome;
 mod plan;
 mod report;
 mod run;
@@ -34,9 +35,8 @@ pub(crate) use keeper::keep;
 pub(super) use more::has_more;
 pub(crate) use plan::Times;
 pub(crate) use report::forget;
-pub(super) use report::forget_failure;
 pub(crate) use run::run;
-pub(super) use run::{has_news, last_event, may_go_on, News};
+pub(super) use run::{has_news, keep_how, last_event, may_go_on, News};
 pub(super) use settings::{are_confirmed, confirm, mark};
 pub(super) use standing::standing;
 

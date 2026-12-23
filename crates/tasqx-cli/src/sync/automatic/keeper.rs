@@ -11,11 +11,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
-use tasqx_core::{ApiError, Engine, ErrorCode};
+use tasqx_core::Engine;
 
-use super::ending::GAVE_WAY;
+use super::is_on;
+use super::outcome::{written, Before, Exit};
 use super::plan::{Ended, Plan, Seen, Times};
-use super::{is_on, report};
 use crate::sync::run_loop::sweep;
 use crate::sync::state::{read_state, state_path};
 
@@ -73,8 +73,8 @@ impl Keeper {
                     let new = || Plan::new(times.clone(), Instant::now());
                     let plan = plan.get_or_insert_with(new);
                     if plan.is_due(Instant::now(), &seen) {
-                        let ended = self.sync();
-                        plan.ended(Instant::now(), ended, self.written());
+                        let (how, left) = self.sync();
+                        plan.ended(Instant::now(), how, left);
                     }
                 }
             }
@@ -101,7 +101,7 @@ impl Keeper {
         if !is_on() {
             return None;
         }
-        let written = self.written();
+        let written = written(&self.store);
         let state = match read_state(&state_path(&self.store)) {
             Ok(state) => state?,
             // For the sync to say: it reads the same file.
@@ -120,11 +120,6 @@ impl Keeper {
         })
     }
 
-    fn written(&self) -> Option<SystemTime> {
-        let file = std::fs::metadata(state_path(&self.store)).ok()?;
-        file.modified().ok()
-    }
-
     fn last_event(&mut self) -> Option<String> {
         if self.log.is_none() {
             self.log = Engine::open(self.store.to_str()?).ok();
@@ -135,24 +130,13 @@ impl Keeper {
         Some(id.unwrap_or_default().to_string())
     }
 
-    /// Run one, and see it end.
-    fn sync(&self) -> Ended {
-        let before = report::read(&self.store)["failed"].clone();
-        let ended = match self.start() {
+    /// Run one, and see it end: how, and what it left the connection at.
+    fn sync(&self) -> (Ended, Option<SystemTime>) {
+        let before = Before::of(&self.store);
+        before.ended(match self.start() {
             Ok(child) => self.see_it_end(child),
             Err(e) => Err(format!("cannot start {}: {e}", self.program.display())),
-        };
-        let unsaid = |why: String| {
-            let why = ApiError::internal(format!("sync: the automatic sync {why}"));
-            report::failed(&self.store, &why);
-            Ended::Badly
-        };
-        let ended = ended.map_or_else(unsaid, how);
-        let is_said = || report::read(&self.store)["failed"] != before;
-        if matches!(ended, Ended::Badly | Ended::ForAPerson) && !is_said() {
-            return unsaid("ended before it could say why".to_string());
-        }
-        ended
+        })
     }
 
     /// `tasqx sync --automatic` through this daemon. It gets no secret: it reads
@@ -190,7 +174,7 @@ impl Keeper {
     }
 
     /// How `child` ended, or why it was made to.
-    fn see_it_end(&self, mut child: Child) -> Result<Option<ExitStatus>, String> {
+    fn see_it_end(&self, mut child: Child) -> Exit {
         let began = Instant::now();
         let process = child.id();
         let ended = loop {
@@ -233,19 +217,4 @@ fn stop(child: &mut Child) -> Option<ExitStatus> {
     let _ = child.kill();
     let _ = child.wait();
     None
-}
-
-/// `None` for one that was stopped with the daemon.
-fn how(status: Option<ExitStatus>) -> Ended {
-    let Some(code) = status.and_then(|status| status.code()) else {
-        return Ended::GaveWay;
-    };
-    let is = |error: ErrorCode| code == error.exit_code();
-    match code {
-        0 => Ended::Well,
-        GAVE_WAY => Ended::GaveWay,
-        _ if is(ErrorCode::Conflict) => Ended::GaveWay,
-        _ if is(ErrorCode::BadRequest) || is(ErrorCode::NotFound) => Ended::ForAPerson,
-        _ => Ended::Badly,
-    }
 }

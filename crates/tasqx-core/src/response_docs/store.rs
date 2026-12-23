@@ -148,7 +148,7 @@ pub const R_STORE_IMPORT: &[FieldDoc] = &[
     f("docs_imported", "integer", "How many knowledge docs came in."),
     f("docs_declared", "boolean", "Whether the document had a `docs` section at all — an empty one told apart from a missing one (#179)."),
     f("events_imported", "integer", "How many audit rows came in."),
-    f("events_logged", "integer", "How many audit rows the import wrote about itself — an `import` per task, project, note and link and for the default project, a `memory.add` per doc — on top of `events_imported`; an export never carries them (#1116). A `merge` writes them only for what it changed (D366)."),
+    f("events_logged", "integer", "How many audit rows the import wrote about itself — an `import` per task, project and note, a `memory.add` per doc, and an `import` for each link that it wrote and for a default project that it set — on top of `events_imported`; an export never carries them (#1116). A link that is here already in the same words and a default that stands get none. A `merge` writes the others too only for what it changed (D366)."),
     n("log_before", "string", "The id of the last event in this store's log when the import began, in append order, or null for an empty log. What is after it, up to `log_after`, is the import's (D366)."),
     n("log_after", "string", "The id of the last event when the import ended."),
     f("links_imported", "integer", "How many explicit links came in (D181) — an edge this store already held under a different id counts, because that is the same edge stated twice. Zero for a document with no `links` section."),
