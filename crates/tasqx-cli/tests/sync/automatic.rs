@@ -46,7 +46,7 @@ impl Daemon {
             .args(["daemon", "--socket", &socket, "--sync-faster", "300"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(std::fs::File::create(m.dir.join("daemon.log")).unwrap());
         let child = command.spawn().expect("spawn tasqx daemon");
         let daemon = Daemon { child, socket };
         until("the daemon answers", || {
@@ -77,6 +77,17 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Wait until the daemon of `m` has looked again, `times` over: what was due
+/// before the last of them has been done.
+fn looks_again(m: &Machine, times: usize) {
+    let looks = || {
+        let log = std::fs::read_to_string(m.dir.join("daemon.log")).unwrap();
+        log.matches("automatic sync has looked").count()
+    };
+    let before = looks();
+    until("the daemon looks again", || looks() >= before + times);
 }
 
 fn set_up_and_on(m: &Machine) {
@@ -154,8 +165,7 @@ fn nothing_happens_to_who_did_not_ask() {
     a.set_up();
     let daemon = Daemon::start(&a);
     daemon.run(&a, &["add", "Mine alone"]);
-    // Dozens of looks of a daemon that goes this much faster.
-    std::thread::sleep(Duration::from_secs(2));
+    looks_again(&a, 20);
     assert_eq!(blobs(&world), 0);
     assert!(!a.dir.join("tasks.db.sync.auto.json").exists());
     assert_eq!(automatic(&a)["on"], false);
@@ -180,9 +190,10 @@ fn a_script_is_not_asked() {
     assert!(!a.config_file().exists());
 }
 
-/// A person whose sync finds an automatic one stuck gets no error for it.
+/// Review round 1: cut off in its push, an automatic sync left the lock of the
+/// folder behind, and that refused the sync it had made way for.
 #[test]
-fn a_sync_by_hand_goes_first() {
+fn a_sync_by_hand_waits_for_a_push_that_has_begun() {
     let world = World::new("auto-hand");
     let a = world.machine("a");
     set_up_and_on(&a);
@@ -192,13 +203,108 @@ fn a_sync_by_hand_goes_first() {
     let _daemon = Daemon::start(&a);
     until("the automatic one waits to push", || blobs(&world) == 1);
     a.ok(&["add", "By hand"]);
-    std::thread::scope(|threads| {
-        let by_hand = threads.spawn(|| a.run(&["sync"]));
-        until("the one by hand has its turn", || blobs(&world) == 2);
-        std::fs::remove_file(&lock).unwrap();
-        let (code, out, err) = by_hand.join().unwrap();
-        assert_eq!(code, 0, "{out}{err}");
+    let said = a.dir.join("said.log");
+    let mut by_hand = a.cmd(&["sync"]);
+    by_hand.stderr(std::fs::File::create(&said).unwrap());
+    let mut by_hand = by_hand.stdout(Stdio::null()).spawn().unwrap();
+    until("it says that it waits", || {
+        let said = std::fs::read_to_string(&said).unwrap();
+        said.contains("This sync waits for it")
     });
+    assert_eq!(head(&world), "", "nothing was cut off or sent");
+    std::fs::remove_file(&lock).unwrap();
+    assert!(by_hand.wait().unwrap().success());
+    assert_eq!(blobs(&world), 2, "the one that had begun, and this one");
+    let status = a.json(&["sync", "--status"]);
+    assert_eq!(status["version"], head(&world).trim(), "{status}");
+}
+
+/// Review round 1: the process that the daemon started looked at the setting
+/// never, so one that was under way went on and sent.
+#[test]
+fn a_running_sync_ends_when_it_is_turned_off() {
+    let world = World::new("auto-turned-off");
+    let a = world.machine("a");
+    set_up_and_on(&a);
+    a.ok(&["sync"]);
+    a.ok(&["add", "New"]);
+    a.ok(&["config", "set", "sync.automatic", "false"]);
+    let before = head(&world);
+    let sync = || {
+        // The daemon holds the other end of stdin.
+        let mut sync = a.cmd(&["sync", "--automatic"]);
+        let mut sync = sync.stdin(Stdio::piped()).spawn().unwrap();
+        let daemon = sync.stdin.take();
+        let ended = sync.wait().unwrap();
+        drop(daemon);
+        ended
+    };
+    assert!(!sync().success());
+    assert_eq!(head(&world), before, "nothing was sent");
+    assert_eq!(automatic(&a)["failed"], Value::Null, "nothing is wrong");
+    a.ok(&["config", "set", "sync.automatic", "true"]);
+    assert!(sync().success());
+    assert_ne!(head(&world), before);
+}
+
+/// Review round 1: stores in one folder share the settings of a connector, so
+/// the setup of one sent the tasks of the other to its own place.
+#[test]
+fn a_store_that_another_setup_moved_waits_for_a_person() {
+    let world = World::new("auto-moved");
+    let a = world.machine("a");
+    set_up_and_on(&a);
+    a.ok(&["sync"]);
+    let elsewhere = world.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let path = format!("path={}", elsewhere.display());
+    let mut other = a.cmd(&["sync", "setup", "dir", "--set", &path]);
+    let other = other.env("TASQX_DB", a.dir.join("other.db")).output();
+    assert!(other.unwrap().status.success());
+
+    a.ok(&["add", "Private"]);
+    let _daemon = Daemon::start(&a);
+    until("it stops", || automatic(&a)["failed"].is_object());
+    let failed = automatic(&a)["failed"].clone();
+    assert_eq!(failed["for_a_person"], true, "{failed}");
+    let why = failed["message"].as_str().unwrap();
+    assert!(why.contains("another place"), "{failed}");
+    assert!(!elsewhere.join("HEAD").exists(), "nothing went there");
+
+    a.ok(&["sync"]);
+    let before = std::fs::read(elsewhere.join("HEAD")).unwrap();
+    a.ok(&["add", "Now it may"]);
+    until("a sync by hand confirmed it", || {
+        std::fs::read(elsewhere.join("HEAD")).unwrap() != before
+    });
+}
+
+/// A state file of 0.18.0 does not say where the store synced.
+#[test]
+fn a_store_that_was_set_up_before_this_waits_for_one_sync_by_hand() {
+    let world = World::new("auto-older");
+    let a = world.machine("a");
+    a.set_up();
+    a.ok(&["sync"]);
+    let state = std::fs::read(a.state_file()).unwrap();
+    let mut state: Value = serde_json::from_slice(&state).unwrap();
+    for new in ["event", "settings"] {
+        state.as_object_mut().unwrap().remove(new).expect(new);
+    }
+    std::fs::write(a.state_file(), state.to_string()).unwrap();
+    let said = a.ok(&["config", "set", "sync.automatic", "true"]);
+    let words: Vec<&str> = said.split_whitespace().collect();
+    assert!(words.join(" ").contains("Run `tasqx sync` once"), "{said}");
+    a.ok(&["add", "New"]);
+    let before = head(&world);
+    let _daemon = Daemon::start(&a);
+    until("it waits", || automatic(&a)["failed"].is_object());
+    assert_eq!(automatic(&a)["failed"]["for_a_person"], true);
+    assert_eq!(head(&world), before);
+    a.ok(&["sync"]);
+    a.ok(&["add", "Newer"]);
+    let by_hand = head(&world);
+    until("it goes on", || head(&world) != by_hand);
 }
 
 /// The daemon alone is killed, as the system does when memory runs out.
@@ -261,8 +367,13 @@ fn what_only_a_person_can_solve_waits_for_that_person() {
     b.ok(&["add", "Not lost"]);
     let daemon = Daemon::start(&b);
     until("it fails", || automatic(&b)["failed"].is_object());
-    // A failure that can go away is tried again after a second here.
-    std::thread::sleep(Duration::from_secs(3));
+    // A failure that can go away is tried again after a second here, by the
+    // first look after that.
+    let failed_at = Instant::now();
+    until("that second is over", || {
+        failed_at.elapsed() > Duration::from_secs(2)
+    });
+    looks_again(&b, 5);
     let failed = automatic(&b)["failed"].clone();
     assert_eq!(failed["tries"], 1, "{failed}");
     assert_eq!(failed["for_a_person"], true, "{failed}");

@@ -690,7 +690,7 @@ crates/tasqx-core/src/engine/transfer/export.rs	lines	72	impl Engine::store_expo
 crates/tasqx-core/src/engine/transfer/export/event_log.rs	lines	63	impl Engine::export_events
 crates/tasqx-core/src/engine/transfer/export/event_log.rs	args	6	impl Engine::export_events
 crates/tasqx-core/src/engine/transfer/export/task_rows.rs	lines	55	impl Engine::export_task
-crates/tasqx-core/src/engine/transfer/import.rs	lines	45	impl Engine::store_import
+crates/tasqx-core/src/engine/transfer/import.rs	lines	42	impl Engine::store_import
 crates/tasqx-core/src/engine/transfer/import/children.rs	lines	42	impl ImportState::import_task_children
 crates/tasqx-core/src/engine/transfer/import/children.rs	args	6	impl ImportState::import_task_children
 crates/tasqx-core/src/engine/transfer/import/children/annotations.rs	lines	45	impl Engine::import_annotations
@@ -703,10 +703,10 @@ crates/tasqx-core/src/engine/transfer/import/dependencies.rs	nesting	4	impl Impo
 crates/tasqx-core/src/engine/transfer/import/doc_rows.rs	lines	47	parse_import_doc
 crates/tasqx-core/src/engine/transfer/import/doc_rows/write.rs	lines	89	impl ImportState::merge_doc_onto_held
 crates/tasqx-core/src/engine/transfer/import/doc_rows/write.rs	lines	76	impl ImportState::write_doc
-crates/tasqx-core/src/engine/transfer/import/event_rows.rs	lines	79	impl ImportState::import_events
+crates/tasqx-core/src/engine/transfer/import/event_rows.rs	lines	75	impl ImportState::import_events
 crates/tasqx-core/src/engine/transfer/import/event_rows.rs	nesting	4	impl ImportState::import_events
 crates/tasqx-core/src/engine/transfer/import/ids.rs	args	6	child_owner
-crates/tasqx-core/src/engine/transfer/import/link_rows.rs	lines	132	impl ImportState::import_links
+crates/tasqx-core/src/engine/transfer/import/link_rows.rs	lines	118	impl ImportState::import_links
 crates/tasqx-core/src/engine/transfer/import/removals.rs	lines	46	impl Engine::apply_task_removals
 crates/tasqx-core/src/engine/transfer/import/task_rows.rs	lines	116	impl ImportState::import_task
 crates/tasqx-core/src/engine/transfer/import/task_rows/parse.rs	lines	174	impl ImportState::parse_task
@@ -728,7 +728,7 @@ crates/tasqx-core/src/engine/transfer/tests/doc_merge.rs	lines	45	store_import_k
 crates/tasqx-core/src/engine/transfer/tests/doc_merge.rs	lines	65	store_import_merges_a_doc_onto_the_one_holding_its_source_when_the_payload_is_newer
 crates/tasqx-core/src/engine/transfer/tests/doc_merge.rs	lines	47	store_import_refuses_a_payload_id_that_names_a_different_live_doc
 crates/tasqx-core/src/engine/transfer/tests/dry_run.rs	lines	79	store_import_dry_run_reports_everything_and_writes_nothing
-crates/tasqx-core/src/engine/transfer/tests/export.rs	lines	77	a_round_trip_restores_everything_and_counts_what_it_leaves_out
+crates/tasqx-core/src/engine/transfer/tests/export.rs	lines	76	a_round_trip_restores_everything_and_counts_what_it_leaves_out
 crates/tasqx-core/src/engine/transfer/tests/ids.rs	lines	53	store_import_renumbers_a_new_task_whose_number_a_known_task_holds_in_either_row_order
 crates/tasqx-core/src/engine/transfer/tests/links.rs	lines	53	imported_link_events_follow_the_row_a_twin_import_kept
 crates/tasqx-core/src/engine/transfer/tests/links.rs	lines	41	store_export_then_import_reproduces_every_link_row

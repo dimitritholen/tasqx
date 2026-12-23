@@ -28,11 +28,14 @@ where the binaries, checksums and installers are.
   after your last change and every 5 minutes for what your other computers sent.
   It is off until you turn it on: with `y` at the end of `sync setup` and `sync
   join`, or with `tasqx config set sync.automatic true`. It works only while
-  `tasqx daemon` runs, and nothing starts that for you. A `tasqx sync` that you
-  run goes first. `tasqx sync --status` shows when it last ran, what it did, and
+  `tasqx daemon` runs, and nothing starts that for you. If you set sync up with
+  0.18.0 or older, run `tasqx sync` once first. A `tasqx sync` that you run goes
+  first. `tasqx sync --status` shows when it last ran, what it did, and
   what to do when it fails; no other command says anything of it. See
   [Sync by itself](docs/wiki/Syncing-Between-Machines.md#sync-by-itself).
-- **`event.list` takes an `id`** (D366), to ask whether the log has one event.
+- **`event.list` takes an `id`** (D366), to ask whether the log has one event, and
+  `store.import` answers `log_before` and `log_after`, the last event before and
+  after it.
 - **The desktop app manages projects** (#106): add one, set the default, archive
   and unarchive, on the Projects screen. Before you archive, it says how many
   open tasks are left in the project and whether it is your default. **Show
@@ -93,6 +96,8 @@ where the binaries, checksums and installers are.
 - **A sync no longer writes a line in the history of everything it did not
   change** (D366). Each `tasqx sync` and `tasqx import --merge` added one for every
   task, project, note and document, also when nothing was new.
+- **A link or a default project that a sync brings in is in the history** (D366).
+  It came in without a line there, so an open screen did not show it.
 - **An empty file no longer empties its memory document** (D357). `tasqx memory
   import --refresh`, and the refresh when an agent session starts, replaced the
   text of a document with nothing when its file was empty at that moment. Now the

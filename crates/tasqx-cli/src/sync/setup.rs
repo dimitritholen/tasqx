@@ -171,6 +171,7 @@ impl Setup<'_> {
         let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
         let old = old.filter(|old| old.connector == name && unchanged);
         write_key(&key_path(store), self.passphrase).map_err(|e| journal.fail(e))?;
+        let settings = automatic::mark(store, name).map_err(|e| journal.fail(e))?;
         let state = State {
             connector: name.to_string(),
             version: old.as_ref().and_then(|old| old.version.clone()),
@@ -178,6 +179,7 @@ impl Setup<'_> {
             // The passphrase can be another one, so the next automatic sync
             // opens the copy even when nothing changed.
             event: None,
+            settings: Some(settings),
             renumbered,
         };
         write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;

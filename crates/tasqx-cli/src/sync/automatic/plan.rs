@@ -22,6 +22,9 @@ pub(crate) struct Times {
     pub(crate) again: Duration,
     /// One that takes longer than this is stopped.
     pub(crate) longest: Duration,
+    /// Print a line after each look. A test that says nothing happened counts
+    /// them.
+    pub(crate) tells: bool,
 }
 
 impl Default for Times {
@@ -43,6 +46,7 @@ impl Default for Times {
             again: secs(30),
             // Three attempts of a pull and a push, each at its own limit.
             longest: secs(30 * MINUTE),
+            tells: false,
         }
     }
 }
@@ -60,6 +64,7 @@ impl Times {
             for_a_person: self.for_a_person / by,
             again: self.again / by,
             longest: self.longest,
+            tells: by > 1,
         }
     }
 }

@@ -47,6 +47,7 @@
 //! `<store>.sync.key` beside the store, 0600, never in `<store>.sync.json`.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tasqx_core::remote::{self, Limits};
@@ -84,6 +85,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod trial;
+mod turns;
 mod two_passphrases;
 mod word_passphrase;
 
@@ -98,6 +100,7 @@ pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, join, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
+use automatic::Gate;
 use connection::Connection;
 use lock::By;
 use run_loop::{run_loop, Connected, Synced, Tally};
@@ -110,39 +113,48 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let result = sync_once(be, &store, By::Person)?;
+    let result = sync_once(be, &store, By::Person, &Arc::new(Gate::open()))?;
     automatic::forget_failure(&store);
     let text = crate::render::synced(ctx, &result);
     Ok((result, text))
 }
 
 /// Sync `store` and answer how it went.
-fn sync_once(be: &mut Backend, store: &Path, by: By) -> Result<Value, ApiError> {
+fn sync_once(be: &mut Backend, store: &Path, by: By, gate: &Arc<Gate>) -> Result<Value, ApiError> {
     const REFUSED: &str = "nothing was synced";
     let _lock = SyncLock::store_by(by, store, REFUSED)?;
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
     let _connector = SyncLock::connector_by(by, store, &name, REFUSED)?;
+    let settings = automatic::mark(store, &name)?;
     if by == By::Itself {
-        automatic::for_a_person(lock::turns(store, &name)?);
+        automatic::heed(gate, lock::locks(store, &name)?);
+        automatic::are_confirmed(&before, &settings)?;
     }
-    let Some(passphrase) = read_key(&key_path(store))? else {
-        return Err(ApiError::bad_request(format!(
-            "sync: this store has no sync passphrase, so its snapshots cannot be encrypted \
-             (it was set up before sync encrypted them): run `tasqx sync setup {name}` again \
-             to set one"
-        )));
-    };
-    let key = SyncKey::new(passphrase);
+    let key = key_of(store, &name)?;
     let connector = connector_at(store, &name)?.with_limits(Limits {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
-    let folder = Connection::of(store)?.and_then(|c| c.folder().map(Into::into));
+    let folder = Connection::saved(store, &name)?.folder().map(Into::into);
     let remote = Connected { connector, folder };
-    let mut tally = Tally::new(store, before).by(by);
+    let mut tally = Tally::new(store, before).by(by).through(gate);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
+    if ended.is_ok() {
+        tally.renumbered.state.settings = Some(settings);
+    }
     finish(be, ended, tally)
+}
+
+fn key_of(store: &Path, name: &str) -> Result<SyncKey, ApiError> {
+    let passphrase = read_key(&key_path(store))?.ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "sync: this store has no sync passphrase, so its snapshots cannot be encrypted \
+             (it was set up before sync encrypted them): run `tasqx sync setup {name}` again \
+             to set one"
+        ))
+    })?;
+    Ok(SyncKey::new(passphrase))
 }
 
 /// Record in the store's state how a sync ended, and answer it.

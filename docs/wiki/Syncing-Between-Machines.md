@@ -140,7 +140,8 @@ A change that comes from another computer is not sent back, so your computers do
 each other busy.
 
 **You can still run `tasqx sync` at any moment.** It goes first: an automatic sync that is
-busy stops for it within a few seconds and tries again later.
+busy stops for it and tries again later. If that one is already sending your changes, your
+sync says so and waits until they are sent, 2 minutes at most.
 
 **To see how it goes,** run `tasqx sync --status`. It shows if automatic sync is on, when it
 last ran and what it did. If it failed, the status shows why, since when, and if you have to
@@ -153,7 +154,11 @@ nothing and guesses nothing. It stops and waits for you when:
 - the passphrase of this computer does not open the shared copy;
 - the folder holds copies with different passphrases;
 - a setting is wrong, or the connector is not there;
-- your task file was replaced, or put back from an older copy.
+- your task file was replaced, or put back from an older copy;
+- the settings lead to another folder or bucket than at the last sync. Task files in one
+  folder share these settings, so the setup of another one can change them. Run
+  `tasqx sync` if this task file belongs there too;
+- sync was set up by tasqx 0.18.0 or older. Run `tasqx sync` once.
 
 It then looks again when you run `tasqx sync` or `tasqx sync setup`, when the daemon starts,
 and after 6 hours. If the shared copy is gone, it makes no new one. It keeps looking, and
@@ -170,7 +175,8 @@ is set. tasqx says so when you turn automatic sync on.
 tasqx config set sync.automatic false
 ```
 
-You can also change it on the screen of `tasqx config edit`. The setting is for every task
+A sync that is running stops too, unless it is already sending your changes. You can also
+change it on the screen of `tasqx config edit`. The setting is for every task
 file on this computer that syncs. `sync setup` does not ask again when it is already on.
 
 ## Cloudflare R2, step by step

@@ -17,6 +17,7 @@ mod task_rows;
 use super::document_file::import_document_from;
 use super::*;
 use ids::preflight_tasks;
+use own_log::{LogMark, OwnLog};
 use project_rows::import_default_project;
 
 impl Engine {
@@ -75,10 +76,7 @@ impl Engine {
         let tx = self.begin_mutation()?;
         // #1116: what the log held before, so the rows this import writes
         // about ITSELF can be told from the ones it carried in.
-        let event_count = |tx: &rusqlite::Transaction| -> Result<i64, ApiError> {
-            Ok(tx.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))?)
-        };
-        let events_before = event_count(&tx)?;
+        let log_before = LogMark::of(&tx)?;
 
         // Pass 0: projects, before any task, so a task's `project` can be checked
         // against the document's own records rather than against whatever the
@@ -128,11 +126,7 @@ impl Engine {
         // D191: two stores that both completed one recurring occurrence each
         // spawned its successor; fold every pair of copies into one.
         let deduplicated = recur_dedupe::fold_duplicate_occurrences(&tx, &st.payload_task_events)?;
-        // #1116: the import's own record of itself — an `import` per task and
-        // project, a `memory.add` per doc, whatever a fold logged — which
-        // `store.export` never carries, so a restore's log is the document's
-        // `events` plus exactly this many.
-        let events_logged = event_count(&tx)? - events_before - st.events_imported;
+        let own_log = OwnLog::since(log_before, &tx, st.events_imported)?;
         // D184: the whole import above ran for real, inside this one
         // transaction; `dry_run` only decides whether it is kept. A rollback
         // undoes every row this call wrote AND every event it inserted, so
@@ -144,7 +138,7 @@ impl Engine {
             tx.commit()?;
         }
 
-        Ok(st.report(events_logged, default_project, dry_run, deduplicated))
+        Ok(st.report(own_log, default_project, dry_run, deduplicated))
     }
 }
 

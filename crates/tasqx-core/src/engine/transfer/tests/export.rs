@@ -250,11 +250,11 @@ fn a_round_trip_restores_everything_and_counts_what_it_leaves_out() {
     let imported = fresh.store_import(&doc).expect("import");
     let events = doc["events"].as_array().expect("events").len() as i64;
     assert_eq!(imported["events_imported"], json!(events), "{imported}");
-    // One `import` per task and per project, one `memory.add` per doc:
-    // the restore's own record of itself, on top of what it carried in.
-    let logged = doc["tasks"].as_array().unwrap().len()
-        + doc["projects"].as_array().unwrap().len()
-        + doc["docs"].as_array().unwrap().len();
+    // One `import` per task and per project, one `memory.add` per doc and one
+    // for the default project (D366): the restore's own record of itself, on
+    // top of what it carried in.
+    let rows = ["tasks", "projects", "docs"].map(|kind| doc[kind].as_array().unwrap().len());
+    let logged = rows.iter().sum::<usize>() + 1;
     assert_eq!(imported["events_logged"], json!(logged), "{imported}");
 
     let again = fresh.store_export(&json!({})).expect("re-export");

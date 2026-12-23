@@ -163,14 +163,14 @@ pub(super) fn import_default_project(
 ) -> Result<Option<String>, ApiError> {
     let standing = get_config(tx, DEFAULT_PROJECT_KEY)?;
     if let Some(name) = &want_default {
-        let row: Option<i64> = tx
+        let row: Option<(String, i64)> = tx
             .query_row(
-                "SELECT archived FROM projects WHERE name = ?1",
+                "SELECT id, archived FROM projects WHERE name = ?1",
                 params![name],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        match row {
+        let id = match row {
             None => {
                 return Err(ApiError::bad_request(format!(
                     "store.import: `default_project` names {name:?}, which the payload's \
@@ -180,16 +180,18 @@ pub(super) fn import_default_project(
             // D22: archived is out of rotation, so a default aimed at one is
             // a state no live sequence of calls can reach and the D23
             // open-time repair would undo on the next open anyway.
-            Some(a) if a != 0 => {
+            Some((_, archived)) if archived != 0 => {
                 return Err(ApiError::bad_request(format!(
                     "store.import: `default_project` names {name:?}, which is archived \
                      (an archived project cannot be the default)"
                 )))
             }
-            Some(_) => {}
-        }
+            Some((id, _)) => id,
+        };
         if standing.is_none() {
             set_config(tx, DEFAULT_PROJECT_KEY, name)?;
+            let payload = json!({ "name": name, "default": true });
+            insert_event(tx, Entity::Project, &id, "import", &payload)?;
         }
     }
     let default_project = standing.or_else(|| want_default.clone());

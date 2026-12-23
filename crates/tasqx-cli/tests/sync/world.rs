@@ -98,6 +98,11 @@ impl World {
     }
 }
 
+/// When a repeating task is due. Not `due:today`: its next occurrence depends on
+/// the day it is finished, so two machines that do that around midnight have two
+/// different ones.
+pub(crate) const DUE: &str = "due:2099-01-01";
+
 pub(crate) struct Machine<'w> {
     pub(crate) world: &'w World,
     pub(crate) dir: PathBuf,
@@ -156,9 +161,22 @@ impl Machine<'_> {
         text
     }
 
-    /// `sync --status` without its last line, which is about automatic sync.
+    /// `sync --status` at the moment it speaks of, so that this is `today` on
+    /// both sides of midnight.
+    pub(crate) fn status_then(&self) -> String {
+        let state = std::fs::read(self.state_file()).expect("a state file");
+        let state: Value = serde_json::from_slice(&state).expect("JSON");
+        let at = state["renumbered_at"].as_str();
+        let at = at.or(state["synced_at"].as_str()).expect("a sync");
+        let mut status = self.cmd(&["sync", "--status"]);
+        let out = status.env("TASQX_NOW", at).output().expect("run tasqx");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).expect("text")
+    }
+
+    /// The same without its last line, which is about automatic sync.
     pub(crate) fn status_lines(&self) -> Vec<String> {
-        let text = self.ok(&["sync", "--status"]);
+        let text = self.status_then();
         let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
         let last = lines.pop().expect("a status");
         assert!(last.starts_with("automatic   off"), "{text}");

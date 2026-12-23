@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use crate::held::{HeldSync, Hold};
-use crate::world::{Machine, World};
+use crate::world::{Machine, World, DUE};
 
 /// Two machines that both hold "water" as #1 and have both finished it, so
 /// each made its own #2. `first` finished it first, so its copy is the older
@@ -14,7 +14,7 @@ fn both_finished<'w>(world: &'w World) -> (Machine<'w>, Machine<'w>) {
     first.set_up();
     second.set_up();
     first.ok(&["init", "home"]);
-    first.ok(&["add", "water", "due:today", "every:day"]);
+    first.ok(&["add", "water", DUE, "every:day"]);
     first.ok(&["sync"]);
     second.ok(&["sync"]);
     first.ok(&["done", "1"]);

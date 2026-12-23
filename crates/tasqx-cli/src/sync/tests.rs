@@ -52,6 +52,7 @@ pub(super) fn set_up() -> State {
         version: None,
         synced_at: None,
         event: None,
+        settings: None,
         renumbered: None,
     }
 }
@@ -89,7 +90,7 @@ pub(super) fn snapshot_of(titles: &[&str]) -> Vec<u8> {
     sealed(&document_of(titles))
 }
 
-type Hook = Box<dyn FnMut(&mut Vec<(String, Vec<u8>)>)>;
+pub(super) type Hook = Box<dyn FnMut(&mut Vec<(String, Vec<u8>)>)>;
 
 /// An in-memory remote. `snapshots` is what a pull returns, first = HEAD.
 /// `before_push` runs inside every push, before the version check — the
@@ -98,7 +99,9 @@ pub(super) struct Fake {
     pub(super) snapshots: RefCell<Vec<(String, Vec<u8>)>>,
     pub(super) pushes: RefCell<Vec<Option<String>>>,
     next: RefCell<u32>,
-    before_push: RefCell<Option<Hook>>,
+    pub(super) before_push: RefCell<Option<Hook>>,
+    /// Runs once, after a pull has read the remote: what happens here meanwhile.
+    pub(super) after_pull: RefCell<Option<Box<dyn FnOnce()>>>,
     pub(super) fail_push: bool,
 }
 
@@ -109,6 +112,7 @@ impl Fake {
             pushes: RefCell::new(Vec::new()),
             next: RefCell::new(0),
             before_push: RefCell::new(None),
+            after_pull: RefCell::new(None),
             fail_push: false,
         }
     }
@@ -128,6 +132,9 @@ impl Remote for Fake {
                 version: version.clone(),
                 path,
             });
+        }
+        if let Some(hook) = self.after_pull.borrow_mut().take() {
+            hook();
         }
         Ok(out)
     }

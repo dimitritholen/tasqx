@@ -1,20 +1,22 @@
 //! How an automatic sync ends before it is done: with the daemon that started
-//! it, or for a person who waits for its lock.
+//! it, for a person who waits for its lock, or because it was turned off.
 //!
 //! It ends whole, with its connector: the job object on Windows and the parent
 //! death signal on Linux take that along (D337), and where nothing does, on
 //! macOS, the process group does. What it leaves is what a killed `tasqx sync`
-//! leaves: everything merged stays, and the next one goes on.
+//! leaves: everything merged stays, and the next one goes on. A merge or a push
+//! that has begun is finished first ([`Gate`]): cut off there, a sync could
+//! leave the lock of the folder behind, or a new number that nobody was told.
 
 use std::io::Read;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use crate::sync::lock::somebody_waits;
+use super::gate::Gate;
 use crate::sync::run_loop::sweep;
 
-/// What a person who waits gives it to finish. It is under half of the five
-/// seconds that they wait themselves.
+/// What a merge or a push that has begun gets when the daemon is gone. The
+/// daemon that stops waits three seconds for this process.
 const GRACE: Duration = Duration::from_secs(2);
 
 const LOOK: Duration = Duration::from_millis(100);
@@ -24,22 +26,30 @@ pub(super) const GAVE_WAY: i32 = 75;
 
 /// End when stdin does. The daemon holds its other end, and no process that is
 /// gone holds anything, however it went.
-pub(super) fn with_the_daemon() {
-    std::thread::spawn(|| {
+pub(super) fn with_the_daemon(gate: Arc<Gate>) {
+    std::thread::spawn(move || {
         let mut rest = [0; 64];
         while std::io::stdin().read(&mut rest).is_ok_and(|n| n > 0) {}
+        let began = Instant::now();
+        let mut free = gate.if_free();
+        while free.is_none() && began.elapsed() < GRACE {
+            std::thread::sleep(LOOK / 5);
+            free = gate.if_free();
+        }
         now();
     });
 }
 
-/// End when somebody waits for one of the locks these belong to.
-pub(in crate::sync) fn for_a_person(turns: Vec<PathBuf>) {
-    std::thread::spawn(move || {
-        while !turns.iter().any(|turn| somebody_waits(turn)) {
-            std::thread::sleep(LOOK);
+/// End when the gate closes.
+pub(super) fn with_the_gate(gate: Arc<Gate>) {
+    std::thread::spawn(move || loop {
+        if gate.is_closed() {
+            let Some(_free) = gate.when_free() else {
+                return;
+            };
+            now();
         }
-        std::thread::sleep(GRACE);
-        now();
+        std::thread::sleep(LOOK);
     });
 }
 

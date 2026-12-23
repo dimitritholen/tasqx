@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::held::{HeldSync, Hold};
-use crate::world::{Machine, World};
+use crate::world::{Machine, World, DUE};
 
 mod folded;
 mod notes;
@@ -162,7 +162,7 @@ fn nothing_renumbered_prints_and_records_what_it_did_before() {
     let keys = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
     assert_eq!(
         keys(state(&b)),
-        ["connector", "event", "synced_at", "version"]
+        ["connector", "event", "settings", "synced_at", "version"]
     );
     let status = keys(b.json(&["sync", "--status"]));
     let always = [
@@ -427,8 +427,8 @@ fn a_task_renumbered_and_then_folded_is_named_with_its_last_number() {
 
     let b = world.machine("b");
     b.ok(&["init", "home"]);
-    b.ok(&["add", "water", "due:today", "every:day"]);
-    b.ok(&["add", "sweep", "due:today", "every:day"]);
+    b.ok(&["add", "water", DUE, "every:day"]);
+    b.ok(&["add", "sweep", DUE, "every:day"]);
     let a = copy_of(&world, &b, "a");
     set_up(&b, &seeds);
     b.ok(&["sync"]);
