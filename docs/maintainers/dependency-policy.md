@@ -24,4 +24,4 @@ For a license exception, add the narrowest `licenses.exceptions` package constra
 
 ## Coverage policy
 
-Coverage is diagnostic evidence, not a correctness score. CI publishes line and branch reports without a threshold. Review the uncovered code by risk—transaction ordering, daemon supervision, cancellation, and error paths first—before considering any aggregate gate.
+Coverage is diagnostic evidence, not a correctness score. CI publishes line and branch reports without a threshold. Review the uncovered code by risk—transaction ordering, daemon supervision, cancellation, and error paths first—before considering any aggregate gate. A profile that cannot be read, as a killed process leaves one, is left out of the report and named in the log of "Render reports"; when that is more than half of them, the job fails without a report.
