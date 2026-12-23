@@ -1,6 +1,7 @@
 //! `store.import`: the passes over a document, in order, in one transaction.
 
 mod archive_log;
+mod as_made;
 mod children;
 mod dependencies;
 mod doc_rows;
