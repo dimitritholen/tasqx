@@ -44,7 +44,7 @@ Say who you are, and what you need to know from the user. tasqx sends:
 {
   "protocol": 1,
   "name": "dir",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "fields": [
     {
       "key": "path",
