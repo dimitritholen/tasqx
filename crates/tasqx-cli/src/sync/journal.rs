@@ -2,8 +2,8 @@
 //! so that one which fails, or is killed, halfway is put back whole.
 //!
 //! `<store>.sync.setup` is written before the first change and holds the
-//! connector's name, the files directly in its folder `remotes/<name>`, the
-//! key file and the state file, each as it was (or absent). The steps then
+//! connector's name, the files directly in its folder `remotes/<name>`, the id
+//! of its last setup, the key file and the state file, each as it was (or absent). The steps then
 //! run in one order — the connector's `configure`, the key, the state — and
 //! the record is removed only once the last of them succeeded. A step that
 //! fails puts back from the record; so does the next sync, setup or
@@ -26,6 +26,7 @@ use tasqx_core::{remote, ApiError};
 use super::connector::remote_error;
 use super::io_error;
 use super::lock::SyncLock;
+use super::setup_id::setup_id_path;
 use super::state::{journal_path, key_path, read_if_present, state_path};
 
 mod record;
@@ -45,6 +46,7 @@ impl Journal {
     pub(super) fn begin(store: &Path, name: &str) -> Result<Journal, ApiError> {
         let record = Record {
             files: Some(files_in(&connector_dir(store, name)?)?),
+            setup_id: read_if_present(&setup_id_path(store, name)?)?,
             connector: name.to_string(),
             key: read_if_present(&key_path(store))?,
             state: read_if_present(&state_path(store))?,
@@ -117,10 +119,10 @@ pub(super) fn put_back_shared(store: &Path, name: &str, refused: &str) -> Result
         let Some(record) = record.filter(|r| r.connector == name) else {
             continue;
         };
-        let Some(files) = &record.files else {
+        if record.files.is_none() {
             continue;
-        };
-        let failed = restore_files(&connector_dir(store, name)?, files);
+        }
+        let failed = restore_shared(store, &record);
         if !failed.is_empty() {
             return Err(not_put_back(&path, &failed.join("; "), refused));
         }
@@ -144,12 +146,7 @@ fn not_put_back(record: &Path, why: &str, refused: &str) -> ApiError {
 /// Put back each file the record holds, each on its own, and remove the
 /// record once all of them are back. The failures, joined, when any.
 fn roll_back(store: &Path, record: &Record) -> Result<(), String> {
-    let mut failed = Vec::new();
-    match (connector_dir(store, &record.connector), &record.files) {
-        (Ok(dir), Some(files)) => failed.extend(restore_files(&dir, files)),
-        (Ok(_), None) => {}
-        (Err(e), _) => failed.push(e.message),
-    }
+    let mut failed = restore_shared(store, record);
     let own = [
         (key_path(store), &record.key),
         (state_path(store), &record.state),
@@ -169,6 +166,23 @@ fn roll_back(store: &Path, record: &Record) -> Result<(), String> {
     } else {
         Err(failed.join("; "))
     }
+}
+
+/// Put back what every store in the directory shares, the connector's folder and
+/// the id of its setup, unless that was done. The failures.
+fn restore_shared(store: &Path, record: &Record) -> Vec<String> {
+    let Some(files) = &record.files else {
+        return Vec::new();
+    };
+    let name = &record.connector;
+    let (dir, id) = match (connector_dir(store, name), setup_id_path(store, name)) {
+        (Ok(dir), Ok(id)) => (dir, id),
+        (Err(e), _) | (_, Err(e)) => return vec![e.message],
+    };
+    let mut failed = restore_files(&dir, files);
+    let id = restore(&id, record.setup_id.as_deref());
+    failed.extend(id.err().map(|e| e.message));
+    failed
 }
 
 /// Put the connector's folder back to `files`: those it holds now and did not

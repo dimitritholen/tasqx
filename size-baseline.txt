@@ -706,7 +706,7 @@ crates/tasqx-core/src/engine/transfer/import/doc_rows/write.rs	lines	76	impl Imp
 crates/tasqx-core/src/engine/transfer/import/event_rows.rs	lines	75	impl ImportState::import_events
 crates/tasqx-core/src/engine/transfer/import/event_rows.rs	nesting	4	impl ImportState::import_events
 crates/tasqx-core/src/engine/transfer/import/ids.rs	args	6	child_owner
-crates/tasqx-core/src/engine/transfer/import/link_rows.rs	lines	118	impl ImportState::import_links
+crates/tasqx-core/src/engine/transfer/import/link_rows.rs	lines	97	impl ImportState::import_links
 crates/tasqx-core/src/engine/transfer/import/removals.rs	lines	46	impl Engine::apply_task_removals
 crates/tasqx-core/src/engine/transfer/import/task_rows.rs	lines	116	impl ImportState::import_task
 crates/tasqx-core/src/engine/transfer/import/task_rows/parse.rs	lines	174	impl ImportState::parse_task

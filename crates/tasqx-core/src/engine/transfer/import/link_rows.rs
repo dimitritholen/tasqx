@@ -1,7 +1,5 @@
 //! The graph's links (D181), after every row one can point at.
 
-use super::event_logs::union_log;
-use super::event_rows::remap_memory_ends;
 use super::removals::end_is_gone;
 use super::*;
 use crate::engine::graph::{node_exists, node_id};
@@ -24,33 +22,8 @@ impl ImportState {
         // repeats: an id already in the STORE is a re-import, which the upsert
         // answers as the no-op every other section here answers it as.
         let mut seen_links: HashSet<String> = HashSet::new();
-        // D197: the links whose removal is the latest word on them, over this
-        // store's link events and the payload's staged ones, their memory
-        // ends already on the rows the docs pass kept. The stored ones go
-        // first, so the twin lookup below never lands on a row about to go.
         let link_removals = if self.merge {
-            let staged = self
-                .link_events
-                .iter()
-                .map(|(eid, entity_id, op, payload, ts, _)| {
-                    let payload = remap_memory_ends(payload, &self.remap);
-                    (
-                        entity_id.clone(),
-                        field_merge::LoggedEvent {
-                            id: eid.clone(),
-                            op: op.clone(),
-                            payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
-                            ts: ts.clone(),
-                        },
-                    )
-                });
-            let log = union_log(
-                Engine::stored_entity_events(tx, Entity::Link)?,
-                staged.collect(),
-            );
-            let ledger = merge_removals::link_ledger(&log);
-            Engine::delete_removed_links(tx, &ledger)?;
-            ledger
+            self.apply_link_removals(tx)?
         } else {
             merge_removals::Ledger::default()
         };

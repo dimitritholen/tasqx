@@ -20,6 +20,8 @@ pub(super) struct Record {
     pub(super) connector: String,
     /// `None` once they are put back.
     pub(super) files: Option<Files>,
+    /// The id of the last setup, put back together with them.
+    pub(super) setup_id: Saved,
     pub(super) key: Saved,
     pub(super) state: Saved,
 }
@@ -35,6 +37,7 @@ impl Record {
         json!({
             "connector": self.connector,
             "files": self.files,
+            "setup_id": self.setup_id,
             "key": self.key,
             "state": self.state,
         })
@@ -62,6 +65,8 @@ impl Record {
                 .filter(|c| remote::is_valid_name(c))?
                 .into(),
             files: files(v.get("files")?)?,
+            // A record of an older tasqx has none, and there was none then.
+            setup_id: saved(&v["setup_id"])?,
             key: saved(v.get("key")?)?,
             state: saved(v.get("state")?)?,
         })

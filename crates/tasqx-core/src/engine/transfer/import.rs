@@ -6,6 +6,7 @@ mod doc_rows;
 mod event_logs;
 mod event_rows;
 mod ids;
+mod link_removals;
 mod link_rows;
 mod note_rows;
 mod own_log;

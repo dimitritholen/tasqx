@@ -21294,7 +21294,8 @@ After a merge, a store that had not changed pushes only if it has something that
 snapshot lacks, which happens when a cloud client put another computer's copy over ours.
 That is an event, or a task, note, project, memory doc or link under none of the names
 that a merge knows it by: a project also by its name, a doc by its source, a link by its
-two ends and its relation. It does not compare the documents, as a sync by hand does:
+two ends and its relation. Two spellings of a source are one (D340); a project name has
+one spelling. It does not compare the documents, as a sync by hand does:
 two stores with the same history can differ for good, in the number of a task (D177) or
 the words of a project (D190), and each would push over the other every five minutes. An
 edit that came in without its history, and that the snapshot lacks, is not seen. A sync
@@ -21316,11 +21317,16 @@ automatic sync opens the copy.
 a connector (#229), so the setup of one can move another. A setup and a sync by hand
 that ended well write `settings` in `<store>.sync.json`, and an automatic sync that finds
 another place stops for a person. `settings` is a hash of the connector and the folder,
-or the account, the bucket and the object. No key is in it, so a new key asks nothing. Of
-another connector nobody knows which settings are secret, so its mark is when they were
-written, and not what they are. A store that was set up before this has no mark. It does
-not get one by itself, because its settings can have been moved already: it waits for one
-`tasqx sync`, and `config set sync.automatic true` says so.
+or the account, the bucket, the object and the address in `TASQX_R2_ENDPOINT` when that is
+set. No key is in it, so a new key asks nothing. Of another connector nobody knows in
+which files it keeps its settings, nor which are secret. So each setup writes a random id
+in `remotes/<name>.setup`, beside the connector's folder, and the mark is of that id. It
+is written under the connector's lock, and the journal of the setup (D337) puts it back
+with the settings. A setup of another store asks once, also when it chose the same place.
+The times of the files in that folder would not do: a connector can keep a cache there. A
+store that was set up before this has no mark, and its connector no id. It does not get
+them by itself, because its settings can have been moved already: it waits for one
+`tasqx sync`, which writes both, and `config set sync.automatic true` says so.
 
 **A person goes first.** The locks of D337 stay the only ones. An automatic sync
 takes each only when it is free and records no failure when it is not. Whoever waits
@@ -21332,7 +21338,9 @@ finished because a connector that is cut off leaves the lock of the folder behin
 that refuses the person for 150 seconds. For as long as either takes, the automatic sync
 locks one more file (`.busy`). A `tasqx sync` by hand that sees it says that it waits, and
 waits for 2 minutes at most: a connector waits 30 seconds for the lock of the folder, and
-one push takes seconds. `sync setup` and `sync disconnect` still wait 5 seconds.
+one push takes seconds. Once the holder is no longer in a merge or a push, the wait is the
+usual 5 seconds again, from that moment: who has the lock then can be a sync by hand.
+`sync setup` and `sync disconnect` still wait 5 seconds.
 
 **Off is off.** A running sync reads the setting as long as it runs, and ends in the same
 way when it is turned off. Nothing is merged or sent after that, except by a push that
@@ -21352,7 +21360,16 @@ it wrote. A restore still logs each one, and an export carries none of them (#11
 A link that a merge wrote and a default project that it filled in had no event at all, so
 no sync and no open screen saw them; both have one now. The events of a project that a
 merge joined by name go to the project that stays, as those of a doc did (D183), and the
-next merge moves the ones that an earlier one left under the other id.
+next merge moves the ones that an earlier one left under the other id. So the history of
+that project here also shows the `create` of the other store, with the description and the
+default that it had there.
+
+**A removed link whose end is a joined project stays removed.** A merge knows a link by
+its ends (D197), and it put only the ends that are docs on the rows of this store. A
+removal from another store named the project by its id there, so it did not find the link
+here, and the next sync sent the link back. Now the ends that are projects move too, in
+the removal, in what made the link, and in the events that an earlier merge stored as they
+came. A link that was made again after the removal stays (D197).
 
 **`daemon.idle_timeout`:** each automatic sync is a client, so a timeout over 5
 minutes never passes while it is on, and a shorter one ends both.
@@ -21368,9 +21385,9 @@ a cloud app writes there all the time. A notification when it fails: the owner o
 laptop without a network would get one every half hour.
 
 **Where:** `crates/tasqx-cli/src/sync/automatic/`, `sync/lock.rs`, `sync/turns.rs`,
-`sync/run_loop.rs`,
-`sync/guided/automatic.rs`, `render/echo/sync_automatic.rs`, `serve/daemon_process.rs`,
-and `engine/transfer/import/own_log.rs` in the core.
+`sync/setup_id.rs`, `sync/run_loop.rs`, `sync/guided/automatic.rs`,
+`render/echo/sync_automatic.rs`, `serve/daemon_process.rs`,
+and `engine/transfer/import/{own_log,link_removals}.rs` in the core.
 
 ### D370 — No file that a stored doc came from is looked at under the engine lock; a doc that changed meanwhile is not written over (task #296; amends D203 and D357)
 

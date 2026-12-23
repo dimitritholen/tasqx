@@ -151,11 +151,7 @@ fn take(path: &Path, waits: Waits, what: &str, refused: &str) -> Result<SyncLock
         .write(true)
         .open(path)
         .map_err(io_error(format!("cannot open {}", path.display())))?;
-    let started = Instant::now();
-    let Waits {
-        any: mut wait,
-        mut busy,
-    } = waits;
+    let mut patience = Patience::new(waits);
     let mut turn = None;
     loop {
         match file.try_lock() {
@@ -165,15 +161,48 @@ fn take(path: &Path, waits: Waits, what: &str, refused: &str) -> Result<SyncLock
                 return Err(io_error(format!("cannot lock {}", path.display()))(e))
             }
         }
-        if let Some(longer) = busy.take_if(|_| turns::is_busy(path)) {
-            wait = longer;
-            tell_of_the_wait(longer);
-        }
-        if started.elapsed() >= wait {
+        if let Some(wait) = patience.ran_out(turns::is_busy(path)) {
             return Err(refusal(wait, what, refused));
         }
         turns::say_so(path, &mut turn);
         std::thread::sleep(POLL);
+    }
+}
+
+/// How much longer somebody waits for a lock. As long as its holder is busy,
+/// that is the longer wait, once for all who are; from when it is not, the
+/// usual one again, as the next holder can be a sync by hand.
+struct Patience {
+    waits: Waits,
+    /// Since when, and for how long.
+    now: (Instant, Duration),
+    /// When a holder was first busy.
+    busy_since: Option<Instant>,
+}
+
+impl Patience {
+    fn new(waits: Waits) -> Patience {
+        Patience {
+            waits,
+            now: (Instant::now(), waits.any),
+            busy_since: None,
+        }
+    }
+
+    /// The wait that is over, when one is.
+    fn ran_out(&mut self, is_busy: bool) -> Option<Duration> {
+        let longer = self.waits.busy.filter(|_| is_busy);
+        if let Some(longer) = longer {
+            if self.busy_since.is_none() {
+                tell_of_the_wait(longer);
+            }
+            let since = *self.busy_since.get_or_insert_with(Instant::now);
+            self.now = (since, longer);
+        } else if self.busy_since.is_some_and(|since| since == self.now.0) {
+            self.now = (Instant::now(), self.waits.any);
+        }
+        let (since, wait) = self.now;
+        (since.elapsed() >= wait).then_some(wait)
     }
 }
 

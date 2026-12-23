@@ -8,6 +8,7 @@ fn before(tag: &str) -> (PathBuf, PathBuf) {
     let connector = dir.join("remotes").join("dir");
     std::fs::create_dir_all(&connector).unwrap();
     std::fs::write(connector.join("config.json"), "A").unwrap();
+    std::fs::write(connector.with_extension("setup"), "old id").unwrap();
     std::fs::write(key_path(&store), "old passphrase").unwrap();
     std::fs::write(state_path(&store), "old state").unwrap();
     (store, connector)
@@ -17,6 +18,7 @@ fn before(tag: &str) -> (PathBuf, PathBuf) {
 fn change_all(store: &Path, connector: &Path) {
     std::fs::write(connector.join("config.json"), "B").unwrap();
     std::fs::write(connector.join("pulled.json"), "new").unwrap();
+    std::fs::write(connector.with_extension("setup"), "new id").unwrap();
     std::fs::write(key_path(store), "new passphrase").unwrap();
     std::fs::write(state_path(store), "new state").unwrap();
 }
@@ -28,6 +30,7 @@ fn read(path: &Path) -> Option<String> {
 fn as_before(store: &Path, connector: &Path) -> bool {
     read(&connector.join("config.json")).as_deref() == Some("A")
         && !connector.join("pulled.json").exists()
+        && read(&connector.with_extension("setup")).as_deref() == Some("old id")
         && read(&key_path(store)).as_deref() == Some("old passphrase")
         && read(&state_path(store)).as_deref() == Some("old state")
         && !journal_path(store).exists()

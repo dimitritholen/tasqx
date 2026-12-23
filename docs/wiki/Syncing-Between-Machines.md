@@ -156,7 +156,9 @@ nothing and guesses nothing. It stops and waits for you when:
 - a setting is wrong, or the connector is not there;
 - your task file was replaced, or put back from an older copy;
 - the settings lead to another folder or bucket than at the last sync. Task files in one
-  folder share these settings, so the setup of another one can change them. Run
+  folder share these settings, so the setup of another one can change them. For R2 the
+  address in `TASQX_R2_ENDPOINT` counts too. With a connector of your own, tasqx cannot
+  see where the settings lead, so each `sync setup` of another task file asks this. Run
   `tasqx sync` if this task file belongs there too;
 - sync was set up by tasqx 0.18.0 or older. Run `tasqx sync` once.
 
