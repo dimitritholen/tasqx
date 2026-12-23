@@ -3116,10 +3116,13 @@ does not set it up for you.</p>
 <p><strong>If you set <code>TASQX_DB</code> in your shell,</strong> a daemon that starts this way does not know that. It
 opens the default task file, and yours gets no reminders and no automatic sync. So name your
 task file with <code>--db</code> in the steps below. <code>tasqx config store</code>, in your shell, says which file
-that is.</p>
+that is. Always write the full path, from the drive or the first <code>/</code>. If you set a short one,
+such as <code>my-tasks.db</code>, <code>tasqx config store</code> prints it short too, and a daemon that starts in
+another folder would open another file. Put quotes around the path, as below. Without them, a
+path with a space in it does not work.</p>
 <p><strong>Windows.</strong> Press <code>Win</code>+<code>R</code>, type <code>shell:startup</code> and press Enter. In the folder that opens,
-make a shortcut to <code>tasqx daemon</code>, or to <code class="long">tasqx daemon --db C:\Users\me\my-tasks.db</code> for a task
-file of your own. It opens a window when you sign in. Leave that open, or
+make a shortcut to <code>tasqx daemon</code>, or to <code class="long">tasqx daemon --db "C:\Users\me\my-tasks.db"</code> for a
+task file of your own. It opens a window when you sign in. Leave that open, or
 minimize it.</p>
 <p><strong>Linux with systemd.</strong> Save this as <code class="long">~/.config/systemd/user/tasqx.service</code>, with the path
 that <code>command -v tasqx</code> prints:</p>
@@ -3129,7 +3132,7 @@ ExecStart=/usr/local/bin/tasqx daemon
 [Install]
 WantedBy=default.target</code></pre></div>
 <p>For a task file of your own, the line is
-<code class="long">ExecStart=/usr/local/bin/tasqx daemon --db /home/me/my-tasks.db</code>. Then run
+<code class="long">ExecStart=/usr/local/bin/tasqx daemon --db "/home/me/my-tasks.db"</code>. Then run
 <code class="long">systemctl --user enable --now tasqx</code>.</p>
 <p><strong>macOS.</strong> Save this as <code class="long">~/Library/LaunchAgents/tasqx.plist</code>, with the path that
 <code>command -v tasqx</code> prints:</p>
@@ -3143,7 +3146,8 @@ WantedBy=default.target</code></pre></div>
   &lt;key&gt;RunAtLoad&lt;/key&gt;&lt;true/&gt;
 &lt;/dict&gt;
 &lt;/plist&gt;</code></pre></div>
-<p>For a task file of your own, name it in the list of <code>ProgramArguments</code>:</p>
+<p>For a task file of your own, name it in the list of <code>ProgramArguments</code>. Here the path needs no
+quotes:</p>
 <div class="term"><pre class="out line"><code>  &lt;array&gt;
     &lt;string&gt;/opt/homebrew/bin/tasqx&lt;/string&gt;&lt;string&gt;daemon&lt;/string&gt;
     &lt;string&gt;--db&lt;/string&gt;&lt;string&gt;/Users/me/my-tasks.db&lt;/string&gt;

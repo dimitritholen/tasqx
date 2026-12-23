@@ -35,11 +35,14 @@ does not set it up for you.
 **If you set `TASQX_DB` in your shell,** a daemon that starts this way does not know that. It
 opens the default task file, and yours gets no reminders and no automatic sync. So name your
 task file with `--db` in the steps below. `tasqx config store`, in your shell, says which file
-that is.
+that is. Always write the full path, from the drive or the first `/`. If you set a short one,
+such as `my-tasks.db`, `tasqx config store` prints it short too, and a daemon that starts in
+another folder would open another file. Put quotes around the path, as below. Without them, a
+path with a space in it does not work.
 
 **Windows.** Press `Win`+`R`, type `shell:startup` and press Enter. In the folder that opens,
-make a shortcut to `tasqx daemon`, or to `tasqx daemon --db C:\Users\me\my-tasks.db` for a task
-file of your own. It opens a window when you sign in. Leave that open, or
+make a shortcut to `tasqx daemon`, or to `tasqx daemon --db "C:\Users\me\my-tasks.db"` for a
+task file of your own. It opens a window when you sign in. Leave that open, or
 minimize it.
 
 **Linux with systemd.** Save this as `~/.config/systemd/user/tasqx.service`, with the path
@@ -54,7 +57,7 @@ WantedBy=default.target
 ```
 
 For a task file of your own, the line is
-`ExecStart=/usr/local/bin/tasqx daemon --db /home/me/my-tasks.db`. Then run
+`ExecStart=/usr/local/bin/tasqx daemon --db "/home/me/my-tasks.db"`. Then run
 `systemctl --user enable --now tasqx`.
 
 **macOS.** Save this as `~/Library/LaunchAgents/tasqx.plist`, with the path that
@@ -73,7 +76,8 @@ For a task file of your own, the line is
 </plist>
 ```
 
-For a task file of your own, name it in the list of `ProgramArguments`:
+For a task file of your own, name it in the list of `ProgramArguments`. Here the path needs no
+quotes:
 
 ```xml
   <array>
