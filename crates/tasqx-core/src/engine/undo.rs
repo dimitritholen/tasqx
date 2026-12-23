@@ -98,4 +98,5 @@ mod revert;
 mod status;
 mod way_back;
 
+pub(super) use completion::delete_occurrence;
 pub use ops::{NOT_UNDOABLE, UNDOABLE_OPS};

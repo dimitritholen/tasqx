@@ -92,9 +92,20 @@ fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
              completed task and leaves #{short} alone."
         )));
     }
-    tx.execute("DELETE FROM annotations WHERE task_id = ?1", params![id])?;
-    tx.execute("DELETE FROM checks WHERE task_id = ?1", params![id])?;
-    tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
-    tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+    delete_occurrence(tx, id)?;
     Ok(short)
+}
+
+/// Delete an occurrence that nothing has touched, with what its completion
+/// copied onto it. A merge that finds the undo of another store does the same
+/// (D373).
+pub(in crate::engine) fn delete_occurrence(tx: &Transaction, id: &str) -> Result<(), ApiError> {
+    for table in ["annotations", "checks", "task_tags"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE task_id = ?1"),
+            params![id],
+        )?;
+    }
+    tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+    Ok(())
 }

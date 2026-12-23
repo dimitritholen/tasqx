@@ -326,6 +326,8 @@ Agents cannot sync. There is no MCP tool for it.
 - **You finished the same repeating task on both.** You get one next task, not two. On
   one of the computers its number can then be gone.
   [`tasqx sync` says which task has it now](#tasqx-sync).
+- **You took back `done` on a repeating task** with `tasqx undo`. The next task goes on
+  the other computer too, unless you have already done something with it there.
 - **A new task can get another number.** If both computers made a task 7, one of them
   gets a new number on the other computer. So task 7 here can be task 12 there.
   [`tasqx sync` names each one](#tasqx-sync). The tasks you made on this computer keep

@@ -15,6 +15,7 @@ mod project_rows;
 mod removals;
 mod report;
 mod task_rows;
+mod undone_occurrences;
 
 use super::document_file::import_document_from;
 use super::*;
@@ -102,7 +103,6 @@ impl Engine {
         // see and no `undep` could remove, which detonated the moment the target
         // finally arrived. Same transaction, so a reject writes nothing at all.
         st.wire_edges(&tx)?;
-        st.log_tasks(&tx, &written)?;
         // Pass 2b, D181: the graph's edges, after every task, annotation, doc
         // and project the document carries has been written — a link spans all
         // four kinds, and there is no FOREIGN KEY to lean on, because the
@@ -125,6 +125,9 @@ impl Engine {
         // either way, so the same document is not coherent in one store and
         // incoherent in another.
         let default_project = import_default_project(&tx, want_default, merge)?;
+        // D373: before the fold, which would join one to the occurrence that
+        // took its place.
+        st.finish_tasks(&tx, written)?;
         // D191: two stores that both completed one recurring occurrence each
         // spawned its successor; fold every pair of copies into one.
         let deduplicated = recur_dedupe::fold_duplicate_occurrences(&tx, &st.payload_task_events)?;

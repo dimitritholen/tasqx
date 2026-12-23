@@ -108,6 +108,10 @@ where the binaries, checksums and installers are.
   Now the last thing somebody did counts, on whichever computer: archive it, bring it
   back, or make it the default. If an earlier version opened one of your projects
   again, the first sync archives it: `tasqx unarchive <project>` brings it back.
+- **`undo` of `done` on a repeating task stays undone after a sync** (D373). The next
+  task that `undo` had removed came back from the shared copy or another computer. Now
+  it goes there too, unless somebody has done something with it: then it stays, also
+  here.
 - **An empty file no longer empties its memory document** (D357). `tasqx memory
   import --refresh`, and the refresh when an agent session starts, replaced the
   text of a document with nothing when its file was empty at that moment. Now the

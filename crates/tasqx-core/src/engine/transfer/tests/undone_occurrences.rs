@@ -1,0 +1,255 @@
+//! The next occurrence that an `undo` of `done` removed, after a merge with a
+//! store that still has it (D373).
+
+use super::*;
+
+/// Two stores that both hold R, done, and O, the occurrence that made.
+struct Pair {
+    a: Engine,
+    b: Engine,
+    r: String,
+    o: String,
+}
+
+fn occurrences(e: &Engine) -> Vec<Value> {
+    let doc = e.store_export(&json!({})).unwrap();
+    let tasks = doc["tasks"].as_array().unwrap().iter();
+    tasks
+        .filter(|t| t["spawned_from"].is_string())
+        .cloned()
+        .collect()
+}
+
+fn ids(e: &Engine) -> Vec<String> {
+    let id = |t: &Value| t["id"].as_str().unwrap().to_string();
+    occurrences(e).iter().map(id).collect()
+}
+
+fn done(e: &Engine, task: &str) {
+    e.task_done(&json!({ "ref": task })).unwrap();
+}
+
+fn undo(e: &Engine) {
+    e.event_revert_with(&json!({})).unwrap();
+}
+
+/// Both have R with a note and a check; A has completed it and B knows.
+fn both_have_the_next_one() -> Pair {
+    let (a, b) = (
+        Engine::open_in_memory().unwrap(),
+        Engine::open_in_memory().unwrap(),
+    );
+    let r = json!({ "title": "R", "recurrence": "every day", "due": "2099-01-01T00:00:00Z" });
+    let r = a.task_add(&r).unwrap()["id"].as_str().unwrap().to_string();
+    a.annotation_add(&json!({ "ref": r, "body": "What R is" }))
+        .unwrap();
+    a.check_add(&json!({ "ref": r, "body": "R is right" }))
+        .unwrap();
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    done(&a, &r);
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    let o = ids(&b).pop().expect("the next one");
+    Pair { a, b, r, o }
+}
+
+/// Merge both ways, and check that a further round changes and logs nothing.
+fn settle(first: &Engine, second: &Engine) {
+    merge_into(first, second);
+    merge_into(second, first);
+    for (into, from) in [(first, second), (second, first)] {
+        let again = merge_into(into, from);
+        for key in ["events_logged", "events_imported"] {
+            assert_eq!(again[key], json!(0), "at rest: {again}");
+        }
+    }
+}
+
+#[test]
+fn an_undone_completion_takes_its_occurrence_along_everywhere() {
+    for a_first in [true, false] {
+        let Pair { a, b, r, .. } = both_have_the_next_one();
+        undo(&a);
+        match a_first {
+            true => settle(&a, &b),
+            false => settle(&b, &a),
+        }
+        for e in [&a, &b] {
+            assert_eq!(ids(e), Vec::<String>::new());
+            assert_eq!(exported_row(e, &r)["status"], json!("pending"));
+        }
+    }
+}
+
+/// B's copy only passes through A, so A says nothing of it.
+#[test]
+fn an_occurrence_that_comes_in_and_goes_again_is_not_reported() {
+    let Pair { a, b, o, .. } = both_have_the_next_one();
+    undo(&a);
+    // B's #2 gets another number on its way in.
+    a.task_add(&json!({ "title": "Other" })).unwrap();
+    let short = "UPDATE tasks SET short_id = ?1 WHERE id = ?2";
+    let other = "SELECT short_id FROM tasks WHERE title = 'Other'";
+    let taken: i64 = a.conn.query_row(other, [], |r| r.get(0)).unwrap();
+    b.conn.execute(short, params![taken, o]).unwrap();
+
+    let merged = merge_into(&a, &b);
+    assert_eq!(merged["imported"], json!(1), "only R: {merged}");
+    assert_eq!(merged["renumbered"], json!([]), "{merged}");
+    assert_eq!(merged["events_logged"], json!(0), "{merged}");
+}
+
+/// An open screen and a sync know of a write by its event, also when the undo
+/// itself came in before this version.
+#[test]
+fn a_removal_here_is_in_the_log() {
+    let Pair { a, b, r, .. } = both_have_the_next_one();
+    undo(&a);
+    let undone = a.store_export(&json!({})).unwrap();
+    let mut events = undone["events"].as_array().unwrap().clone();
+    let undo = events.pop().unwrap();
+    assert_eq!(undo["op"], json!("undo"));
+    let insert = "INSERT INTO events (id, entity, entity_id, op, payload, ts) \
+                  VALUES (?1, 'task', ?2, 'undo', ?3, ?4)";
+    let text = |key: &str| undo[key].as_str().unwrap().to_string();
+    let row = params![text("id"), r, undo["payload"].to_string(), text("ts")];
+    b.conn.execute(insert, row).unwrap();
+
+    merge_into(&b, &a);
+    let log = "SELECT COUNT(*) FROM events WHERE entity_id = ?1 AND op = 'import' \
+               AND payload LIKE '%removed_spawn%'";
+    let told: i64 = b.conn.query_row(log, params![r], |r| r.get(0)).unwrap();
+    assert_eq!(told, 1);
+}
+
+/// What somebody can do with O on B.
+fn work_on(b: &Engine, o: &str, how: &str) {
+    let on = json!({ "ref": o });
+    let other = || b.task_add(&json!({ "title": "Other" })).unwrap()["id"].clone();
+    match how {
+        "edited" => b.task_modify(&json!({ "ref": o, "set": { "title": "Mine" } })),
+        "annotated" => b.annotation_add(&json!({ "ref": o, "body": "Mine" })),
+        "started" => b.task_start(&on),
+        "completed" => b.task_done(&on),
+        "cancelled" => b.task_cancel(&on),
+        "blocks" => b.dependency_add(&json!({ "ref": other(), "depends_on": o })),
+        "is blocked" => b.dependency_add(&json!({ "ref": o, "depends_on": other() })),
+        "linked" => b.link_add(&json!({ "from": other(), "to": o, "relation": "references" })),
+        "note linked" => {
+            let note = "SELECT 'annotation:' || id FROM annotations WHERE task_id = ?1";
+            let note: String = b.conn.query_row(note, params![o], |r| r.get(0)).unwrap();
+            b.link_add(&json!({ "from": other(), "to": note, "relation": "references" }))
+        }
+        other => panic!("{other}"),
+    }
+    .unwrap_or_else(|e| panic!("{how}: {}", e.message));
+}
+
+#[test]
+fn an_occurrence_that_somebody_worked_on_elsewhere_stays() {
+    let ways = [
+        "edited",
+        "annotated",
+        "started",
+        "completed",
+        "cancelled",
+        "blocks",
+        "is blocked",
+        "linked",
+        "note linked",
+    ];
+    for how in ways {
+        for a_first in [true, false] {
+            let Pair { a, b, o, .. } = both_have_the_next_one();
+            work_on(&b, &o, how);
+            undo(&a);
+            match a_first {
+                true => settle(&a, &b),
+                false => settle(&b, &a),
+            }
+            for e in [&a, &b] {
+                assert!(ids(e).contains(&o), "{how}, a first: {a_first}");
+            }
+        }
+    }
+}
+
+/// The new occurrence stays and the old one goes, on the same day and on
+/// another.
+#[test]
+fn done_again_after_the_undo_leaves_the_new_occurrence() {
+    for moved in [false, true] {
+        let Pair { a, b, r, o } = both_have_the_next_one();
+        undo(&a);
+        if moved {
+            let due = json!({ "ref": r, "set": { "due": "2099-03-01T00:00:00Z" } });
+            a.task_modify(&due).unwrap();
+        }
+        tick(&[&a, &b]);
+        done(&a, &r);
+        let new = ids(&a);
+        settle(&b, &a);
+        assert_eq!(ids(&a), new, "moved: {moved}");
+        assert_eq!(ids(&b), new, "moved: {moved}");
+        assert_ne!(new, [o]);
+    }
+}
+
+/// D191: `done` spawns nothing into a filled slot. B did R again while it still
+/// had the old O, so O is what comes after that.
+#[test]
+fn an_occurrence_that_a_later_completion_counts_on_stays() {
+    let Pair { a, b, r, o } = both_have_the_next_one();
+    undo(&a);
+    tick(&[&a, &b]);
+    b.task_reopen(&json!({ "ref": r })).unwrap();
+    tick(&[&a, &b]);
+    done(&b, &r);
+    assert_eq!(ids(&b), [o.as_str()]);
+    settle(&a, &b);
+    for e in [&a, &b] {
+        assert_eq!(ids(e), [o.as_str()]);
+        assert_eq!(exported_row(e, &r)["status"], json!("done"));
+    }
+}
+
+/// D191 with an undo between: both completed R, A took its own back. Also when B
+/// had already folded the two into A's, which is then what is left of both.
+#[test]
+fn the_occurrence_of_the_other_completion_stays() {
+    for folded in [false, true] {
+        let (a, b) = (
+            Engine::open_in_memory().unwrap(),
+            Engine::open_in_memory().unwrap(),
+        );
+        let r = json!({ "title": "R", "recurrence": "every day", "due": "2099-01-01T00:00:00Z" });
+        let r = a.task_add(&r).unwrap()["id"].as_str().unwrap().to_string();
+        merge_into(&b, &a);
+        tick(&[&a, &b]);
+        done(&a, &r);
+        tick(&[&a, &b]);
+        done(&b, &r);
+        if folded {
+            let fold = merge_into(&b, &a);
+            assert_eq!(fold["deduplicated"].as_array().map(Vec::len), Some(1));
+            assert_eq!(ids(&b), ids(&a));
+        }
+        let of_b = ids(&b);
+        undo(&a);
+        settle(&a, &b);
+        assert_eq!((ids(&a), ids(&b)), (of_b.clone(), of_b));
+    }
+}
+
+#[test]
+fn a_restore_brings_the_occurrence_back() {
+    let Pair { a, b, o, .. } = both_have_the_next_one();
+    let copy = b.store_export(&json!({})).unwrap();
+    undo(&a);
+    let mut tasks = copy["tasks"].as_array().unwrap().clone();
+    tasks.retain(|t| t["id"] == json!(o));
+    let restored = json!({ "tasks": tasks, "projects": copy["projects"] });
+    a.store_import(&restored).unwrap();
+    assert_eq!(ids(&a), [o]);
+}

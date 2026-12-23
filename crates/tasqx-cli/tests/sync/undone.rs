@@ -1,11 +1,11 @@
 //! What somebody took back on one computer stays so after a sync with another,
-//! by hand and automatic (D372).
+//! by hand and automatic (D372, D373).
 
 use std::process::Stdio;
 
 use serde_json::Value;
 
-use crate::world::{Machine, World};
+use crate::world::{Machine, World, DUE};
 
 /// The two ways to sync one machine.
 type Sync = fn(&Machine) -> Value;
@@ -97,4 +97,32 @@ fn a_default_that_is_archived_elsewhere_stops_no_sync() {
         assert_eq!(m.export()["default_project"], Value::Null);
     }
     assert_at_rest(by_hand, [&a, &b]);
+}
+
+fn titles(m: &Machine) -> Vec<Value> {
+    let tasks = m.export()["tasks"].clone();
+    let titles = tasks.as_array().unwrap().iter();
+    titles.map(|t| t["title"].clone()).collect()
+}
+
+#[test]
+fn an_undone_completion_leaves_no_next_task_on_either_computer() {
+    for (way, sync) in WAYS {
+        let world = World::new(&format!("undone-done-{way}"));
+        let (a, b) = equal_pair(&world, &[&["add", "water", DUE, "every:day"]]);
+        a.ok(&["done", "1"]);
+        sync(&a);
+        sync(&b);
+        assert_eq!(titles(&b).len(), 2, "{way}");
+        a.ok(&["undo"]);
+        // The shared copy moves meanwhile, so that A has to merge it.
+        b.ok(&["add", "Elsewhere"]);
+        for m in [&b, &a, &b, &a] {
+            sync(m);
+        }
+        for m in [&a, &b] {
+            assert_eq!(titles(m), ["water", "Elsewhere"], "{way}");
+        }
+        assert_at_rest(sync, [&a, &b]);
+    }
 }
