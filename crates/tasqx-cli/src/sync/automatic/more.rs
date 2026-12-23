@@ -1,8 +1,10 @@
 //! Whether a store has something that a copy of it lacks.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use tasqx_core::memory_doc::source_identity;
 
 /// Whether `export` holds something that somebody made and `snapshot` lacks: a
 /// cloud client can put another computer's copy, or an older one, in the place
@@ -46,7 +48,7 @@ fn things(doc: &Value) -> Vec<Vec<String>> {
     ] {
         for row in rows(doc, section) {
             let mut names = vec![by_id(section, row)];
-            if let Some(joined_by) = row[key].as_str() {
+            if let Some(joined_by) = joined_by(row, key) {
                 names.push(format!("{section} {key} {joined_by}"));
                 let id = row["id"].as_str().unwrap_or_default();
                 ends.insert(format!("{kind}:{id}"), format!("{kind} {joined_by}"));
@@ -67,6 +69,16 @@ fn things(doc: &Value) -> Vec<Vec<String>> {
         vec![by_id("links", row), format!("links {joins:?}")]
     }));
     all
+}
+
+/// What a merge joins `row` by. A source has more than one spelling (D340), a
+/// name has one.
+fn joined_by<'a>(row: &'a Value, key: &str) -> Option<Cow<'a, str>> {
+    let name = row[key].as_str().filter(|name| !name.is_empty())?;
+    Some(match key {
+        "source" => source_identity(name),
+        _ => name.into(),
+    })
 }
 
 fn by_id(section: &str, row: &Value) -> String {

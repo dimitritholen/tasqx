@@ -7,52 +7,88 @@ use std::path::Path;
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tasqx_core::{remote, ApiError};
+use tasqx_core::ApiError;
 
+use crate::sync::asking::{DIR, R2};
 use crate::sync::connection::{Connection, Place};
-use crate::sync::connector::remote_error;
+use crate::sync::joining::R2_ENDPOINT_ENV;
+use crate::sync::setup_id::{self, setup_id};
 use crate::sync::state::State;
 
 /// What is kept of the place where `connector` syncs `store`: a hash of the
-/// folder, or of the account, the bucket and the object. No secret is in it. Of
-/// another connector nobody knows which of its settings are secret, so for that
-/// it is when they were written.
-pub(in crate::sync) fn mark(store: &Path, connector: &str) -> Result<String, ApiError> {
+/// folder, or of the account, the bucket, the object and the address that stands
+/// in for that of R2. No secret is in it. Of another connector nobody knows
+/// where it keeps its settings, nor which of them are secret, so for that it is
+/// the id of its last setup. `None` when there is none.
+pub(in crate::sync) fn mark(store: &Path, connector: &str) -> Result<Option<String>, ApiError> {
+    mark_in(store, connector, &|name| std::env::var(name).ok())
+}
+
+fn mark_in(
+    store: &Path,
+    connector: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, ApiError> {
     let place = match Connection::saved(store, connector)?.place {
         Place::Folder(folder) => json!(["folder", folder.to_string_lossy()]),
         Place::Bucket {
             account,
             bucket,
             object_key,
-        } => json!(["bucket", account, bucket, object_key]),
-        Place::Unknown => json!(["written", written(store, connector)?]),
+        } => match env(R2_ENDPOINT_ENV).filter(|address| !address.trim().is_empty()) {
+            Some(address) => {
+                let address = address.trim().trim_end_matches('/');
+                json!(["bucket", account, bucket, object_key, address])
+            }
+            None => json!(["bucket", account, bucket, object_key]),
+        },
+        Place::Unknown => match setup_id(store, connector)? {
+            Some(id) => json!(["setup", id]),
+            None => return Ok(None),
+        },
     };
     let hash = Sha256::digest(json!([connector, place]).to_string());
-    Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+    let hash = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(Some(hash))
 }
 
-fn written(store: &Path, connector: &str) -> Result<Option<String>, ApiError> {
-    let dir = remote::state_dir(store, connector).map_err(remote_error)?;
-    let file = std::fs::metadata(dir.join("config.json"));
-    let at = file.and_then(|file| file.modified()).ok();
-    let since = at.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
-    Ok(since.map(|since| since.as_nanos().to_string()))
+/// The mark for a person who syncs by hand. It confirms settings from before
+/// setups had an id, so they get one. The connector's lock is held.
+pub(in crate::sync) fn confirm(store: &Path, connector: &str) -> Result<Option<String>, ApiError> {
+    let now = mark(store, connector)?;
+    if now.is_some() {
+        return Ok(now);
+    }
+    setup_id::renew(store, connector)?;
+    mark(store, connector)
 }
 
 /// Refused when `store` last synced with other settings than those that `now` is
 /// the mark of, or when nobody wrote down which.
-pub(in crate::sync) fn are_confirmed(state: &State, now: &str) -> Result<(), ApiError> {
-    let connector = &state.connector;
-    match state.settings.as_deref() {
-        Some(then) if then == now => Ok(()),
-        Some(_) => Err(ApiError::bad_request(format!(
-            "sync: the settings of the `{connector}` connector lead to another place than at the \
-             last sync of this store. Every store in this folder shares them, so the setup of \
-             another store can have changed them. Run `tasqx sync` when this store belongs there \
-             too, or `tasqx sync setup` to choose its place again"
-        ))),
-        None => Err(ApiError::bad_request(NOT_SEEN)),
+pub(in crate::sync) fn are_confirmed(state: &State, now: Option<&str>) -> Result<(), ApiError> {
+    match (state.settings.as_deref(), now) {
+        (Some(then), Some(now)) if then == now => Ok(()),
+        (Some(_), Some(_)) => Err(ApiError::bad_request(moved(&state.connector))),
+        _ => Err(ApiError::bad_request(NOT_SEEN)),
     }
+}
+
+fn moved(connector: &str) -> String {
+    let (how, address) = match connector {
+        DIR => ("lead to another place than at", ""),
+        R2 => (
+            "lead to another place than at",
+            ". The address in TASQX_R2_ENDPOINT counts too, and the daemon has the one of the \
+             shell that started it",
+        ),
+        _ => ("were set up again, maybe for another place, after", ""),
+    };
+    format!(
+        "sync: the settings of the `{connector}` connector {how} the last sync of this store. \
+         Every store in this folder shares them, so the setup of another store can have changed \
+         them. Run `tasqx sync` when this store belongs there too, or `tasqx sync setup` to \
+         choose its place again{address}"
+    )
 }
 
 /// For a connection from before the mark was kept.
@@ -69,7 +105,9 @@ mod tests {
         let dir = store.with_file_name("remotes").join(connector);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.json"), config).unwrap();
-        mark(store, connector).unwrap()
+        mark_in(store, connector, &|_| None)
+            .unwrap()
+            .expect("a mark")
     }
 
     #[test]
@@ -86,32 +124,50 @@ mod tests {
         assert_eq!(bucket("a", "k"), bucket("a", "a new key for it"));
     }
 
-    /// Nobody can try guesses of a secret against it.
+    /// Review round 2: the address decides where the requests go.
     #[test]
-    fn the_mark_of_an_unknown_connector_does_not_depend_on_what_is_in_its_file() {
+    fn another_address_for_r2_is_another_place() {
+        let store = scratch("auto-settings-address").join("tasks.db");
+        let none = saved(&store, "r2", r#"{"account_id": "ab", "bucket": "a"}"#);
+        let at = |address: &'static str| {
+            let env = move |name: &str| (name == R2_ENDPOINT_ENV).then(|| address.to_string());
+            mark_in(&store, "r2", &env).unwrap().unwrap()
+        };
+        assert_eq!(at(" "), none, "it is not set");
+        assert_ne!(at("https://one.example"), none);
+        assert_ne!(at("https://one.example"), at("https://two.example"));
+        assert_eq!(at("https://one.example/ "), at("https://one.example"));
+    }
+
+    /// Review round 2: a connector names its files as it likes, and can keep
+    /// more than its settings in them. Nobody can try guesses of a secret
+    /// against the mark.
+    #[test]
+    fn the_mark_of_an_unknown_connector_changes_with_each_setup_and_with_nothing_else() {
         let store = scratch("auto-settings-own").join("tasks.db");
-        let file = store.with_file_name("remotes/own/config.json");
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        let marks = ["hunter2", "hunter3"].map(|secret| {
-            saved(&store, "own", secret);
-            let file = std::fs::File::options().write(true).open(&file).unwrap();
-            file.set_modified(at).unwrap();
-            mark(&store, "own").unwrap()
-        });
-        assert_eq!(marks[0], marks[1]);
-        assert_ne!(marks[0], saved(&store, "own", "hunter3"), "written again");
+        let folder = store.with_file_name("remotes").join("own");
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |text: &str| std::fs::write(folder.join("saved.state"), text).unwrap();
+        write("hunter2");
+        assert_eq!(mark(&store, "own").unwrap(), None, "from before the ids");
+        let confirmed = confirm(&store, "own").unwrap();
+        assert!(confirmed.is_some());
+        write("what it keeps of its last run");
+        assert_eq!(mark(&store, "own").unwrap(), confirmed);
+        assert_eq!(confirm(&store, "own").unwrap(), confirmed, "it stays");
+        setup_id::renew(&store, "own").unwrap();
+        assert_ne!(mark(&store, "own").unwrap(), confirmed);
     }
 
     #[test]
     fn a_store_that_nobody_confirmed_waits_for_a_person() {
         let mut state = set_up();
-        assert!(are_confirmed(&state, "x")
-            .unwrap_err()
-            .message
-            .contains("once"));
+        let once = |state: &State, now| are_confirmed(state, now).unwrap_err().message;
+        assert!(once(&state, Some("x")).contains("once"));
         state.settings = Some("x".into());
-        are_confirmed(&state, "x").unwrap();
-        let moved = are_confirmed(&state, "y").unwrap_err();
+        are_confirmed(&state, Some("x")).unwrap();
+        assert!(once(&state, None).contains("once"));
+        let moved = are_confirmed(&state, Some("y")).unwrap_err();
         assert!(moved.message.contains("another place"), "{moved}");
     }
 }

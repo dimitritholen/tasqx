@@ -2,6 +2,7 @@
 //! scratch folder. Every wait of the daemon's is some hundred times shorter
 //! here, so each test polls for what has to happen and none sleeps for it.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -30,7 +31,13 @@ struct Daemon {
 }
 
 impl Daemon {
+    /// Without the connector's folder, as at a sign-in: it is found beside
+    /// `tasqx`.
     fn start(m: &Machine) -> Daemon {
+        Daemon::start_with(m, &[])
+    }
+
+    fn start_with(m: &Machine, env: &[(&str, &OsStr)]) -> Daemon {
         let socket = match cfg!(windows) {
             true => format!(
                 "tasqx-auto-{}",
@@ -40,9 +47,8 @@ impl Daemon {
         };
         let mut command = common::raw_bin(&m.config_dir, &m.dir.join("tasks.db"));
         command
-            // Without the connector's folder, as at a sign-in: it is found
-            // beside `tasqx`.
             .env_remove("TASQX_NOW")
+            .envs(env.iter().copied())
             .args(["daemon", "--socket", &socket, "--sync-faster", "300"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -251,19 +257,35 @@ fn a_running_sync_ends_when_it_is_turned_off() {
 /// the setup of one sent the tasks of the other to its own place.
 #[test]
 fn a_store_that_another_setup_moved_waits_for_a_person() {
-    let world = World::new("auto-moved");
+    moved_by_another_setup("dir");
+}
+
+/// Review round 2: of a connector that tasqx does not know, only a setup can
+/// tell that its settings changed.
+#[test]
+fn a_store_whose_own_connector_was_moved_waits_too() {
+    moved_by_another_setup("own");
+}
+
+fn moved_by_another_setup(connector: &str) {
+    let world = World::new(&format!("auto-moved-{connector}"));
+    if connector != "dir" {
+        world.install_as(connector);
+    }
     let a = world.machine("a");
-    set_up_and_on(&a);
+    let path = format!("path={}", world.remote().display());
+    a.ok(&["sync", "setup", connector, "--set", &path]);
+    a.ok(&["config", "set", "sync.automatic", "true"]);
     a.ok(&["sync"]);
     let elsewhere = world.root.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let path = format!("path={}", elsewhere.display());
-    let mut other = a.cmd(&["sync", "setup", "dir", "--set", &path]);
+    let mut other = a.cmd(&["sync", "setup", connector, "--set", &path]);
     let other = other.env("TASQX_DB", a.dir.join("other.db")).output();
     assert!(other.unwrap().status.success());
 
     a.ok(&["add", "Private"]);
-    let _daemon = Daemon::start(&a);
+    let _daemon = Daemon::start_with(&a, &[("PATH", &world.path_var)]);
     until("it stops", || automatic(&a)["failed"].is_object());
     let failed = automatic(&a)["failed"].clone();
     assert_eq!(failed["for_a_person"], true, "{failed}");

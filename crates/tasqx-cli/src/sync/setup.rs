@@ -17,6 +17,7 @@ use super::guided::Dialogue;
 use super::journal::Journal;
 use super::lock::SyncLock;
 use super::person::at_hand;
+use super::setup_id;
 use super::state::{key_path, read_state, state_path, store_path, write_key, write_state, State};
 
 /// `tasqx sync setup [<connector>] [--set key=value]…`. Without a connector it
@@ -162,6 +163,7 @@ impl Setup<'_> {
         let Setup { store, name, .. } = *self;
         let old = read_state(&state_path(store))?;
         let journal = Journal::begin(store, name)?;
+        setup_id::renew(store, name).map_err(|e| journal.fail(e))?;
         configure(self.connector, name, self.secret, self.values).map_err(|e| journal.fail(e))?;
         // The same remote set up again keeps its last sync. Another connector, or
         // this one pointed at another folder or bucket, starts with none, since
@@ -179,7 +181,7 @@ impl Setup<'_> {
             // The passphrase can be another one, so the next automatic sync
             // opens the copy even when nothing changed.
             event: None,
-            settings: Some(settings),
+            settings,
             renumbered,
         };
         write_state(&state_path(store), &state).map_err(|e| journal.fail(e))?;

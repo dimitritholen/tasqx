@@ -20,7 +20,7 @@ use super::state::{read_state, state_path, store_path};
 
 /// Another address for R2, which the connector reads at every call and keeps
 /// nowhere (D199).
-const R2_ENDPOINT_ENV: &str = "TASQX_R2_ENDPOINT";
+pub(super) const R2_ENDPOINT_ENV: &str = "TASQX_R2_ENDPOINT";
 
 /// The settings of a code, which nobody has seen yet. They come out through the
 /// connector's description only: it may call one of them secret.

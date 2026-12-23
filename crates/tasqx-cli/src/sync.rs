@@ -80,6 +80,7 @@ mod run_loop;
 mod seal;
 mod secret_screen;
 mod setup;
+mod setup_id;
 mod snapshots;
 mod state;
 #[cfg(test)]
@@ -126,11 +127,15 @@ fn sync_once(be: &mut Backend, store: &Path, by: By, gate: &Arc<Gate>) -> Result
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
     let _connector = SyncLock::connector_by(by, store, &name, REFUSED)?;
-    let settings = automatic::mark(store, &name)?;
-    if by == By::Itself {
-        automatic::heed(gate, lock::locks(store, &name)?);
-        automatic::are_confirmed(&before, &settings)?;
-    }
+    let settings = match by {
+        By::Person => automatic::confirm(store, &name)?,
+        By::Itself => {
+            automatic::heed(gate, lock::locks(store, &name)?);
+            let now = automatic::mark(store, &name)?;
+            automatic::are_confirmed(&before, now.as_deref())?;
+            now
+        }
+    };
     let key = key_of(store, &name)?;
     let connector = connector_at(store, &name)?.with_limits(Limits {
         timeout: remote::TRANSFER_TIMEOUT,
@@ -141,7 +146,7 @@ fn sync_once(be: &mut Backend, store: &Path, by: By, gate: &Arc<Gate>) -> Result
     let mut tally = Tally::new(store, before).by(by).through(gate);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
     if ended.is_ok() {
-        tally.renumbered.state.settings = Some(settings);
+        tally.renumbered.state.settings = settings;
     }
     finish(be, ended, tally)
 }

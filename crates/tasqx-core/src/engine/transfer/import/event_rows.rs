@@ -124,9 +124,13 @@ impl ImportState {
             let entity_id = link_remap.get(&entity_id).unwrap_or(&entity_id);
             // #800(c): `entity_id` above is the LINK's own remap; the event's
             // `payload` names its ends as free-standing `from`/`to` strings
-            // that remap never touches. A doc end D183's merge folded away
-            // still spells the dropped id there unless it is rewritten too.
-            let payload = remap_memory_ends(&payload, &self.remap);
+            // that remap never touches. A doc or a project that this merge
+            // joined still has its dropped id there unless it is rewritten too.
+            let mut ends = serde_json::from_str(&payload).unwrap_or(Value::Null);
+            let payload = match remap_ends(&mut ends, &self.remap) {
+                true => ends.to_string(),
+                false => payload,
+            };
             let n = tx.execute(
                 "INSERT OR IGNORE INTO events (id, entity, entity_id, op, payload, ts, actor) \
                  VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -161,40 +165,30 @@ fn rehome_project_event(
     Ok(())
 }
 
-/// #800(c): rewrite a staged link event's `payload` so a `memory` end D183's
-/// docs pass merged away names the row it landed on, not the id the merge
-/// dropped.
+/// #800(c), D366: rewrite the ends that a link event's `payload` names, so that
+/// a doc or a project which the passes above joined with a row of this store
+/// names that row, and not the id it had where it came from. Whether it changed.
 ///
 /// `entity_id` above is `store_import`'s pass 2c re-pointing the EVENT ROW
-/// itself through `link_remap` — a different table, for a different reason
+/// itself through `link_remap`, a different table, for a different reason
 /// (the twin-link branch). This is one field over: `from`/`to` are
 /// free-standing `<type>:<uuid>` strings INSIDE the payload's own JSON,
-/// which no remap touches on its way to the `events` table. Only a `memory`
-/// end with an id `remap` actually names is rewritten; any other shape —
-/// unparsable JSON, no `from`/`to`, a task or project end, an id `remap`
-/// does not carry — is passed through byte for byte, because this only ever
-/// tightens a doc end onto the row the docs pass already merged it onto.
-pub(super) fn remap_memory_ends(
-    payload: &str,
-    remap: &HashMap<(NodeType, String), String>,
-) -> String {
-    let Ok(Value::Object(mut obj)) = serde_json::from_str::<Value>(payload) else {
-        return payload.to_string();
-    };
+/// which no remap touches on its way to the `events` table. Only an end that
+/// `remap` moves is rewritten; any other shape (no object, no `from`/`to`, a
+/// task end) stays as it is.
+pub(super) fn remap_ends(payload: &mut Value, remap: &HashMap<(NodeType, String), String>) -> bool {
+    let mut changed = false;
     for key in ["from", "to"] {
-        let Some((ty, id)) = obj
-            .get(key)
-            .and_then(Value::as_str)
-            .and_then(|s| s.split_once(':'))
-        else {
+        let end = payload.get(key).and_then(Value::as_str);
+        let end = end.and_then(|end| end.split_once(':'));
+        let Some((kind, id)) = end.and_then(|(kind, id)| Some((NodeType::parse(kind)?, id))) else {
             continue;
         };
-        if ty != NodeType::Memory.as_str() {
-            continue;
-        }
-        if let Some(kept) = remap.get(&(NodeType::Memory, id.to_string())) {
-            obj.insert(key.to_string(), json!(format!("memory:{kept}")));
+        let here = remap.get(&(kind, id.to_string()));
+        if let Some(here) = here.filter(|here| *here != id) {
+            payload[key] = json!(format!("{}:{here}", kind.as_str()));
+            changed = true;
         }
     }
-    Value::Object(obj).to_string()
+    changed
 }

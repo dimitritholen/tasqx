@@ -386,3 +386,43 @@ fn a_sync_that_fails_after_the_merge_still_has_its_change_to_push() {
     assert!(a.syncs(&remote));
     assert!(!a.is_dirty());
 }
+
+/// Review round 2: the same two stores as in `two_computers_come_to_rest`, with
+/// one file that each names in its own way (D340).
+#[test]
+fn two_spellings_of_one_source_come_to_rest() {
+    let remote = empty();
+    let mut both = ["a", "b"].map(|name| Computer::new("spelled", name));
+    let spellings = ["//?/C:/review/guide.md", "c:/review/guide.md"];
+    for (one, source) in both.iter_mut().zip(spellings) {
+        let project = json!({ "name": "garden" });
+        one.be.call("project.create", &project).unwrap();
+        let doc = json!({ "title": "Guide", "body": "x", "source": source });
+        one.be.call("memory.add", &doc).unwrap();
+        one.links_the_doc_to_the_project();
+    }
+    let [a, b] = &mut both;
+    assert!(a.syncs(&remote) && b.syncs(&remote));
+    assert!(!a.syncs(&remote), "a only takes it in");
+    for round in 0..3 {
+        assert!(!a.syncs(&remote) && !b.syncs(&remote), "round {round}");
+    }
+    assert_eq!((a.count("docs"), b.count("docs")), (1, 1));
+}
+
+/// Review round 2: the link came back from the computer that had not removed it.
+#[test]
+fn a_removed_link_to_a_joined_project_is_not_sent_again() {
+    let remote = empty();
+    let mut a = Computer::new("unlinked", "a");
+    let mut b = Computer::new("unlinked", "b");
+    a.lives("a");
+    b.lives("b");
+    assert!(a.syncs(&remote) && b.syncs(&remote) && !a.syncs(&remote));
+    let link = b.export()["links"][0]["id"].clone();
+    b.be.call("link.remove", &json!({ "id": link })).unwrap();
+    assert!(b.syncs(&remote));
+    assert!(!a.syncs(&remote), "a has nothing to send");
+    assert_eq!((a.count("links"), b.count("links")), (0, 0));
+    assert!(!b.syncs(&remote));
+}

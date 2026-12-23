@@ -98,6 +98,8 @@ where the binaries, checksums and installers are.
   task, project, note and document, also when nothing was new.
 - **A link or a default project that a sync brings in is in the history** (D366).
   It came in without a line there, so an open screen did not show it.
+- **A link that you removed does not come back from another computer** (D366) when it
+  went from or to a project that you had made on both.
 - **An empty file no longer empties its memory document** (D357). `tasqx memory
   import --refresh`, and the refresh when an agent session starts, replaced the
   text of a document with nothing when its file was empty at that moment. Now the

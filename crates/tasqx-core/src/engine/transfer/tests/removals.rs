@@ -348,3 +348,114 @@ fn link_and_doc_removal_events_name_their_row_and_travel_in_the_export() {
     assert_eq!(doc["payload"]["id"], json!(r.doc));
     assert_eq!(doc["payload"]["source"], json!("docs/ruling.md"));
 }
+
+// ---- task #240: a link whose end is a project that a merge joined by name
+
+/// The ends of a link, each a project in one place at least.
+const PROJECT_ENDS: [[&str; 2]; 3] = [
+    ["project:shared", "task:1"],
+    ["task:1", "project:shared"],
+    ["project:shared", "project:other"],
+];
+
+fn link(e: &Engine, [from, to]: [&str; 2]) {
+    let link = json!({ "from": from, "to": to, "relation": "references" });
+    e.link_add(&link).expect("link");
+}
+
+fn links(e: &Engine) -> Vec<String> {
+    let doc = e.store_export(&json!({})).expect("export");
+    let ids = doc["links"].as_array().expect("links").iter();
+    ids.map(|l| l["id"].as_str().unwrap().to_string()).collect()
+}
+
+fn unlink(e: &Engine) {
+    for id in links(e) {
+        e.link_remove(&json!({ "id": id })).expect("link.remove");
+    }
+}
+
+/// Three stores with one history, in which each then made the same projects and
+/// the same link, and which have seen each other's.
+fn joined_by_name(ends: [&str; 2]) -> [Engine; 3] {
+    let all = [(); 3].map(|()| Engine::open_in_memory().expect("open"));
+    all[0].task_add(&json!({ "title": "same" })).expect("add");
+    merge_into(&all[1], &all[0]);
+    merge_into(&all[2], &all[0]);
+    for e in &all {
+        for name in ["shared", "other"] {
+            e.project_create(&json!({ "name": name })).expect("project");
+        }
+        link(e, ends);
+    }
+    for (into, from) in [(0, 1), (0, 2), (1, 0), (2, 0)] {
+        merge_into(&all[into], &all[from]);
+    }
+    tick(&[&all[0], &all[1], &all[2]]);
+    all
+}
+
+#[test]
+fn a_removed_link_to_a_project_joined_by_name_stays_removed() {
+    for ends in PROJECT_ENDS {
+        for (by, other) in [(0, 1), (1, 0)] {
+            let all = joined_by_name(ends);
+            assert_eq!(all.each_ref().map(|e| links(e).len()), [1; 3], "{ends:?}");
+            unlink(&all[by]);
+            merge_into(&all[other], &all[by]);
+            assert!(links(&all[other]).is_empty(), "{ends:?}, by {by}");
+            merge_into(&all[by], &all[other]);
+            assert!(links(&all[by]).is_empty(), "{ends:?}, by {by}: back");
+            // One that hears of it from the store it did not happen in.
+            merge_into(&all[2], &all[other]);
+            assert!(links(&all[2]).is_empty(), "{ends:?}, by {by}: the third");
+        }
+    }
+}
+
+#[test]
+fn a_link_to_a_joined_project_made_again_outlives_an_older_removal() {
+    for ends in PROJECT_ENDS {
+        for (by, other) in [(0, 1), (1, 0)] {
+            let all = joined_by_name(ends);
+            unlink(&all[by]);
+            tick(&[&all[by]]);
+            unlink(&all[other]);
+            link(&all[other], ends);
+            for (into, from) in [(other, by), (by, other), (2, by), (other, by)] {
+                merge_into(&all[into], &all[from]);
+                assert_eq!(links(&all[into]).len(), 1, "{ends:?}, {into} from {from}");
+            }
+        }
+    }
+}
+
+/// A store that took the removal in before this was fixed holds its event with
+/// the project id of the other store, and still has the link.
+#[test]
+fn a_removal_that_an_older_merge_filed_under_the_other_project_is_applied_later() {
+    let [a, b, c] = joined_by_name(["project:shared", "task:1"]);
+    unlink(&b);
+    let doc = b.store_export(&json!({})).unwrap();
+    let events = doc["events"].as_array().unwrap().iter();
+    let removal = events.into_iter().find(|e| e["op"] == "link.remove");
+    let removal = removal.expect("the removal");
+    let text = |key: &str| removal[key].as_str().unwrap();
+    a.conn()
+        .execute(
+            "INSERT INTO events (id, entity, entity_id, op, payload, ts) \
+             VALUES (?1, 'link', ?2, 'link.remove', ?3, ?4)",
+            params![
+                text("id"),
+                text("entity_id"),
+                removal["payload"].to_string(),
+                text("ts")
+            ],
+        )
+        .unwrap();
+    assert_eq!(links(&a).len(), 1);
+    merge_into(&a, &b);
+    assert!(links(&a).is_empty());
+    merge_into(&c, &a);
+    assert!(links(&c).is_empty(), "and it is passed on");
+}

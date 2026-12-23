@@ -105,3 +105,27 @@ fn the_connector_lock_sits_beside_its_folder_and_is_one_for_two_stores() {
     assert_eq!(e.expect("one lock for both").code, ErrorCode::Conflict);
     drop(a);
 }
+
+/// Review round 2: what came after the automatic sync, another sync by hand, was
+/// waited for as if it were still that one.
+#[test]
+fn the_longer_wait_ends_when_the_holder_is_no_longer_busy() {
+    let store = scratch("lock-calm").join("tasks.db");
+    let lock = lock_path(&store);
+    let _held = SyncLock::store_by(By::Itself, &store, "x").unwrap();
+    let busy = turns::say_busy(std::slice::from_ref(&lock));
+    let calm = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(busy);
+        Instant::now()
+    });
+    let waits = Waits {
+        any: Duration::from_millis(400),
+        busy: Some(Duration::from_secs(8)),
+    };
+    let refused = take(&lock, waits, "x", "y").err().expect("it is held");
+    let since = calm.join().unwrap().elapsed();
+    assert!(since >= waits.any, "the usual wait, from then: {since:?}");
+    assert!(since < Duration::from_secs(4), "{since:?}");
+    assert_eq!(refused.code, ErrorCode::Conflict);
+}
