@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tasqx_core::daemon;
+use tasqx_core::daemon::{self, Unreachable};
 
 use super::watch;
 
@@ -26,7 +26,8 @@ const WATCH_RECONNECT_MAX_DELAY: Duration = Duration::from_secs(10);
 /// and drops the read is retried no faster than one that is not there. The
 /// caller drops its failed connection first, and each one that fails here is
 /// dropped before the wait. Returns an error only when the daemon refuses the
-/// question; otherwise the way out is the user asking (Ctrl-C / SIGTERM).
+/// question, or when the address is no longer this user's; otherwise the way
+/// out is the user asking (Ctrl-C / SIGTERM).
 pub(super) fn watch_reconnect(
     socket: &str,
     filter: &str,
@@ -34,18 +35,30 @@ pub(super) fn watch_reconnect(
 ) -> Result<(daemon::Conn, Value), String> {
     let mut delay = WATCH_RECONNECT_INITIAL_DELAY;
     loop {
-        if let Some(mut conn) = daemon::try_connect(socket) {
-            if conn.subscribe().is_ok() {
-                match watch_fetch(&mut conn, filter) {
-                    Ok(result) => return Ok((conn, result)),
-                    Err(Fetch::Refused(e)) => return Err(e),
-                    Err(Fetch::Lost) => {}
+        match daemon::connect(socket) {
+            Ok(conn) => {
+                if let Some(live) = watch_again(conn, filter)? {
+                    return Ok(live);
                 }
             }
+            Err(Unreachable::NoDaemon) => {}
+            // Another program took the name while the daemon was away (D383).
+            Err(why) => return Err(why.to_string()),
         }
         wait(delay);
         delay = (delay * 2).min(WATCH_RECONNECT_MAX_DELAY);
     }
+}
+
+/// Subscribe on a new connection and read the queue; `None` when it is lost.
+fn watch_again(
+    mut conn: daemon::Conn,
+    filter: &str,
+) -> Result<Option<(daemon::Conn, Value)>, String> {
+    if conn.subscribe().is_err() {
+        return Ok(None);
+    }
+    watch_first(conn, filter)
 }
 
 /// The queue read for the first time over the connection `watch` opened with.

@@ -23,6 +23,10 @@ mod graph_views;
 mod navigation;
 #[cfg(windows)]
 mod pipe;
+/// The one check of whose a pipe is, for the CLI and this host (D383).
+#[cfg(windows)]
+#[path = "../../../../crates/tasqx-core/src/daemon/pipe_owner.rs"]
+mod pipe_owner;
 mod stream;
 
 use connection::Daemon;

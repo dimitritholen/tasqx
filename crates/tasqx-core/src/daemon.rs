@@ -70,6 +70,9 @@ mod frame;
 mod hub;
 mod idle;
 mod options;
+#[cfg(windows)]
+mod pipe_owner;
+mod reach;
 mod refused;
 mod reminders;
 mod server;
@@ -85,8 +88,9 @@ mod watchdog;
 
 pub(crate) use admission::Admission;
 pub use admission::MAX_CONCURRENT_CLIENTS;
-pub use client::{try_connect, Conn, Frame};
+pub use client::{connect, try_connect, Conn, Frame};
 pub use options::DaemonOptions;
+pub use reach::Unreachable;
 use server::serve_scoped;
 #[cfg(feature = "test-support")]
 pub(crate) use stand_in::{scripted_daemon, silent_daemon};

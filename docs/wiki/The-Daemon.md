@@ -128,6 +128,13 @@ The address comes from `--socket`, or else from `TASQX_SOCK`, or else it is this
 | Linux | `$XDG_RUNTIME_DIR/tasqx/tasqx.sock`, or else the folder of the task file |
 | macOS | `tasqx.sock` in the folder of the task file |
 
+On Windows all users of a computer share the names of pipes. If another user has yours, tasqx
+sends nothing to it and says so. Choose another name then, with `TASQX_SOCK`, for the daemon
+and for the desktop app too.
+
+On Windows, start the daemon in an ordinary terminal. One that runs as administrator can be
+used only by programs that also run as administrator.
+
 ## Running it
 
 **Stop when it is not used.** By default the daemon never stops by itself. Let it stop

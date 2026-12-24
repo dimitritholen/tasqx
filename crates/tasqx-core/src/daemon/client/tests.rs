@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::*;
 #[cfg(windows)]
-use crate::daemon::socket::bind;
+use crate::daemon::socket::{bind, connect_stream};
 use crate::daemon::stand_in::scripted_daemon;
 use crate::daemon::tests::{client_test_socket, with_deadline};
 

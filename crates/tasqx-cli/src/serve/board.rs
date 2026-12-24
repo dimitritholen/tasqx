@@ -9,6 +9,7 @@ use tasqx_core::daemon;
 use crate::backend::resolve_socket;
 use crate::config_cmd::config_board_port;
 use crate::theme::Ctx;
+use crate::unreached::exit_without_daemon;
 use crate::{clock, config};
 
 /// The board's secret: 32 random bytes as hex. With a fixed port it is kept in
@@ -62,10 +63,8 @@ pub(crate) fn run_board(
         exit(1);
     }
     let socket = resolve_socket(socket_flag);
-    if daemon::try_connect(&socket).is_none() {
-        eprintln!("tasqx board: no daemon reachable at {socket}");
-        eprintln!("hint: start one with `tasqx daemon` (add `--socket {socket}` to match)");
-        exit(1);
+    if let Err(why) = daemon::connect(&socket) {
+        exit_without_daemon("board", &socket, &why);
     }
     let port = config_board_port(port_flag);
     let made = board_token(port != 0).and_then(|token| Ok((token, random_hex(16)?)));

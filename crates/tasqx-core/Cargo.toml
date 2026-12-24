@@ -41,6 +41,10 @@ serde_json = { workspace = true }
 unicode-width = "0.2.2"
 uuid = { version = "1.29.3", features = ["v4", "v7", "v5"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# A pipe that nobody may open (daemon/reach/tests.rs).
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Pipes"] }
+
 [dev-dependencies]
 # A temp folder per test binary, removed when it ends.
 tasqx-scratch = { path = "../tasqx-scratch", version = "0.0.0" }
@@ -66,7 +70,8 @@ harness = false
 # Interprocess exposes no named-pipe I/O timeouts. CancelIoEx lets the bounded
 # connection watchdog interrupt blocking reads/writes on shutdown or deadline.
 # Job objects tie a connector to the tasqx that runs it (exec/owned.rs, D337).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_JobObjects"] }
+# Security and Threading say who owns a pipe and who this user is (D383).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 # `libc::sockaddr_un` gives the platform's real `sun_path` capacity (108 on

@@ -11,6 +11,7 @@ use tasqx_core::daemon;
 
 use crate::backend::resolve_socket;
 use crate::theme::Ctx;
+use crate::unreached::exit_without_daemon;
 use crate::{clock, emit_open, render};
 
 use super::watch;
@@ -51,14 +52,8 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
         exit(1);
     }
     let socket = resolve_socket(socket_flag);
-    let mut conn = match daemon::try_connect(&socket) {
-        Some(c) => c,
-        None => {
-            eprintln!("tasqx watch: no daemon reachable at {socket}");
-            eprintln!("hint: start one with `tasqx daemon` (add `--socket {socket}` to match)");
-            exit(1);
-        }
-    };
+    let mut conn =
+        daemon::connect(&socket).unwrap_or_else(|why| exit_without_daemon("watch", &socket, &why));
     if let Err(e) = conn.subscribe() {
         eprintln!("tasqx watch: subscribe failed: {e}");
         exit(1);

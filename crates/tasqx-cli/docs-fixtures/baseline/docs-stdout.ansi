@@ -3213,7 +3213,13 @@ with <code>--socket</code> or <code>TASQX_SOCK</code>, the command stops and exi
 <tr><td>Windows</td><td>The named pipe <code>tasqx-default</code></td></tr>
 <tr><td>Linux</td><td><code class="long">$XDG_RUNTIME_DIR/tasqx/tasqx.sock</code>, or else the folder of the task file</td></tr>
 <tr><td>macOS</td><td><code>tasqx.sock</code> in the folder of the task file</td></tr>
-</tbody></table><h2 id="wiki-the-daemon--running-it"><span id="h-running-it"></span><span id="wiki-dashboard-and-live-view--running-it"></span>Running it</h2>
+</tbody></table>
+<p>On Windows all users of a computer share the names of pipes. If another user has yours, tasqx
+sends nothing to it and says so. Choose another name then, with <code>TASQX_SOCK</code>, for the daemon
+and for the desktop app too.</p>
+<p>On Windows, start the daemon in an ordinary terminal. One that runs as administrator can be
+used only by programs that also run as administrator.</p>
+<h2 id="wiki-the-daemon--running-it"><span id="h-running-it"></span><span id="wiki-dashboard-and-live-view--running-it"></span>Running it</h2>
 <p><strong>Stop when it is not used.</strong> By default the daemon never stops by itself. Let it stop
 after 30 minutes without work:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx config set daemon.idle_timeout 30</span></code></pre></div></div>

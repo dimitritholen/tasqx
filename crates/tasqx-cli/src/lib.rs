@@ -46,6 +46,7 @@ mod test_common;
 mod theme;
 mod tokens;
 mod tui;
+mod unreached;
 mod verbs;
 mod work;
 

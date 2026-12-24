@@ -8,6 +8,16 @@ use interprocess::local_socket::GenericFilePath;
 #[cfg(windows)]
 use interprocess::local_socket::GenericNamespaced;
 use interprocess::local_socket::{Listener, ListenerOptions, Stream};
+#[cfg(windows)]
+use interprocess::os::windows::{
+    local_socket::ListenerOptionsExt,
+    security_descriptor::{
+        AsSecurityDescriptorExt, AsSecurityDescriptorMutExt, SecurityDescriptor,
+    },
+};
+
+#[cfg(windows)]
+use super::pipe_owner;
 
 /// On Windows, map an arbitrary `--socket` string onto a valid named-pipe name.
 /// A bare, already-safe name (e.g. the default `tasqx-default`) is used as-is,
@@ -156,7 +166,11 @@ pub(super) fn bind(socket: &str) -> io::Result<Bound> {
     {
         let s = win_pipe_name(socket);
         let name = s.as_str().to_ns_name::<GenericNamespaced>()?;
-        let listener = ListenerOptions::new().name(name).create_sync()?;
+        let listener = ListenerOptions::new()
+            .name(name)
+            .security_descriptor(of_this_user()?)
+            .create_sync()
+            .map_err(|e| name_taken(e, socket))?;
         Ok(Bound { listener })
     }
     #[cfg(unix)]
@@ -181,7 +195,41 @@ pub(super) fn bind(socket: &str) -> io::Result<Bound> {
     }
 }
 
-/// Open a client stream to `socket`. Fails fast if no daemon is listening.
+/// Rights that name this user as the owner and leave the rest to the system: an
+/// elevated daemon's pipe would belong to the group Administrators, and a client
+/// could not tell whose it is (D383).
+#[cfg(windows)]
+fn of_this_user() -> io::Result<SecurityDescriptor> {
+    let me = pipe_owner::current_user()?;
+    let sd = SecurityDescriptor::new()?;
+    // SAFETY: `me` holds a whole SID and outlives the borrow, and `sd`, which
+    // would free its owner, never drops with that one in it: the copy has its own.
+    unsafe {
+        let mut sd = std::mem::ManuallyDrop::new(sd);
+        sd.set_owner(me.0.as_ptr().cast_mut().cast(), false)?;
+        sd.to_owned_sd()
+    }
+}
+
+/// Windows says "Access is denied" when the first instance of a pipe is asked
+/// for and the name is in use, whoever has it.
+#[cfg(windows)]
+fn name_taken(e: io::Error, socket: &str) -> io::Error {
+    if e.kind() != io::ErrorKind::PermissionDenied {
+        return e;
+    }
+    io::Error::new(
+        e.kind(),
+        format!(
+            "another program already has the pipe `{socket}`. Usually that is a tasqx daemon \
+             that runs already; it can also be a program of another user. Stop it, or give this \
+             daemon a name of its own with --socket"
+        ),
+    )
+}
+
+/// Open a client stream to `socket`, whoever is at the other end: a client goes
+/// through [`super::reach`]. Fails fast if no daemon is listening.
 pub(super) fn connect_stream(socket: &str) -> io::Result<Stream> {
     #[cfg(windows)]
     {

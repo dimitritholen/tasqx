@@ -38,6 +38,10 @@ where the binaries, checksums and installers are.
 - When automatic sync is on and cannot go on after a `tasqx sync` by hand, that command now
   says why. It was silent, and automatic sync asked for the same sync again.
 - `sync.automatic` in the JSON API turns automatic sync on or off through the daemon (D380).
+- **Windows: tasqx sends nothing to a daemon address that another user of the computer has
+  taken** (D383). It says whose the address is and what to do. A daemon that cannot start
+  because its address is taken says so, where it said "Access is denied". If you run the daemon
+  as administrator, start it again after you upgrade.
 - Two programs that write `config.toml` at the same moment no longer lose the change of one.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A

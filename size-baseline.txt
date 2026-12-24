@@ -13,12 +13,10 @@ crates/tasqx-cli/src/argv.rs	lines	53	prepass_built
 crates/tasqx-cli/src/argv.rs	lines	42	tests::check_add_hides_a_body_that_opens_like_a_flag
 crates/tasqx-cli/src/argv.rs	nesting	4	escape_check_body
 crates/tasqx-cli/src/argv.rs	nesting	4	reorder_note
-crates/tasqx-cli/src/backend.rs	file	614
-crates/tasqx-cli/src/backend.rs	lines	49	open_backend
+crates/tasqx-cli/src/backend.rs	file	592
 crates/tasqx-cli/src/backend.rs	lines	52	store_location
 crates/tasqx-cli/src/backend.rs	args	6	ambient_socket_note
 crates/tasqx-cli/src/backend.rs	nesting	4	db_path_resolved
-crates/tasqx-cli/src/backend.rs	nesting	4	open_backend
 crates/tasqx-cli/src/chart/burndown_draw.rs	lines	93	render_burndown_sized
 crates/tasqx-cli/src/chart/heatmap.rs	lines	45	heatmap
 crates/tasqx-cli/src/chart/heatmap.rs	nesting	4	heatmap
@@ -151,7 +149,7 @@ crates/tasqx-cli/src/render/why.rs	lines	111	next_task
 crates/tasqx-cli/src/render/why.rs	lines	66	why_terms
 crates/tasqx-cli/src/selftest/clients.rs	file	461
 crates/tasqx-cli/src/selftest/screen.rs	nesting	4	render
-crates/tasqx-cli/src/serve/board.rs	lines	60	run_board
+crates/tasqx-cli/src/serve/board.rs	lines	58	run_board
 crates/tasqx-cli/src/serve/board.rs	args	6	run_board
 crates/tasqx-cli/src/serve/mcp_stdio.rs	args	7	mcp_stdio_loop
 crates/tasqx-cli/src/serve/watch.rs	file	471
@@ -165,7 +163,6 @@ crates/tasqx-cli/src/serve/watch/tests.rs	file	881
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	44	a_dropped_count_is_kept_until_a_frame_has_said_it
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	63	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
 crates/tasqx-cli/src/serve/watch/tests.rs	nesting	5	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
-crates/tasqx-cli/src/serve/watch_connection.rs	nesting	4	watch_reconnect
 crates/tasqx-cli/src/setup/register.rs	lines	47	register_mcp
 crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add

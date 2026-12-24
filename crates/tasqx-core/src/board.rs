@@ -543,8 +543,8 @@ fn api(stream: &TcpStream, shared: &Shared, req: &HttpRequest) {
         }
     }
     let actor = write.map(|_| ACTOR);
-    let answer = daemon::try_connect(&shared.opts.socket)
-        .ok_or("no daemon reachable".to_string())
+    let answer = daemon::connect(&shared.opts.socket)
+        .map_err(|e| e.to_string())
         .and_then(|mut c| {
             c.request_as(actor, method, &params)
                 .map_err(|e| e.to_string())
