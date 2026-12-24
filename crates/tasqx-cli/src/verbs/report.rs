@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
-use tasqx_core::{datetime, ApiError, Engine};
+use tasqx_core::datetime::{self, Side};
+use tasqx_core::{ApiError, Engine};
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
@@ -83,10 +84,10 @@ pub(crate) fn report_params(
         params["all"] = Value::Bool(true);
     }
     if let Some(s) = since {
-        params["since"] = Value::String(datetime::parse_moment(&s, now)?.to_string());
+        params["since"] = Value::String(datetime::parse_moment(&s, now, Side::Start)?.to_string());
     }
     if let Some(u) = until {
-        params["until"] = Value::String(datetime::parse_moment(&u, now)?.to_string());
+        params["until"] = Value::String(datetime::parse_moment(&u, now, Side::End)?.to_string());
     }
     Ok(params)
 }

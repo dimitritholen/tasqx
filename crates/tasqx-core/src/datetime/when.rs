@@ -7,7 +7,9 @@ use jiff::Timestamp;
 
 use super::calendar::resolve_date;
 use super::clock_time::{end_of_day, is_time_token, midnight, parse_clock, to_the_second};
-use super::local_day::{clock_instant, local_date, typed_date};
+use super::local_day::{
+    clock_instant, date_marker, ends_at, local_date, local_midnight, typed_date, whole_day,
+};
 use crate::error::ApiError;
 
 /// Leading words a human types that carry no date meaning: `--due "at 6pm"` and
@@ -130,14 +132,33 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     Ok(out)
 }
 
+/// Which side of a window a bound closes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// `since`, `from`, `completed.after:`.
+    Start,
+    /// `until`, `completed.before:`. What falls on it is outside the window.
+    End,
+}
+
 /// [`parse_when`] for a bound that is compared with stamps, such as when a task
-/// was completed: a day is where that day begins, or ends, here (D377). An
-/// instant or a clock is taken as typed, also one that falls on midnight UTC.
-pub fn parse_moment(input: &str, now: Timestamp) -> Result<Timestamp, ApiError> {
+/// was completed: a day is where that day begins here (D377). `today` is a
+/// deadline to [`parse_when`], so the last second of the day; here it begins
+/// with the day like the date does, and as an end it holds the day whole, as do
+/// `eom` and the like. An instant or a clock is taken as typed, also one that
+/// falls on midnight UTC.
+pub fn parse_moment(input: &str, now: Timestamp, side: Side) -> Result<Timestamp, ApiError> {
     let when = to_timestamp(&parse_when(input, now)?)?;
     let last = input.split_whitespace().last().unwrap_or_default();
     let clock = input.contains(':') || is_time_token(last) || last.eq_ignore_ascii_case("now");
-    Ok(if clock { when } else { clock_instant(when) })
+    let Some(day) = whole_day(when).filter(|_| !clock) else {
+        return Ok(when);
+    };
+    Ok(match side {
+        Side::Start if last.eq_ignore_ascii_case("today") => local_midnight(day),
+        Side::End if when != date_marker(day) => ends_at(when),
+        _ => clock_instant(when),
+    })
 }
 
 /// [`parse_when`] answers in RFC 3339, so this fails only when that changes.

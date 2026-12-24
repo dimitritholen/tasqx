@@ -9,7 +9,7 @@ use super::error_transition::ErrorTransition;
 use super::events::{max_event_rowid, pump};
 use super::lock_recover;
 use super::shared::{report_fatal, Shared};
-use crate::datetime::local_day::{local_date, local_midnight};
+use crate::datetime::local_day::Zone;
 use crate::engine::Engine;
 use crate::error::ApiError;
 use crate::notify::Notifier;
@@ -41,16 +41,11 @@ pub(super) fn reminder_loop(sh: Shared, notifier: Arc<dyn Notifier>, shutdown: A
     let mut seen_rowid: i64 = -1;
     let mut sched = ReminderScheduler::new();
     let mut fire_errors = ErrorTransition::default();
-    // Where today begins: it moves with the zone, and a date without a time with
-    // it (D377), so the heap is built again. Once a day it moves by itself.
-    let mut day_start = None;
+    let mut zone = None;
 
     while !shutdown.load(Ordering::Relaxed) {
         let now = crate::clock::now();
-        let today = Some(local_midnight(local_date(now)));
-        if std::mem::replace(&mut day_start, today) != today {
-            seen_rowid = -1;
-        }
+        seen_rowid = trusted(&mut zone, seen_rowid);
         match reminder_tick(
             &sh,
             &mut sched,
@@ -80,6 +75,19 @@ pub(super) fn reminder_loop(sh: Shared, notifier: Arc<dyn Notifier>, shutdown: A
             thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// The watermark the heap still answers to. A date without a time goes off by the
+/// zone here (D377), so after a change of zone every instant in the heap may be
+/// wrong and it is built again (`-1`). Not by when today begins: two zones can
+/// share a midnight and part before the reminder.
+fn trusted(zone: &mut Option<Zone>, seen_rowid: i64) -> i64 {
+    let here = Some(Zone::here());
+    if *zone == here {
+        return seen_rowid;
+    }
+    *zone = here;
+    -1
 }
 
 /// How a ripe reminder is recorded. Only ever [`scheduler::fire_one`] in

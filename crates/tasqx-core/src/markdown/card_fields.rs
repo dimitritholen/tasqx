@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::card_frame::VALUE_TEXT;
 use super::card_text::{first_paragraph, prose, sanitize, width, wrap, wrap_hanging};
 use super::cells::{array_of, short_ids, str_of};
-use super::time::{card_instant, round_div, DetailOpts};
+use super::time::{card_stamp, round_div, DetailOpts};
 
 /// The annotations this result actually carries, oldest first — the order
 /// `task.get` returns a page in, and the order [`annotations`] renders it in.
@@ -94,7 +94,7 @@ pub(super) fn notes_line(task: &Value, page: &[Value], opts: &DetailOpts) -> Opt
             .map(|a| str_of(a, "created"))
             .filter(|c| !c.is_empty())
         {
-            line.push_str(&format!(", newest {}", card_instant(&created, opts)));
+            line.push_str(&format!(", newest {}", card_stamp(&created, opts)));
         }
     }
     if removed > 0 {

@@ -50,15 +50,16 @@ pub(super) fn opt_when(p: &Value, field: &str, now: Timestamp) -> Result<Option<
     }
 }
 
-/// [`opt_when`] for a bound that is compared with stamps: a day is where that
-/// day begins, or ends, on this machine (D377).
+/// [`opt_when`] for a bound that is compared with stamps: a day is the local one
+/// (D377).
 pub(super) fn opt_moment(
     p: &Value,
     field: &str,
     now: Timestamp,
+    side: datetime::Side,
 ) -> Result<Option<Timestamp>, ApiError> {
     opt_str_nonempty(p, field)?
-        .map(|s| datetime::parse_moment(&s, now))
+        .map(|s| datetime::parse_moment(&s, now, side))
         .transpose()
 }
 

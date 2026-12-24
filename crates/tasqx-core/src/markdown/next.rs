@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::cells::str_of;
 use super::stalled::{stalled_line, stalled_tools};
-use super::time::{fmt_instant, DetailOpts};
+use super::time::{fmt_instant, fmt_stamp, DetailOpts};
 
 /// Render one `task.next` result as markdown (D213): the pick and its
 /// summary, then — when the call asked to resume — what is active and what
@@ -81,7 +81,7 @@ fn resume_line(r: &Value, active: bool, opts: &DetailOpts) -> String {
     if let Some(n) = r.get("note").filter(|n| !n.is_null()) {
         line.push_str(&format!(
             "\n  {} — {}",
-            fmt_instant(&str_of(n, "created"), opts),
+            fmt_stamp(&str_of(n, "created"), opts),
             str_of(n, "body")
         ));
     }

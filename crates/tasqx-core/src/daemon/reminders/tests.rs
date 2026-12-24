@@ -39,6 +39,38 @@ fn add(sh: &Shared, title: &str, due: &str, remind: &str) -> i64 {
     r.get("short_id").and_then(Value::as_i64).unwrap()
 }
 
+/// New York and Lima both begin the 7th of March 2026 at 05:00Z, and New York is
+/// an hour ahead by the 9th. A heap made in the one sends too early in the other.
+#[test]
+fn a_change_of_zone_with_the_same_midnight_moves_the_reminder() {
+    use crate::datetime::local_day::{local_date, local_midnight, pinned};
+
+    let sh = shared(Engine::open_in_memory().unwrap());
+    let id = add(&sh, "in advance", "2026-03-09 23:59:59", "-2d");
+    let notifier = Collecting::default();
+    let mut sched = ReminderScheduler::new();
+    let (mut zone, mut seen) = (None, -1);
+    let mut tick = |now: &str| {
+        seen = trusted(&mut zone, seen);
+        let errors = &mut ErrorTransition::default();
+        let fire = &scheduler::fire_one;
+        seen = reminder_tick(&sh, &mut sched, seen, ts(now), &notifier, fire, errors).unwrap();
+        notifier.fired()
+    };
+
+    let before = "2026-03-08T03:59:58Z";
+    pinned::set("EST5EDT,M3.2.0,M11.1.0");
+    let midnight = local_midnight(local_date(ts(before)));
+    assert!(tick(before).is_empty());
+    pinned::set("<-05>5");
+    assert_eq!(local_midnight(local_date(ts(before))), midnight);
+    assert!(
+        tick("2026-03-08T03:59:59Z").is_empty(),
+        "New York's instant"
+    );
+    assert_eq!(tick("2026-03-08T04:59:59Z"), [id], "Lima's");
+}
+
 /// The type can only key by task if the call site hands it the task. This
 /// pins the wiring: one tick with two failing reminders must leave two
 /// separately-suppressed subjects, not one slot they overwrite in turn.

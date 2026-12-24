@@ -41,6 +41,6 @@ NOTE  A task is placed on the EARLIER of its `due` and `scheduled` — the first
       Overdue tasks are always shown, whatever `--days` says: a horizon is a question about the future.
       This view holds a row back for exactly two reasons, and both are COUNTED under the table rather than dropped in silence: no date at all, and past the horizon. Each count names the way to see them — the horizon line quotes the exact `--days` that reaches the furthest one, or, when the row is further out than the widest window `--days` accepts, says so and points at `tasqx list`.
       Done and cancelled tasks are left out unless your filter names a status, the same rule `report` applies to cancelled tasks. `tasqx agenda status:done` shows them.
-      Days are UTC days, because a date typed without a time is stored as midnight UTC; grouping by local time would file `--due 2026-08-05` under the 4th west of Greenwich.
+      Today is the day on your computer. A task is on the date you typed: `--due 2026-08-05` is under the 5th in every time zone.
 
 See also: list · next · add · modify        Full manual: tasqx manual
