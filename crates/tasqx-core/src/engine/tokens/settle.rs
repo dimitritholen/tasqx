@@ -27,6 +27,8 @@ pub(in crate::engine) struct Corrections {
 /// One `token.correct`.
 struct Correction<'a> {
     event: &'a LoggedEvent,
+    /// The task that the ids in the event belong to.
+    on: &'a str,
     /// The id of the count it wrote.
     count: &'a str,
     replaced: Vec<String>,
@@ -43,7 +45,8 @@ impl Corrections {
     /// its own correction. Two that go back to the same count were made on two
     /// machines: the later one stays, in the order every merge uses (D189).
     /// Either way all that they replaced is gone, whether or not the correction
-    /// in between was undone.
+    /// in between was undone. What only undone ones replaced comes back
+    /// ([`first_counts`]).
     fn of(log: &[LoggedEvent], task_id: &str) -> Self {
         let removed: HashSet<String> = log
             .iter()
@@ -79,12 +82,10 @@ impl Corrections {
             }
             settled.extend(from);
             if !removed.contains(c.count) {
-                let mut count = c.event.payload.clone();
-                let from = owner(&c.event.payload, task_id);
-                count["id"] = json!(id_on(c.count, from, task_id));
-                stand.push(count);
+                stand.push(on_task(&c.event.payload, c.on, task_id));
             }
         }
+        stand.extend(first_counts(&all, &gone, task_id));
         Corrections { gone, stand }
     }
 
@@ -94,8 +95,8 @@ impl Corrections {
     }
 
     /// Bring the rows of `task_id` in line, and answer whether one changed. A
-    /// correction that stands and is not here comes from the log: its row went
-    /// when a later one won, and that one was undone since.
+    /// count that stands and is not here comes from the log: its row went for a
+    /// correction that was undone since.
     pub(in crate::engine) fn apply(
         &self,
         tx: &Transaction,
@@ -133,7 +134,7 @@ fn owner<'a>(payload: &'a Value, task_id: &'a str) -> &'a str {
 }
 
 /// The corrections in `log`, each with whether an `undo` took it back.
-fn corrections<'a>(log: &'a [LoggedEvent], task_id: &str) -> Vec<Correction<'a>> {
+fn corrections<'a>(log: &'a [LoggedEvent], task_id: &'a str) -> Vec<Correction<'a>> {
     let undone: HashSet<&str> = log
         .iter()
         .filter(|e| e.op == "undo" && e.payload["reverted_op"] == "token.correct")
@@ -146,6 +147,7 @@ fn corrections<'a>(log: &'a [LoggedEvent], task_id: &str) -> Vec<Correction<'a>>
             let on = owner(&event.payload, task_id);
             Some(Correction {
                 event,
+                on,
                 count: event.payload["id"].as_str()?,
                 replaced: replaced
                     .filter_map(|m| m["id"].as_str())
@@ -155,6 +157,33 @@ fn corrections<'a>(log: &'a [LoggedEvent], task_id: &str) -> Vec<Correction<'a>>
             })
         })
         .collect()
+}
+
+/// The counts that a person or an agent first reported, and that only undone
+/// corrections replaced. An undo gives back the counts of its own correction. In
+/// a chain that is another correction, and when that one was undone on another
+/// machine, no machine has the row of the first count any more.
+///
+/// The count of a correction is not one of them: its own event settles it.
+fn first_counts(all: &[Correction], gone: &HashSet<String>, task_id: &str) -> Vec<Value> {
+    let mut done: HashSet<&str> = all.iter().map(|c| c.count).collect();
+    let mut back = Vec::new();
+    for c in all.iter().filter(|c| c.undone) {
+        let counts = c.event.payload["replaced"].as_array().into_iter().flatten();
+        for (m, id) in counts.filter(|m| m["id"].is_string()).zip(&c.replaced) {
+            if !gone.contains(id) && done.insert(id) {
+                back.push(on_task(m, c.on, task_id));
+            }
+        }
+    }
+    back
+}
+
+/// The count `m`, whose id is one on task `from`, as it is on `task_id`.
+fn on_task(m: &Value, from: &str, task_id: &str) -> Value {
+    let mut count = m.clone();
+    count["id"] = json!(id_on(m["id"].as_str().unwrap_or_default(), from, task_id));
+    count
 }
 
 /// Every count `c` goes back to: those it replaced, those they replaced, and on.

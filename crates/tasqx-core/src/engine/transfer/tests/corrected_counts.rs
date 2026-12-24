@@ -137,6 +137,86 @@ fn undoing_the_later_correction_brings_the_earlier_one_back() {
     assert_eq!(settled(&a, &b), [100]);
 }
 
+/// A corrects and undoes that, and B, that has not heard of the undo, corrects
+/// the correction. A lets go of its counts for that, and then B undoes it too.
+fn undo_both(a: &Engine, b: &Engine) {
+    count(a, 100, true);
+    merge_into(b, a);
+    a.event_revert_with(&json!({})).expect("undo");
+    tick(&[a, b]);
+    count(b, 90, true);
+    merge_into(a, b);
+    assert_eq!(counts(a), [90]);
+    b.event_revert_with(&json!({})).expect("undo");
+}
+
+/// Two machines after [`undo_both`], with `more` counts beside the wrong one.
+fn both_undone(more: &[i64]) -> (Engine, Engine) {
+    let (a, b) = both_wrong();
+    for n in more {
+        count(&a, *n, false);
+    }
+    undo_both(&a, &b);
+    (a, b)
+}
+
+/// By then no store has the first counts as a row: they come from the log.
+#[test]
+fn two_chained_corrections_both_undone_give_the_first_counts_back() {
+    let (a, b) = both_wrong();
+    let rows = |e: &Engine| e.task_get(&json!({ "ref": 1 })).expect("task")["tokens"].clone();
+    let first = rows(&a);
+    undo_both(&a, &b);
+    assert_eq!(settled(&a, &b), [4_200]);
+    assert_eq!(rows(&a), first, "the count it was, with its id and day");
+
+    let (a, b) = both_undone(&[7, 8]);
+    assert_eq!(settled(&a, &b), [7, 8, 4_200]);
+}
+
+/// Removed after the undos, or on a third machine before anybody corrected it.
+#[test]
+fn a_first_count_that_was_removed_does_not_come_back_with_the_undos() {
+    let remove = |e: &Engine| {
+        let row = e.task_get(&json!({ "ref": 1 })).expect("task")["tokens"][0]["id"].clone();
+        e.token_remove(&json!({ "measurement_id": row }))
+            .expect("remove");
+    };
+    let (a, b) = both_undone(&[7]);
+    assert_eq!(settled(&a, &b), [7, 4_200]);
+    remove(&a);
+    assert_eq!(settled(&a, &b), [7]);
+
+    let c = Engine::open_in_memory().expect("open");
+    let (a, b) = both_wrong();
+    merge_into(&c, &a);
+    remove(&c);
+    undo_both(&a, &b);
+    settled(&a, &c);
+    assert_eq!(settled(&b, &c), Vec::<i64>::new());
+    assert_eq!(settled(&a, &b), Vec::<i64>::new());
+}
+
+/// A correction on a third machine still goes back to the first count.
+#[test]
+fn a_first_count_that_another_correction_replaces_stays_gone_after_the_undos() {
+    let c = Engine::open_in_memory().expect("open");
+    let (a, b) = both_wrong();
+    merge_into(&c, &a);
+    count(&a, 100, true);
+    merge_into(&b, &a);
+    a.event_revert_with(&json!({})).expect("undo");
+    count(&c, 80, true);
+    tick(&[&a, &b, &c]);
+    count(&b, 90, true);
+    merge_into(&a, &b);
+    b.event_revert_with(&json!({})).expect("undo");
+    assert_eq!(settled(&a, &b), [4_200], "neither knows of c");
+    settled(&a, &c);
+    assert_eq!(settled(&b, &c), [80]);
+    assert_eq!(settled(&a, &b), [80]);
+}
+
 /// A person took the corrected count away. The log still has it, and a merge
 /// must not take that for a count that is missing.
 #[test]
@@ -271,6 +351,40 @@ fn a_correction_back_from_the_log_after_a_fold_leaves_every_copy_mergeable() {
     merge_into(c, a);
     assert_eq!(held(b, &ids[0]), [85]);
     assert_eq!(held(c, &ids[0]), [85]);
+}
+
+/// The same two undos with a fold in between: the first count comes back once,
+/// under the id that the fold gives it, and a copy from before the fold adds none.
+#[test]
+fn chained_corrections_both_undone_across_a_fold_give_the_first_count_back() {
+    let stores = open(3);
+    let (a, b, c) = (&stores[0], &stores[1], &stores[2]);
+    let ids = spawned_by(&[a, b]);
+    count_on(b, &ids[1], 4_200, false);
+    count_on(b, &ids[1], 100, true);
+    merge_into(c, b);
+    b.event_revert_with(&json!({})).expect("undo");
+    let old = Engine::open_in_memory().expect("open");
+    merge_into(&old, b);
+    tick(&[a, b, c]);
+    count_on(c, &ids[1], 90, true);
+    merge_into(b, c);
+    assert_eq!(held(b, &ids[1]), [90]);
+    c.event_revert_with(&json!({})).expect("undo");
+    // b folds its copy into a's, and only then hears of the second undo.
+    merge_into(b, a);
+    assert_eq!(held(b, &ids[0]), [90]);
+    merge_into(b, c);
+    assert_eq!(held(b, &ids[0]), [4_200]);
+    for from in [&old, c, b, &old] {
+        merge_into(a, from);
+    }
+    assert_eq!(held(a, &ids[0]), [4_200]);
+    merge_into(c, a);
+    assert_eq!(held(c, &ids[0]), [4_200]);
+    let task = |e: &Engine| e.task_get(&json!({ "ref": ids[0] })).expect("task");
+    assert_eq!(task(a)["tokens"], task(b)["tokens"]);
+    assert_eq!(task(a)["tokens"], task(c)["tokens"]);
 }
 
 /// The key is this machine's own, so no document has it, and it still answers
