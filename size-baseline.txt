@@ -875,7 +875,7 @@ crates/tasqx-core/tests/brief/rulings.rs	lines	44	memory_rulings_answers_the_bri
 crates/tasqx-core/tests/brief/scope.rs	lines	46	a_cross_project_doc_and_the_tasks_own_note_are_both_excluded_and_a_surviving_hit_names_its_project
 crates/tasqx-core/tests/budget.rs	args	6	spend
 crates/tasqx-core/tests/claim.rs	file	840
-crates/tasqx-core/tests/concurrency.rs	file	692
+crates/tasqx-core/tests/concurrency.rs	file	681
 crates/tasqx-core/tests/concurrency.rs	lines	54	inherited_add_observes_a_racing_default_archive
 crates/tasqx-core/tests/concurrency.rs	lines	53	memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_meanwhile
 crates/tasqx-core/tests/concurrency.rs	lines	51	racing_starts_create_one_interval
@@ -1006,7 +1006,7 @@ crates/tasqx-core/tests/perf.rs	lines	86	measure_memory_search
 crates/tasqx-core/tests/perf.rs	lines	76	memory_search_over_twenty_thousand_matches_on_five_thousand_tasks
 crates/tasqx-core/tests/perf.rs	lines	88	task_add_on_five_thousand_open_tasks_stays_within_its_budget
 crates/tasqx-core/tests/read_only.rs	lines	62	a_read_only_query_against_a_live_store_leaves_the_store_itself_untouched
-crates/tasqx-core/tests/remote_runner.rs	file	608
+crates/tasqx-core/tests/remote_runner.rs	file	605
 crates/tasqx-core/tests/remote_runner.rs	lines	104	fake
 crates/tasqx-core/tests/remote_runner.rs	lines	126	main
 crates/tasqx-core/tests/support/rust_source.rs	file	923

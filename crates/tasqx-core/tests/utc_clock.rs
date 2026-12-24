@@ -8,6 +8,8 @@
 //! test here sets the same value before touching a date, so parallel tests in
 //! this binary cannot disagree about it.
 
+use tasqx_scratch as _;
+
 use jiff::Timestamp;
 use serde_json::json;
 use tasqx_core::datetime::parse_when;

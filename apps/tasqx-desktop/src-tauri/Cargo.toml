@@ -48,3 +48,5 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 ico = "0.5"
 png = "0.18"
+# A temp folder per test binary, removed when it ends.
+tasqx-scratch = { path = "../../../crates/tasqx-scratch" }

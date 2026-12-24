@@ -2,6 +2,8 @@
 //! folder-specific behaviour the suite cannot know about: a HEAD that names a
 //! blob the sync tool has not delivered yet, and pruning.
 
+use tasqx_scratch as _;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

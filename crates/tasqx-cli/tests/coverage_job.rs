@@ -2,6 +2,8 @@
 //! of a process that was killed while it wrote cost the whole report. Now
 //! `scripts/coverage-profiles.sh` leaves such a file out and says so.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

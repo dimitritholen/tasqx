@@ -5,6 +5,8 @@
 //! failure alike. Run here against a scratch key under HKCU, never HKLM.
 #![cfg(windows)]
 
+use tasqx_scratch as _;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

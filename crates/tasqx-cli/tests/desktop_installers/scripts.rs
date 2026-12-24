@@ -75,7 +75,7 @@ struct Rig(PathBuf);
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        tasqx_scratch::remove(&self.0);
     }
 }
 

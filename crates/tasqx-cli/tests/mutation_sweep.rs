@@ -3,6 +3,8 @@
 //! So the sweep runs in shards, and `scripts/mutants-summary.py` adds them up
 //! or says there is no result.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

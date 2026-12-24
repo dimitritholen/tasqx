@@ -90,7 +90,7 @@ fn theme_list_marks_the_active_theme_in_a_rail() {
     )
     .unwrap();
     let out = bin("theme-list-table", &dir)
-        .env("COLUMNS", "100")
+        .env("COLUMNS", "160") // Room for the whole path of the theme folder.
         .args(["--theme", "gruvbox", "theme", "list"])
         .output()
         .expect("run tasqx");

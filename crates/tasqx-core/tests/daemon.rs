@@ -8,6 +8,8 @@
 //! Each module in `daemon/` holds one subject; `support` holds the rig that
 //! starts a daemon and waits on it.
 
+use tasqx_scratch as _;
+
 #[path = "daemon/attribution.rs"]
 mod attribution;
 #[path = "daemon/idle_shutdown.rs"]

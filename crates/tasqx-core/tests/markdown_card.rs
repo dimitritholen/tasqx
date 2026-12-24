@@ -2,16 +2,16 @@
 //!
 //! Whole-output comparisons, for `markdown_detail.rs`' reason: the promise is
 //! "the same task reads the same for everyone", and a substring assertion
-//! cannot tell that promise from a near-miss. A card makes a second promise on
-//! top of it — every line is exactly `CARD_WIDTH` display cells — which is
-//! checked separately over every fixture here, because a golden string proves
-//! the width only for the text it happens to contain.
+//! cannot tell that promise from a near-miss. A card also promises that every
+//! line is exactly `CARD_WIDTH` display cells, checked over every fixture: a
+//! golden string proves the width only for its own text.
 
 use serde_json::{json, Value};
 use tasqx_core::markdown::{
     brief_tail_text, task_brief, task_brief_card, task_card, task_detail, Borders, CardOpts,
     DetailOpts, TimeFormat, CARD_WIDTH,
 };
+use tasqx_scratch as _;
 use unicode_width::UnicodeWidthStr;
 
 /// A fixed instant, so nothing here calls the clock.

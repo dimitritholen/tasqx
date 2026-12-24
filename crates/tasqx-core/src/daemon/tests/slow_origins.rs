@@ -36,7 +36,7 @@ impl Files {
 
 impl Drop for Files {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        tasqx_scratch::remove(&self.0);
     }
 }
 

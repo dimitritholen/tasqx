@@ -82,7 +82,7 @@ impl OriginFixture {
 
 impl Drop for OriginFixture {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
+        tasqx_scratch::remove(&self.dir);
     }
 }
 

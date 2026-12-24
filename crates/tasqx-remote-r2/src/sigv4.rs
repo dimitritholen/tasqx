@@ -102,6 +102,8 @@ pub fn amz_date(unix: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tasqx_scratch as _;
+
     use super::*;
 
     // AWS's published SigV4 test suite (awslabs/aws-c-auth,

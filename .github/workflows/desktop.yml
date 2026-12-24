@@ -36,6 +36,7 @@ on:
       - 'apps/tasqx-desktop/**'
       - 'crates/tasqx-core/**'
       - 'crates/tasqx-cli/**'
+      - 'crates/tasqx-scratch/**'
       - 'scripts/desktop-bundle.sh'
       - 'scripts/desktop-release-check.sh'
       - 'scripts/desktop-setup-check.sh'
@@ -128,6 +129,7 @@ jobs:
             apps/tasqx-desktop/**
             crates/tasqx-core/**
             crates/tasqx-cli/**
+            crates/tasqx-scratch/**
             scripts/desktop-bundle.sh
             scripts/desktop-release-check.sh
             scripts/desktop-setup-check.sh

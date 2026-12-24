@@ -3,6 +3,8 @@
 //! throughout, so no test here touches the OS keyring; the keyring path is
 //! covered by the unit tests in `src/secret.rs` over a fake store.
 
+use tasqx_scratch as _;
+
 mod fake_s3;
 
 use std::collections::BTreeMap;

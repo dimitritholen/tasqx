@@ -21631,3 +21631,34 @@ with the reason.** It leaves the dead end.
 **Where:** `engine/task/claim_state.rs` (`claim_start_guard`, `claim_conflict`),
 `apps/tasqx-desktop/src/state/guard.ts` (`ClaimedError`, `guardOnClaim`),
 `src/state/openTask.ts` (`goAhead`), `src/screens/{ClaimAsk,TaskCancel,Notices}.tsx`.
+
+### D378 — A test binary runs in a temp folder of its own, which a second process removes (task #340)
+
+**Problem.** Every full test run left hundreds of files and folders in the temp folder.
+Most tests remove their folder on their last line, which a failed test never reaches,
+and Windows refuses it while a daemon still has the store open.
+
+**Decision.** Each test binary names the crate `tasqx-scratch`. Before its `main` it makes
+a folder, points `TMP`, `TEMP` and `TMPDIR` at it, and starts itself again there. The
+first process waits, ends what the tests left running and says which processes those
+were, removes the folder, and leaves with the exit code of the tests. So the tests
+themselves did not have to change.
+
+- **A killed run** leaves its folder. A lock on the file beside it says whether a process
+  of that run still lives, and the operating system lets go of it when the process ends.
+  The next test binary removes the folders whose lock is free. No age is needed, and
+  builders that test side by side do not touch each other's folders.
+- **A folder that cannot be removed** fails no test. It is named on stderr, and the next
+  run tries again.
+- **`temp_dir()` in a new place** fails a scan. The places from before are on a list.
+
+**Rejected: an exit hook in the test process.** The test harness ends a failed run with
+`process::exit`, which calls no C exit hooks on Windows, and an abort calls none
+anywhere.
+**Rejected: a `runner` in cargo's configuration.** It would also wrap `cargo run`, and it
+needs a program that is built first.
+
+**Limits.** macOS has no job object and no subreaper, so there a forgotten process is not
+ended. It does not keep the folder from being removed either.
+
+**Where:** `crates/tasqx-scratch`, `apps/tasqx-desktop/src/test/scratchFolder.ts`.

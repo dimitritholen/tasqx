@@ -69,6 +69,8 @@
 //! may be read from another `const`'s initializer — which is what lets the
 //! composed shapes name their parts instead of repeating them.
 
+use tasqx_scratch as _;
+
 #[path = "conformance/case.rs"]
 mod case;
 #[path = "conformance/coverage.rs"]

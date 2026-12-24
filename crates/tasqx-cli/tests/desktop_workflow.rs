@@ -14,6 +14,8 @@
 //! Parsing is line-based like the other workflow guards (`readme/release_targets.rs`): no YAML
 //! model, and every scan pins a floor so an empty one cannot pass.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

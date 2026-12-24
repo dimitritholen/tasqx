@@ -8,6 +8,8 @@
 //! secret travels as `TASQX_R2_SECRET_ACCESS_KEY`, so the OS keyring is not
 //! used.
 
+use tasqx_scratch as _;
+
 use std::collections::BTreeMap;
 
 use tasqx_core::remote::conformance::{self, Setup};

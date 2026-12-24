@@ -95,6 +95,8 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
+    use tasqx_scratch as _;
+
     use super::*;
 
     fn notes() -> Notes {

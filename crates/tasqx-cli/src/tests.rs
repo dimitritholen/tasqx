@@ -13,6 +13,7 @@ mod settings_screen;
 mod store_location;
 
 use clap::Parser;
+use tasqx_scratch as _;
 
 use crate::command::{Cli, Command};
 

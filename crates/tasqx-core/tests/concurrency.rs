@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,7 +8,6 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use tasqx_core::{ApiError, Engine, ErrorCode};
 
-static SEQ: AtomicU64 = AtomicU64::new(0);
 static RACE_LOCK: Mutex<()> = Mutex::new(());
 static BUSY_SENDER: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
 static ADD_BUSY_SENDER: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
@@ -59,16 +58,14 @@ impl Drop for RaceGuard {
 
 struct Store {
     path: PathBuf,
+    _dir: tasqx_scratch::Scratch,
 }
 
 impl Store {
     fn new(label: &str) -> Self {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "tasqx-concurrency-{label}-{}-{n}.db",
-            std::process::id()
-        ));
-        Store { path }
+        let dir = tasqx_scratch::dir(label);
+        let path = dir.join("tasks.db");
+        Store { path, _dir: dir }
     }
 
     fn engine(&self) -> Engine {
@@ -77,14 +74,6 @@ impl Store {
 
     fn connection(&self) -> Connection {
         Connection::open(&self.path).expect("open blocker connection")
-    }
-}
-
-impl Drop for Store {
-    fn drop(&mut self) {
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
-        }
     }
 }
 

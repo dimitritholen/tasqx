@@ -10,6 +10,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use tasqx_scratch as _;
+
 /// The master's palette: slate tile, mint loop, near-white tick.
 const SLATE: [u8; 3] = [0x10, 0x1B, 0x22];
 const MINT: [u8; 3] = [0x80, 0xE3, 0xCE];
