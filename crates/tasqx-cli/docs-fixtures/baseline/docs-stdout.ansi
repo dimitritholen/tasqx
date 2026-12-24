@@ -3388,11 +3388,11 @@ nothing and guesses nothing. It stops and waits for you when:</p>
 <li>the folder holds copies with different passphrases;</li>
 <li>a setting is wrong, or the connector is not there;</li>
 <li>your task file was replaced, or put back from an older copy;</li>
-<li>the settings lead to another folder or bucket than at the last sync. Task files in one
-folder share these settings, so the setup of another one can change them. For R2 the
-address in <code>TASQX_R2_ENDPOINT</code> counts too. With a connector of your own, tasqx cannot
-see where the settings lead, so each <code>sync setup</code> of another task file asks this. Run
-<code>tasqx sync</code> if this task file belongs there too;</li>
+<li>the settings lead to another folder or bucket than at the last sync. For R2 the address in
+<code>TASQX_R2_ENDPOINT</code> counts too. Run <code>tasqx sync</code> if this task file belongs there;</li>
+<li>sync was set up by tasqx 0.19.0 or older, and the setup of another task file in the same
+folder may have changed the settings. Those versions kept them for all task files in a
+folder together. Run <code>tasqx sync setup</code> and choose the same place again;</li>
 <li>sync was set up by tasqx 0.18.0 or older. Run <code>tasqx sync</code> once. If automatic sync still
 cannot go on after it, <code>tasqx sync</code> says why.</li>
 </ul>
@@ -3561,8 +3561,9 @@ you do not, <code>mv</code> and <code>Move-Item</code> put your folder inside th
 </ul>
 </li>
 <li>
-<p><strong>Give the new path</strong> to all that you closed, and to <code>TASQX_DB</code> if you set it. Then run
-<code>tasqx sync</code>.</p>
+<p><strong>Give the new path</strong> to all that you closed. Set <code>TASQX_DB</code> to it too, also if you did
+not set it before. Without that, tasqx can make a new, empty task file at the default place
+and work on that one. Then run <code>tasqx sync</code>.</p>
 </li>
 </ol>
 <p>If the folder is not there after the move, or if it is from another task file, <code>tasqx sync</code>
