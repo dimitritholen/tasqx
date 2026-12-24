@@ -1,4 +1,4 @@
-import type { AutomaticSync, SyncEnded, SyncError, SyncPlace, SyncResult, SyncRunning } from '../api/sync';
+import type { AutomaticSync, SyncError, SyncPlace, SyncResult, SyncRunning } from '../api/sync';
 import { relativeTime, type RelativeTime } from '../state/relative';
 
 /** What Settings says of sync, in words for who never read the docs. */
@@ -32,12 +32,6 @@ export function runningWords({ by }: SyncRunning): string {
   if (by === 'elsewhere') return 'A sync is running in another program, such as a terminal.';
   const who = by === 'automatic' ? 'Syncing automatically' : 'Syncing';
   return `${who}. You can go on working.`;
-}
-
-/** How the last sync ended. It can be an automatic one that came after the one somebody asked for, so it says which. */
-export function endedWords({ by, ok, result }: SyncEnded, ago: string): string {
-  if (!ok || result === undefined) return `The last ${by === 'automatic' ? 'automatic sync' : 'sync'} did not finish.`;
-  return `Synced${by === 'automatic' ? ' automatically' : ''} ${ago}. ${didWords(result)}`;
 }
 
 /** What a person does about it. The daemon says `not_found` of one thing only: the program of the connector. */

@@ -3,14 +3,14 @@ import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import { maybeSaved, type ApiError } from '../api/envelope';
-import type { SyncError, SyncStatus } from '../api/sync';
+import type { SyncEnded, SyncError, SyncStatus } from '../api/sync';
 import { useRoute } from '../shell/router';
 import { stoppedBy, useSync, useSyncAsked, useSyncPress, type Sync } from '../state/sync';
 import { useNow } from '../state/useNow';
 import { CheckField } from '../ui/CheckField';
 import { Button } from '../ui/primitives';
 import { SyncNumbers } from './SyncNumbers';
-import { endedWords, helpWords, placeWords, runningWords, said, triesWords, when } from './syncWords';
+import { didWords, helpWords, placeWords, runningWords, said, triesWords, when } from './syncWords';
 
 /** No event tells of the end of a sync in another program. */
 const ASK_WHILE_ELSEWHERE_MS = 2_000;
@@ -116,13 +116,25 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
 }
 
 /** The one line that is always there, so that nothing under it moves when a sync begins. */
-function nowWords(sync: SyncStatus, starts: boolean, now: number): string {
+function nowWords(sync: SyncStatus, starts: boolean, now: number): ReactNode {
   const { running, last } = sync;
   if (running !== null) return runningWords(running);
   if (starts) return runningWords({ by: 'request', since: null });
   // What went well before would speak against the problem under it.
   if (stoppedBy(sync) !== null) return '';
-  return last === null ? 'No sync is running.' : endedWords(last, when(last.at, now).relative);
+  // Its own element for each sync that ended, so that one that did the same as the last is read out too.
+  return last === null ? 'No sync is running.' : <Ended key={last.at} ended={last} now={now} />;
+}
+
+/** How the last sync ended. It can be an automatic one that came after the one somebody asked for, so it says which. */
+function Ended({ ended: { at, by, ok, result }, now }: { ended: SyncEnded; now: number }) {
+  if (!ok || result === undefined) return <span>The last {by === 'automatic' ? 'automatic sync' : 'sync'} did not finish.</span>;
+  return (
+    <span>
+      Synced{by === 'automatic' && ' automatically'} {/* Its time runs on, and that is not read out. */}
+      <span aria-live="off">{when(at, now).relative}</span>. {didWords(result)}
+    </span>
+  );
 }
 
 /** What is wrong, once, and whose turn it is. */

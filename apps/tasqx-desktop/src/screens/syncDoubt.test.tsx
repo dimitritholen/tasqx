@@ -172,3 +172,46 @@ describe('an error that comes later is read out', () => {
     expect(panel().getByText(/did not work/)).toHaveAttribute('aria-live', 'off');
   });
 });
+
+/** What changed under `region` that a screen reader reads out: nothing in a part that is off. */
+function readOut(region: HTMLElement): () => string[] {
+  const heard: string[] = [];
+  const read = (changes: MutationRecord[]): void => {
+    for (const { target } of changes) {
+      const near = target instanceof Element ? target : target.parentElement;
+      if (near?.closest('[aria-live], [role="status"]') === region) heard.push(region.textContent);
+    }
+  };
+  const watch = new MutationObserver(read);
+  watch.observe(region, { childList: true, characterData: true, subtree: true });
+  return () => {
+    read(watch.takeRecords());
+    return heard.splice(0);
+  };
+}
+
+describe('the line beside Sync now is read out', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('when a sync begins and when it ends, and not when only its time changes', async () => {
+    const ended = (by: 'request' | 'automatic') => ({ at: new Date().toISOString(), by, ok: true, result: did() }) as const;
+    const daemon = syncDaemon(syncStatus());
+    const it = await open(daemon.script);
+    const line = panel().getByRole('status');
+    const heard = readOut(line);
+    await told(it, daemon, { running: runs });
+    expect(heard()).toContain('Syncing. You can go on working.');
+    await told(it, daemon, { running: null, last: ended('request') });
+    expect(heard()).toContain('Synced just now. Nothing new: no tasks came in, and there was nothing to send.');
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(line).toHaveTextContent(/^Synced 5m ago\. Nothing new/);
+    expect(heard()).toEqual([]);
+
+    // One that began and ended between two looks did the same, and is an end too.
+    await told(it, daemon, { last: ended('request') });
+    expect(line).toHaveTextContent(/^Synced just now\. Nothing new/);
+    expect(heard()).not.toEqual([]);
+  });
+});
