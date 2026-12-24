@@ -126,8 +126,9 @@ Adds or repairs token counts.
 | `tasqx tokens recompute --apply` | Makes those changes |
 
 Counts add up. So when a number you added is wrong, do not add the right one beside it:
-use `--correct`. It replaces every number that you added to the task yourself. A number
-from the logs stays, and so does the number of somebody else. `tasqx history 42` shows
+use `--correct`. It replaces every number that you added to the task yourself, so give
+the total of all you spent on the task, not of the last turn. A number from the logs
+stays, and so does the number of somebody else. `tasqx history 42` shows
 the old and the new one, and `tasqx undo` puts the old one back.
 
 An agent corrects its own number with the MCP tool `tasqx_work`, action `add_tokens` and

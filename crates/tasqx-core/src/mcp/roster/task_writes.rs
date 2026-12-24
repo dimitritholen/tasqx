@@ -254,8 +254,9 @@ pub(super) const WORK: Facade = Facade {
         // D375
         (
             "correct",
-            "Replace every count you reported on the task (this `actor`) with this one. \
-             A measured count and another's stay.",
+            "Replace every count you reported on the task (this `actor`) with this one: \
+             send the total of them all, not the last turn's. A measured count and \
+             another's stay.",
         ),
     ],
     extra: &[],

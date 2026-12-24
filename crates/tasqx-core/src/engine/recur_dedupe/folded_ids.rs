@@ -56,3 +56,12 @@ pub(in crate::engine) fn original_id(id: &str, owner: &str) -> String {
         _ => id.to_string(),
     }
 }
+
+/// The id on task `to` of a row that had `id` on task `from`: the same when the
+/// task did not change, else what every fold onto `to` gives it.
+pub(in crate::engine) fn id_on(id: &str, from: &str, to: &str) -> String {
+    if from == to {
+        return id.to_string();
+    }
+    folded_id(&original_id(id, from), to)
+}

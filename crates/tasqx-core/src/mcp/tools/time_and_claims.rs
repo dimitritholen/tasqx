@@ -218,7 +218,7 @@ pub(in crate::mcp) const fn add_tokens() -> ToolSpec {
                     "cache_creation_tokens": { "type": "integer" },
                     "total_tokens": { "type": "integer", "description": "One unsplit count, instead of the four." },
                     "idempotency_key": { "type": "string", "description": "The same key twice on one task banks once." },
-                    "correct": { "type": "boolean", "description": "Replace your own counts." },
+                    "correct": { "type": "boolean", "description": "Replace all your own counts; send their total." },
                     "actor": { "type": "string", "description": "Who reported them." }
                 },
                 "required": ["ref"]

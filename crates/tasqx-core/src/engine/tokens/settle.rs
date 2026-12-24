@@ -5,10 +5,15 @@
 //! says which ones went: a `token.correct` has the count it wrote and those it
 //! replaced, an `undo` names the correction it took back, and a `token.remove`
 //! has the count it removed.
+//!
+//! A fold (D191) gives a count that it moves another id, and moves the event to
+//! the task that stays. So each of these events names the `task` it was written
+//! on, and its ids are read as ids on that task ([`owner`]), however many folds
+//! came after.
 
 use super::*;
 use crate::engine::field_merge::{self, LoggedEvent};
-use crate::engine::recur_dedupe::original_id;
+use crate::engine::recur_dedupe::{id_on, original_id};
 
 /// The counts of one task that must not be there, and those that must.
 ///
@@ -43,8 +48,10 @@ impl Corrections {
         let removed: HashSet<String> = log
             .iter()
             .filter(|e| e.op == "token.remove")
-            .filter_map(|e| e.payload["removed"]["id"].as_str())
-            .map(|id| original_id(id, task_id))
+            .filter_map(|e| {
+                let id = e.payload["removed"]["id"].as_str()?;
+                Some(original_id(id, owner(&e.payload, task_id)))
+            })
             .collect();
         let mut all = corrections(log, task_id);
         all.sort_by(|a, b| field_merge::order(b.event).cmp(&field_merge::order(a.event)));
@@ -72,7 +79,10 @@ impl Corrections {
             }
             settled.extend(from);
             if !removed.contains(c.count) {
-                stand.push(c.event.payload.clone());
+                let mut count = c.event.payload.clone();
+                let from = owner(&c.event.payload, task_id);
+                count["id"] = json!(id_on(c.count, from, task_id));
+                stand.push(count);
             }
         }
         Corrections { gone, stand }
@@ -106,14 +116,20 @@ impl Corrections {
         }
         for m in &self.stand {
             let id = m["id"].as_str().unwrap_or_default();
-            if !held.contains(id) && !exists(tx, id)? {
+            if !held.contains(&original_id(id, task_id)) && !exists(tx, id)? {
                 // An event can come from a document, and one that is not a whole
                 // count must not stop every later sync.
-                changed |= restore_measurement(tx, task_id, m).is_ok();
+                changed |= restore_measurement(tx, task_id, m, None).is_ok();
             }
         }
         Ok(changed)
     }
+}
+
+/// The task that the ids in a `token.correct` or `token.remove` belong to. An
+/// event from before D375 does not say: then the one it is on now.
+fn owner<'a>(payload: &'a Value, task_id: &'a str) -> &'a str {
+    payload["task"].as_str().unwrap_or(task_id)
 }
 
 /// The corrections in `log`, each with whether an `undo` took it back.
@@ -127,12 +143,13 @@ fn corrections<'a>(log: &'a [LoggedEvent], task_id: &str) -> Vec<Correction<'a>>
         .filter(|e| e.op == "token.correct")
         .filter_map(|event| {
             let replaced = event.payload["replaced"].as_array()?.iter();
+            let on = owner(&event.payload, task_id);
             Some(Correction {
                 event,
                 count: event.payload["id"].as_str()?,
                 replaced: replaced
                     .filter_map(|m| m["id"].as_str())
-                    .map(|id| original_id(id, task_id))
+                    .map(|id| original_id(id, on))
                     .collect(),
                 undone: undone.contains(event.id.as_str()),
             })

@@ -19,6 +19,7 @@ mod rollup;
 mod settle;
 
 use attribute::has_attributed_event;
+pub(super) use correct::Keys;
 pub(super) use measurement::{
     insert_measurement, measurement_from_row, opt_token_count, record_token_usage,
     refuse_total_beside_split, restore_measurement, NewTokenUsage, TOKEN_COLS,

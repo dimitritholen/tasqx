@@ -17,7 +17,7 @@ Options:
       --cache-creation <N>  Cache-creation tokens
       --tool <TOOL>         The AI tool that spent them, free-form. Default "unknown" [default: unknown]
       --model <MODEL>       The model that did the work
-      --correct             Replace what you reported on this task before, instead of adding to it. Measured counts and another holder's stay
+      --correct             Replace what you reported on this task before, instead of adding to it: give the total of all you spent on it, not of the last turn. Measured counts and another holder's stay
       --holder <NAME>       Report as this holder, as in `claim --holder`. Default `user`, the shell
   -h, --help                Print help
   -V, --version             Print version

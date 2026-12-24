@@ -131,7 +131,7 @@ impl Engine {
                                  "task": { "short_id": mine.short_id, "title": mine.title } })),
                 ));
             }
-            super::task::guard_rev(expected_rev, &mine)?;
+            counts::guard_rev(&op, expected_rev, &mine)?;
         }
 
         // A payload that will not parse cannot be inverted from. `Value::Null`
