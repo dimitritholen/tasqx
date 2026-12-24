@@ -53,6 +53,11 @@
   gap: var(--space-1);
 }
 
+/* Empty it takes no room, and stays where a screen reader watches it. */
+.sync-trouble:empty {
+  margin-top: calc(-1 * var(--space-3));
+}
+
 .sync-said {
   color: var(--text-muted);
   white-space: pre-line;

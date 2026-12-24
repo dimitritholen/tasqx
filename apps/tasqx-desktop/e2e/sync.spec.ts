@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
@@ -30,6 +30,8 @@ const b = scratchApp((seed) => {
   seed.syncThrough(shared);
 });
 const alone = scratchApp();
+/** The passphrase of that one. */
+const key = () => `${alone.app.daemon.db}.sync.key`;
 
 test.afterAll(() => [shared, quiet].forEach(removeScratch));
 
@@ -140,7 +142,7 @@ test('a store that is not set up says how, and shows it once it is', async ({ pa
 });
 
 test('a sync that needs a person says so on every screen and leads to what to do', async ({ page }) => {
-  rmSync(`${alone.app.daemon.db}.sync.key`);
+  renameSync(key(), `${key()}.away`);
   await page.setViewportSize({ width: 640, height: 480 });
   await alone.app.open(page, '#/tasks');
   await page.getByRole('link', { name: 'See what to do' }).click();
@@ -150,4 +152,25 @@ test('a sync that needs a person says so on every screen and leads to what to do
   await expect(panel(page).getByRole('alert')).toContainText('tasqx sync setup');
   await expect(page.getByText('Sync has stopped and waits for you.')).toHaveCount(0);
   expect(existsSync(lock())).toBe(false);
+});
+
+test('what was wrong waits for nobody while a sync runs, and takes the same room', async ({ page }) => {
+  renameSync(`${key()}.away`, key());
+  alone.app.cli('add', 'By hand');
+  await alone.app.open(page, '#/settings');
+  const box = panel(page).getByRole('checkbox', { name: 'Sync automatically' });
+  const hold = join(quiet, 'lock');
+  writeFileSync(hold, '');
+  const byHand = alone.app.daemon.spawn(['sync']);
+  await expect(line(page)).toHaveText('A sync is running in another program, such as a terminal.', { timeout: 20_000 });
+  // The one that runs has read it.
+  renameSync(key(), `${key()}.away`);
+  await expect(panel(page).getByText('The sync that runs now shows if it is solved.')).toBeVisible();
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await box.hover();
+  const during = await box.boundingBox();
+  rmSync(hold);
+  await byHand;
+  await expect(panel(page).getByRole('alert')).toContainText('Then press Sync now.');
+  expect(await box.boundingBox()).toEqual(during);
 });

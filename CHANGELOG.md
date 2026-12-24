@@ -26,6 +26,9 @@ where the binaries, checksums and installers are.
 - **Desktop: sync has a place in Settings.** It shows where the shared copy is and when you
   last synced, syncs at a press, and turns automatic sync on or off. When you have to act,
   every screen says so. You still set sync up in a terminal.
+- Desktop: while a sync runs, Settings and the notice no longer say that an older failure
+  waits for you. When the status cannot be read or an answer gets lost, they say that it is
+  not known.
 - **A program can ask the daemon how sync stands and start one** (D379): `sync.status`
   and `sync.start` in the JSON API. `tasqx sync --status --json` also names the `place`
   of the shared copy, and the `problem` when you have to act.

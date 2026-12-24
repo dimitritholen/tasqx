@@ -179,9 +179,9 @@ is set. tasqx says so when you turn automatic sync on.
 tasqx config set sync.automatic false
 ```
 
-A sync that is running stops too, unless it is already sending your changes. You can also
-change it on the screen of `tasqx config edit`, or in the
-[desktop app](Desktop-App.md#sync). The setting is for every task
+An automatic sync that is running stops too, unless it is already sending your changes. A
+sync that somebody asked for goes on. You can also change it on the screen of
+`tasqx config edit`, or in the [desktop app](Desktop-App.md#sync). The setting is for every task
 file on this computer that syncs. `sync setup` does not ask again when it is already on.
 
 ## Cloudflare R2, step by step
