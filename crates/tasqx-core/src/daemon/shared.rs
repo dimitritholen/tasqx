@@ -1,6 +1,7 @@
 //! The state every thread of a daemon shares, and how one reports a failure the
 //! daemon cannot go on with.
 
+use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, Mutex};
 
@@ -44,9 +45,15 @@ pub(super) struct Shared {
 impl Shared {
     /// Answer one request. The engine is locked only for as long as it is used:
     /// not while a file of a memory doc is waited for (D357, D370), and not at
-    /// all for what the host of the syncs answers (D379).
-    pub(super) fn answer(&self, line: &str) -> Value {
-        handle_envelope_taking(line, self.sync.as_deref(), || lock_recover(&self.engine))
+    /// all for what the host of the syncs answers (D379). Also whether it was
+    /// taken: a request that did not take it wrote nothing.
+    pub(super) fn answer(&self, line: &str) -> (Value, bool) {
+        let was_taken = Cell::new(false);
+        let answer = handle_envelope_taking(line, self.sync.as_deref(), || {
+            was_taken.set(true);
+            lock_recover(&self.engine)
+        });
+        (answer, was_taken.get())
     }
 }
 

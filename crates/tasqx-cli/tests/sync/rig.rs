@@ -7,10 +7,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::common;
+use crate::tree::Tree;
 use crate::world::{Machine, World};
 
 /// Far more than any of it takes, on a machine that does ten things at once.
-const AT_MOST: Duration = Duration::from_secs(60);
+pub(crate) const AT_MOST: Duration = Duration::from_secs(60);
 
 /// Wait until `is_so`; `what` is what did not come.
 pub(crate) fn until(what: &str, mut is_so: impl FnMut() -> bool) {
@@ -128,6 +129,13 @@ pub(crate) fn assert_no_secret(dir: &Path, passphrase: &str) {
             assert!(!text.contains(passphrase), "in {}", path.display());
         }
     }
+}
+
+/// What is under a daemon whose sync waits to push: that sync, and its connector.
+pub(crate) fn under_a_sync(daemon: &Daemon) -> Tree {
+    let below = Tree::under(&daemon.child);
+    assert!(below.len() >= 2, "it knows of {} processes", below.len());
+    below
 }
 
 /// Make `connector` one that says in `pulls` that it was started, and stays. What

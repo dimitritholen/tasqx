@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 use tasqx_core::daemon::{try_connect, Conn, Frame};
 use tasqx_core::response_docs::result_shape;
 
-use crate::rig::{assert_no_secret, blobs, has, head, nothing_syncs, until, Daemon};
-use crate::tree::Tree;
+use crate::rig::{
+    assert_no_secret, blobs, has, head, nothing_syncs, under_a_sync, until, Daemon, AT_MOST,
+};
 use crate::world::{as_set_up_by, Machine, Older, World, PASSPHRASE};
 
 /// A daemon that finds the connectors of `m` alone, not an installed one.
@@ -56,11 +57,16 @@ impl Client {
         started
     }
 
-    /// The next thing that this client is told of a sync.
-    pub(crate) fn told(&mut self) -> Value {
+    /// The first thing that this client is told of a sync for which `is_it`
+    /// holds; `what` is what did not come when it is told of none in time.
+    pub(crate) fn told(&mut self, what: &str, is_it: impl Fn(&Value) -> bool) -> Value {
+        let until = Instant::now() + AT_MOST;
         loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let came = !left.is_zero() && self.0.wait_frame(left).unwrap();
+            assert!(came, "never told: {what}");
             match self.0.next_frame().unwrap().expect("the daemon is there") {
-                Frame::Event(told) if told["event"] == "sync.changed" => {
+                Frame::Event(told) if told["event"] == "sync.changed" && is_it(&told["data"]) => {
                     return told["data"].clone()
                 }
                 _ => {}
@@ -70,12 +76,8 @@ impl Client {
 
     /// How the sync that runs ends, as this client is told.
     pub(crate) fn end(&mut self) -> Value {
-        loop {
-            let told = self.told();
-            if told["running"].is_null() {
-                return told["last"].clone();
-            }
-        }
+        let told = self.told("a sync ended", |told| told["running"].is_null());
+        told["last"].clone()
     }
 
     /// Start one and see it end.
@@ -230,12 +232,13 @@ fn a_sync_that_was_asked_for_ends_with_its_daemon() {
     Client::of(&daemon).start();
     until("it waits to push", || blobs(&world) == 1);
     assert!(!nothing_syncs(&a));
-    let below = Tree::under(&daemon.child);
+    let below = under_a_sync(&daemon);
     let began = Instant::now();
     drop(daemon);
     until("it is gone", || nothing_syncs(&a));
-    assert!(began.elapsed() < Duration::from_secs(20), "it timed out");
     below.wait_until_gone();
+    // A connector that is left gives up on the lock too, but later than this.
+    assert!(began.elapsed() < Duration::from_secs(20), "it timed out");
     std::fs::remove_file(&lock).unwrap();
     assert_eq!(head(&world), "", "it did not go on");
 
@@ -386,12 +389,10 @@ fn automatic(client: &mut Client, how: &str) -> Value {
 /// Start a sync and see it fail. The client is told of each automatic one too.
 fn fails(client: &mut Client) -> Value {
     client.start();
-    loop {
-        let last = client.told()["last"].clone();
-        if last["by"] == "request" && last["ok"] == false {
-            return last;
-        }
-    }
+    let told = client.told("the sync failed", |told| {
+        told["last"]["by"] == "request" && told["last"]["ok"] == false
+    });
+    told["last"].clone()
 }
 
 /// Nobody can tell which of the words of a connector that tasqx does not know

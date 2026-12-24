@@ -539,7 +539,7 @@ crates/tasqx-core/src/board.rs	args	6	respond_with
 crates/tasqx-core/src/daemon/client/request.rs	lines	47	impl Conn::exchange
 crates/tasqx-core/src/daemon/client/request/tests.rs	lines	55	a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer
 crates/tasqx-core/src/daemon/client/request/tests.rs	lines	65	request_correlates_responses_and_retains_events_for_the_next_refresh
-crates/tasqx-core/src/daemon/connection.rs	lines	92	handle_conn
+crates/tasqx-core/src/daemon/connection.rs	lines	88	handle_conn
 crates/tasqx-core/src/daemon/connection.rs	nesting	4	handle_conn
 crates/tasqx-core/src/daemon/events.rs	lines	44	pump_locked
 crates/tasqx-core/src/daemon/frame.rs	lines	42	read_frame_capped

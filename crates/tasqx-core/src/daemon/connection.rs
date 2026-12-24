@@ -119,29 +119,20 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     }
                     continue;
                 }
-                // Lock ONLY around dispatch; never across the socket write, nor
-                // while a file of a memory doc is waited for (D357, D370). A
-                // panic inside dispatch is caught and turned into a per-client
-                // `internal` error — it must never take down the daemon (and the
-                // poison-recovering lock keeps a mid-panic guard drop from
-                // wedging every other client).
-                // A line the engine logs while it holds the lock (the Codex
-                // parser, say) is delivered once the guard is gone (D281).
-                let resp = crate::log::deferred(|| {
-                    match panic::catch_unwind(AssertUnwindSafe(|| sh.answer(trimmed))) {
-                        Ok(v) => v,
-                        Err(_) => internal_error_envelope(trimmed),
-                    }
-                });
+                let (resp, may_have_written) = answer(&sh, trimmed);
                 let out = format!("{}\n", serde_json::to_string(&resp).unwrap_or_default());
                 if out_tx.send(out).is_err() {
                     break;
                 }
                 // Low-latency push for a write we just committed. Every request
-                // pumps, reads included: the shared watermark makes a pump that
-                // finds no new rows a no-op, so a read classifier would only
-                // be a second verb table to keep in step with `dispatch::PARAMS`.
-                if let Err(e) = pump(&sh) {
+                // that took the engine pumps, reads included: the shared
+                // watermark makes a pump that finds no new rows a no-op, so a
+                // read classifier would only be a second verb table to keep in
+                // step with `dispatch::PARAMS`. One that did not take it does not
+                // wait for it here either (D379): what somebody else wrote is for
+                // their pump, or for the poller.
+                let pumped = if may_have_written { pump(&sh) } else { Ok(()) };
+                if let Err(e) = pumped {
                     report_fatal(&sh, "event pump", &e);
                     break;
                 }
@@ -200,6 +191,21 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
     io_state.done.store(true, Ordering::Release);
     #[cfg(windows)]
     let _ = watchdog.join();
+}
+
+/// Answer one request, and say whether it took the engine.
+///
+/// Lock ONLY around dispatch; never across the socket write, nor while a file of
+/// a memory doc is waited for (D357, D370). A panic inside dispatch is caught and
+/// turned into a per-client `internal` error: it must never take down the daemon
+/// (and the poison-recovering lock keeps a mid-panic guard drop from wedging
+/// every other client). A line the engine logs while it holds the lock (the Codex
+/// parser, say) is delivered once the guard is gone (D281).
+fn answer(sh: &Shared, line: &str) -> (Value, bool) {
+    crate::log::deferred(|| {
+        panic::catch_unwind(AssertUnwindSafe(|| sh.answer(line)))
+            .unwrap_or_else(|_| (internal_error_envelope(line), true))
+    })
 }
 
 /// If `line` is a `subscribe` request, register the connection and return an

@@ -14,7 +14,7 @@ use crate::error::ApiError;
 type Tell = Box<dyn Fn(Value) + Send + Sync>;
 
 #[derive(Default)]
-struct Fake(Mutex<Option<Tell>>);
+pub(in crate::daemon) struct Fake(Mutex<Option<Tell>>);
 
 impl SyncHost for Fake {
     fn status(&self) -> Result<Value, ApiError> {
@@ -76,7 +76,7 @@ fn they_answer_while_the_engine_is_taken() {
         let line = json!({ "tasqx": "1", "method": method, "params": params }).to_string();
         let (tell, answer) = mpsc::channel();
         let sh = Arc::clone(&sh);
-        std::thread::spawn(move || tell.send(sh.answer(&line)));
+        std::thread::spawn(move || tell.send(sh.answer(&line).0));
         let answer = answer.recv_timeout(Duration::from_secs(30));
         answer.unwrap_or_else(|_| panic!("{method} waits for the engine"))
     };
@@ -95,7 +95,7 @@ fn they_answer_while_the_engine_is_taken() {
 fn without_a_host_the_methods_say_who_answers_them() {
     let sh = shared(Engine::open_in_memory().unwrap());
     for method in crate::dispatch::DAEMON_METHODS {
-        let answer = sh.answer(&json!({ "tasqx": "1", "method": method }).to_string());
+        let (answer, _) = sh.answer(&json!({ "tasqx": "1", "method": method }).to_string());
         assert_eq!(answer["error"]["code"], "bad_request", "{answer}");
         let said = answer["error"]["message"].as_str().unwrap();
         assert!(said.contains("`tasqx daemon`"), "{said}");
@@ -109,7 +109,7 @@ fn automatic_sync_takes_true_or_false_and_nothing_else() {
     sh.sync = Some(Arc::new(Fake::default()));
     let ask = |params: Value| {
         let line = json!({ "tasqx": "1", "method": "sync.automatic", "params": params });
-        sh.answer(&line.to_string())
+        sh.answer(&line.to_string()).0
     };
     for on in [true, false] {
         assert_eq!(ask(json!({ "on": on }))["result"], json!({ "on": on }));

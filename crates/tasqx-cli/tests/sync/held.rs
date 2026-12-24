@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+#[cfg(windows)]
 use crate::tree::Tree;
 use crate::world::{Machine, World};
 
@@ -43,6 +44,7 @@ fn spawn(cmd: &mut Command) -> Child {
 /// on with its push, and then remove the lock that the next test step has put
 /// there. Windows and Linux end it with tasqx, Windows a moment later (task #509).
 fn kill_with_connector(mut child: Child) {
+    #[cfg(windows)]
     let below = Tree::under(&child);
     // The group is the child's own, and the connector is in it. Nobody has
     // waited for the child yet, so its number is not another process's.
@@ -55,6 +57,7 @@ fn kill_with_connector(mut child: Child) {
     }
     let _ = child.kill();
     child.wait().expect("tasqx is gone");
+    #[cfg(windows)]
     below.wait_until_gone();
     #[cfg(unix)]
     {
