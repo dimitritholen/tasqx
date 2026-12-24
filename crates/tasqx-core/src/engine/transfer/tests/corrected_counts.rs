@@ -149,44 +149,154 @@ fn a_removed_correction_stays_removed() {
     assert_eq!(settled(&a, &b), Vec::<i64>::new());
 }
 
-/// D191: both completed one repeating task, so there were two copies of the next
-/// one. The count moved to the copy that stays, under another id, and was
-/// corrected there, while the other machine still has the copy with the wrong one.
+/// D191: every one of `stores` completed one repeating task, in this order, so
+/// each has its own copy of the next one. The ids of those copies, lowest first,
+/// and a fold keeps the lowest.
+fn spawned_by(stores: &[&Engine]) -> Vec<Value> {
+    let first = stores[0];
+    first
+        .task_add(&json!({ "title": "r", "due": "2030-01-01", "recurrence": "daily" }))
+        .expect("add");
+    for other in &stores[1..] {
+        merge_into(other, first);
+    }
+    let next = |e: &&Engine| {
+        tick(stores);
+        e.task_done(&json!({ "ref": 1 })).expect("done")["spawned"]["id"].clone()
+    };
+    let ids: Vec<Value> = stores.iter().map(next).collect();
+    tick(stores);
+    ids
+}
+
+fn open(n: usize) -> Vec<Engine> {
+    let one = |_| Engine::open_in_memory().expect("open");
+    (0..n).map(one).collect()
+}
+
+/// As [`count`], on the task with this id.
+fn count_on(e: &Engine, task: &Value, input: i64, correct: bool) -> Value {
+    e.token_add(&json!({
+        "ref": task, "tool": "t", "source": "self-report", "confidence": "medium",
+        "input_tokens": input, "correct": correct,
+    }))
+    .expect("token.add")["measurement"]
+        .clone()
+}
+
+/// As [`counts`], of the task with this id.
+fn held(e: &Engine, task: &Value) -> Vec<Value> {
+    let task = e.task_get(&json!({ "ref": task })).expect("task");
+    let rows = task["tokens"].as_array().expect("tokens").clone();
+    rows.iter().map(|m| m["input_tokens"].clone()).collect()
+}
+
+/// The count moved to the copy that stays, under another id, and was corrected
+/// there, while the other machine still has the copy with the wrong one.
 #[test]
 fn a_count_corrected_after_a_fold_does_not_come_back_with_the_folded_copy() {
-    let a = Engine::open_in_memory().expect("open a");
-    let b = Engine::open_in_memory().expect("open b");
-    a.task_add(&json!({ "title": "r", "due": "2030-01-01", "recurrence": "daily" }))
-        .expect("add");
-    merge_into(&b, &a);
-    tick(&[&a, &b]);
-    let next = |e: &Engine| e.task_done(&json!({ "ref": 1 })).expect("done")["spawned"].clone();
-    // The lowest id stays, and that is the copy of the one that was first.
-    let stays = next(&a)["id"].clone();
-    tick(&[&a, &b]);
-    let goes = next(&b)["id"].clone();
-    let report = |e: &Engine, task: &Value, input: i64, correct: bool| {
-        e.token_add(&json!({
-            "ref": task, "tool": "t", "source": "self-report", "confidence": "medium",
-            "input_tokens": input, "correct": correct,
-        }))
-        .expect("token.add");
-    };
-    report(&b, &goes, 4_200, false);
-    merge_into(&a, &b);
-    report(&a, &stays, 100, true);
-    let held = |e: &Engine| {
-        let task = e.task_get(&json!({ "ref": stays })).expect("task");
-        let rows = task["tokens"].as_array().expect("tokens").clone();
-        rows.iter()
-            .map(|m| m["input_tokens"].clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(held(&a), [100]);
+    let stores = open(2);
+    let (a, b) = (&stores[0], &stores[1]);
+    let ids = spawned_by(&[a, b]);
+    count_on(b, &ids[1], 4_200, false);
+    merge_into(a, b);
+    count_on(a, &ids[0], 100, true);
+    assert_eq!(held(a, &ids[0]), [100]);
     for _ in 0..2 {
-        merge_into(&a, &b);
-        assert_eq!(held(&a), [100], "a, after b's copy");
-        merge_into(&b, &a);
-        assert_eq!(held(&b), [100], "b");
+        merge_into(a, b);
+        assert_eq!(held(a, &ids[0]), [100], "a, after b's copy");
+        merge_into(b, a);
+        assert_eq!(held(b, &ids[0]), [100], "b");
+    }
+}
+
+/// Two folds: the copy on which it was corrected or removed is folded away too,
+/// and then the first machine's old copy comes once more.
+#[test]
+fn a_count_taken_away_after_a_fold_stays_gone_after_the_next_fold() {
+    for remove in [false, true] {
+        let stores = open(3);
+        let (c, a, b) = (&stores[0], &stores[1], &stores[2]);
+        let ids = spawned_by(&[c, a, b]);
+        count_on(b, &ids[2], 4_200, false);
+        merge_into(a, b);
+        let left = if remove {
+            let task = a.task_get(&json!({ "ref": ids[1] })).expect("task");
+            let folded = &task["tokens"][0]["id"];
+            a.token_remove(&json!({ "measurement_id": folded }))
+                .expect("remove");
+            vec![]
+        } else {
+            count_on(a, &ids[1], 100, true);
+            vec![json!(100)]
+        };
+        merge_into(a, c);
+        assert_eq!(held(a, &ids[0]), left, "remove: {remove}");
+        merge_into(a, b);
+        assert_eq!(held(a, &ids[0]), left, "remove: {remove}");
+        merge_into(c, a);
+        merge_into(c, b);
+        assert_eq!(held(c, &ids[0]), left, "remove: {remove}");
+    }
+}
+
+/// A correction that comes back from the log after a fold comes back under the
+/// id that the fold gave it. Under its old one, the next copy from the machine
+/// that made it would hold one id on two tasks, and that is refused.
+#[test]
+fn a_correction_back_from_the_log_after_a_fold_leaves_every_copy_mergeable() {
+    let stores = open(3);
+    let (a, b, c) = (&stores[0], &stores[1], &stores[2]);
+    let ids = spawned_by(&[a, b]);
+    count_on(b, &ids[1], 123, false);
+    merge_into(c, b);
+    count_on(b, &ids[1], 85, true);
+    merge_into(a, b);
+    let task = |e: &Engine| e.task_get(&json!({ "ref": ids[0] })).expect("task");
+    let before = task(a)["tokens"].clone();
+    tick(&[a, b, c]);
+    count_on(c, &ids[1], 75, true);
+    merge_into(a, c);
+    assert_eq!(held(a, &ids[0]), [75]);
+    c.event_revert_with(&json!({})).expect("undo");
+    merge_into(a, c);
+    assert_eq!(
+        task(a)["tokens"],
+        before,
+        "the same count, with the same id"
+    );
+    merge_into(a, b);
+    assert_eq!(held(a, &ids[0]), [85]);
+    merge_into(b, a);
+    merge_into(c, a);
+    assert_eq!(held(b, &ids[0]), [85]);
+    assert_eq!(held(c, &ids[0]), [85]);
+}
+
+/// The key is this machine's own, so no document has it, and it still answers
+/// here after an undo.
+#[test]
+fn no_document_carries_an_idempotency_key() {
+    let e = Engine::open_in_memory().expect("open");
+    e.task_add(&json!({ "title": "t" })).expect("add");
+    let keyed = |input: i64, key: &str, correct: bool| {
+        json!({
+            "ref": 1, "tool": "t", "source": "self-report", "confidence": "medium",
+            "input_tokens": input, "correct": correct, "idempotency_key": key,
+        })
+    };
+    e.token_add(&keyed(4_200, "key-one", false)).expect("add");
+    e.token_add(&keyed(100, "key-two", true)).expect("correct");
+    e.token_add(&keyed(90, "key-three", true)).expect("correct");
+    let clean = |when: &str| {
+        let doc = e.store_export(&json!({})).expect("export").to_string();
+        assert!(!doc.contains("key-"), "{when}: {doc}");
+    };
+    clean("corrected");
+    e.event_revert_with(&json!({})).expect("undo");
+    clean("undone");
+    for (key, correct) in [("key-one", false), ("key-two", true)] {
+        e.token_add(&keyed(4_200, key, correct)).expect("a retry");
+        assert_eq!(counts(&e), [100], "{key}");
     }
 }

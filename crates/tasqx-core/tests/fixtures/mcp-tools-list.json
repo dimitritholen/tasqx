@@ -1343,7 +1343,7 @@
               "type": "string"
             },
             "correct": {
-              "description": "Replace every count you reported on the task (this `actor`) with this one. A measured count and another's stay. (add_tokens)",
+              "description": "Replace every count you reported on the task (this `actor`) with this one: send the total of them all, not the last turn's. A measured count and another's stay. (add_tokens)",
               "type": "boolean"
             },
             "delta": {

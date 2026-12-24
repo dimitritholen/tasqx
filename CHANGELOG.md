@@ -25,12 +25,13 @@ where the binaries, checksums and installers are.
   sync setup` for that task file. Restart `tasqx daemon` after the upgrade: once you run
   a setup with this version, 0.19.0 and older refuse to sync that task file.
 - **A wrong token count can be corrected.** Counts add up, so a second one only made it
-  worse. `tasqx tokens add <task> --total N --correct` replaces your own earlier counts,
+  worse. `tasqx tokens add <task> --total N --correct` replaces all your own counts on it,
   and an agent does the same with `correct: true` on `tasqx_work`, action `add_tokens`.
   Measured counts and those of others stay, `tasqx history` shows the old and the new
   number, and `tasqx undo` takes the correction back (D375).
-- **A token count that you corrected or removed stays gone after a sync.** Until the
-  other computer has this version too, it can still count the old one itself.
+- **A token count that you corrected or removed stays gone after a sync.** For that,
+  both computers need this version: until then the older one still counts the old number
+  too, and each `tasqx sync` by hand sends the file again.
 
 ## 0.19.0
 

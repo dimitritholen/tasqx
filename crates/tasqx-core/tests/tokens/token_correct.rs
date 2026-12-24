@@ -255,3 +255,91 @@ fn a_correction_survives_an_export_and_works_after_a_restore() {
         .unwrap();
     assert_eq!(counts(&b), [90]);
 }
+
+/// The latest by time: a correction is a new row, so its id is later than that
+/// of a count that somebody else made after the spend it corrects.
+#[test]
+fn a_correction_gets_the_latest_day_among_what_it_replaces() {
+    let e = one_task();
+    let row = |id: &str, created: &str| {
+        json!({
+            "id": id, "tool": "t", "source": "self-report", "confidence": "medium",
+            "input_tokens": 40, "created": created,
+        })
+    };
+    let mut doc = e.store_export(&json!({})).unwrap();
+    // The fraction decides: as text, `.5Z` sorts before `Z`.
+    let late = "2026-01-02T00:00:00.5Z";
+    let rows = [
+        ("01900000-0000-7000-8000-000000000001", late),
+        (
+            "01900000-0000-7000-8000-000000000002",
+            "2026-01-02T00:00:00Z",
+        ),
+        (
+            "01900000-0000-7000-8000-000000000003",
+            "2026-01-01T00:00:00Z",
+        ),
+    ];
+    doc["tasks"][0]["tokens"] = rows.iter().map(|(id, at)| row(id, at)).collect();
+    let task = doc["tasks"][0]["id"].clone();
+    let events = doc["events"].as_array_mut().unwrap();
+    for (n, (id, at)) in rows.iter().enumerate() {
+        events.push(json!({
+            "id": format!("01900000-0000-7000-8000-00000000010{n}"), "ts": at,
+            "entity": "task", "entity_id": task, "op": "token.add", "actor": "user",
+            "payload": { "id": id, "actor": "me" },
+        }));
+    }
+    let e = engine();
+    e.store_import(&doc).unwrap();
+    let fixed = e
+        .token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(fixed["replaced"].as_array().unwrap().len(), 3, "{fixed}");
+    assert_eq!(fixed["measurement"]["created"], late);
+}
+
+/// The revision does not move with a count, so it cannot say whether another
+/// correction came in between, and undo does not guess.
+#[test]
+fn undo_with_a_revision_does_not_take_back_a_newer_correction() {
+    let e = one_task();
+    e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    let rev = e.task_get(&json!({ "ref": 1 })).unwrap()["_rev"].clone();
+    e.token_add(&report("other", 5, json!({}))).unwrap();
+    e.token_add(&report("other", 80, json!({ "correct": true })))
+        .unwrap();
+    let err = e
+        .event_revert_with(&json!({ "ref": 1, "expected_rev": rev }))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
+    assert_eq!(counts(&e), [100, 80]);
+    e.event_revert_with(&json!({ "ref": 1 })).expect("undo");
+    assert_eq!(counts(&e), [100, 5]);
+}
+
+/// A count that nobody is known to have reported stays beside the corrected
+/// one, and the answer says so.
+#[test]
+fn a_correction_names_the_counts_it_left_because_nothing_says_whose_they_are() {
+    let e = one_task();
+    let old = e.token_add(&report("user", 4_200, json!({}))).unwrap();
+    e.conn()
+        .execute(
+            "UPDATE events SET payload = json_remove(payload, '$.actor') WHERE op = 'token.add'",
+            [],
+        )
+        .unwrap();
+    e.token_add(&report("me", 100, json!({}))).unwrap();
+    let fix = report("me", 90, json!({ "correct": true }));
+    let r = e.token_add(&fix).unwrap();
+    let left = json!([old["measurement"]]);
+    assert_eq!(r["holder_unknown"], left, "{r}");
+    e.token_remove(&json!({ "measurement_id": old["measurement"]["id"] }))
+        .unwrap();
+    let r = e.token_add(&fix).unwrap();
+    assert!(r.get("holder_unknown").is_none(), "{r}");
+}

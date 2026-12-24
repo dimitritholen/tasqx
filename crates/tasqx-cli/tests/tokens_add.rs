@@ -132,3 +132,27 @@ fn tokens_add_correct_needs_the_holder_that_reported() {
     assert!(log.contains("by agent-7"), "{log}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A removed count is a row of the history with its own figures.
+#[test]
+fn history_shows_what_a_removed_count_held() {
+    let dir = scratch("removed");
+    run(&dir, &["init", "demo"]);
+    run(&dir, &["add", "counted wrong"]);
+    let said = run(&dir, &["--json", "tokens", "add", "1", "--in", "4200"]).stdout;
+    let said: serde_json::Value = serde_json::from_slice(&said).expect("json");
+    let params = serde_json::json!({ "measurement_id": said["measurement"]["id"] });
+    let request = dir.join("request.json");
+    let body = serde_json::json!({ "tasqx": "1", "method": "token.remove", "params": params });
+    std::fs::write(&request, body.to_string()).unwrap();
+    let out = common::bin(&dir, &dir.join("store.db"))
+        .arg("api")
+        .stdin(std::fs::File::open(&request).unwrap())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let log = String::from_utf8_lossy(&run(&dir, &["history", "1"]).stdout).to_string();
+    let row = log.lines().find(|l| l.contains("token.remove"));
+    assert!(row.is_some_and(|r| r.contains("in 4200 ")), "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

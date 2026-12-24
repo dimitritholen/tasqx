@@ -19,6 +19,7 @@ pub(super) fn reported_by(measurement: &Value, actor: Option<&str>) -> Value {
 pub(super) struct Reported {
     /// The measurement object.
     pub(super) measurement: Value,
+    /// The keys it answers to, for this store alone.
     pub(super) extra: Option<String>,
     /// `None` when its event does not say, as before D375.
     pub(super) by: Option<String>,

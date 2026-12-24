@@ -87,7 +87,9 @@ pub(super) const ATTACHED: &[Row] = &[
          returns the measurement it already banked, unchanged. Counts add up; with \
          <code>correct: true</code> this one replaces every self-report of the same \
          <code>actor</code> on the task, and only then the answer has <code>replaced</code>, \
-         the counts that are gone (D375).",
+         the counts that are gone, and <code>holder_unknown</code> when counts stayed \
+         because nothing says who reported them. So send the total of all that actor spent \
+         on the task, not of the last turn (D375).",
     ),
     (
         "token.remove",

@@ -9,8 +9,12 @@ use super::*;
 /// the keys of what it replaced: a late retry of the wrong count would add it
 /// again otherwise. `corrected` are the keys of corrections alone, because a
 /// correction may be sent with the key of the count it corrects.
+///
+/// `extra` stays in this store. So it also holds, under `replaced`, which count
+/// had which keys: `undo` needs that, and the event, which an export carries,
+/// must not have a key in it.
 #[derive(Default)]
-pub(super) struct Keys {
+pub(in crate::engine) struct Keys {
     added: Vec<String>,
     corrected: Vec<String>,
 }
@@ -22,7 +26,10 @@ impl Keys {
     }
 
     fn read(extra: &str) -> Keys {
-        let v: Value = serde_json::from_str(extra).unwrap_or(Value::Null);
+        Keys::of(&serde_json::from_str(extra).unwrap_or(Value::Null))
+    }
+
+    fn of(v: &Value) -> Keys {
         let list = |key: &str| -> Vec<String> {
             let all = v[key].as_array().into_iter().flatten();
             all.filter_map(|k| k.as_str().map(String::from)).collect()
@@ -35,17 +42,34 @@ impl Keys {
         }
     }
 
+    fn write(&self) -> Option<Value> {
+        let none = self.added.is_empty() && self.corrected.is_empty();
+        (!none).then(|| json!({ "added": self.added, "corrected": self.corrected }))
+    }
+
     /// The `extra` of a correction sent with `key` that replaces `old`.
     fn of_correction(key: Option<&str>, old: &[Reported]) -> Option<String> {
         let mut all = Keys::default();
-        for extra in old.iter().filter_map(|r| r.extra.as_deref()) {
-            let keys = Keys::read(extra);
+        let mut replaced = json!({});
+        for r in old {
+            let keys = Keys::read(r.extra.as_deref().unwrap_or_default());
+            if let (Some(id), Some(own)) = (r.measurement["id"].as_str(), keys.write()) {
+                replaced[id] = own;
+            }
             all.added.extend(keys.added);
             all.corrected.extend(keys.corrected);
         }
         all.corrected.extend(key.map(String::from));
-        let none = all.added.is_empty() && all.corrected.is_empty();
-        (!none).then(|| json!({ "added": all.added, "corrected": all.corrected }).to_string())
+        let mut extra = all.write()?;
+        extra["replaced"] = replaced;
+        Some(extra.to_string())
+    }
+
+    /// The `extra` that count `id` had before the correction with `extra`
+    /// replaced it.
+    pub(in crate::engine) fn before(extra: Option<&str>, id: &str) -> Option<String> {
+        let v: Value = serde_json::from_str(extra?).ok()?;
+        Some(Keys::of(&v["replaced"][id]).write()?.to_string())
     }
 
     fn answer(&self, key: &str, correct: bool) -> bool {
@@ -75,47 +99,56 @@ pub(super) fn replayed(
 }
 
 /// Replace every count `who` reported on `task` by `usage`, and log both.
-/// Answers the new measurement and the ones it replaced.
+/// Answers the new measurement, the ones it replaced and, when there are any,
+/// those it left because nothing says who reported them.
 ///
-/// It keeps the `created` of the newest one it replaces: a report over a period
-/// counts a measurement by that instant, and this is the same spend.
+/// It keeps the latest `created` among those it replaces: a report over a period
+/// counts a measurement by that instant, and this is spend from before now.
 pub(super) fn correct(
     tx: &Transaction,
     task: &Task,
     who: &str,
     key: Option<&str>,
     mut usage: NewTokenUsage,
-) -> Result<(Value, Vec<Value>), ApiError> {
+) -> Result<Value, ApiError> {
     let (own, others): (Vec<_>, Vec<_>) = self_reports(tx, &task.id)?
         .into_iter()
         .partition(|r| r.by.as_deref() == Some(who));
-    let Some(newest) = own.last() else {
+    let Some(created) = latest(&own) else {
         return Err(nothing_to_correct(task, who, &others));
     };
     usage.extra = Keys::of_correction(key, &own);
     let id = crate::clock::uuid_v7().to_string();
-    let created = req_str(&newest.measurement, "created")?;
-    let measurement = insert_measurement(tx, &task.id, (&id, &created), &usage)?;
+    let measurement = insert_measurement(tx, &task.id, (&id, created), &usage)?;
+    let replaced: Vec<&Value> = own.iter().map(|r| &r.measurement).collect();
     let mut payload = reported_by(&measurement, Some(who));
-    payload["replaced"] = own.iter().map(whole).collect();
-    for old in &own {
+    payload["replaced"] = json!(replaced);
+    payload["task"] = json!(task.id);
+    for old in &replaced {
         tx.execute(
             "DELETE FROM token_usage WHERE id = ?1",
-            params![old.measurement["id"].as_str()],
+            params![old["id"].as_str()],
         )?;
     }
     insert_event(tx, Entity::Task, &task.id, "token.correct", &payload)?;
-    let replaced = own.into_iter().map(|r| r.measurement).collect();
-    Ok((measurement, replaced))
+    let mut out = json!({
+        "short_id": task.short_id, "measurement": measurement, "replaced": replaced,
+    });
+    let unknown = others.iter().filter(|r| r.by.is_none());
+    let unknown: Vec<&Value> = unknown.map(|r| &r.measurement).collect();
+    if !unknown.is_empty() {
+        out["holder_unknown"] = json!(unknown);
+    }
+    Ok(out)
 }
 
-/// A replaced count with all that `undo` needs to put it back.
-fn whole(old: &Reported) -> Value {
-    let mut m = old.measurement.clone();
-    if let Some(extra) = &old.extra {
-        m["extra"] = json!(extra);
-    }
-    m
+/// The latest `created` among `counts`. As instants: the text sorts a fraction
+/// of a second before the whole one (D142).
+fn latest(counts: &[Reported]) -> Option<&str> {
+    let all = counts
+        .iter()
+        .filter_map(|r| r.measurement["created"].as_str());
+    all.max_by_key(|at| parse_ts(at))
 }
 
 /// Why there is nothing to correct, and what the caller can do. Adding the count

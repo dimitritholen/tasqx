@@ -19,7 +19,7 @@ pub(crate) fn figures_of(counts: &Value) -> String {
 }
 
 /// `tasqx tokens add` (D167): what was recorded, on which task, graded how, and
-/// for a correction what it replaced.
+/// for a correction what it replaced and what it could not.
 pub fn token_added(result: &Value) -> String {
     let m = &result["measurement"];
     let replaced = &result["replaced"];
@@ -29,18 +29,28 @@ pub fn token_added(result: &Value) -> String {
     } else {
         ("Recorded", String::new())
     };
-    format!(
+    let mut out = format!(
         "{verb} on #{}: {}{was} · {}, {} confidence\n",
         result["short_id"].as_i64().unwrap_or(0),
         figures([m]),
         san(m["source"].as_str().unwrap_or("?")),
         san(m["confidence"].as_str().unwrap_or("?")),
-    )
+    );
+    for left in result["holder_unknown"].as_array().into_iter().flatten() {
+        out.push_str(&format!(
+            "Still counted: {}, as nothing says who reported it. If it is wrong, take it away \
+             with `tasqx api`: token.remove, measurement_id {}\n",
+            figures([left]),
+            san(left["id"].as_str().unwrap_or("?")),
+        ));
+    }
+    out
 }
 
 /// The `history` row of a count: its figures, for a `token.correct` the old
 /// ones first, and who reported it.
 pub(crate) fn count_event(payload: &Value, arrow: &str) -> String {
+    let count = payload.get("removed").unwrap_or(payload);
     let was = match &payload["replaced"] {
         Value::Null => String::new(),
         replaced => format!("{} {arrow} ", figures_of(replaced)),
@@ -48,5 +58,24 @@ pub(crate) fn count_event(payload: &Value, arrow: &str) -> String {
     let by = payload["actor"]
         .as_str()
         .map_or_else(String::new, |a| format!(", by {}", san(a)));
-    format!("{was}{}{by}", figures([payload]))
+    format!("{was}{}{by}", figures([count]))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    /// It is still in the total, so a correction that left one says which.
+    #[test]
+    fn a_correction_names_the_count_it_could_not_replace() {
+        let count = |id: &str, n: i64| json!({ "id": id, "total_tokens": n, "source": "self-report", "confidence": "medium" });
+        let mut result = json!({
+            "short_id": 1, "measurement": count("new", 90), "replaced": [count("old", 100)],
+        });
+        assert_eq!(super::token_added(&result).lines().count(), 1);
+        result["holder_unknown"] = json!([count("nobodys", 4_200)]);
+        let said = super::token_added(&result);
+        let left = said.lines().nth(1).expect("a second line");
+        assert!(left.contains("4200") && left.contains("nobodys"), "{said}");
+    }
 }

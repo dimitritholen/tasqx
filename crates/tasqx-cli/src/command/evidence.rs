@@ -126,7 +126,8 @@ pub(crate) enum TokensAction {
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
         /// Replace what you reported on this task before, instead of adding to
-        /// it. Measured counts and another holder's stay.
+        /// it: give the total of all you spent on it, not of the last turn.
+        /// Measured counts and another holder's stay.
         #[arg(long)]
         correct: bool,
         /// Report as this holder, as in `claim --holder`. Default `user`, the shell.

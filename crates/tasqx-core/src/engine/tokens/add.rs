@@ -53,10 +53,8 @@ impl Engine {
 
         if replace {
             let who = actor.as_deref().unwrap_or(task::SHELL_HOLDER);
-            let (count, replaced) = correct(&tx, &task, who, key.as_deref(), usage)?;
+            let out = correct(&tx, &task, who, key.as_deref(), usage)?;
             tx.commit()?;
-            let mut out = answer(count);
-            out["replaced"] = json!(replaced);
             return Ok(out);
         }
 

@@ -65,7 +65,7 @@ impl Engine {
             Entity::Task,
             &task_id,
             "token.remove",
-            &json!({ "removed": measurement }),
+            &json!({ "removed": measurement, "task": task_id }),
         )?;
         tx.commit()?;
 

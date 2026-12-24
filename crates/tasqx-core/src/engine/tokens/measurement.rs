@@ -107,11 +107,13 @@ pub(in crate::engine) fn insert_measurement(
 
 /// Write back a measurement the log holds as the object it had, with its own
 /// id and `created` (D375). A field that is missing or of the wrong type is a
-/// `bad_request`, as the log can come from a document.
+/// `bad_request`, as the log can come from a document. `extra` is this store's
+/// own, so the log does not have it.
 pub(in crate::engine) fn restore_measurement(
     tx: &Transaction,
     task_id: &str,
     m: &Value,
+    extra: Option<String>,
 ) -> Result<(), ApiError> {
     let count = |key: &str| Ok::<i64, ApiError>(opt_token_count(m, key)?.unwrap_or(0));
     let usage = NewTokenUsage {
@@ -124,7 +126,7 @@ pub(in crate::engine) fn restore_measurement(
         cache_creation_tokens: count("cache_creation_tokens")?,
         total_tokens: count("total_tokens")?,
         confidence: req_str(m, "confidence")?,
-        extra: opt_str_nonempty(m, "extra")?,
+        extra,
     };
     let (id, created) = (req_str(m, "id")?, req_str(m, "created")?);
     insert_measurement(tx, task_id, (&id, &created), &usage)?;

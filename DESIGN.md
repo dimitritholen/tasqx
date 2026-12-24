@@ -1082,7 +1082,7 @@ except that a sparse `set` still clears the field (**D325**).
 | `tasqx_annotate_task` | W | `ref`, `body` (verbatim text; markdown fine), `include_body?` (transport-only, default true, D89) | `{short_id, annotation{id, body, created}}`; `body` → `body_bytes` when `include_body: false` (D89) | `annotation.add` |
 | `tasqx_update_annotation` | W | `ref`, `annotation_id`, `body`, `expected_rev?` | `{short_id, annotation{id, body, created}, _rev}` — the body replaced in place, id and `created` kept; `expected_rev` guards the TASK's `_rev` and is pinned by the server when omitted; `undo` puts the previous body back (D165) | `annotation.update` |
 | `tasqx_move_annotation` | W | `ref`, `annotation_id`, `to` | `{short_id, annotation{id, body, created}, to{short_id, title}}` — id, body and `created` kept, search follows; same task is `conflict`; undoable (**D211**) | `annotation.move` |
-| `tasqx_add_tokens` | W | `ref`, `tool?` (defaults to the handshake client), the four counts or `total_tokens`, `model?`, `idempotency_key?`, `correct?`, `actor?` | `{short_id, measurement, replaced?}` — spend recorded after the fact, always `self-report` at `medium`: `source` and `confidence` are pinned by the server and refused from the caller (D167); `total_tokens` is one unsplit count, never beside the four; `correct: true` replaces the caller's own self-reports, listed in `replaced` (**D375**) | `token.add` |
+| `tasqx_add_tokens` | W | `ref`, `tool?` (defaults to the handshake client), the four counts or `total_tokens`, `model?`, `idempotency_key?`, `correct?`, `actor?` | `{short_id, measurement, replaced?}` — spend recorded after the fact, always `self-report` at `medium`: `source` and `confidence` are pinned by the server and refused from the caller (D167); `total_tokens` is one unsplit count, never beside the four; `correct: true` replaces the caller's own self-reports by their total; they are listed in `replaced` (**D375**) | `token.add` |
 | `tasqx_remove_annotation` | W | `ref`, `annotation_id`, `expected_rev?` | `{short_id, removed{id, removed}}` — hard-deletes the body in storage, never echoes it; permanent, outside `undo` (D113) | `annotation.remove` |
 | `tasqx_add_dependency` | W | `ref`, `depends_on` (short_id or UUID) | `{short_id, depends_on[], blocked}`; cycle → `conflict` | `dependency.add` |
 | `tasqx_remove_dependency` | W | `ref`, `depends_on` | `{short_id, depends_on[], blocked}` (D67) | `dependency.remove` |
@@ -21729,41 +21729,68 @@ self-report of the same `actor` on that task, in one transaction. MCP has it on
 There is no new tool. Without `correct` nothing changes: counts add up, and an
 `idempotency_key` that was used gives the count it stored.
 
+So the number to send is the total of all that this holder spent on the task, not of the
+last turn or the last completion. The help and the tool text say so.
+
 - **Who reported it** was not recorded. `token.add`, and `task.done` with counts, now
   write it in their event, as `actor` and `tokens_by`. MCP sends its connection's id and
   the shell is `user`, as for a claim (D236). `--holder`, or `actor`, names another: a
-  person corrects for an agent, and an agent for its connection before a restart.
+  person corrects for an agent, and an agent for its connection before a restart. A
+  holder is a name and not a login: who gives another's name corrects the other's count.
+  That is how claims work too, and the log keeps what was there.
 - **It refuses** with `conflict` when that holder has no count there, and names the
   holders who do. A count from before this version has no known holder, so it belongs to
-  nobody. The refusal gives its id and `token.remove`.
+  nobody. The refusal gives its id and `token.remove`. A correction that succeeds beside
+  such a count names it in `holder_unknown`, as it is still in the total.
 - **A measured count** (`log-parse`, `otel`) is never replaced.
 - **One op, `token.correct`,** has the new count and, in `replaced`, the old ones whole.
-  `tasqx history` shows both. The new count gets the `created` of the newest one that it
-  replaces, so a report over a period keeps the spend where it was.
+  `tasqx history` shows both. The new count gets the latest `created` among those it
+  replaces. So a correction of several days puts them all on the last of those days,
+  and a report over a period can move by that. The total does not.
 - **`undo` takes it back** (the thirteenth op). The old counts return with their own id
   and `created`, so it is an exact inverse. That is what D99 could not promise for a
-  removal, which stays outside `undo`.
+  removal, which stays outside `undo`. With `expected_rev` it is refused: a count does
+  not move the revision, so that cannot tell whether somebody corrected it again. Every
+  other op that `undo` takes back does move it.
 - **A late retry** of the wrong count, with its own key, does not bring it back. The
-  correction takes over the keys of what it replaces and answers with itself. Keys do
-  not travel in an export, as before.
+  correction takes over the keys of what it replaces and answers with itself. Keys stay
+  in the row's `extra`, in this store: no event and no export has one.
 
 **On a merge** the logs of both sides decide, as in D372. A count that a correction
 replaced is gone, wherever it comes from. An `undo` of the correction turns that around.
 When both sides corrected the same count, the later one in D189's order stays, and never
 the sum. When a fold (D191) joins two tasks, the same rule goes over the result.
 
+A fold gives each count that it moves another id. `token.correct` and `token.remove`
+therefore name the `task` they were written on. Their ids are read as ids on that task,
+and a count that comes back from the log gets the id that the folds since then give it.
+Under its old id, a later copy from another computer would hold one id on two tasks. An
+import refuses that, and with it everything else in the copy.
+
 A merge therefore also follows `token.remove`. Before, a removed count came back with
 the next sync. It has to, or a correction that somebody then removed would come back from
 the log.
 
-**Limits.** When both sides corrected, and one of them also replaced a count that the
-other had not seen, the later correction still wins whole. A restore is as it was.
+**Accepted limits.**
+- When both sides corrected, and one of them also replaced a count that the other had not
+  seen, the later correction still wins whole. That count is then in no total. The log
+  has it, and a new correction puts it right.
+- A plain import that restores a removed or corrected count is undone by the next merge,
+  which is D197's limit.
+- A correction that lost and came back, because the other one was undone, has no keys
+  any more. A retry of the first wrong count with its key then adds it again.
+- A `token.remove` from before this version does not name its task. It is missed when a
+  fold had moved that count before, and another fold comes after.
+- Settling goes over the tasks in the document. One made by hand with only events, or
+  with a task but not its counts, is right once a whole copy arrives. Every export and
+  sync is whole.
 
 **With 0.19.0 on the other computer.** That one does not know `token.correct`. It takes
 in the new count and keeps the old one, so it shows the sum until it is upgraded. What
-it sends back does not bring the old count back here.
+it sends back does not bring the old count back here. As the two do not agree, each
+`tasqx sync` by hand sends a new copy until then; an automatic sync does not.
 
-**The size of `tools/list`.** The write listing grows by about 230 bytes. `tasqx_work`
+**The size of `tools/list`.** The write listing grows by about 300 bytes. `tasqx_work`
 is not in the core profile, so that one stays the same. The snapshot
 `tests/fixtures/mcp-tools-list.json` has the exact text.
 
@@ -21775,6 +21802,7 @@ is not in the core profile, so that one stays the same. The snapshot
 - A negative count. It leaves two wrong figures that add up to a right one.
 
 **Where:** `engine/tokens/{add,correct,reporter,settle}.rs`, `engine/undo/counts.rs`,
+`engine/recur_dedupe/folded_ids.rs`,
 `mcp/tools/time_and_claims.rs`, `render/reports/token_counts.rs`.
 
 ### D376 — The desktop app asks before it goes past somebody's claim, by the name of who has it, and a start can end a claim (task #307; amends D236 and D368)
