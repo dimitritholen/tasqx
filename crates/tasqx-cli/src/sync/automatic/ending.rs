@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::gate::Gate;
 use crate::sync::child::GAVE_WAY;
-use crate::sync::run_loop::sweep;
+use crate::sync::work_dir::sweep;
 
 /// What a merge or a push that has begun gets when the daemon is gone. The
 /// daemon that stops waits three seconds for this process.

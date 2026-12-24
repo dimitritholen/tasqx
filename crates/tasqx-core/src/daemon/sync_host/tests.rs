@@ -1,5 +1,6 @@
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -64,9 +65,16 @@ fn only_who_asked_for_it_is_told_of_a_sync() {
 fn both_methods_answer_while_the_engine_is_taken() {
     let mut sh = shared(Engine::open_in_memory().unwrap());
     sh.sync = Some(Arc::new(Fake::default()));
+    let sh = Arc::new(sh);
     let _taken = lock_recover(&sh.engine);
+    // On a thread of its own: one that wants the engine would wait for ever.
     let ask = |method: &str, params: Value| {
-        sh.answer(&json!({ "tasqx": "1", "method": method, "params": params }).to_string())
+        let line = json!({ "tasqx": "1", "method": method, "params": params }).to_string();
+        let (tell, answer) = mpsc::channel();
+        let sh = Arc::clone(&sh);
+        std::thread::spawn(move || tell.send(sh.answer(&line)));
+        let answer = answer.recv_timeout(Duration::from_secs(30));
+        answer.unwrap_or_else(|_| panic!("{method} waits for the engine"))
     };
     assert_eq!(ask("sync.status", json!({}))["result"]["of"], "the host");
     assert_eq!(

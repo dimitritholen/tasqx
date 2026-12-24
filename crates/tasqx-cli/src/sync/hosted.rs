@@ -13,6 +13,7 @@ use tasqx_core::{ApiError, Engine};
 use super::automatic::{keep, Times};
 use super::child::Starter;
 use super::state::{journal_path, read_state, state_path};
+use super::told::is_ours;
 use super::{not_set_up, standing};
 use crate::backend::Backend;
 
@@ -77,11 +78,14 @@ struct Host {
 impl SyncHost for Host {
     fn status(&self) -> Result<Value, ApiError> {
         let store = &self.starter.store;
-        let mut status = standing::of(store, true, || {
+        let mut status = standing::of(store, true, &self.starter.path(), || {
             // The engine of the daemon can be busy, and this only names tasks.
             let path = store.to_string_lossy();
             Engine::open_read_only(&path).map(Backend::Local)
         })?;
+        if !status["connector"].as_str().is_some_and(is_ours) {
+            status["version"] = Value::Null;
+        }
         status["running"] = self.runs.running();
         status["last"] = self.runs.last();
         Ok(status)
@@ -97,17 +101,17 @@ impl SyncHost for Host {
         if self.shutdown.load(Ordering::SeqCst) {
             return Err(ApiError::conflict("sync: the daemon stops, so none starts"));
         }
-        let started = self.runs.begins(Who::Request);
-        if started {
+        let begun = self.runs.begins(Who::Request);
+        if begun.started {
             let (starter, runs) = (self.starter.clone(), Arc::clone(&self.runs));
             let (longest, shutdown) = (self.longest, Arc::clone(&self.shutdown));
             *asked = Some(std::thread::spawn(move || {
                 let is_over = || shutdown.load(Ordering::Relaxed);
                 let ran = starter.run("--asked", longest, &is_over);
-                runs.ended(Who::Request, ran.outcome());
+                runs.ended(Who::Request, ran.outcome(), ran.ran_on);
             }));
         }
-        Ok(json!({ "started": started, "running": self.runs.running() }))
+        Ok(json!({ "started": begun.started, "running": begun.running }))
     }
 
     fn tells(&self, tell: Box<dyn Fn(Value) + Send + Sync>) {

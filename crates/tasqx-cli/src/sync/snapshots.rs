@@ -10,7 +10,6 @@ use tasqx_core::ApiError;
 use crate::backend::Backend;
 use crate::render::san;
 
-use super::connector::remote_error;
 use super::io_error;
 use super::run_loop::Remote;
 use super::seal::{self, OpenError, SyncKey};
@@ -20,29 +19,35 @@ use super::two_passphrases::{way_out, Tried};
 /// and the file holding it, which is what `store.import` is handed.
 pub(super) struct Pulled {
     pub(super) version: String,
+    /// How a message calls it.
+    pub(super) name: String,
     pub(super) doc: Vec<u8>,
     pub(super) path: PathBuf,
 }
 
-/// Open every snapshot that was pulled into `work` as export bytes; `folder` is
-/// where the remote keeps them, when it is one. The inbound half of the snapshot
+/// Pull what `remote` holds into the attempt's directory `dir`.
+pub(super) fn pull_snapshots(remote: &dyn Remote, dir: &Path) -> Result<Vec<Snapshot>, ApiError> {
+    let found = remote.pull(&dir.join("pull"));
+    found.map_err(|e| remote.words().error(e))
+}
+
+/// Open every snapshot that was pulled from `remote` into `work` as export
+/// bytes. The inbound half of the snapshot
 /// boundary: all of them are opened before the caller merges any, so one that
 /// will not open leaves the store untouched by this pull.
 pub(super) fn open_snapshots(
-    folder: Option<&Path>,
+    remote: &dyn Remote,
     work: &Path,
     pulled: Vec<Snapshot>,
     key: &SyncKey,
 ) -> Result<Vec<Pulled>, ApiError> {
     let open = |s: &Snapshot| -> Result<_, ApiError> {
-        let blob = std::fs::read(&s.path).map_err(io_error(format!(
-            "cannot read snapshot {}",
-            san(&s.version)
-        )))?;
+        let name = remote.words().snapshot(&s.version);
+        let blob = std::fs::read(&s.path).map_err(io_error(format!("cannot read {name}")))?;
         Ok(key.open(&blob))
     };
     let opened = pulled.iter().map(open).collect::<Result<Vec<_>, _>>()?;
-    let docs = all_open(folder, &pulled, opened)?;
+    let docs = all_open(remote, &pulled, opened)?;
     pulled
         .into_iter()
         .zip(docs)
@@ -52,6 +57,7 @@ pub(super) fn open_snapshots(
             std::fs::write(&path, &doc)
                 .map_err(io_error(format!("cannot write {}", path.display())))?;
             Ok(Pulled {
+                name: remote.words().snapshot(&s.version),
                 version: s.version,
                 doc,
                 path,
@@ -62,7 +68,7 @@ pub(super) fn open_snapshots(
 
 /// The documents, or why the first that is shut stops the sync.
 fn all_open(
-    folder: Option<&Path>,
+    remote: &dyn Remote,
     pulled: &[Snapshot],
     opened: Vec<Result<Vec<u8>, OpenError>>,
 ) -> Result<Vec<Vec<u8>>, ApiError> {
@@ -74,7 +80,7 @@ fn all_open(
     let refused = |(s, opened): (&Snapshot, Result<Vec<u8>, OpenError>)| {
         opened.map_err(|e| {
             let is_shut = e == OpenError::Unauthentic;
-            let why = folder.and_then(|folder| way_out(folder, &tried));
+            let why = remote.folder().and_then(|folder| way_out(folder, &tried));
             if let Some(why) = why.filter(|_| is_shut) {
                 return ApiError::bad_request(format!("sync: nothing was merged: {why}"));
             }
@@ -86,8 +92,8 @@ fn all_open(
                 false => "",
             };
             ApiError::bad_request(format!(
-                "sync: snapshot {} was refused and nothing it holds was merged: {e}{again}",
-                san(&s.version)
+                "sync: {} was refused and nothing it holds was merged: {e}{again}",
+                remote.words().snapshot(&s.version)
             ))
         })
     };
@@ -106,7 +112,8 @@ pub(super) fn push_snapshot(
     let blob = seal::seal(key, doc).map_err(|e| ApiError::internal(format!("sync: {e}")))?;
     let path = dir.join("snapshot.tasqxenc");
     std::fs::write(&path, blob).map_err(io_error(format!("cannot write {}", path.display())))?;
-    remote.push(&path, expected).map_err(remote_error)
+    let pushed = remote.push(&path, expected);
+    pushed.map_err(|e| remote.words().error(e))
 }
 
 /// Merge one snapshot into the store through `store.import`, `merge: true`.
@@ -115,19 +122,13 @@ pub(super) fn push_snapshot(
 /// a daemon refuses a request frame over 1 MiB. The daemon runs as this user
 /// on a socket private to this user, so it can read the file we can (D201).
 pub(super) fn merge(be: &mut Backend, snapshot: &Pulled) -> Result<Value, ApiError> {
-    let path = std::path::absolute(&snapshot.path).map_err(io_error(format!(
-        "cannot resolve snapshot {}",
-        san(&snapshot.version)
-    )))?;
+    let path = std::path::absolute(&snapshot.path)
+        .map_err(io_error(format!("cannot resolve {}", snapshot.name)))?;
     let params = json!({ "path": path.to_string_lossy(), "merge": true });
     be.call("store.import", &params).map_err(|e| {
         ApiError::new(
             e.code,
-            format!(
-                "sync: snapshot {}: {}",
-                san(&snapshot.version),
-                san(&e.message)
-            ),
+            format!("sync: {}: {}", snapshot.name, san(&e.message)),
             e.data,
         )
     })
@@ -190,6 +191,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
         let pulled = Pulled {
             version: "v".into(),
+            name: "snapshot v".into(),
             doc: Vec::new(),
             path,
         };

@@ -8,12 +8,12 @@ pub const R_SYNC_STATUS: &[FieldDoc] = &[
     f("encrypted", "boolean", "Whether it has a sync passphrase."),
     n("connector", "string", "The connector it syncs through: `dir` for a folder, `r2` for a bucket, or the name of another one. Null when sync is not set up."),
     n("place", "object", "Where the shared copy is. Null when only the connector knows, when sync is not set up, and when the settings may be those of another store."),
-    n("version", "string", "The version of the shared copy at the last sync."),
+    n("version", "string", "The version of the shared copy at the last sync. Null for a connector other than `dir` and `r2`: nothing that such a one writes is in an answer or an event of the daemon."),
     n("synced_at", "string", "When a sync of this store last ended well, whoever started it."),
     n("problem", "object", "Why every sync would stop before it begins, in the words of that sync: a person has to act. Null when nothing is known to be wrong. What only a sync can find out is in `last.error` and in `automatic.failed`."),
     f("automatic", "object", "How automatic sync stands."),
     n("running", "object", "The sync that runs now, or null."),
-    n("last", "object", "How the last sync that this daemon ran ended. Null when it ran none since it started, and after a later sync in a terminal, a setup or a disconnect."),
+    n("last", "object", "How the last sync that this daemon ran ended, one that a client asked for or an automatic one: a later one of either kind takes its place. Null when it ran none since it started, and after a later sync in a terminal, a setup or a disconnect."),
     o("renumbered", "array", "The tasks that the last sync to change a number gave another one here: `id`, `from`, `to` and `title`. The same as in `tasqx sync --status`."),
     o("notes_renumbered", "array", "The same for quick-capture notes, with `text` in place of `title`."),
     o("deduplicated", "array", "The task numbers that are gone, because the task was the same occurrence of a repeating task as another one."),
@@ -39,7 +39,7 @@ pub const SYNC_PLACE: &[FieldDoc] = &[
 /// An error as every method answers one.
 pub const SYNC_ERROR: &[FieldDoc] = &[
     f("code", "string", "The error code, as in the `error` of any answer: `bad_request` and `not_found` are for a person, `conflict` can be tried again, `internal` is the rest."),
-    f("message", "string", "Why, in the words of `tasqx sync`. It can have more than one line. No secret is in it."),
+    f("message", "string", "Why, in the words of `tasqx sync`. It can have more than one line. No secret is in it. When a connector other than `dir` and `r2` failed, it says only that, and that `tasqx sync` in a terminal shows what the connector said."),
     o("data", "object", "More about it. When the sync merged something before it failed, the lists of changed numbers are in here."),
 ];
 
@@ -62,7 +62,7 @@ pub const SYNC_AUTOMATIC: &[FieldDoc] = &[
 /// An automatic sync that ended well.
 pub const SYNC_AUTOMATIC_LAST: &[FieldDoc] = &[
     f("at", "string", "When it ended."),
-    f("did", "object", "What it did, in numbers: `version`, `pushed`, `attempts`, `snapshots_merged`, `tasks_new` and `tasks_updated`."),
+    f("did", "object", "What it did, in numbers: `version`, `pushed`, `attempts`, `snapshots_merged`, `tasks_new` and `tasks_updated`. `version` is null for a connector other than `dir` and `r2`."),
 ];
 
 /// Automatic syncs that failed.
@@ -96,7 +96,7 @@ pub const SYNC_LAST: &[FieldDoc] = &[
 /// What a sync that ended well did, as `tasqx sync --json` prints it.
 pub const SYNC_RESULT: &[FieldDoc] = &[
     f("connector", "string", "The connector it went through."),
-    f("version", "string", "The version of the shared copy since."),
+    n("version", "string", "The version of the shared copy since. Null for a connector other than `dir` and `r2`."),
     f("pushed", "boolean", "Whether it sent anything. False when the shared copy had it all."),
     f("attempts", "integer", "How often it began again because another computer sent something meanwhile, the first time included."),
     f("snapshots_merged", "integer", "How many copies it merged into this store."),
@@ -118,7 +118,7 @@ pub const R_SYNC_START: &[FieldDoc] = &[
     f(
         "running",
         "object",
-        "The sync that runs now: the one just started, or the one that was there.",
+        "The sync that this call started, or the one that it found running.",
     ),
 ];
 

@@ -19,6 +19,10 @@ The exit code says how it went:
 | `2` | Another computer pushed first. Only for `push` |
 | anything else | It failed. tasqx shows what you wrote to stderr |
 
+That is for a sync in a terminal. When the daemon syncs, tasqx cannot tell whether your
+text holds a secret, so it says only that your connector failed. The same goes for the
+versions that you give.
+
 There are four steps:
 
 | Verb | Request | Reply |

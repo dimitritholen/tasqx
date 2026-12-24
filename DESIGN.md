@@ -21984,13 +21984,24 @@ offer "Sync now".
   The child ends with the daemon, and after 30 minutes.
 - Both the status and the command name the `place` of the copy (the folder, or the bucket
   and the object, not the account), and `problem`: why each sync would stop before it asks
-  the connector anything, such as D374's refusal, in the words of that sync.
+  the connector anything, such as D374's refusal, in the words of that sync. A connector
+  that is not there is one too. The daemon looks for it on the `PATH` that its child gets,
+  and does not run it.
 - `running.by` is `request`, `automatic` or `elsewhere`. The last is a sync in another
   process, which holds a lock on `<store>.sync.running` as long as it runs. The lock of
   the store itself says less: a setup and a disconnect hold it too.
-- `last` is how the last sync of this daemon ended: the result with the numbers that
-  changed, or the error with its code. It is in memory, and only shown while the
-  connection is as that sync left it. After a sync in a terminal `synced_at` says more.
+- `last` is how the last sync of this daemon ended, of either kind: the result with the
+  numbers that changed, or the error with its code. An automatic sync that ends after a
+  requested one takes its place, and nothing keeps the older one. What a person must not
+  miss has fields of its own, which stay: `renumbered` and the two lists beside it,
+  `problem`, and `automatic.failed`.
+- `last` is in memory, and counts only for the setup that it ran against. The child says
+  what the connection was while it still had the store's lock (`ran_on`, which the daemon
+  takes out), and `last` is shown only while the connection is still that. So a failure
+  never shows beside a setup that was made since. After a sync in a terminal `synced_at`
+  says more.
+- The answer of `sync.start` names the run that it started or found, also when that has
+  ended by then.
 
 **How it ended is an event on the subscription** that a client has already, not a
 connection that waits. `subscribe` takes `sync: true`, and only who sends it gets
@@ -22011,11 +22022,18 @@ write every task already. The board's list of methods does not have them, and no
 does (D201).
 
 **Secrets.** What the child ends in goes to clients, so the passphrase and the secret of
-R2 are taken out of its text, as D366 does for the report. Which setting of a connector
-that tasqx does not know is a secret, nobody can tell. So of such a connector every
-setting in its folder is taken out, and the longer words in it, such as a token in an
-address. That now goes for the report of an automatic sync too. What a connector keeps
-elsewhere, in a keyring for one, tasqx cannot know: that connector must not say it.
+R2 are taken out of its text, as D366 does for the report. What a connector other than
+`dir` and `r2` writes can hold a secret that tasqx does not know. So nothing that such a
+one wrote is in an answer, an event, a log or the report of an automatic sync. The daemon
+says in its own words that the connector failed, with the error code, and that `tasqx
+sync` in a terminal shows what it said. Its versions are `null` there, and no message
+names one. What tasqx itself has to say, such as a passphrase that does not fit, stays as
+it is. A report that 0.19.0 wrote for such a connector is not read. A person who runs
+`tasqx sync` or `tasqx sync --status` sees what they saw before.
+
+**Rejected: take the settings of such a connector out of its text.** That guesses where it
+keeps them and which words are secret. One in a folder deeper, a short one, or one used as
+a version went through.
 
 **Rejected: `sync.start` answers when the sync has ended.** A connector can take minutes,
 and a client waits 30 seconds for an answer (D296). **Rejected: the client asks

@@ -1,6 +1,7 @@
 //! `sync.status` and `sync.start` (D379): a client of a real `tasqx daemon`
 //! asks how sync stands and starts one, on scratch stores and a scratch folder.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -10,9 +11,6 @@ use tasqx_core::response_docs::result_shape;
 use crate::rig::{assert_no_secret, blobs, has, head, nothing_syncs, until, Daemon};
 use crate::tree::Tree;
 use crate::world::{as_set_up_by, Machine, Older, World, PASSPHRASE};
-
-/// Far less than the connector waits for a lock that nobody lets go of.
-const AT_ONCE: Duration = Duration::from_secs(10);
 
 /// A daemon that finds the connectors of `m` alone, not an installed one.
 fn daemon_of(m: &Machine) -> Daemon {
@@ -196,7 +194,6 @@ fn a_second_request_starts_nothing_and_a_connector_that_hangs_holds_up_nobody() 
     std::fs::write(&lock, "").unwrap();
     let daemon = daemon_of(&a);
     let (mut client, mut other) = (Client::of(&daemon), Client::of(&daemon));
-    let began = Instant::now();
     let first = client.start();
     until("it waits to push", || blobs(&world) == 1);
 
@@ -205,7 +202,8 @@ fn a_second_request_starts_nothing_and_a_connector_that_hangs_holds_up_nobody() 
     assert_eq!(second["running"], first["running"]);
     assert_eq!(other.status()["running"], first["running"]);
     other.ask("task.add", &json!({ "title": "Meanwhile" }));
-    assert!(began.elapsed() < AT_ONCE, "something waited for it");
+    // Whatever waited for the sync would have seen it end, 30 seconds later.
+    assert_eq!(other.status()["running"], first["running"], "it waited");
     assert_eq!(blobs(&world), 1, "nothing else was started");
 
     std::fs::remove_file(&lock).unwrap();
@@ -347,44 +345,104 @@ fn a_sync_in_a_terminal_and_an_automatic_one_are_seen_and_give_way() {
     });
 }
 
-/// A connector can quote what it was given, and one that tasqx does not know
-/// keeps its secrets where it likes: here in its settings, as a part of a path.
+/// What the daemon says of `own`, whatever that wrote.
+fn is_unquoted(error: &Value) {
+    let message = "sync: the connector `own` refused or failed (internal). `tasqx sync` in a \
+                   terminal shows what it said";
+    assert_eq!(*error, json!({ "code": "internal", "message": message }));
+}
+
+const TOKEN: &str = "ghp_16C7e42F292c6912E7710c838347Ae178B4a";
+const PIN: &str = "zQ7";
+
+/// Set `a` up through `own`, which keeps `TOKEN` in a folder of its own and more
+/// in its settings than a file of settings has. The folder that it answers with
+/// names each secret, the passphrase too.
+fn set_up_with_secrets(a: &Machine) -> PathBuf {
+    let folder = a.world.root.join(format!("{TOKEN} {PASSPHRASE} {PIN}"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = format!("path={}", folder.display());
+    a.ok(&["sync", "setup", "own", "--set", &path]);
+    let kept = a.settings_of("own");
+    std::fs::create_dir(kept.join("credential")).unwrap();
+    let token = json!({ "token": TOKEN }).to_string();
+    std::fs::write(kept.join("credential/token.json"), token).unwrap();
+    let config = json!({ "path": folder, "more": "x".repeat(70_000) }).to_string();
+    std::fs::write(kept.join("config.json"), config).unwrap();
+    folder
+}
+
+/// What the status says of automatic sync under `how`, once it does.
+fn automatic(client: &mut Client, how: &str) -> Value {
+    until(how, || client.status()["automatic"][how].is_object());
+    client.status()["automatic"][how].clone()
+}
+
+/// Start a sync and see it fail. The client is told of each automatic one too.
+fn fails(client: &mut Client) -> Value {
+    client.start();
+    loop {
+        let last = client.told()["last"].clone();
+        if last["by"] == "request" && last["ok"] == false {
+            return last;
+        }
+    }
+}
+
+/// Nobody can tell which of the words of a connector that tasqx does not know
+/// are secret, so the daemon passes on none. Its version can be one too.
 #[test]
 fn no_secret_is_in_an_answer_an_event_a_log_or_an_argument() {
     let world = World::new("asked-secret");
     world.install_as("own");
     let a = world.machine("a");
-    const TOKEN: &str = "ghp_16C7e42F292c6912E7710c838347Ae178B4a";
-    // The passphrase too, which a folder can have in its name.
-    let folder = world.root.join(format!("{TOKEN} {PASSPHRASE}"));
-    std::fs::create_dir_all(&folder).unwrap();
-    let path = format!("path={}", folder.display());
-    a.ok(&["sync", "setup", "own", "--set", &path]);
-    std::fs::remove_dir_all(&folder).unwrap();
+    let folder = set_up_with_secrets(&a);
     let daemon = daemon_of(&a);
     let mut client = Client::of(&daemon);
-    let by_hand = refusal(&a, &["sync"]).to_string();
-    assert!(by_hand.contains(TOKEN), "it quotes nothing: {by_hand}");
-
-    client.start();
-    let mut said = String::new();
-    loop {
-        let told = client.told();
-        said.push_str(&told.to_string());
-        if told["running"].is_null() {
-            assert_eq!(told["last"]["ok"], false, "{told}");
-            break;
-        }
-    }
-    said.push_str(&client.status().to_string());
+    let went_well = client.sync();
+    assert_eq!(went_well["ok"], true, "{went_well}");
+    assert_eq!(went_well["result"]["version"], Value::Null, "{went_well}");
+    let version = std::fs::read_to_string(folder.join("HEAD")).unwrap();
+    let by_hand = a.json(&["sync", "--status"]);
+    assert_eq!(by_hand["version"], version.trim(), "a person sees it");
     a.ok(&["config", "set", "sync.automatic", "true"]);
-    until("the automatic one fails too", || {
-        let status = client.status();
-        said.push_str(&status.to_string());
-        status["automatic"]["failed"].is_object()
-    });
-    for secret in [TOKEN, PASSPHRASE] {
+    let did = automatic(&mut client, "last");
+    assert_eq!(did["did"]["version"], Value::Null, "{did}");
+
+    std::fs::remove_dir_all(&folder).unwrap();
+    a.ok(&["add", "New"]);
+    let by_hand = refusal(&a, &["sync"]).to_string();
+    let is_quoted = by_hand.contains(TOKEN) && by_hand.contains(PIN);
+    assert!(is_quoted, "it quotes nothing: {by_hand}");
+    let failed = automatic(&mut client, "failed");
+    is_unquoted(&json!({ "code": "internal", "message": failed["message"] }));
+    let last = fails(&mut client);
+    is_unquoted(&last["error"]);
+    let said = format!("{went_well}{did}{failed}{last}{}", client.status());
+    for secret in [TOKEN, PASSPHRASE, PIN, version.trim()] {
         assert!(!said.contains(secret), "{said}");
+    }
+    for secret in [TOKEN, PASSPHRASE, PIN] {
         assert_no_secret(&a.dir, secret);
     }
+}
+
+/// A connector that was removed, or that is not where the daemon looks.
+#[test]
+fn a_connector_that_is_not_there_is_said_before_the_first_sync() {
+    let world = World::new("asked-missing");
+    world.install_as("own");
+    let a = world.machine("a");
+    let path = format!("path={}", world.remote().display());
+    a.ok(&["sync", "setup", "own", "--set", &path]);
+    let daemon = daemon_of(&a);
+    let mut client = Client::of(&daemon);
+    assert_eq!(client.status()["problem"], Value::Null);
+    let exe = format!("tasqx-remote-own{}", std::env::consts::EXE_SUFFIX);
+    std::fs::remove_file(world.root.join("bin").join(exe)).unwrap();
+    let said = refusal(&a, &["sync"]);
+    assert_eq!(said["code"], "not_found", "{said}");
+    assert_eq!(client.status()["problem"], said);
+    assert_eq!(a.json(&["sync", "--status"])["problem"], said);
+    assert_eq!(client.sync()["error"], said);
 }
