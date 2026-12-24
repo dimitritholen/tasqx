@@ -183,13 +183,16 @@ fn sync_locked(be: &mut Backend, store: &Path, order: Order) -> Result<Value, Ap
     let remote = connected(&dir, &name, hears)?;
     let mut tally = Tally::new(store, before).by(by).through(gate);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
+    let mut blocked = None;
     if ended.is_ok() {
         // Not before it: an id that no state has the mark of says that another
         // store was set up in the shared folder.
-        let confirmed = settings.or_else(|| automatic::confirm(&dir, &name).ok().flatten());
-        tally.renumbered.state.settings = confirmed;
+        let confirmed = settings.map_or_else(|| automatic::confirm(&dir, &name), |it| Ok(Some(it)));
+        blocked = confirmed.as_ref().err().map(|e| e.message.clone());
+        tally.renumbered.state.settings = confirmed.ok().flatten();
     }
-    finish(be, ended, tally).map(|did| remote.words().answer(did))
+    let did = finish(be, ended, tally).map(|did| remote.words().answer(did));
+    did.map(|did| automatic::with_blocked(did, blocked))
 }
 
 /// The connector `name` with the settings in the folder `dir`.

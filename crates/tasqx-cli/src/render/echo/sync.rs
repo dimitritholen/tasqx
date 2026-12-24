@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::render::echo::card::outcome;
 use crate::render::echo::fact::{attach, quiet, Fact};
-use crate::render::echo::project::record;
+use crate::render::echo::project::{note_line, record};
 use crate::render::echo::renumbered::{last_renumbered, renumbered_in_sync};
 use crate::render::{day_ago, s, san};
 use crate::theme::Ctx;
@@ -13,7 +13,7 @@ use crate::theme::Ctx;
 /// `tasqx sync` (D201): what the merges brought in, then where the remote now
 /// stands. Only non-zero counts print (rule 8); with none, `nothing new here`
 /// says the pull was looked at rather than skipped. A note follows for each
-/// number it changed here.
+/// number it changed here, and one when automatic sync cannot go on from it.
 pub fn synced(ctx: &Ctx, result: &Value) -> String {
     let mut fixed = vec![outcome(ctx, "synced")];
     fixed.extend(came_in(ctx, result));
@@ -23,7 +23,18 @@ pub fn synced(ctx: &Ctx, result: &Value) -> String {
     if attempts > 1 {
         droppable.push(Fact::detail(ctx, &format!("on attempt {attempts}")));
     }
-    record(ctx, None, fixed, droppable) + &renumbered_in_sync(ctx, result)
+    record(ctx, None, fixed, droppable) + &renumbered_in_sync(ctx, result) + &blocked(ctx, result)
+}
+
+fn blocked(ctx: &Ctx, result: &Value) -> String {
+    let Some(why) = result.get("automatic_blocked").and_then(Value::as_str) else {
+        return String::new();
+    };
+    let why = san(why.trim_start_matches("sync: "));
+    note_line(
+        ctx,
+        &format!("automatic sync cannot go on from this one: {why}"),
+    )
 }
 
 /// What the merges of a sync brought in.

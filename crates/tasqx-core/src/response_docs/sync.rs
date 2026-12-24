@@ -103,6 +103,7 @@ pub const SYNC_RESULT: &[FieldDoc] = &[
     f("tasks_new", "integer", "How many tasks came in that this store did not have."),
     f("tasks_updated", "integer", "How many tasks here were changed by it."),
     f("synced_at", "string", "When it ended, as this store keeps it."),
+    o("automatic_blocked", "string", "Why automatic sync, which is on, cannot go on from this sync."),
     o("renumbered", "array", "The tasks that it gave another number here: `id`, `from`, `to` and `title`."),
     o("notes_renumbered", "array", "The same for quick-capture notes, with `text` in place of `title`."),
     o("deduplicated", "array", "The task numbers that are gone, because the task was the same occurrence of a repeating task as another one."),
