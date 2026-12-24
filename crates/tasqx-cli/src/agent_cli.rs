@@ -1,6 +1,6 @@
 //! Where an agent's CLI is on `PATH`, for `tasqx setup` and `tasqx work`
 //! alike: an empty `PATH` entry names nothing, and a batch file whose path
-//! `cmd.exe` may expand is refused (D316, D326, D343). How each starts what it
+//! `cmd.exe` may misread is refused (D316, D326, D343). How each starts what it
 //! found is its own.
 
 use std::ffi::OsStr;
@@ -58,16 +58,17 @@ pub(crate) fn on_path(bin: &str) -> bool {
     find(bin).is_some()
 }
 
-/// Refuses a shim whose path `cmd.exe` may expand: the standard library
-/// escapes a percent sign in an argument, but not in the path of the batch
-/// file. One percent sign is a letter to `cmd.exe`; a pair can name a variable,
-/// which would start another file than the one found (D326). `found` is the
-/// absolute path that will run, so a relative `PATH` entry gets the answer
-/// the same directory gets as an absolute one (D343).
-pub(crate) fn refuse_expandable(found: &Path, label: &str) -> Result<(), String> {
-    if is_shim(found) && found.to_string_lossy().matches('%').count() > 1 {
+/// Refuses a shim whose path `cmd.exe` may misread. The standard library quotes
+/// the arguments of a batch file, but cannot escape its path, so since Rust
+/// 1.101 it starts none whose path holds a percent sign or a caret: a pair of
+/// percent signs can name a variable, which would start another file than the
+/// one found (D326). Asked here, before anything is started or claimed.
+/// `found` is the absolute path that will run, so a relative `PATH` entry gets
+/// the answer the same directory gets as an absolute one (D343).
+pub(crate) fn refuse_misread(found: &Path, label: &str) -> Result<(), String> {
+    if is_shim(found) && found.to_string_lossy().contains(['%', '^']) {
         return Err(format!(
-            "{} has percent signs in its path, which cmd.exe may expand into \
+            "{} has a percent sign or a caret in its path, which cmd.exe may read as \
              another path; install {label} in another folder",
             found.display(),
         ));

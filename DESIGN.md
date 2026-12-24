@@ -18507,10 +18507,12 @@ the question which agent to run, when there is one. D344 lifts that last one.
   its bare name (D316).
 - *Arguments.* `std::process::Command` recognises the `.cmd`, starts the system's own `cmd.exe` and
   quotes each argument for it, or refuses one it cannot pass intact. Setup builds no command line.
-- *A path `cmd.exe` would expand* is refused before anything starts: the library escapes a percent
-  sign in an argument, but not in the path of the batch file. Two or more percent signs can name a
-  variable, so `%NAME%` in the path could start a different file. One on its own cannot, and still
-  works. The message names the path and says to install the client in another folder.
+- *A path `cmd.exe` may misread* is refused before anything starts (amended for task #426): the
+  library escapes a percent sign in an argument, but not in the path of the batch file, where `%NAME%`
+  could start a different file. Since Rust 1.101 it refuses a path with a percent sign or a caret
+  itself (rust-lang/rust#165106); its rules for arguments did not change. Setup refuses the same
+  paths, so a single percent sign or a caret, which worked before, no longer does. The message names
+  the path and says to install the client in another folder.
 - *Home.* D316 holds: the shim, and the `node` it starts, get the same variables, the same directory
   and the same absolute `PATH`. A home whose path has no drive letter, such as a network share, is
   refused for a shim, because `cmd.exe` cannot start there. The refusal comes before the config under
@@ -18580,7 +18582,10 @@ nothing to stderr is quoted from stdout.
 its native client to a shim. **Rejected:** all of `PATHEXT`. The installers in use write `.exe` or
 `.cmd`, and `tasqx work` looks for the same two. **Rejected:** reading the shim to start `node`
 directly, which would tie setup to npm's text. **Rejected:** escaping percent signs in a shim's path;
-`cmd.exe` has no escape for them there that holds in every case. **Rejected:** keeping a second copy of
+`cmd.exe` has no escape for them there that holds in every case. **Rejected:** a relay, a batch file
+in the temp folder that takes the shim's path from a variable. It works, but it is a new way to start
+programs through a file in the temp folder, past a check the library added on purpose, for a folder
+name that almost nobody has. **Rejected:** keeping a second copy of
 a registration to put back after a failed replacement: only the client writes its config (D159).
 
 **Where:** `crates/tasqx-cli/src/setup.rs` (`find_in`, `program`, `child_path`, `command`,
@@ -20047,7 +20052,7 @@ text, and Esc is one key away.
 
 **Rejected: bringing the row selected in `pick` back on a cancel.** Leaving is
 how a reader says that they were only looking.
-### D343 — `tasqx work` finds its agent as setup finds a client: no empty `PATH` entry counts, and a `.cmd` whose absolute path `cmd.exe` may expand is refused; the agent's own environment is left as it was (task #182; amends D245, extends D316 and D326)
+### D343 — `tasqx work` finds its agent as setup finds a client: no empty `PATH` entry counts, and a `.cmd` whose absolute path `cmd.exe` may misread is refused; the agent's own environment is left as it was (task #182; amends D245, extends D316 and D326)
 
 **Decision.** `work` looks for `claude` and `codex` with the lookup setup uses
 (`crates/tasqx-cli/src/agent_cli.rs`). tasqx decides only how it finds the agent:
@@ -20058,9 +20063,9 @@ how a reader says that they were only looking.
   one taken, as for setup.
 - *The path checked is the one launched.* The file found is made absolute, and that path is the one
   checked and started, so a relative `PATH` entry gets the answer the same directory gets in full.
-- *A shim with two or more percent signs in its path* is refused before the task is claimed: `cmd.exe`
-  may expand such a pair as a variable and start another file. Not every such path is expanded, so
-  the message says it may be, and says to install the agent in another folder.
+- *A shim with a percent sign or a caret in its path* is refused before the task is claimed, by
+  D326's rule (amended for task #426; it was two or more percent signs). Without that, a path that only
+  the library refuses fails after the claim. The message says to install the agent in another folder.
 - *The agent's environment is not touched.* It gets the `PATH` `work` was given, empty entries
   included, and no `NoDefaultCurrentDirectoryInExePath`: what the agent itself looks up behaves as
   it did. Setup keeps its own rules for the clients it runs (D316, D326).

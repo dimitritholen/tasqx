@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use tasqx_core::ApiError;
 
-use crate::agent_cli::{find, on_path, refuse_expandable};
+use crate::agent_cli::{find, on_path, refuse_misread};
 use crate::config;
 
 /// The agent CLIs `tasqx work` can launch, in the order a prompt offers them;
@@ -53,7 +53,7 @@ pub(super) fn installed() -> Vec<&'static str> {
 }
 
 /// The absolute path of `agent` on PATH, found as setup finds a client: no
-/// empty entry counts, and a shim whose path `cmd.exe` may expand is refused
+/// empty entry counts, and a shim whose path `cmd.exe` may misread is refused
 /// before anything is claimed. Checked where it is, so a relative entry gets
 /// the answer the same directory gets in full (D316, D326, D343).
 ///
@@ -64,7 +64,7 @@ pub(super) fn program(agent: &str) -> Result<PathBuf, ApiError> {
         .ok_or_else(|| ApiError::not_found(format!("`{agent}` is not on PATH"), None))?;
     let found = std::path::absolute(&found)
         .map_err(|e| ApiError::internal(format!("{}: {e}", found.display())))?;
-    refuse_expandable(&found, agent).map_err(ApiError::bad_request)?;
+    refuse_misread(&found, agent).map_err(ApiError::bad_request)?;
     Ok(found)
 }
 

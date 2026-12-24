@@ -96,58 +96,34 @@ fn an_empty_path_entry_offers_no_shim_from_the_current_directory() {
 }
 
 /// `cmd.exe` expands `%NAME%` in the batch file's own path, so what it runs
-/// could be another file than the one `work` found: refused before the task
-/// is claimed or anything runs.
+/// could be another file than the one `work` found, and since Rust 1.101 the
+/// standard library starts none with a percent sign or a caret in its path
+/// (D326). Refused before the task is claimed or anything runs, however the
+/// folder is named on `PATH`: a relative entry gets the same answer.
 #[test]
-fn a_shim_whose_path_cmd_would_expand_is_refused() {
-    let s = Scratch::new("percent");
-    for (at, ran) in [("npm %TASQX_T% x", "found"), ("npm other x", "other")] {
-        shim(&s.dir.join(at), "claude.cmd", &s.dir.join(ran));
+fn a_shim_whose_path_cmd_may_misread_is_refused() {
+    for folder in ["npm 100% x", "npm a^b x", "npm %TASQX_T% x"] {
+        let s = Scratch::new("misread");
+        let at = s.dir.join(folder);
+        shim(&at, "claude.cmd", &s.dir.join("found"));
+        // Where `%TASQX_T%` leads: a file `work` never looked at.
+        let other = s.dir.join("npm other x");
+        shim(&other, "claude.cmd", &s.dir.join("other"));
+        for path in [at.to_str().unwrap(), "."] {
+            let mut c = s.tasqx(path);
+            c.current_dir(&at).env("TASQX_T", "other");
+            let out = c.args(["work", "1"]).output().unwrap();
+            assert!(!out.status.success(), "{out:?}");
+            let err = stderr(&out);
+            assert!(
+                err.contains(folder) && err.contains("install claude in another folder"),
+                "{err}"
+            );
+            assert!(!s.dir.join("found").exists(), "{folder}: the shim ran");
+            assert!(!s.dir.join("other").exists(), "{folder}: another ran");
+            assert!(!s.claimed(), "{folder}: the task was claimed");
+        }
     }
-    let path = s.dir.join("npm %TASQX_T% x");
-    let out = s
-        .tasqx(path.to_str().unwrap())
-        .env("TASQX_T", "other")
-        .args(["work", "1"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "{out:?}");
-    let err = stderr(&out);
-    assert!(
-        err.contains("percent signs") && err.contains("%TASQX_T%"),
-        "{err}"
-    );
-    assert!(
-        !s.dir.join("found").exists() && !s.dir.join("other").exists(),
-        "{err}"
-    );
-    assert!(!s.claimed(), "the task was claimed");
-}
-
-/// What is refused does not depend on how the directory is named on `PATH`:
-/// a relative entry that leads to a folder `cmd.exe` may expand is refused
-/// as the same folder is when named in full.
-#[test]
-fn a_shim_reached_through_a_relative_path_entry_is_checked_where_it_is() {
-    let s = Scratch::new("relative");
-    let at = s.dir.join("npm %TASQX_T% x");
-    shim(&at, "claude.cmd", &s.dir.join("found"));
-    shim(
-        &s.dir.join("npm other x"),
-        "claude.cmd",
-        &s.dir.join("other"),
-    );
-    let out = s
-        .tasqx(".")
-        .current_dir(&at)
-        .env("TASQX_T", "other")
-        .args(["work", "1"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "{out:?}");
-    assert!(stderr(&out).contains("percent signs"), "{out:?}");
-    assert!(!s.dir.join("found").exists() && !s.dir.join("other").exists());
-    assert!(!s.claimed(), "the task was claimed");
 }
 
 /// `work` decides how the agent is found, not what the agent finds: it gets
