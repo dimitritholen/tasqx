@@ -32,6 +32,8 @@ where the binaries, checksums and installers are.
 - When the daemon syncs through a connector that is not `dir` or `r2` and that fails, the
   status no longer quotes the connector, which could name a secret. Run `tasqx sync` to
   see what it said.
+- When automatic sync is on and cannot go on after a `tasqx sync` by hand, that command now
+  says why. It was silent, and automatic sync asked for the same sync again.
 - `sync.automatic` in the JSON API turns automatic sync on or off through the daemon (D380).
 - Two programs that write `config.toml` at the same moment no longer lose the change of one.
 - Desktop app: a task that is due today, or at the end of a week, month or year,

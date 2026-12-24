@@ -12,6 +12,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use serde_json::Value;
 use tasqx_core::{remote, ApiError};
 
 use super::connector::R2_SECRET_ENV;
@@ -55,6 +56,15 @@ pub(super) fn heed(gate: &Arc<Gate>, locks: Vec<PathBuf>) {
 /// as it runs, and another process writes it.
 pub(super) fn is_on() -> bool {
     crate::config_cmd::config_is_enabled_now(SETTING)
+}
+
+/// What a sync `did`, and why automatic sync cannot go on from it (`blocked`):
+/// it would only ask for this same sync again. Nothing for who has it off.
+pub(super) fn with_blocked(mut did: Value, blocked: Option<String>) -> Value {
+    if let Some(why) = blocked.filter(|_| is_on()) {
+        did["automatic_blocked"] = Value::String(why);
+    }
+    did
 }
 
 pub(super) fn turn(on: bool) -> Result<(), ApiError> {

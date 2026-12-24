@@ -21656,6 +21656,13 @@ directory, both through `dir`, the setup of `b` wrote its path over that of `a`.
   without them, the sync stops before the connector runs (`bad_request`, exit 2). It says
   to take `<store>.sync.remotes` along or to run `tasqx sync setup`. For a store in the
   shared folder it names only the setup, as the folder it had can hold another store's.
+- **A sync by hand says when automatic sync cannot go on from it** (task #514). A store of
+  0.18.0 through a connector that tasqx does not know gets its id, and so its mark, at the
+  end of that sync. When the id cannot be written the sync is good all the same, but
+  automatic sync then asks for one by hand again. So with `sync.automatic` on the answer has
+  the reason in `automatic_blocked`, and a note under it in a terminal. It is no error: the
+  tasks were synced. Who has it off is not told, and hears of it at the first sync after
+  turning it on.
 
 **An older tasqx on the same store.** Until the next setup nothing changed for it, and it
 syncs. After that, 0.18.0 and 0.19.0 find no `connector` in the state file. A sync, an

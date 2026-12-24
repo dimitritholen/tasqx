@@ -161,7 +161,8 @@ nothing and guesses nothing. It stops and waits for you when:
   address in `TASQX_R2_ENDPOINT` counts too. With a connector of your own, tasqx cannot
   see where the settings lead, so each `sync setup` of another task file asks this. Run
   `tasqx sync` if this task file belongs there too;
-- sync was set up by tasqx 0.18.0 or older. Run `tasqx sync` once.
+- sync was set up by tasqx 0.18.0 or older. Run `tasqx sync` once. If automatic sync still
+  cannot go on after it, `tasqx sync` says why.
 
 It then looks again when you run `tasqx sync` or `tasqx sync setup`, when the daemon starts,
 and after 6 hours. If the shared copy is gone, it makes no new one. It keeps looking, and

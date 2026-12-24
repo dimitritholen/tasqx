@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::held::Hold;
 #[cfg(unix)]
 use crate::rig::hangs;
 use crate::rig::{
@@ -222,6 +223,36 @@ fn a_store_that_was_set_up_before_this_waits_for_one_sync_by_hand() {
     a.ok(&["add", "Newer"]);
     let by_hand = head(&world);
     until("it goes on", || head(&world) != by_hand);
+}
+
+/// Task #514: automatic sync asks for one sync by hand. When that one goes well
+/// but cannot keep where it went, automatic sync asks again, so it says why.
+#[test]
+fn a_sync_by_hand_says_when_automatic_sync_cannot_go_on_from_it() {
+    let world = World::new("auto-unconfirmed");
+    world.install_as("own");
+    let a = world.machine("a");
+    let path = format!("path={}", world.remote().display());
+    a.ok(&["sync", "setup", "own", "--set", &path]);
+    a.ok(&["sync"]);
+    as_set_up_by(Older::V0_18, &a.dir.join("tasks.db"), "own");
+    // Empty, it is no id, and a file is what `Hold` can hold.
+    let id = a.dir.join("remotes").join("own.setup");
+    std::fs::write(&id, "").unwrap();
+    let Some(hold) = Hold::new(&id) else { return };
+
+    assert!(!a.ok(&["sync"]).contains("note:"), "nobody asked for it");
+    a.ok(&["config", "set", "sync.automatic", "true"]);
+    let said = a.ok(&["sync"]);
+    assert!(said.starts_with("synced"), "{said}");
+    assert!(said.contains("automatic sync cannot go on"), "{said}");
+    assert!(said.contains("own.setup"), "the reason: {said}");
+    let why = &a.json(&["sync"])["automatic_blocked"];
+    assert!(why.as_str().unwrap().contains("own.setup"), "{why}");
+
+    drop(hold);
+    assert!(!a.ok(&["sync"]).contains("note:"), "it is kept now");
+    assert!(a.json(&["sync"]).get("automatic_blocked").is_none());
 }
 
 /// The daemon alone is killed, as the system does when memory runs out.
