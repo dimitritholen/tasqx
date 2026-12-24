@@ -43,6 +43,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+# Who is at the other end of a Unix socket (D383). In the lockfile already.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # The icon tests (tests/icons.rs) decode the generated icons; both crates are
 # already in the lockfile through tauri.
 [dev-dependencies]

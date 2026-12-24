@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-import { TauriTransport } from './transport';
+import { TauriTransport, type Connected } from './transport';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
@@ -43,7 +43,7 @@ function scriptHost() {
   const handlers = new Map<string, Set<(event: { payload: unknown }) => void>>();
   const log: string[] = [];
   const unlistened: string[] = [];
-  const connects: Deferred<{ socket: string }>[] = [];
+  const connects: Deferred<Connected>[] = [];
   let listenGate: Promise<void> | null = null;
   let reserved = 0;
   let held = false;
@@ -68,8 +68,8 @@ function scriptHost() {
     }
     if (cmd === 'daemon_connect') {
       log.push(`invoke daemon_connect ${(args as { attempt: number }).attempt}`);
-      if (!held) return { socket: '/tmp/tasqx.sock' };
-      const d = deferred<{ socket: string }>();
+      if (!held) return { socket: '/tmp/tasqx.sock', sameUser: true };
+      const d = deferred<Connected>();
       connects.push(d);
       return d.promise;
     }
@@ -105,7 +105,7 @@ describe('TauriTransport', () => {
   it('reserves, then listens, then connects, so no line emitted by the host is lost', async () => {
     const host = scriptHost();
     const transport = new TauriTransport('/tmp/tasqx.sock');
-    await expect(transport.connect()).resolves.toEqual({ socket: '/tmp/tasqx.sock' });
+    await expect(transport.connect()).resolves.toEqual({ socket: '/tmp/tasqx.sock', sameUser: true });
 
     expect(host.log).toEqual([
       'invoke daemon_reserve -> 1',
@@ -167,8 +167,8 @@ describe('TauriTransport', () => {
     host.connects[0]?.reject('No such file or directory (os error 2)');
     await expect(a).rejects.toThrow('No such file or directory (os error 2)');
     await settle();
-    host.connects[1]?.resolve({ socket: '/tmp/tasqx.sock' });
-    await expect(b).resolves.toEqual({ socket: '/tmp/tasqx.sock' });
+    host.connects[1]?.resolve({ socket: '/tmp/tasqx.sock', sameUser: true });
+    await expect(b).resolves.toEqual({ socket: '/tmp/tasqx.sock', sameUser: true });
 
     // A's cleanup released only A's listeners; B's still deliver.
     host.emit('tasqx://line', { attempt: 2, line: 'b is live' });

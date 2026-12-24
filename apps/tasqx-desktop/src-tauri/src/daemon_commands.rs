@@ -10,9 +10,12 @@ use crate::connection::{close_connection, connect, reserve, send, Daemon};
 use crate::events::Webview;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConnectInfo {
     /// The address actually used, after defaulting.
     socket: String,
+    /// The daemon runs as the user of this app (D383).
+    same_user: bool,
 }
 
 /// `$TASQX_SOCK` if non-empty, else the platform default.
@@ -46,8 +49,8 @@ pub(crate) fn daemon_connect(
         Some(s) if !s.is_empty() => s,
         _ => daemon_default_socket(),
     };
-    connect(&daemon, Webview { app, attempt }, attempt, &socket)?;
-    Ok(ConnectInfo { socket })
+    let same_user = connect(&daemon, Webview { app, attempt }, attempt, &socket)?;
+    Ok(ConnectInfo { socket, same_user })
 }
 
 /// Queue one newline-terminated frame. Deliberately not `async`: an async
@@ -62,4 +65,22 @@ pub(crate) fn daemon_send(daemon: State<'_, Arc<Daemon>>, line: String) -> Resul
 pub(crate) fn daemon_disconnect(daemon: State<'_, Arc<Daemon>>) -> Result<(), String> {
     close_connection(&daemon);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names that `Connected` in src/api/transport.ts reads.
+    #[test]
+    fn a_connect_answers_the_page_in_its_own_names() {
+        let info = ConnectInfo {
+            socket: "s".to_string(),
+            same_user: true,
+        };
+        assert_eq!(
+            serde_json::to_value(info).unwrap(),
+            serde_json::json!({ "socket": "s", "sameUser": true })
+        );
+    }
 }

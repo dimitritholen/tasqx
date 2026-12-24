@@ -14,7 +14,8 @@ fn frames_are_answered_while_the_reader_is_parked_in_a_read() {
     let scratch = ScratchDaemon::start("parked");
     let daemon = Arc::new(Daemon::default());
     let (sink, lines, closed) = caught();
-    connect(&daemon, sink, reserve(&daemon), &scratch.socket).expect("connect");
+    let ours = connect(&daemon, sink, reserve(&daemon), &scratch.socket).expect("connect");
+    assert!(ours, "the scratch daemon runs as this user (D383)");
     wait_until_the_reader_is_parked(&daemon);
 
     for id in ["t38-a", "t38-b", "t38-c"] {

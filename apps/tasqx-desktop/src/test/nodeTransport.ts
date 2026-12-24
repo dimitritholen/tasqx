@@ -1,7 +1,7 @@
 import { createConnection, type Socket } from 'node:net';
 
 import { ApiError } from '../api/envelope';
-import type { Transport } from '../api/transport';
+import type { Connected, Transport } from '../api/transport';
 
 /**
  * The Transport a Node test uses to reach a real daemon: the same
@@ -18,7 +18,7 @@ export class NodeSocketTransport implements Transport {
 
   constructor(private readonly path: string) {}
 
-  connect(): Promise<{ socket: string }> {
+  connect(): Promise<Connected> {
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.path);
       socket.setEncoding('utf8');
@@ -30,7 +30,7 @@ export class NodeSocketTransport implements Transport {
         socket.on('close', () => this.closed('socket closed'));
         socket.on('data', (chunk: string) => this.feed(chunk));
         this.socket = socket;
-        resolve({ socket: this.path });
+        resolve({ socket: this.path, sameUser: true });
       });
     });
   }

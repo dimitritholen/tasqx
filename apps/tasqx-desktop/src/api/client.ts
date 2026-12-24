@@ -8,7 +8,7 @@ import {
   type ErrorCode,
   type EventFrame,
 } from './envelope';
-import type { Transport } from './transport';
+import type { Connected, Transport } from './transport';
 
 interface Pending {
   /** Whether it changes something: until it is answered, that may be saved or not. */
@@ -48,9 +48,12 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/** What a person types there is secret, so no text ever has its values (D383). */
+const SECRET = new Set(['sync.setup']);
+
 /** `event.list entity=task limit=10000`: the method and its plain values. A filter is left out: it is long, and its own error quotes it. */
 const said = (method: string, params: Record<string, unknown>): string =>
-  [method, ...Object.entries(params).flatMap(([key, value]) => (key === 'filter' || typeof value === 'object' ? [] : [`${key}=${String(value)}`]))].join(' ');
+  SECRET.has(method) ? method : [method, ...Object.entries(params).flatMap(([key, value]) => (key === 'filter' || typeof value === 'object' ? [] : [`${key}=${String(value)}`]))].join(' ');
 
 /**
  * One reader (transport.onLine -> handleLine), one writer (request -> send),
@@ -66,6 +69,8 @@ export class ApiClient {
   droppedResponses = 0;
   /** The view is not live, so no change may leave (D307): the connection sets it, before it tells anybody. */
   paused = false;
+  /** The daemon is this user's own, as far as the connect could tell: no secret goes to another (D383). */
+  sameUser = false;
 
   private nonce = 'c0';
 
@@ -88,20 +93,24 @@ export class ApiClient {
    * Open the pipe. A fresh nonce means a response still in flight on the old
    * connection cannot match an id issued on the new one.
    */
-  async connect(): Promise<{ socket: string }> {
+  async connect(): Promise<Connected> {
     this.detach();
     // Nothing of the old connection can be answered now, and what waits for it must know.
     this.failInflight('a new connection replaced this one');
     this.nonce = `c${++connectionSeq}`;
     this.counter = 0;
     this.capabilities = null;
+    this.sameUser = false;
     const mine = [
       this.transport.onLine((line) => this.handleLine(line)),
       this.transport.onClose((reason) => this.handleClose(reason)),
     ];
     this.detachers = mine;
     try {
-      return await this.transport.connect();
+      const reached = await this.transport.connect();
+      // A later connect says it for itself.
+      if (this.detachers === mine) this.sameUser = reached.sameUser;
+      return reached;
     } catch (err) {
       // Only this connect's own listeners: a later connect, or a close, has
       // replaced them already when this one fails after it.

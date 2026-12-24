@@ -3,13 +3,20 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 import { ApiError } from './envelope';
 
+/** The daemon that a connect reached. */
+export interface Connected {
+  socket: string;
+  /** It runs as the user of this app. Only such a one may be sent a secret (D383). */
+  sameUser: boolean;
+}
+
 /**
  * The line pipe. Everything above it speaks frames; everything below it is the
  * Tauri host's socket (apps/tasqx-desktop/src-tauri/src/connection.rs). Tests use
  * FakeTransport, so no unit test ever opens a socket.
  */
 export interface Transport {
-  connect(): Promise<{ socket: string }>;
+  connect(): Promise<Connected>;
   send(line: string): Promise<void>;
   onLine(cb: (line: string) => void): () => void;
   onClose(cb: (reason: string) => void): () => void;
@@ -85,7 +92,7 @@ export class TauriTransport implements Transport {
   /** @param socket - an explicit address; empty means the host's default. */
   constructor(private readonly socket?: string) {}
 
-  connect(): Promise<{ socket: string }> {
+  connect(): Promise<Connected> {
     const epoch = this.supersede();
     return this.inTurn(() => this.open(epoch));
   }
@@ -140,7 +147,7 @@ export class TauriTransport implements Transport {
    * reader thread starts inside `daemon_connect`, and a line emitted before the
    * listener exists is gone.
    */
-  private async open(epoch: number): Promise<{ socket: string }> {
+  private async open(epoch: number): Promise<Connected> {
     await this.release(this.unlisten);
     const taken: UnlistenFn[] = [];
     const stillCurrent = () => {
@@ -163,7 +170,7 @@ export class TauriTransport implements Transport {
       );
       stillCurrent();
       this.unlisten = taken;
-      const info = await invoke<{ socket: string }>('daemon_connect', {
+      const info = await invoke<Connected>('daemon_connect', {
         socket: this.socket,
         attempt,
       });

@@ -1,5 +1,5 @@
 import { ApiError } from './envelope';
-import type { Transport } from './transport';
+import type { Connected, Transport } from './transport';
 
 /**
  * The Transport a browser dev server uses to reach a real daemon: the same
@@ -14,7 +14,7 @@ export class DevHttpTransport implements Transport {
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
 
-  connect(): Promise<{ socket: string }> {
+  connect(): Promise<Connected> {
     const session = crypto.randomUUID();
     this.session = session;
     return new Promise((resolve, reject) => {
@@ -23,7 +23,8 @@ export class DevHttpTransport implements Transport {
       let opened = false;
       source.addEventListener('open', () => {
         opened = true;
-        resolve({ socket: 'dev-bridge' });
+        // The bridge is for development and tests: whoever starts it starts the daemon.
+        resolve({ socket: 'dev-bridge', sameUser: true });
       });
       source.addEventListener('message', (e: MessageEvent<string>) => {
         for (const listener of [...this.lineListeners]) listener(e.data);

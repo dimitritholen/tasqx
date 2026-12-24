@@ -1,5 +1,5 @@
 import { ApiError } from '../api/envelope';
-import type { Transport } from '../api/transport';
+import type { Connected, Transport } from '../api/transport';
 
 /**
  * A Transport driven by the test (or by a UI harness): it records what was
@@ -12,6 +12,8 @@ export class FakeTransport implements Transport {
   closes = 0;
   connected = false;
   socket = '/tmp/tasqx-fake.sock';
+  /** What the host says about whose daemon it is. */
+  sameUser = true;
   /** Set to a message to make the next `connect` reject; stays set. */
   failConnect: string | null = null;
   /** Set to an error to make every `connect` reject with exactly it; stays set. */
@@ -24,12 +26,12 @@ export class FakeTransport implements Transport {
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
 
-  async connect(): Promise<{ socket: string }> {
+  async connect(): Promise<Connected> {
     this.connects += 1;
     if (this.failConnectWith !== null) throw this.failConnectWith;
     if (this.failConnect !== null) throw new Error(this.failConnect);
     this.connected = true;
-    return { socket: this.socket };
+    return { socket: this.socket, sameUser: this.sameUser };
   }
 
   async send(line: string): Promise<void> {
