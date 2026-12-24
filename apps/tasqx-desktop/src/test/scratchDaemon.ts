@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 // Imported rather than taken off the globals: `types` in tsconfig.json
 // deliberately does not carry "node", so app code cannot reach them.
 import { env as processEnv, platform } from 'node:process';
@@ -18,7 +18,8 @@ import { removeScratch, scratchFolder } from './scratchFolder';
  * Every child it starts carries TASQX_DB, TASQX_SOCK and TASQX_CONFIG_DIR
  * pointing into the temp directory, so neither the daemon nor a CLI call can
  * reach the developer's own store, the default socket or the developer's
- * config (token attribution, an OTLP port). An inherited TASQX_NOW is dropped:
+ * config (token attribution, an OTLP port). The programs of this build come
+ * first on its PATH, before any that is installed. An inherited TASQX_NOW is dropped:
  * a daemon refuses to serve a pinned clock, and a test that wants one passes
  * it per call.
  */
@@ -35,7 +36,7 @@ export async function until(what: string, ready: () => boolean, budgetMs: number
   }
 }
 
-/** The connector for a folder, which `tasqx` finds beside itself. */
+/** The connector for a folder. `tasqx` finds it because {@link pathOfThisBuild} has its folder first. */
 const FOLDER_BIN = BIN.replace(/tasqx(?=(\.exe)?$)/, 'tasqx-remote-dir');
 
 export function ensureBinary(): void {
@@ -43,6 +44,15 @@ export function ensureBinary(): void {
     execFileSync('cargo', ['build', '-p', 'tasqx-cli', '-p', 'tasqx-remote-dir'], { cwd: REPO_ROOT, stdio: 'inherit' });
   }
   for (const bin of [BIN, FOLDER_BIN]) if (!existsSync(bin)) throw new Error(`nothing at ${bin}: build tasqx-cli and tasqx-remote-dir first`);
+}
+
+/**
+ * The PATH with the built programs first. A setup looks for its connector there
+ * and nowhere else, so without this it finds an installed one, or none.
+ */
+function pathOfThisBuild(): string {
+  const inherited = Object.entries(processEnv).find(([key]) => (platform === 'win32' ? key.toUpperCase() : key) === 'PATH')?.[1];
+  return [dirname(BIN), ...(inherited ? [inherited] : [])].join(delimiter);
 }
 
 export class ScratchDaemon {
@@ -65,9 +75,9 @@ export class ScratchDaemon {
     const pipe = `tasqx-desktop-${randomUUID().slice(0, 8)}`;
     this.socketArg = platform === 'win32' ? pipe : join(this.scratch, 'd.sock');
     this.socketAddress = platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : this.socketArg;
-    const own = { TASQX_DB: this.db, TASQX_SOCK: this.socketArg, TASQX_CONFIG_DIR: this.scratch };
+    const own = { TASQX_DB: this.db, TASQX_SOCK: this.socketArg, TASQX_CONFIG_DIR: this.scratch, PATH: pathOfThisBuild() };
     // By name in any case: Windows env names are case-insensitive, so an
-    // inherited `tasqx_now` or `Tasqx_Db` would reach the child as the real
+    // inherited `tasqx_now`, `Tasqx_Db` or `Path` would reach the child as the real
     // thing, and beside one of ours it is a coin toss which one wins.
     const replaced = new Set(['TASQX_NOW', ...Object.keys(own)]);
     const inherited = Object.fromEntries(
