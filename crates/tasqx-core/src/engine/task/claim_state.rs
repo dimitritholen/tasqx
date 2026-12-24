@@ -66,12 +66,13 @@ pub(super) fn claim_close_guard(
     let forced = match live {
         Some((by, _)) if by == &caller => None,
         Some((by, until)) if !force_claim => {
-            return Err(ApiError::conflict(format!(
+            let message = format!(
                 "#{} is claimed by {by} until {until}; act as that holder (`actor`, or --holder \
                  on the CLI), or force_claim:true (--force-claim) to override it — the event \
                  records whose claim it overrode",
                 task.short_id
-            )))
+            );
+            return Err(claim_conflict(message, by, until));
         }
         Some((by, _)) => Some(by.clone()),
         None => None,
@@ -137,10 +138,48 @@ pub(super) fn write_claim(
 
 /// The `conflict` a live lease held by someone else answers, naming both.
 pub(super) fn claimed_elsewhere(short_id: i64, holder: &str, expires: &str) -> ApiError {
-    ApiError::conflict(format!(
+    let message = format!(
         "#{short_id} is claimed by {holder} until {expires}; wait for the lease to expire or \
          ask its holder to release it"
-    ))
+    );
+    claim_conflict(message, holder, expires)
+}
+
+/// A refusal over a live claim, with the claim as data: a client asks its
+/// reader by the holder's name and not by this sentence (D376).
+fn claim_conflict(message: String, holder: &str, expires: &str) -> ApiError {
+    let data = json!({ "claimed_by": holder, "claim_expires": expires });
+    ApiError::new(crate::ErrorCode::Conflict, message, Some(data))
+}
+
+/// D236: another holder's live claim refuses a start. With `force_claim` the
+/// start ends that claim instead (D376): a task running on one holder's clock
+/// under another's claim could be stopped by neither without force. It is a
+/// `release` event, which is what a merge reads the claim from; the rev bump
+/// is the start's own.
+pub(super) fn claim_start_guard(
+    tx: &rusqlite::Transaction,
+    task: &Task,
+    starter: &str,
+    force_claim: bool,
+) -> Result<(), ApiError> {
+    let Some((by, until)) = live_claim_on(tx, &task.id, crate::clock::now())? else {
+        return Ok(());
+    };
+    if by == starter {
+        return Ok(());
+    }
+    if !force_claim {
+        return Err(claimed_elsewhere(task.short_id, &by, &until.to_string()));
+    }
+    tx.execute(
+        "UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = ?1",
+        params![task.id],
+    )?;
+    let payload = json!({ "holder": by, "claim_forced": by, "by": starter });
+    crate::storage::as_actor(Some(starter.to_string()), || {
+        insert_event(tx, Entity::Task, &task.id, "release", &payload)
+    })
 }
 
 impl Engine {

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { ApiError } from '../api/envelope';
+import { isTyping } from '../shell/shortcuts';
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
 import type { Press } from './paneFocus';
@@ -145,7 +146,7 @@ function useSubject(subject: string, waiting: boolean): { changed: boolean; read
   return { changed: !waiting && read !== null && read !== subject, readAgain: () => setRead(subject) };
 }
 
-function useKeepFocus(changed: boolean): RefObject<HTMLButtonElement | null> {
+export function useKeepFocus(changed: boolean): RefObject<HTMLButtonElement | null> {
   const keep = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
   // The harmless answer has the focus, and gets it back when the question
@@ -153,8 +154,9 @@ function useKeepFocus(changed: boolean): RefObject<HTMLButtonElement | null> {
   // else stays there. The question comes into view with it; if both do not fit, the answer does.
   useEffect(() => {
     const group = keep.current?.closest('.pane-ask');
-    if (asked.current && group?.contains(document.activeElement) !== true) return;
+    const isElsewhere = asked.current ? group?.contains(document.activeElement) !== true : isTyping(document.activeElement);
     asked.current = true;
+    if (isElsewhere) return;
     keep.current?.focus({ preventScroll: true });
     group?.scrollIntoView?.({ block: 'nearest' });
     keep.current?.scrollIntoView?.({ block: 'nearest' });

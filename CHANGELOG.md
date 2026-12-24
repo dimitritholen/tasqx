@@ -9,6 +9,10 @@ where the binaries, checksums and installers are.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
   deadline with a time you typed still shows its time.
+- **Desktop: a task that someone else has claimed is no dead end any more** (D376).
+  Done, Start, Stop and Cancel ask by name first: "builder-2 is working on this task.
+  Mark it done anyway?" In the API `task.start` takes `force_claim`, and a refusal over
+  a claim has the holder in `data.claimed_by`.
 - **Desktop: the drawing of the Graph fits its box again** right after the task pane opens
   or closes.
 

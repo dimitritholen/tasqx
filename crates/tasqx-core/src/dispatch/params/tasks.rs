@@ -115,6 +115,8 @@ pub(super) const ROWS: &[Row] = &[
             // D291: claim first, in the start's own transaction, and for how long.
             "claim",
             "lease",
+            // D376: end another holder's live claim and start.
+            "force_claim",
         ],
         false,
     ),

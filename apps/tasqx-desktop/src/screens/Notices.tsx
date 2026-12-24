@@ -4,8 +4,10 @@ import { useRoute } from '../shell/router';
 import { UpdateNotice } from '../shell/UpdateNotice';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
+import { ClaimAsk } from './ClaimAsk';
 import { LeftText } from './LeftText';
 import { wentTo } from '../state/draftOwner';
+import { ClaimedError } from '../state/guard';
 import { ACTIONS } from '../state/openTask';
 import { WentTo } from './StoreName';
 import { refusedPresses, typedElsewhere, unansweredElsewhere, unansweredNames } from './lost';
@@ -49,21 +51,25 @@ function UnansweredNotice() {
   ));
 }
 
-/** What a key on a row or the running card asked for and did not get, where no pane shows it (D368). */
+/** What a key on a row or the running card asked for and did not get, or has to be asked about first, where no pane shows it (D368, D376). */
 function PressRefused() {
   const { store } = useStore();
   const shown = useActionsShown();
   const refused = refusedPresses(store).filter(({ id }) => id !== shown);
-  return refused.map(({ id, name, error }) => (
-    <Refusal error={error} key={id}>
-      <p>{`Refused: ${name}.`}</p>
-      <div className="edit-buttons">
-        <Button size="sm" aria-label={`Dismiss the refusal of ${name}`} onClick={() => store.fields.settle(id, ACTIONS)}>
-          Dismiss
-        </Button>
-      </div>
-    </Refusal>
-  ));
+  return refused.map(({ id, name, task, error }) =>
+    error instanceof ClaimedError ? (
+      <ClaimAsk error={error} name={task} key={`${id} ${error.row.claimed_by}`} />
+    ) : (
+      <Refusal error={error} key={id}>
+        <p>{`Refused: ${name}.`}</p>
+        <div className="edit-buttons">
+          <Button size="sm" aria-label={`Dismiss the refusal of ${name}`} onClick={() => store.fields.settle(id, ACTIONS)}>
+            Dismiss
+          </Button>
+        </div>
+      </Refusal>
+    ),
+  );
 }
 
 /** The same of writes to another store, which is named: that is where to check, so nothing here ends it (D336, D348). */

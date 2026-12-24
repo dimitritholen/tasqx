@@ -74,12 +74,19 @@ const ACTIONS: [string, string, change: [before: TaskDetail, after: Partial<Task
 describe.each(ACTIONS)('%s', (method, name, [before, other], [not, status]) => {
   it.each<[string, Partial<TaskDetail>, string]>([
     ['the status', other, `${status}.`],
-    ['the claim', { claimed_by: 'builder-2' }, 'builder-2 has claimed it.'],
     ['both', { ...other, claimed_by: 'builder-2' }, `${status}, and builder-2 has claimed it.`],
   ])('is refused when %s changed meanwhile, says so, and is not sent again', async (_what, change, why) => {
     const it = await race(method, press(name), before, change);
     const alert = await within(pane()).findByRole('alert');
     expect(alert.textContent).toBe(`${not}: ${why}`);
+    expect(revs(it, method)).toEqual([7]);
+  });
+
+  // Only the claim stands in the way: that is the reader's to decide (D376).
+  it('asks when somebody claimed it meanwhile, and is not sent again', async () => {
+    const it = await race(method, press(name), before, { claimed_by: 'builder-2' });
+    if (method === 'task.reopen') expect(await within(pane()).findByRole('alert')).toHaveTextContent('Not reopened: builder-2 has claimed it.');
+    else expect(await within(pane()).findByRole('group', { name: 'builder-2 is working on this task' })).toBeInTheDocument();
     expect(revs(it, method)).toEqual([7]);
   });
 
@@ -138,11 +145,11 @@ describe('the mark of a check', () => {
 describe('without the pane', () => {
   const ROW = { short_id: 1, title: 'Write the guide', status: 'active', active_since: EPOCH, claimed_by: null, _rev: 7 };
 
-  /** Decide on #1 from the list or the sidebar; it was claimed meanwhile. */
-  async function claimed(method: string, decide: (it: Harness) => Promise<void>): Promise<Harness> {
+  /** Decide on #1 from the list or the sidebar; it was cancelled meanwhile. */
+  async function cancelled(method: string, decide: (it: Harness) => Promise<void>): Promise<Harness> {
     const { script } = daemon({
       'task.list': taskList([taskRow(ROW)]),
-      'task.get': taskDetail({ ...ROW, claimed_by: 'builder-2', _rev: 8 }),
+      'task.get': taskDetail({ ...ROW, status: 'cancelled', active_since: null, _rev: 8 }),
       [method]: MOVED,
     });
     const it = await live(script, '#/tasks');
@@ -153,16 +160,16 @@ describe('without the pane', () => {
   it.each<[string, string, string, (it: Harness) => Promise<void>]>([
     ['the running card', 'task.stop', 'Not stopped', ({ user }) => user.click(screen.getByRole('button', { name: 'Stop #1' }))],
     ['a key on the row', 'task.done', 'Not marked done', async ({ user, store }) => {
-      // Selected, and the row still as the list had it: no event came for the claim.
+      // Selected, and the row still as the list had it: no event came for the change.
       act(() => store.setRoute({ sel: 1 }));
       document.querySelector<HTMLElement>('[data-short-id="1"]')!.focus();
       await user.keyboard('d');
     }],
   ])('%s says on the screen what was refused, until it is dismissed', async (_what, method, not, decide) => {
-    const it = await claimed(method, decide);
+    const it = await cancelled(method, decide);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('a change to #1 “Write the guide”');
-    expect(alert).toHaveTextContent(`${not}: builder-2 has claimed it.`);
+    expect(alert).toHaveTextContent(`${not}: it is cancelled already.`);
     expect(alert).not.toHaveTextContent(TERMINAL);
     expect(revs(it, method)).toEqual([7]);
     await it.user.click(within(alert).getByRole('button', { name: /^Dismiss/ }));
@@ -171,13 +178,13 @@ describe('without the pane', () => {
 });
 
 describe('beside a pane that has #2 and shows no refusal of a press on it', () => {
-  /** Stop #2 on the running card, with the pane as `look` leaves it; it was claimed meanwhile. */
+  /** Stop #2 on the running card, with the pane as `look` leaves it; it was cancelled meanwhile. */
   async function stopBeside(look: (it: Harness) => Promise<void>): Promise<HTMLElement> {
     const { script, server } = daemon({ 'task.list': taskList([taskRow({ short_id: 2, status: 'active', active_since: EPOCH })]), 'task.stop': MOVED });
     server.task = RUNNING;
     const it = await open(script);
     await look(it);
-    server.task = { ...RUNNING, claimed_by: 'builder-2', _rev: 8 };
+    server.task = { ...RUNNING, status: 'cancelled', active_since: null, _rev: 8 };
     const card = screen.getAllByRole('button', { name: 'Stop #2' }).find((each) => !pane().contains(each))!;
     await it.user.click(card);
     return screen.findByText(/^Refused: a change to #2/);
@@ -185,7 +192,7 @@ describe('beside a pane that has #2 and shows no refusal of a press on it', () =
 
   it('while it is edited', async () => {
     const said = await stopBeside(press('Edit'));
-    expect(said.closest('[role="alert"]')).toHaveTextContent('Not stopped: builder-2 has claimed it.');
+    expect(said.closest('[role="alert"]')).toHaveTextContent('Not stopped: it is cancelled already.');
   });
 
   it('while an annotation of it is open in Memory', async () => {

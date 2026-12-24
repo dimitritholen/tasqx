@@ -123,6 +123,13 @@ pub(super) const WORK: &[ParamDoc] = &[
         "The claim holder this start acts as, when it is not <code>actor</code> (D236): the CLI's <code>start --holder</code>, which leaves the clock's D140 actor anonymous. Absent, the holder is <code>actor</code>, else <code>user</code>. Not on the MCP tool, where <code>actor</code> is both.",
     ),
     (
+        "task.start",
+        "force_claim",
+        "boolean",
+        "false",
+        "Start past another holder's live claim, which ends it: a <code>release</code> event records <code>claim_forced</code> with that holder (D376). A task that already runs is left as it is. Not on the MCP tool.",
+    ),
+    (
         "reminder.fire",
         "ref",
         "integer or string",
