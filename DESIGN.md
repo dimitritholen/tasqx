@@ -21757,7 +21757,10 @@ last turn or the last completion. The help and the tool text say so.
   in the row's `extra`, in this store: no event and no export has one.
 
 **On a merge** the logs of both sides decide, as in D372. A count that a correction
-replaced is gone, wherever it comes from. An `undo` of the correction turns that around.
+replaced is gone, wherever it comes from. An `undo` of the correction brings it back,
+unless it was removed, or another correction that stands goes back to it. When two
+corrections in a chain were undone on two computers, no computer has the row of the
+first count any more. It then comes from the log, where each correction has it whole.
 When both sides corrected the same count, the later one in D189's order stays, and never
 the sum. When a fold (D191) joins two tasks, the same rule goes over the result.
 
@@ -21777,8 +21780,11 @@ the log.
   has it, and a new correction puts it right.
 - A plain import that restores a removed or corrected count is undone by the next merge,
   which is D197's limit.
-- A correction that lost and came back, because the other one was undone, has no keys
-  any more. A retry of the first wrong count with its key then adds it again.
+- A count that comes back from the log has no keys any more. A retry of the first wrong
+  count with its key then adds it again.
+- After a fold and a correction, an old copy from the other computer moves `_rev` each
+  time it is merged, although no count changes. A client that holds the revision can then
+  get a needless `conflict`, and reads the task again.
 - A `token.remove` from before this version does not name its task. It is missed when a
   fold had moved that count before, and another fold comes after.
 - Settling goes over the tasks in the document. One made by hand with only events, or
