@@ -20,6 +20,9 @@ pub(in crate::engine) fn fold_duplicate_occurrences(
     let mut report = Vec::new();
     while let Some((kept, dropped)) = next_pair(tx)? {
         report.push(fold(tx, &kept, &dropped, payload_events)?);
+        // D375: the dropped copy can bring a count that was corrected on the
+        // one that stays.
+        tokens::Corrections::read(tx, &kept)?.apply(tx, &kept)?;
     }
     Ok(report)
 }

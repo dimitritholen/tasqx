@@ -44,7 +44,7 @@ pub(super) fn folded_id(original: &str, kept: &str) -> String {
 
 /// The inverse of [`folded_id`] for a row `owner` holds: a version-8 id was
 /// folded onto `owner`, so XORing its mask again gives the original back.
-pub(super) fn original_id(id: &str, owner: &str) -> String {
+pub(in crate::engine) fn original_id(id: &str, owner: &str) -> String {
     match Uuid::parse_str(id) {
         Ok(u) if u.get_version_num() == 8 => {
             let mut bytes = *u.as_bytes();

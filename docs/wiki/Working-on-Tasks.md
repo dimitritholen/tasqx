@@ -140,8 +140,9 @@ tasqx undo
 It prints what it took back. Read that line. A command that changed nothing is not
 recorded, so `undo` can reach further back than you think.
 
-You can undo these twelve: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
-`undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust` and `accept`.
+You can undo these thirteen: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
+`undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
+`tokens add --correct`.
 
 If the last change is another one, `undo` refuses and names the command to use
 instead. For example, `tasqx stop` takes back a `start`, and `tasqx cancel` takes back

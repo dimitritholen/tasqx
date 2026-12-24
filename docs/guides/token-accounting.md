@@ -121,8 +121,19 @@ Adds or repairs token counts.
 |---|---|
 | `tasqx tokens add 42 --total 37898` | Adds one number to a task |
 | `tasqx tokens add 42 --in 18400 --out 2600` | Adds them by kind. There are also `--cache-read` and `--cache-creation` |
+| `tasqx tokens add 42 --total 37898 --correct` | Replaces the number you added before |
 | `tasqx tokens recompute` | Reads the logs again, and shows what would change |
 | `tasqx tokens recompute --apply` | Makes those changes |
+
+Counts add up. So when a number you added is wrong, do not add the right one beside it:
+use `--correct`. It replaces every number that you added to the task yourself. A number
+from the logs stays, and so does the number of somebody else. `tasqx history 42` shows
+the old and the new one, and `tasqx undo` puts the old one back.
+
+An agent corrects its own number with the MCP tool `tasqx_work`, action `add_tokens` and
+`correct: true`. To correct it for the agent, name the agent: `--holder` with the name
+that `tasqx history 42` shows after `by`. Without it, `--correct` refuses and tells
+you who added the numbers that are there.
 
 `recompute` changes only the numbers that came from logs. It does not work while a
 daemon runs. Stop it first, or use `tasqx --no-daemon tokens recompute` to look without

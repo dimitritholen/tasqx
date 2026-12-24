@@ -49,6 +49,7 @@ const SENTENCES: Record<string, Record<string, [sentence: string, icon: IconName
     'tag.remove': ['Untagged %', 'edit'],
     takeover: ['Took over %', 'tasks'],
     'token.add': ['Counted tokens on %', 'reports'],
+    'token.correct': ['Corrected a token count on %', 'reports'],
     'token.remove': ['Removed a token count from %', 'reports'],
     'tokens.attributed': ['Attributed tokens to %', 'reports'],
     undo: ['Undid a change to %', 'refresh'],

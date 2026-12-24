@@ -87,6 +87,7 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
     'tag.normalize': CHARTED,
     'tag.remove': CHARTED,
     'token.add': COUNTED,
+    'token.correct': COUNTED,
     'token.remove': COUNTED,
     'tokens.attributed': COUNTED,
     // Log lines: neither writes anything on the task.

@@ -35,7 +35,7 @@ pub(in crate::engine) struct NewTokenUsage {
     pub(in crate::engine) total_tokens: i64,
     pub(in crate::engine) confidence: String,
     /// Opaque bookkeeping the caller's write door attaches — currently only
-    /// `token_add`'s `idempotency_key` (#221), JSON-encoded so the column
+    /// `token_add`'s idempotency keys (#221, D375), JSON-encoded so the column
     /// stays free-form for whatever a future write door needs. `None` for
     /// every other writer. Deliberately not part of the canonical measurement
     /// object [`record_token_usage`] returns: the frozen shape (D56) is
@@ -51,13 +51,25 @@ pub(in crate::engine) fn record_token_usage(
     task_id: &str,
     usage: &NewTokenUsage,
 ) -> Result<Value, ApiError> {
+    let id = crate::clock::uuid_v7().to_string();
+    let created = now();
+    insert_measurement(tx, task_id, (&id, &created), usage)
+}
+
+/// Write one row under an `(id, created)` the caller has: a new pair, or the
+/// ones a measurement already had elsewhere (an import, an undone correction).
+/// Answers the measurement object.
+pub(in crate::engine) fn insert_measurement(
+    tx: &Transaction,
+    task_id: &str,
+    (id, created): (&str, &str),
+    usage: &NewTokenUsage,
+) -> Result<Value, ApiError> {
     // Every write door enforces the closed vocabularies (storage/schema.rs
     // comment); internal callers pass the `crate::tokens` constants, so this
     // only fires on a genuinely out-of-vocabulary value.
     crate::tokens::require_source(&usage.source)?;
     crate::tokens::require_confidence(&usage.confidence)?;
-    let id = crate::clock::uuid_v7().to_string();
-    let created = now();
     tx.execute(
         "INSERT INTO token_usage (id, task_id, tool, source, model, input_tokens, \
          output_tokens, cache_read_tokens, cache_creation_tokens, confidence, created, extra, \
@@ -91,6 +103,32 @@ pub(in crate::engine) fn record_token_usage(
         "confidence": usage.confidence,
         "created": created,
     }))
+}
+
+/// Write back a measurement the log holds as the object it had, with its own
+/// id and `created` (D375). A field that is missing or of the wrong type is a
+/// `bad_request`, as the log can come from a document.
+pub(in crate::engine) fn restore_measurement(
+    tx: &Transaction,
+    task_id: &str,
+    m: &Value,
+) -> Result<(), ApiError> {
+    let count = |key: &str| Ok::<i64, ApiError>(opt_token_count(m, key)?.unwrap_or(0));
+    let usage = NewTokenUsage {
+        tool: req_str(m, "tool")?,
+        source: req_str(m, "source")?,
+        model: opt_str_nonempty(m, "model")?,
+        input_tokens: count("input_tokens")?,
+        output_tokens: count("output_tokens")?,
+        cache_read_tokens: count("cache_read_tokens")?,
+        cache_creation_tokens: count("cache_creation_tokens")?,
+        total_tokens: count("total_tokens")?,
+        confidence: req_str(m, "confidence")?,
+        extra: opt_str_nonempty(m, "extra")?,
+    };
+    let (id, created) = (req_str(m, "id")?, req_str(m, "created")?);
+    insert_measurement(tx, task_id, (&id, &created), &usage)?;
+    Ok(())
 }
 
 /// Map a token_usage row into the canonical measurement object. `base` is the

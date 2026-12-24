@@ -250,3 +250,46 @@ fn cancel_is_no_longer_excused_as_unexposed() {
         "{actions}"
     );
 }
+
+/// D375: a second count adds to the first, and `correct` is how an agent takes
+/// its own wrong one back, also one that it gave with the completion. Another
+/// connection is another holder, until it passes the `actor` of the first.
+#[test]
+fn add_tokens_with_correct_replaces_the_callers_own_count() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Write);
+    engine.task_add(&json!({ "title": "t" })).expect("add");
+    let done = json!({ "ref": "1", "tokens": { "input_tokens": 4200, "tool": "t" } });
+    call(&server, 1, "tasqx_complete_task", done);
+    let fix = |server: &McpServer, more: serde_json::Value| {
+        let mut args = json!({ "action": "add_tokens", "ref": "1", "correct": true,
+                               "tokens": { "input_tokens": 100, "tool": "t" } });
+        if more.is_string() {
+            args["actor"] = more;
+        }
+        call(server, 2, "tasqx_work", args)
+    };
+    let counts = || {
+        let task = engine.task_get(&json!({ "ref": 1 })).expect("task");
+        let rows = task["tokens"].as_array().expect("tokens").clone();
+        rows.iter()
+            .map(|m| m["input_tokens"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    let other = McpServer::new(&engine, Scope::Write);
+    let refused = fix(&other, json!(null));
+    assert!(is_error(&refused), "{refused}");
+    assert_eq!(counts(), [4200]);
+
+    let fixed = fix(&server, json!(null));
+    assert!(!is_error(&fixed), "{fixed}");
+    let answer = tool_text(&fixed);
+    assert_eq!(answer["replaced"][0]["input_tokens"], 4200, "{answer}");
+    assert_eq!(counts(), [100]);
+
+    let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+    let mut holders = text.split('`').filter(|w| w.starts_with("mcp:"));
+    let first = holders.next_back().expect("the refusal names the holder");
+    assert!(!is_error(&fix(&other, json!(first))));
+}

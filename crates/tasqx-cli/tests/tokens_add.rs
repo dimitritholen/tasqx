@@ -79,3 +79,56 @@ fn tokens_add_split_counts_and_refuses_neither() {
     assert!(!bad.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// D375: one command leaves the right count, and says what it replaced; the
+/// history and `undo` have the old one.
+#[test]
+fn tokens_add_correct_replaces_the_count_and_undo_brings_it_back() {
+    let dir = scratch("correct");
+    let text = |args: &[&str]| String::from_utf8_lossy(&run(&dir, args).stdout).to_string();
+    run(&dir, &["init", "demo"]);
+    run(&dir, &["add", "counted wrong"]);
+    run(&dir, &["tokens", "add", "1", "--in", "4200"]);
+
+    let said = text(&["tokens", "add", "1", "--in", "100", "--correct"]);
+    assert!(
+        said.contains("in 100 ") && said.contains("in 4200 "),
+        "{said}"
+    );
+    let shown = text(&["show", "1"]);
+    assert!(
+        shown.contains("in 100 ") && !shown.contains("4200"),
+        "{shown}"
+    );
+    let log = text(&["history", "1"]);
+    let row = log.lines().find(|l| l.contains("token.correct"));
+    let row = row.unwrap_or_else(|| panic!("no row: {log}"));
+    assert!(row.contains("4200") && row.contains("100"), "{row}");
+
+    let undone = text(&["undo"]);
+    assert!(undone.contains("in 4200 "), "{undone}");
+    assert!(text(&["show", "1"]).contains("in 4200 "));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `--holder` is how a shell corrects what an agent reported under its name.
+#[test]
+fn tokens_add_correct_needs_the_holder_that_reported() {
+    let dir = scratch("correct-holder");
+    run(&dir, &["init", "demo"]);
+    run(&dir, &["add", "counted wrong"]);
+    let wrong = ["tokens", "add", "1", "--in", "4200", "--holder", "agent-7"];
+    run(&dir, &wrong);
+    let fix = ["tokens", "add", "1", "--in", "100", "--correct"];
+    let out = common::bin(&dir, &dir.join("store.db"))
+        .args(fix)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    let said = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(said.contains("agent-7"), "{said}");
+    run(&dir, &[&fix[..], &["--holder", "agent-7"]].concat());
+    let log = String::from_utf8_lossy(&run(&dir, &["history", "1"]).stdout).to_string();
+    assert!(log.contains("by agent-7"), "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
