@@ -333,24 +333,37 @@ to it for good, remove that file and run `tasqx sync setup` with the older one.
 
 ### Rename or move a task file
 
-These belong to the task file `tasks.db`, and have its name:
+1. **Close everything that uses the task file:** the desktop app, `tasqx daemon`, and AI
+   tools, which run `tasqx mcp serve`. Windows does not move a file that is open. macOS and
+   Linux do, and then your last changes can stay behind.
 
-- `tasks.db.sync.json`: where it syncs, and the last sync;
-- `tasks.db.sync.key`: the passphrase;
-- `tasks.db.sync.remotes`: the folder with the settings of the connector.
+2. **Run `tasqx sync`.** If a setup was stopped halfway, this puts back what was there
+   before it. The file `tasks.db.sync.setup` is then gone. Is there still a file
+   `tasks.db-wal`? Then something has the task file open. Close it, and run `tasqx sync`
+   again.
 
-Stop `tasqx daemon` first. Then look whether there is a `.sync.remotes` folder with the new
-name already. A task file that had this name before leaves it, also when you disconnected
-it. Remove it, or give it another name. If you do not, `mv` and `Move-Item` put your folder
-inside the old one, and say nothing.
+3. **Look for the folder `tasks.db.sync.remotes`.** If sync is set up and the folder is not
+   there, tasqx 0.19.0 or older set it up. Run `tasqx sync setup` and choose the same place
+   again, now or after the move.
 
-Now give all of them the new name, or move all of them. The folder always has the name of
-the task file, with `.sync.remotes` after it. If it is not there, or if it is from another
-task file, `tasqx sync` stops, sends nothing and exits with 2. Put the right folder there,
-or run `tasqx sync setup` and choose the same place again.
+4. **Look for a `.sync.remotes` folder with the new name.** A task file that had this name
+   before leaves it, also when you disconnected it. Remove it, or give it another name. If
+   you do not, `mv` and `Move-Item` put your folder inside the old one, and say nothing.
 
-Is there no such folder? Then tasqx 0.19.0 or older set up the sync. Run `tasqx sync setup`
-before you move the task file, and it is there. Or run it after the move.
+5. **Move all of these, or give all of them the new name.** Keep what comes after
+   `tasks.db`:
+
+   - `tasks.db`: your tasks;
+   - `tasks.db.sync.json`: where it syncs, and the last sync;
+   - `tasks.db.sync.key`: the passphrase;
+   - `tasks.db.sync.remotes`: the folder with the settings of the connector.
+
+6. **Give the new path** to all that you closed, and to `TASQX_DB` if you set it. Then run
+   `tasqx sync`.
+
+If the folder is not there after the move, or if it is from another task file, `tasqx sync`
+stops, sends nothing and exits with 2. Put the right folder there, or run `tasqx sync setup`
+and choose the same place again.
 
 ## What merges, and what wins
 
