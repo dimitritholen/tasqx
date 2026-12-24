@@ -58,6 +58,8 @@ vi.mock('sigma', () => ({
       return this;
     }
 
+    off = vi.fn();
+
     getCamera() {
       return this.camera;
     }
@@ -236,45 +238,88 @@ test('another theme recolours the labels of the nodes and of the edges', async (
 });
 
 describe('the size of its box', () => {
-  const observed: { tell: () => void; element: Element; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  /** Told of a size as a browser tells it: at a frame, and only of another than the last it told, which is none after `observe`. */
+  const boxes: { element: Element; told: string; frame: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  const sizeOf = (element: HTMLElement) => `${element.offsetWidth}x${element.offsetHeight}`;
 
   beforeEach(() => {
-    observed.length = 0;
+    boxes.length = 0;
     vi.stubGlobal(
       'ResizeObserver',
       class {
         disconnect = vi.fn();
         constructor(private readonly tell: () => void) {}
-        observe(element: Element) {
-          observed.push({ tell: this.tell, element, disconnect: this.disconnect });
+        observe(element: HTMLElement) {
+          const box = {
+            element,
+            told: '0x0',
+            disconnect: this.disconnect,
+            frame: () => {
+              if (box.told === sizeOf(element)) return;
+              box.told = sizeOf(element);
+              this.tell();
+            },
+          };
+          boxes.splice(0, boxes.length, box);
+        }
+        unobserve() {
+          boxes.length = 0;
         }
       },
     );
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  test('is followed at once, one redraw for each change, until the drawing goes', async () => {
+  /** The canvas in a box that the test sizes, with a Sigma that takes its size at a redraw. */
+  async function boxed() {
     const view = render(<GraphCanvas {...props()} />);
-    await waitFor(() => expect(observed).toHaveLength(1));
-    const { tell, element, disconnect } = observed[0]!;
-    const { refresh, size } = sigmas[0]!;
-    const box = { width: size.width, height: size.height };
-    expect(element).toBe(view.getByTestId('graph-canvas'));
+    await waitFor(() => expect(boxes).toHaveLength(1));
+    const sigma = sigmas[0]!;
+    const element = view.getByTestId('graph-canvas');
+    const box = { ...sigma.size };
     Object.defineProperties(element, { offsetWidth: { get: () => box.width }, offsetHeight: { get: () => box.height } });
+    const redraw = () => {
+      if (sigma.size.width === box.width && sigma.size.height === box.height) return;
+      sigma.size = { ...box };
+      sigma.handlers.get('resize')?.(undefined);
+    };
+    sigma.refresh.mockImplementation(redraw);
+    const frame = () => boxes[0]!.frame();
+    return { view, sigma, element, box, frame, redraw };
+  }
+
+  test('is followed at once, one redraw for each change, until the drawing goes', async () => {
+    const { view, sigma, element, box, frame } = await boxed();
+    expect(boxes[0]!.element).toBe(element);
 
     // An observer tells the size it starts with: that is drawn already.
-    tell();
-    expect(refresh).not.toHaveBeenCalled();
+    frame();
+    expect(sigma.refresh).not.toHaveBeenCalled();
     box.width = 460;
-    tell();
-    expect(refresh).toHaveBeenCalledTimes(1);
+    frame();
+    frame();
+    expect(sigma.refresh).toHaveBeenCalledTimes(1);
     // A box that is not on screen has nothing to draw in.
     box.width = 0;
-    tell();
-    expect(refresh).toHaveBeenCalledTimes(1);
+    frame();
+    expect(sigma.refresh).toHaveBeenCalledTimes(1);
 
+    const { disconnect } = boxes[0]!;
     view.unmount();
     expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  test('is followed back when a redraw took a size that was gone again before the next frame', async () => {
+    const { sigma, box, frame, redraw } = await boxed();
+    const wide = box.width;
+    frame();
+    // The pane opens and the click that opened it redraws; then the pane closes.
+    box.width = 460;
+    redraw();
+    expect(sigma.size.width).toBe(460);
+    box.width = wide;
+    frame();
+    expect(sigma.size.width).toBe(wide);
   });
 });
 

@@ -172,17 +172,36 @@ export function holdFrame(sigma: Renderer, inPlace: boolean): void {
  * changes or at a refresh, and the pane beside it changes it without either. An
  * observer runs after layout and before the paint, so what is drawn there and
  * then never shows at the old size. The canvases have no part in the size of the
- * box, so a redraw does not call for another. The result stops following.
+ * box, so a redraw does not call for another.
+ *
+ * An observer tells only of a size other than the last it told, and any redraw
+ * may take a size before it has: the click that opens the pane does. If the pane
+ * is closed again before the next frame, the box is back at the size last told
+ * and the drawing is not. So a size taken elsewhere is observed afresh, which is
+ * always told. The result stops following.
  */
 export function followBox(sigma: Renderer, element: HTMLElement): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {};
+  let isTold = false;
   const watch = new ResizeObserver(() => {
     const [drawn, width, height] = [sigma.getDimensions(), element.offsetWidth, element.offsetHeight];
     const isShown = width > 0 && height > 0;
-    if (isShown && (drawn.width !== width || drawn.height !== height)) sigma.refresh();
+    if (!isShown || (drawn.width === width && drawn.height === height)) return;
+    isTold = true;
+    sigma.refresh();
+    isTold = false;
   });
+  const observeAfresh = () => {
+    if (isTold) return;
+    watch.unobserve(element);
+    watch.observe(element);
+  };
   watch.observe(element);
-  return () => watch.disconnect();
+  sigma.on('resize', observeAfresh);
+  return () => {
+    sigma.off('resize', observeAfresh);
+    watch.disconnect();
+  };
 }
 
 /** How long the canvas is still before a gesture is over: a wheel zoom is many small ones, and a double click two. */
