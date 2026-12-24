@@ -94,28 +94,34 @@ impl At {
             .sum()
     }
 
-    fn mcp(&self, tool: &str, args: Value) -> Value {
+    /// The last line `args` answers `frames` with.
+    fn feed(&self, args: &[&str], frames: &[Value]) -> Value {
         use std::io::Write;
         let mut child = self
             .command()
-            .args(["mcp", "serve", "--scope", "write"])
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("spawn mcp");
+            .expect("spawn tasqx");
         let mut stdin = child.stdin.take().expect("stdin");
-        for frame in [
+        for frame in frames {
+            writeln!(stdin, "{frame}").expect("write");
+        }
+        drop(stdin);
+        let out = child.wait_with_output().expect("the output");
+        let last = String::from_utf8(out.stdout).expect("UTF-8");
+        serde_json::from_str(last.lines().last().expect("an answer")).expect("JSON")
+    }
+
+    fn mcp(&self, tool: &str, args: Value) -> Value {
+        let frames = [
             json!({"jsonrpc":"2.0","id":0,"method":"initialize",
                    "params":{"protocolVersion":"2025-06-18","capabilities":{}}}),
             json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
                    "params":{"name":tool,"arguments":args}}),
-        ] {
-            writeln!(stdin, "{frame}").expect("write");
-        }
-        drop(stdin);
-        let out = child.wait_with_output().expect("mcp output");
-        let last = String::from_utf8(out.stdout).expect("UTF-8");
-        serde_json::from_str(last.lines().last().expect("an answer")).expect("JSON-RPC")
+        ];
+        self.feed(&["mcp", "serve", "--scope", "write"], &frames)
     }
 }
 
@@ -305,6 +311,133 @@ fn a_typed_clock_is_still_utc() {
     }
     let shown = at.run(&["list"]);
     assert_eq!(shown.matches("tomorrow 09:00").count(), 2, "{shown}");
+}
+
+/// Chile, where the hour before midnight comes twice on the 4th of April 2026.
+const CHILE: &str = "<-04>4<-03>,M9.1.6/24,M4.1.6/24";
+
+/// The day ends after the second 23:59:59, so nothing on it is late or skipped
+/// during the first or the second.
+#[test]
+fn a_day_whose_last_hour_comes_twice_ends_after_the_second() {
+    let mut at = At::new("twice", CHILE, "2026-04-03T12:00:00Z");
+    at.run(&["add", "Daily", "due:today", "recur:daily"]);
+    // The second 23:30 of the 4th.
+    at.now = "2026-04-05T03:30:00Z".into();
+    at.run(&["done", "1"]);
+    let next = &at.json(&["list", "--json"])["tasks"][0];
+    assert_eq!(next["due"], json!("2026-04-04T23:59:59Z"));
+    assert_eq!(at.overdue(), 0);
+    let asked = "status:pending due.before:now (due.before:0d or due.after:0d)";
+    assert!(at.titles(asked).is_empty());
+    at.now = "2026-04-05T04:00:01Z".into();
+    assert_eq!((at.overdue(), at.titles(asked).len()), (1, 1));
+}
+
+/// A deadline with a time that has passed leads the agenda as it does the list,
+/// also beside a whole day that UTC's calendar puts before it.
+#[test]
+fn the_agenda_calls_late_what_the_list_calls_late() {
+    let mut at = At::new("agenda-late", "EST5", "2026-12-20T23:00:00Z");
+    let due = "due:2026-12-21T02:00:00Z";
+    let early = "due:2026-12-20T23:30:00Z";
+    at.run(&["add", "Both", due, "scheduled:2026-12-21"]);
+    at.run(&["add", "Bare", due]);
+    at.run(&["add", "Begun", early, "scheduled:2026-12-20"]);
+    // Ten in the evening of the 20th.
+    at.now = "2026-12-21T03:00:00Z".into();
+    assert_eq!(at.overdue(), 3);
+    let agenda = at.run(&["agenda"]);
+    assert!(agenda.contains("Overdue"), "{agenda}");
+    for heading in ["Today", "Tomorrow", "tomorrow"] {
+        assert!(!agenda.contains(heading), "{heading}:\n{agenda}");
+    }
+    assert_eq!(agenda.matches("due today 02:00").count(), 2, "{agenda}");
+    assert!(agenda.contains("due today 23:30"), "{agenda}");
+}
+
+/// Within a day the rows go by the clock here, and each day has one heading.
+#[test]
+fn the_agenda_orders_a_time_and_a_day_by_the_clock() {
+    let at = At::new("agenda-order", "IST-5:30", "2026-12-21T06:00:00Z");
+    // Half past midnight on the 22nd there; the 21st is over by then.
+    at.run(&["add", "Evening", "due:2026-12-21T19:00:00Z"]);
+    at.run(&["add", "Allday", "due:today"]);
+    at.run(&["add", "Next", "due:tomorrow"]);
+    let agenda = at.run(&["agenda"]);
+    let find = |word: &str| agenda.find(word).expect(word);
+    assert!(find("Allday") < find("Evening"), "{agenda}");
+    assert!(find("Evening") < find("Next"), "{agenda}");
+    assert_eq!(agenda.matches("Today ·").count(), 1, "{agenda}");
+}
+
+/// For a stamp `today` begins where the date and `0d` do, and as an end it
+/// holds the whole day.
+#[test]
+fn today_as_a_bound_on_stamps_is_the_whole_local_day() {
+    let mut at = At::new("bounds", "IST-5:30", "2026-12-20T19:00:00Z");
+    at.run(&["add", "closed"]);
+    at.now = "2026-12-20T19:25:00Z".into();
+    at.run(&["done", "1"]);
+    at.now = "2026-12-21T12:00:00Z".into();
+    let events = |from: &str| {
+        let env = json!({"tasqx":"1","id":"1","method":"event.list","params":{"from":from}});
+        let answer = at.feed(&["api"], &[env]);
+        answer["result"]["events"].as_array().expect("events").len()
+    };
+    for day in ["0d", "2026-12-21", "today"] {
+        let closed = at.titles(&format!("status:done completed.after:{day}"));
+        assert_eq!(closed, ["closed"], "{day}");
+        assert_eq!(events(day), 2, "{day}");
+        let html = at.run(&["report", "--html", "--since", day]);
+        assert!(html.contains("closed"), "{day}");
+        let report = at.json(&["report", "--json", "--since", day, "--until", "today"]);
+        assert_eq!(report["since"], json!("2026-12-20T18:30:00Z"), "{day}");
+        assert_eq!(report["until"], json!("2026-12-21T18:30:00Z"), "{day}");
+    }
+    assert_eq!(at.titles("status:done completed.before:today"), ["closed"]);
+}
+
+/// The page of a period that ends with today says what is late now, not what
+/// will be when today is over.
+#[test]
+fn a_report_until_today_does_not_call_today_late() {
+    let at = At::new("until", "EST5", "2026-12-21T12:00:00Z");
+    at.run(&["add", "word", "due:today"]);
+    at.run(&["add", "clock", "due:2026-12-21T20:00:00Z"]);
+    let html = at.run(&["report", "--html", "--until", "today"]);
+    let from = html.find(">Overdue<").expect("the figure");
+    let figure: String = html[from..].chars().take(120).collect();
+    assert!(figure.contains(">0<"), "{figure}");
+}
+
+/// Midnight UTC is a moment for what happened then, not a day (D377).
+#[test]
+fn a_stamp_on_midnight_utc_is_the_moment_it_says() {
+    let mut at = At::new("stamp", "EST5", "2026-12-21T00:00:00Z");
+    at.run(&["add", "edge"]);
+    at.run(&["done", "1"]);
+    at.now = "2026-12-21T01:00:00Z".into();
+    let view = json!({"ref": "1", "view": "markdown"});
+    for text in [
+        at.mcp("tasqx_get_task", view).to_string(),
+        at.run(&["show", "1"]),
+    ] {
+        assert!(text.contains("1 hour ago"), "{text}");
+        assert!(!text.contains("in 4 hours"), "{text}");
+    }
+}
+
+/// `today` and today's date are one deadline, so equally late.
+#[test]
+fn the_standup_ages_a_day_from_its_end() {
+    let mut at = At::new("standup", "EST5", "2026-12-20T18:00:00Z");
+    at.run(&["add", "date", "due:2026-12-20"]);
+    at.run(&["add", "word", "due:today"]);
+    at.now = "2026-12-21T07:00:00Z".into();
+    let html = at.run(&["report", "--html"]);
+    assert!(html.contains("overdue by 2h"));
+    assert!(!html.contains("overdue by 1d"), "the date");
 }
 
 /// A daemon that ends with the test, also when an assertion fails.

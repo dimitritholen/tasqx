@@ -9,7 +9,7 @@ use crate::render::{
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan, Unit};
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{deadline_date, local_date, local_midnight};
+use tasqx_core::datetime::local_day::{clock_instant, deadline_date, local_date};
 use tasqx_core::filter::overdue_at;
 
 use crate::theme::Ctx;
@@ -81,6 +81,8 @@ pub struct Agenda<'a> {
     /// `entries`, because an unreadable status or a blank title is a fact about
     /// the store whether or not that row happened to land inside the horizon.
     health: Vec<String>,
+    /// The instant the rows were placed at, which their cells are worded by.
+    now: Timestamp,
     today: Date,
     through: Date,
     days: usize,
@@ -162,6 +164,7 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         beyond: 0,
         reach_days: None,
         health: store_health_notes(tasks),
+        now,
         today,
         through,
         days,
@@ -174,14 +177,9 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
     // two are re-merged below, once `overdue` has been trimmed to its cap.
     let mut overdue: Vec<Entry> = Vec::new();
     for t in tasks {
-        let (at, kind) = match (field_ts(t, "due"), field_ts(t, "scheduled")) {
-            (Some(d), Some(sc)) if sc < d => (sc, When::Scheduled),
-            (Some(d), _) => (d, When::Due),
-            (None, Some(sc)) => (sc, When::Scheduled),
-            (None, None) => {
-                a.undated += 1;
-                continue;
-            }
+        let Some((at, kind)) = placed(t, now) else {
+            a.undated += 1;
+            continue;
         };
         let day = deadline_date(at, now);
         if day > through {
@@ -228,11 +226,26 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
     }
     a.entries.extend(overdue);
 
-    // STABLE, and by the instant alone. The rows arrive in the engine's
-    // `-urgency` order, so two tasks landing on the same instant keep the
-    // ranking the rest of the tool would give them instead of an arbitrary one.
-    a.entries.sort_by_key(|e| (!e.overdue, e.at));
+    // STABLE, and by time alone. The rows arrive in the engine's `-urgency`
+    // order, so two tasks landing on the same instant keep the ranking the rest
+    // of the tool would give them. The late rows are one group, so they have
+    // no day here and lead; each day after them is printed once.
+    a.entries
+        .sort_by_key(|e| ((!e.overdue).then_some(e.day), clock_instant(e.at)));
     a
+}
+
+/// The date that puts a task on the agenda: the earlier of the two on the clock
+/// here (D377), but never a start that hides a deadline which has passed.
+fn placed(t: &Value, now: Timestamp) -> Option<(Timestamp, When)> {
+    let (due, sched) = (field_ts(t, "due"), field_ts(t, "scheduled"));
+    let place = |at| (deadline_date(at, now), clock_instant(at));
+    match (due, sched) {
+        (Some(d), Some(sc)) if overdue_at(d, now) && !overdue_at(sc, now) => Some((d, When::Due)),
+        (Some(d), Some(sc)) if place(sc) < place(d) => Some((sc, When::Scheduled)),
+        (Some(d), _) => Some((d, When::Due)),
+        (None, sc) => sc.map(|at| (at, When::Scheduled)),
+    }
 }
 
 /// The heading a row's day sits under. Every row before "now" collapses into ONE
@@ -274,10 +287,8 @@ pub(crate) fn day_heading(day: Date, today: Date) -> String {
 /// The `WHEN` cell: which field placed this row, plus the part of the instant
 /// its heading does not already carry.
 ///
-/// Inside a day group the heading names the date, so the cell shows the time —
-/// and only when there is one to show ([`typed_clock`]); printing `due 00:00` on
-/// every row would fill the column with a time nobody typed. A caller who genuinely meant midnight loses nothing the
-/// store itself distinguishes.
+/// Inside a day group the heading names the date, so the cell shows the time,
+/// and only one that was typed ([`typed_clock`]).
 ///
 /// The overdue group spans many days and so has no date in its heading. Its
 /// cells carry the day instead, in [`due_cell`]'s words — `due 2d ago`,
@@ -347,13 +358,11 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
             .entries
             .iter()
             .map(|e| {
-                let mut r = task_row(e.task, a.at_start_of_today(), ctx.caps.unicode);
+                let mut r = task_row(e.task, a.now, ctx.caps.unicode);
                 let overdue = e.overdue;
-                r.due = when_cell(e.kind, e.at, overdue.then(|| a.at_start_of_today()));
-                // Repainted from the AGENDA instant, not from `due` alone: a
-                // task scheduled last week and due next month is late on the
-                // thing this row is about, and `task_row`'s answer is about the
-                // deadline only.
+                r.due = when_cell(e.kind, e.at, overdue.then_some(a.now));
+                // From the AGENDA instant, not from `due` alone: a task scheduled
+                // last week and due next month is late on what this row is about.
                 r.overdue = overdue && status_is_open(&s(e.task, "status"));
                 r
             })
@@ -368,7 +377,7 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
                 count: a.entries.len() as i64,
                 total: a.entries.len() as i64,
                 label: Some(&horizon),
-                now: a.at_start_of_today(),
+                now: a.now,
                 day_grouped: true,
             },
         ));
@@ -434,15 +443,6 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
 }
 
 impl Agenda<'_> {
-    /// Midnight of the agenda's `today`, used as the "now" [`task_row`] compares
-    /// `due` against. The agenda has its own overdue answer (per row, from the
-    /// agenda instant), so this only has to be a stable instant on the right day
-    /// rather than the wall clock — and taking it from `today` keeps the whole
-    /// render a pure function of the `now` that was passed in.
-    pub(crate) fn at_start_of_today(&self) -> Timestamp {
-        local_midnight(self.today)
-    }
-
     /// One line per reason this view is holding something back, each naming the
     /// way to see it. Empty on an agenda that omitted nothing — the notes are
     /// conditional so that their presence always means something.

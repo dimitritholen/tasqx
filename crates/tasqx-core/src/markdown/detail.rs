@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::annotations::annotations;
 use super::card_text::sanitize;
 use super::cells::{array_of, opt_row, priority_cell, row, status_cell, str_of};
-use super::time::{fmt_duration, fmt_instant, DetailOpts};
+use super::time::{fmt_duration, fmt_instant, fmt_stamp, DetailOpts};
 
 /// Render one `task.get` result as markdown.
 ///
@@ -60,7 +60,7 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
         }
     }
     for (key, label) in [("active_since", "active since"), ("completed", "completed")] {
-        opt_row(&mut out, result, key, label, opts, fmt_instant);
+        opt_row(&mut out, result, key, label, opts, fmt_stamp);
     }
     // D236: who holds the live claim, and until when. Both null otherwise.
     if let Some(by) = result.get("claimed_by").and_then(Value::as_str) {
@@ -71,7 +71,7 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
             "claim_expires",
             "claim expires",
             opts,
-            fmt_instant,
+            fmt_stamp,
         );
     }
     // Only when true: "not blocked" is the norm, and a `no` on every task is
@@ -106,12 +106,12 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
     row(
         &mut out,
         "created",
-        &fmt_instant(&str_of(result, "created"), opts),
+        &fmt_stamp(&str_of(result, "created"), opts),
     );
     row(
         &mut out,
         "modified",
-        &fmt_instant(&str_of(result, "modified"), opts),
+        &fmt_stamp(&str_of(result, "modified"), opts),
     );
     // D139: the gauge, and only when a threshold was set. `fresh_tokens` on
     // its own is a number with nothing to read it against, and the four

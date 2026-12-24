@@ -68,4 +68,4 @@ pub(crate) use instant::{is_future_at, seconds_between};
 pub use instant::{now, parse_ts};
 pub use names::month_abbrev;
 pub(crate) use names::{weekday, weekday_abbr, weekday_name};
-pub use when::{parse_moment, parse_when};
+pub use when::{parse_moment, parse_when, Side};

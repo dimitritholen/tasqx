@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use super::cells::{array_of, str_of};
-use super::time::{fmt_instant, DetailOpts};
+use super::time::{fmt_stamp, DetailOpts};
 
 /// Annotations, bodies untouched.
 ///
@@ -98,7 +98,7 @@ pub(super) fn annotations(out: &mut String, result: &Value, opts: &DetailOpts) {
         out.push_str(&note);
     }
     for (i, a) in rows.iter().enumerate() {
-        let when = fmt_instant(a.get("created").and_then(Value::as_str).unwrap_or(""), opts);
+        let when = fmt_stamp(a.get("created").and_then(Value::as_str).unwrap_or(""), opts);
         let body = a.get("body").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("---\n**{when}**\n\n{body}"));
         if !body.ends_with('\n') {
@@ -147,7 +147,7 @@ fn tombstones(result: &Value, opts: &DetailOpts) -> String {
     let mut out = String::from("\n");
     for r in rows {
         let id = str_of(r, "id");
-        let when = fmt_instant(&str_of(r, "removed"), opts);
+        let when = fmt_stamp(&str_of(r, "removed"), opts);
         out.push_str(&format!("_(annotation {id} removed {when})_\n"));
     }
     out

@@ -161,7 +161,11 @@ pub(super) fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, Filt
 
 /// [`bound`] for a stamp: a day is taken from the local calendar (D377).
 fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
-    datetime::parse_moment(value, now).map_err(|e| FilterError::BadDate {
+    let side = match prefix {
+        "completed.after" => datetime::Side::Start,
+        _ => datetime::Side::End,
+    };
+    datetime::parse_moment(value, now, side).map_err(|e| FilterError::BadDate {
         prefix,
         message: e.message,
     })

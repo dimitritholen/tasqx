@@ -1,6 +1,7 @@
 //! The params both reports read alike: the axis, the window and the metrics.
 
 use super::*;
+use crate::datetime::Side;
 
 pub(super) fn report_group_by(p: &Value) -> Result<String, ApiError> {
     let group_by = opt_str(p, "group_by")?.unwrap_or_else(|| SUMMARY_GROUP_BY[0].to_string());
@@ -17,8 +18,8 @@ pub(super) fn report_window(
     p: &Value,
     now_ts: Timestamp,
 ) -> Result<(Option<Timestamp>, Option<Timestamp>), ApiError> {
-    let since = opt_moment(p, "since", now_ts)?;
-    let until = opt_moment(p, "until", now_ts)?;
+    let since = opt_moment(p, "since", now_ts, Side::Start)?;
+    let until = opt_moment(p, "until", now_ts, Side::End)?;
     if let (Some(s), Some(u)) = (since, until) {
         if u <= s {
             return Err(ApiError::bad_request(format!(

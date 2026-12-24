@@ -19,6 +19,9 @@ where the binaries, checksums and installers are.
   move in the same way. Charts and reports can count a task that was finished near
   midnight on another day. In `completed.after:`, `--since` and `--until` a date
   starts at your own midnight. Times you type, such as `17:00`, are still UTC.
+- `today` in `--since`, `completed.after:` and `from` of the JSON API is the start of today.
+  It was the end, so `tasqx report --html --since today` was refused and
+  `completed.after:today` found nothing. `--until today` counts today whole.
 - `due today` no longer shows `23:59 UTC` behind it in the terminal.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A

@@ -18,6 +18,7 @@ pub(super) struct Period {
     /// Days in the period; the prior period is as long and ends the day
     /// before `first`.
     pub(super) days: i64,
+    now: Timestamp,
     /// Whether `--since`/`--until` chose it, or it is the default 7 days.
     pub(super) custom: bool,
 }
@@ -51,6 +52,7 @@ impl Period {
             first,
             last,
             days: days_between(first, last) + 1,
+            now,
             custom: since_p.is_some() || until_p.is_some(),
         })
     }
@@ -71,9 +73,12 @@ impl Period {
     }
 
     /// The instant a day's state is read at: its end, or `until` when the
-    /// period stops inside it (today, by default).
+    /// period stops inside it (today, by default). Never later than now: what is
+    /// due today is not late yet on a page `--until today`.
     pub(super) fn read_at(&self, d: Date) -> Timestamp {
-        local_midnight(d.saturating_add(1.day())).min(self.until)
+        local_midnight(d.saturating_add(1.day()))
+            .min(self.until)
+            .min(self.now)
     }
 }
 

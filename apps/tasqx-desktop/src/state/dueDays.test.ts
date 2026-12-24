@@ -82,6 +82,12 @@ it.each([
   }
 });
 
+it.each(['2026-04-04T00:00:00Z', '2026-04-04T23:59:59Z'])('a day whose last hour comes twice ends after the second: %s', (due) => {
+  process.env['TZ'] = 'America/Santiago';
+  const end = Date.parse('2026-04-05T04:00:00Z');
+  expect([-1, 0].map((ms) => overdueAt(due, end + ms))).toEqual([false, true]);
+});
+
 it('a wait without a time ends when that day begins here', () => {
   process.env['TZ'] = 'America/New_York';
   const row = { status: 'pending', due: null, wait: '2026-12-22T00:00:00Z', active_since: null, blocked: false };

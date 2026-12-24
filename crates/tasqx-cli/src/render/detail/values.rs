@@ -35,6 +35,14 @@ impl InstantKind {
         }
     }
 
+    /// When `at` is on the clock here.
+    fn clock(self, at: Timestamp) -> Timestamp {
+        match self {
+            InstantKind::Deadline => clock_instant(at),
+            InstantKind::Stamp => at,
+        }
+    }
+
     fn date(self, at: Timestamp, now: Timestamp) -> jiff::civil::Date {
         match self {
             InstantKind::Deadline => deadline_date(at, now),
@@ -54,14 +62,14 @@ impl InstantKind {
 /// task's dates, and the width it cost is what made `show` wrap at 60
 /// columns. The MCP text view keeps core's spelling; this is the terminal's.
 pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestamp) -> String {
-    use tasqx_core::markdown::{fmt_instant, DetailOpts, TimeFormat};
+    use tasqx_core::markdown::{fmt_instant, fmt_stamp, DetailOpts, TimeFormat};
     let Ok(at) = v.parse::<Timestamp>() else {
         return v.to_string();
     };
     if ctx.time_format == TimeFormat::Iso {
         return v.to_string();
     }
-    let clock = clock_instant(at);
+    let clock = kind.clock(at);
     let day = if clock >= now || kind.date(at, now) == local_date(now) {
         kind.cell(at, now)
     } else {
@@ -76,7 +84,11 @@ pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestam
     if clock < now && days < 7 && !day.starts_with("today") {
         return day;
     }
-    let rel = fmt_instant(
+    let words = match kind {
+        InstantKind::Deadline => fmt_instant,
+        InstantKind::Stamp => fmt_stamp,
+    };
+    let rel = words(
         v,
         &DetailOpts {
             time: TimeFormat::Relative,

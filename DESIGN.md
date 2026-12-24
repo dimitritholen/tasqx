@@ -21864,7 +21864,8 @@ holds one of two things:
 
 - **A whole day:** exactly 00:00:00Z or 23:59:59Z, which is how a date without a time is
   stored (D53, D104). It names a date, the same one on every machine. Compared with the
-  clock, it begins or ends with the local day.
+  clock, it begins or ends with the local day. It ends one second before the next local day
+  begins, not at the first 23:59:59: where the clock goes back at midnight, that comes twice.
 - **A moment:** anything else. It is the same instant everywhere.
 
 A deadline is shown on the date it was typed as, and a stamp on the local day it fell on.
@@ -21881,7 +21882,8 @@ daemon's machine, which is also the client's: the socket is local.
 
 **A change of zone.** `jiff` reads the system zone again after five minutes, so a daemon
 follows it without a restart; summer time is in the zone's own rules. The reminder loop
-builds its heap again when local midnight moves. A zone that cannot be read is UTC. `TZ` is
+builds its heap again when the zone is another one, also when today begins at the same
+instant in both. A zone that cannot be read is UTC. `TZ` is
 honoured on every platform.
 
 **Changed,** each through `local_day`:
@@ -21890,12 +21892,17 @@ honoured on every platform.
   `due.before:tomorrow` is the same list everywhere; against a clock a whole day counts
   from its local edge, which keeps D328's overdue filter equal to `overdue_at`.
 - `completed.*`, `since` and `until` of the reports, and `from` of `event.list`: they are
-  compared with stamps, so a day is taken from its local midnight.
+  compared with stamps, so a day is taken from its local midnight. `today` begins there too,
+  as `0d` and the date do; D104's last second is for deadlines. As an end (`until`,
+  `completed.before`), `today` and `eom` and the like hold that day whole. A written date as
+  an end is still outside the window.
 - `overdue_at`, urgency's `due_proximity`, `scheduled` and `wait`.
 - reminders. The key a sent one is remembered by stays the stored instant, so an upgrade or
   a journey sends nothing twice.
 - recurrence: missed occurrences are skipped up to the local day, and a rule without a date
   starts from the local date. The steps are between dates, so they need no zone.
+- stamps (created, modified, completed, a note, a lease) are moments on every surface, also
+  one on exactly midnight UTC.
 - `list`, `agenda`, `next`, `why`, `show`, `history`, the dashboard, burndown, throughput,
   the heatmap, and the report with its standup, which had its own test for overdue (against
   D131) and now has the common one.
@@ -21914,7 +21921,10 @@ honoured on every platform.
 - storage, the export and `--json`.
 
 **Known limit.** A deadline typed as exactly `00:00` or `23:59:59` cannot be told from a
-date. D131 had this for midnight already.
+date. D131 had this for midnight already. In the same way `due.before:` and `due.after:` read
+an explicit midnight UTC as the day, and `now` in the one second that is midnight UTC. In the
+desktop app, when more than 200 deadlines without a time come before the next one with a
+time, the count of late tasks waits for the next change or for midnight.
 
 **The terminal shows no clock on a whole day.** `due today 23:59 UTC` named an hour that is
 no longer the one that counts.

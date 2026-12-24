@@ -72,6 +72,9 @@ The period is the last 7 days on your computer, today included. Choose another w
 tasqx report --html --since 2026-09-01 --until 2026-10-01 --out september.html
 ```
 
+A date in `--until` is not counted itself, so this report ends on 30 September. For a
+report of today only, use `--since today`.
+
 | Part of the page | What it shows |
 |---|---|
 | The top | Tasks done, added, blocked and late, compared with the period before |

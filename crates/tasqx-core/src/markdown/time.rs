@@ -25,7 +25,9 @@ pub struct DetailOpts {
     pub now: Timestamp,
 }
 
-/// Format one instant per `opts.time`.
+/// Format a date somebody set, such as a deadline, per `opts.time`: one without a
+/// time is as far off as the local day it begins or ends (D377). When something
+/// happened is [`fmt_stamp`]'s.
 ///
 /// An unparseable value falls back to itself. The store holds RFC-3339 strings,
 /// so this should not happen — but "should not" is not "cannot", and a detail
@@ -37,13 +39,23 @@ pub struct DetailOpts {
 /// keep in sync. The layout stays separate — this converges the *values*, not
 /// the theme-dependent rendering D49 kept out of this module on purpose.
 pub fn fmt_instant(iso: &str, opts: &DetailOpts) -> String {
+    fmt_at(iso, opts, clock_instant)
+}
+
+/// [`fmt_instant`] for when something happened, or a lease runs out: a moment,
+/// also one that falls on midnight UTC.
+pub fn fmt_stamp(iso: &str, opts: &DetailOpts) -> String {
+    fmt_at(iso, opts, |at| at)
+}
+
+fn fmt_at(iso: &str, opts: &DetailOpts, on_the_clock: fn(Timestamp) -> Timestamp) -> String {
     if iso.is_empty() {
         return String::new();
     }
     let Ok(then) = iso.parse::<Timestamp>() else {
         return iso.to_string();
     };
-    let rel = relative(then, opts.now);
+    let rel = humanize_ago(on_the_clock(then), opts.now);
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => rel,
@@ -76,12 +88,6 @@ pub fn fmt_duration(iso: &str, opts: &DetailOpts) -> String {
         TimeFormat::Relative => human,
         TimeFormat::Both => format!("{iso} ({human})"),
     }
-}
-
-/// How far `then` is from `now`; a date without a time is as far as the local
-/// day it begins or ends (D377).
-fn relative(then: Timestamp, now: Timestamp) -> String {
-    humanize_ago(clock_instant(then), now)
 }
 
 /// "2 hours ago" / "in 1 day". Coarse on purpose: a detail view answers "roughly
@@ -210,7 +216,7 @@ pub(super) fn card_duration(iso: &str) -> String {
     crate::datetime::duration_secs(iso).map_or_else(|| iso.to_string(), dur_compact)
 }
 
-/// An instant on the card, in the form its `opts.time` calls for — but never
+/// A date somebody set on the card, in the form its `opts.time` calls for — but never
 /// the clock: `Both` prints the calendar DATE (the first 10 cells of the
 /// RFC-3339 string) beside the relative phrase, not the full timestamp
 /// [`fmt_instant`] would.
@@ -230,19 +236,22 @@ pub(super) fn card_duration(iso: &str) -> String {
 /// `Relative` was already clock-free. Unparseable input falls back to the raw
 /// string, as [`fmt_instant`] does.
 pub(super) fn card_instant(iso: &str, opts: &DetailOpts) -> String {
-    if iso.is_empty() {
-        return String::new();
+    card_at(iso, opts, fmt_instant)
+}
+
+/// [`card_instant`] for when something happened, as [`fmt_stamp`] is.
+pub(super) fn card_stamp(iso: &str, opts: &DetailOpts) -> String {
+    card_at(iso, opts, fmt_stamp)
+}
+
+fn card_at(iso: &str, opts: &DetailOpts, fmt: fn(&str, &DetailOpts) -> String) -> String {
+    if opts.time != TimeFormat::Both || iso.parse::<Timestamp>().is_err() {
+        return fmt(iso, opts);
     }
-    let Ok(then) = iso.parse::<Timestamp>() else {
-        return iso.to_string();
+    let relative = DetailOpts {
+        time: TimeFormat::Relative,
+        now: opts.now,
     };
-    let rel = relative(then, opts.now);
-    match opts.time {
-        TimeFormat::Iso => iso.to_string(),
-        TimeFormat::Relative => rel,
-        TimeFormat::Both => {
-            let date = if iso.len() >= 10 { &iso[..10] } else { iso };
-            format!("{date} ({rel})")
-        }
-    }
+    let date = if iso.len() >= 10 { &iso[..10] } else { iso };
+    format!("{date} ({})", fmt(iso, &relative))
 }

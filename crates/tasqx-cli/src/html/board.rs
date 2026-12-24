@@ -167,7 +167,7 @@ async function load(){
  }catch(e){showErr("Could not read the store: "+e.message)}
 }
 function later(){clearTimeout(timer);timer=setTimeout(load,150)}
-function here(s){return new Date(/T(00:00:00|23:59:59)Z$/.test(s)?s.slice(0,19):s)} function day(s){return here(s).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
+function dated(s,n){const m=/^(\d+)-(\d+)-(\d+)T(00:00:00|23:59:59)Z$/.exec(s);return m?new Date(+m[1],m[2]-1,+m[3]+n):new Date(s)} function day(d){return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
 function band(u){return u>=12?"danger":u>=6?"warn":""}
 function hit(t){
  const q=state.q;if(!q)return true;
@@ -184,8 +184,8 @@ function card(t,col){
  li.append(top,el("div","ttl",t.title));
  const m=el("div","meta");
  if(t.project)m.append(el("span","",t.project));
- if(col==="done"&&t.completed)m.append(el("span","","done "+day(t.completed)));
- else if(t.due){const late=here(t.due.replace("T00:00:00Z","T23:59:59Z"))<new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+day(t.due)))}
+ if(col==="done"&&t.completed)m.append(el("span","","done "+day(new Date(t.completed))));
+ else if(t.due){const late=dated(t.due,1)<=new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+day(dated(t.due,0))))}
  (t.tags||[]).forEach(g=>m.append(el("span","","+"+g)));
  if(t.claimed_by&&t.claimed_by!==SHELL)m.append(el("span","held","claimed by "+t.claimed_by+(t.claim_expires?" until "+new Date(t.claim_expires).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"")));
  li.append(m);
@@ -239,7 +239,7 @@ async function open(id){
   const row=(k,v)=>{if(v==null||v==="")return;dl.append(el("dt","",k),el("dd","",v))};
   row("Status",t.status+(t.blocked?" (blocked)":""));row("Project",t.project);row("Priority",t.priority);
   row("Urgency",String(t.urgency));row("Tags",(t.tags||[]).map(g=>"+"+g).join(" "));
-  if(!W){row("Due",t.due&&day(t.due));row("Estimate",t.estimate);row("Blocked by",(t.depends_on||[]).map(d=>"#"+d).join(" "))}
+  if(!W){row("Due",t.due&&day(dated(t.due,0)));row("Estimate",t.estimate);row("Blocked by",(t.depends_on||[]).map(d=>"#"+d).join(" "))}
   row("Notes",String(t.annotations_total||0));
   const b=$("pbody");b.replaceChildren(dl);
   if((t.checks||[]).length){

@@ -10,13 +10,28 @@
 //! reads it again after that, so a daemon that runs for weeks follows a change of
 //! zone, and summer time is a rule of the zone itself.
 
-use jiff::civil::{Date, Time};
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
 /// The zone of this machine, or UTC when it cannot be read.
 fn zone() -> TimeZone {
+    #[cfg(test)]
+    if let Some(tz) = pinned::zone() {
+        return tz;
+    }
     TimeZone::try_system().unwrap_or(TimeZone::UTC)
+}
+
+/// The zone the days here are counted in, for a caller that keeps instants it
+/// worked out and has to know when they no longer hold.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Zone(TimeZone);
+
+impl Zone {
+    pub(crate) fn here() -> Zone {
+        Zone(zone())
+    }
 }
 
 /// The calendar date here at `at`: "today" when `at` is now, and the day
@@ -82,12 +97,34 @@ pub fn clock_instant(at: Timestamp) -> Timestamp {
     }
 }
 
+/// When `at` is over here: a whole day as the next local day begins, whichever
+/// way it is stored, and a moment at itself. A deadline is late from then on.
+#[must_use]
+pub fn ends_at(at: Timestamp) -> Timestamp {
+    match edge_of_day(at) {
+        Some(_) => end_in(typed_date(at), &zone()),
+        None => at,
+    }
+}
+
+/// The last second of a day is the one before the next day begins. Its clock
+/// reading is no way to find it: where the clock goes back at midnight, 23:59:59
+/// comes twice.
 fn clock_instant_in(at: Timestamp, tz: &TimeZone) -> Timestamp {
-    let Some(time) = edge_of_day(at) else {
-        return at;
-    };
-    let here = typed_date(at).to_datetime(time).to_zoned(tz.clone());
-    here.map_or(at, |z| z.timestamp())
+    match edge_of_day(at) {
+        Some(Edge::First) => midnight_in(typed_date(at), tz),
+        Some(Edge::Last) => {
+            let end = end_in(typed_date(at), tz);
+            Timestamp::from_second(end.as_second() - 1).unwrap_or(end)
+        }
+        None => at,
+    }
+}
+
+/// Where the day after `day` begins.
+fn end_in(day: Date, tz: &TimeZone) -> Timestamp {
+    day.tomorrow()
+        .map_or(Timestamp::MAX, |next| midnight_in(next, tz))
 }
 
 fn midnight_in(day: Date, tz: &TimeZone) -> Timestamp {
@@ -98,16 +135,44 @@ fn midnight_in(day: Date, tz: &TimeZone) -> Timestamp {
     }
 }
 
-/// The time of a whole day, `00:00:00` or `23:59:59`, or `None` for a moment.
+/// Which second of its day a whole day is stored as: `00:00:00` or `23:59:59`.
+#[derive(Clone, Copy)]
+enum Edge {
+    First,
+    Last,
+}
+
+/// The edge a whole day is stored as, or `None` for a moment.
 /// Arithmetic rather than a calendar: this runs for every row of a list.
-fn edge_of_day(at: Timestamp) -> Option<Time> {
+fn edge_of_day(at: Timestamp) -> Option<Edge> {
     if at.subsec_nanosecond() != 0 {
         return None;
     }
     match at.as_second().rem_euclid(86_400) {
-        0 => Some(Time::midnight()),
-        86_399 => Some(Time::constant(23, 59, 59, 0)),
+        0 => Some(Edge::First),
+        86_399 => Some(Edge::Last),
         _ => None,
+    }
+}
+
+/// The zone a test runs in. `jiff` keeps the system's for minutes, so a test
+/// that changes `TZ` halfway is not heard.
+#[cfg(test)]
+pub(crate) mod pinned {
+    use std::cell::RefCell;
+
+    use jiff::tz::TimeZone;
+
+    thread_local!(static ZONE: RefCell<Option<TimeZone>> = const { RefCell::new(None) });
+
+    pub(super) fn zone() -> Option<TimeZone> {
+        ZONE.with_borrow(Clone::clone)
+    }
+
+    /// Pin this thread, which is this test, to a POSIX zone.
+    pub(crate) fn set(posix: &str) {
+        let tz = TimeZone::posix(posix).expect("a POSIX zone");
+        ZONE.set(Some(tz));
     }
 }
 
@@ -151,6 +216,17 @@ mod tests {
         assert_eq!(hours("2026-03-29"), 23);
         assert_eq!(hours("2026-10-25"), 25);
         assert_eq!(hours("2026-10-26"), 24);
+    }
+
+    /// Chile goes back an hour at midnight, so the 4th of April has 23:59:59
+    /// twice. The day ends after the second, however it is stored.
+    #[test]
+    fn a_day_whose_last_hour_comes_twice_ends_after_the_second() {
+        let tz = zone("<-04>4<-03>,M9.1.6/24,M4.1.6/24");
+        let last = clock_instant_in(at("2026-04-04T23:59:59Z"), &tz);
+        assert_eq!(last, at("2026-04-05T03:59:59Z"));
+        let end = end_in(jiff::civil::date(2026, 4, 4), &tz);
+        assert_eq!(end, at("2026-04-05T04:00:00Z"));
     }
 
     /// The clock skips midnight on this day, so it begins at one.

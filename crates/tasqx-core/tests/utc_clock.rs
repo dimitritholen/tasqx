@@ -179,17 +179,31 @@ fn a_reminder_on_a_day_ripens_locally_and_keeps_its_key() {
 }
 
 /// `since`, `until` and `from` are compared with stamps, so a day begins at the
-/// local midnight, and an instant stays the instant.
+/// local midnight, and an instant stays the instant. As an end, a word for the
+/// last of a period holds that day whole.
 #[test]
 fn a_bound_on_stamps_begins_at_the_local_midnight() {
+    use tasqx_core::datetime::{parse_moment, Side};
     in_tokyo();
-    for (typed, want) in [
-        ("2026-07-15", "2026-07-14T15:00:00Z"),
-        ("today", "2026-07-15T14:59:59Z"),
-        ("2026-07-15T00:00:00Z", "2026-07-15T00:00:00Z"),
-        ("2026-07-15T17:00", "2026-07-15T17:00:00Z"),
+    let midnight = "2026-07-14T15:00:00Z";
+    for (typed, start, end) in [
+        ("2026-07-15", midnight, midnight),
+        ("today", midnight, "2026-07-15T15:00:00Z"),
+        ("On Today", midnight, "2026-07-15T15:00:00Z"),
+        ("eom", "2026-07-31T14:59:59Z", "2026-07-31T15:00:00Z"),
+        (
+            "2026-07-15T00:00:00Z",
+            "2026-07-15T00:00:00Z",
+            "2026-07-15T00:00:00Z",
+        ),
+        (
+            "2026-07-15T17:00",
+            "2026-07-15T17:00:00Z",
+            "2026-07-15T17:00:00Z",
+        ),
     ] {
-        let got = tasqx_core::datetime::parse_moment(typed, now()).unwrap();
-        assert_eq!(got.to_string(), want, "{typed:?}");
+        let got = [Side::Start, Side::End].map(|side| parse_moment(typed, now(), side));
+        let got = got.map(|at| at.unwrap().to_string());
+        assert_eq!(got, [start, end], "{typed:?}");
     }
 }

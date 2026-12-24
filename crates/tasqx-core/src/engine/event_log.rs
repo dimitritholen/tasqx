@@ -1,6 +1,7 @@
 //! `event.list`: the audit log, newest first.
 
 use super::*;
+use crate::datetime::Side;
 
 impl Engine {
     /// `event.list` — the audit log, newest first. Params: `limit` (default 50),
@@ -77,7 +78,7 @@ impl Engine {
         // `dispatch/tests.rs` finds the keys an engine method reads by scanning this
         // source for `(p,"` and `p.get("`, so spelling it any other way makes
         // the key invisible to the guard and reddens it blaming PARAMS.
-        if let Some(ts) = opt_moment(p, "from", crate::clock::now())? {
+        if let Some(ts) = opt_moment(p, "from", crate::clock::now(), Side::Start)? {
             preds.push(format!("id >= ?{}", binds.len() + 1));
             binds.push(SqlValue::Text(storage::event_id_floor(ts)));
         }
