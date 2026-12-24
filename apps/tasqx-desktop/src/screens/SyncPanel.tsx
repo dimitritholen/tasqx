@@ -6,9 +6,10 @@ import type { SyncError, SyncStatus } from '../api/sync';
 import { useRoute } from '../shell/router';
 import { toSolve, useSync, useSyncAsked, useSyncPress, type Sync } from '../state/sync';
 import { useNow } from '../state/useNow';
-import { Button, Field } from '../ui/primitives';
+import { CheckField } from '../ui/CheckField';
+import { Button } from '../ui/primitives';
 import { SyncNumbers } from './SyncNumbers';
-import { endedWords, placeWords, runningWords, said, triesWords, when } from './syncWords';
+import { endedWords, helpWords, placeWords, runningWords, said, triesWords, when } from './syncWords';
 
 /** No event tells of the end of a sync in another program. */
 const ASK_WHILE_ELSEWHERE_MS = 2_000;
@@ -50,7 +51,7 @@ function SyncBody() {
 function CannotTell({ error }: { error: SyncError }) {
   return (
     <Solve lead="tasqx cannot read how sync stands. No sync runs until this is solved." error={error}>
-      This page looks again by itself.
+      This page looks again automatically.
     </Solve>
   );
 }
@@ -87,6 +88,7 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
   const now = useNow(10_000);
   const { relative, absolute } = when(sync.synced_at, now);
   const start = useSyncPress('sync.start');
+  const solve = toSolve({ data: sync, fresh: true, error: null, goodAt: null });
   // An automatic one gives way, so it holds up nobody.
   const runs = start.busy || (sync.running !== null && sync.running.by !== 'automatic');
   return (
@@ -104,9 +106,9 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
         <Button variant="primary" disabled={!live} aria-disabled={runs || undefined} aria-busy={runs || undefined} onClick={() => !runs && start.press()}>
           Sync now
         </Button>
-        <p role="status">{nowWords(sync, start.busy, now)}</p>
+        <p role="status">{nowWords(sync, start.busy, solve !== null, now)}</p>
       </div>
-      <Trouble sync={sync} refused={start.error} now={now} />
+      <Trouble sync={sync} solve={solve} refused={start.error} now={now} />
       <SyncNumbers sync={sync} now={now} />
       <Automatic sync={sync} live={live} />
     </div>
@@ -114,20 +116,21 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
 }
 
 /** The one line that is always there, so that nothing under it moves when a sync begins. */
-function nowWords({ running, last }: SyncStatus, starts: boolean, now: number): string {
+function nowWords({ running, last }: SyncStatus, starts: boolean, waits: boolean, now: number): string {
   if (running !== null) return runningWords(running);
   if (starts) return runningWords({ by: 'request', since: null });
+  // What went well before would speak against the problem under it.
+  if (waits) return '';
   return last === null ? 'No sync is running.' : endedWords(last, when(last.at, now).relative);
 }
 
 /** What is wrong, once, and whose turn it is. */
-function Trouble({ sync, refused, now }: { sync: SyncStatus; refused: SyncError | null; now: number }) {
+function Trouble({ sync, solve, refused, now }: { sync: SyncStatus; solve: SyncError | null; refused: SyncError | null; now: number }) {
   const { failed, on } = sync.automatic;
-  const solve = toSolve({ data: sync, fresh: true, error: null, goodAt: null });
   if (solve !== null) {
     return (
       <Solve lead="Sync waits for you. Nothing is sent or merged until this is solved:" error={solve}>
-        You do this in a terminal. Then press Sync now.
+        {helpWords(solve)} Then press Sync now.
       </Solve>
     );
   }
@@ -168,19 +171,15 @@ function Automatic({ sync: { automatic }, live }: { sync: SyncStatus; live: bool
   const { busy, error, press } = useSyncPress('sync.automatic');
   if (client.capabilities !== null && !client.supports('sync.automatic')) return <AutomaticInWords on={automatic.on} />;
   return (
-    <Field
-      label="Sync by itself"
-      hint="Sends what you change a few seconds later, and gets what your other computers changed every 5 minutes. Each time it downloads the shared copy, so leave it off where you pay for data. It works while the tasqx daemon runs, and it is for every task file on this computer."
+    <CheckField
+      label="Sync automatically"
+      hint="Sends your changes after a few seconds, and looks for changes from your other computers every 5 minutes. It downloads the whole shared copy each time, so leave it off on a connection you pay for by use. This holds for every task file on this computer."
       error={error === null ? undefined : `This did not change. ${said(error.message)}`}
-    >
-      <input
-        type="checkbox"
-        checked={automatic.on}
-        disabled={!live}
-        aria-disabled={busy || undefined}
-        onChange={(event) => press({ on: event.target.checked })}
-      />
-    </Field>
+      checked={automatic.on}
+      disabled={!live}
+      aria-disabled={busy || undefined}
+      onChange={(event) => press({ on: event.target.checked })}
+    />
   );
 }
 

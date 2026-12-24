@@ -1,4 +1,4 @@
-import type { AutomaticSync, SyncEnded, SyncPlace, SyncResult, SyncRunning } from '../api/sync';
+import type { AutomaticSync, SyncEnded, SyncError, SyncPlace, SyncResult, SyncRunning } from '../api/sync';
 import { relativeTime, type RelativeTime } from '../state/relative';
 
 /** What Settings says of sync, in words for who never read the docs. */
@@ -30,16 +30,22 @@ export function didWords({ tasks_new, tasks_updated, pushed }: SyncResult): stri
 
 export function runningWords({ by }: SyncRunning): string {
   if (by === 'elsewhere') return 'A sync is running in another program, such as a terminal.';
-  const who = by === 'automatic' ? 'Syncing by itself' : 'Syncing';
+  const who = by === 'automatic' ? 'Syncing automatically' : 'Syncing';
   return `${who}. You can go on working.`;
 }
 
 /** How the last sync ended. It can be an automatic one that came after the one somebody asked for, so it says which. */
 export function endedWords({ by, ok, result }: SyncEnded, ago: string): string {
   if (!ok || result === undefined) return `The last ${by === 'automatic' ? 'automatic sync' : 'sync'} did not finish.`;
-  return `Synced${by === 'automatic' ? ' by itself' : ''} ${ago}. ${didWords(result)}`;
+  return `Synced${by === 'automatic' ? ' automatically' : ''} ${ago}. ${didWords(result)}`;
 }
+
+/** What a person does about it. The daemon says `not_found` of one thing only: the program of the connector. */
+export const helpWords = ({ code }: SyncError): string =>
+  code === 'not_found'
+    ? 'Sync needs this second small program, and tasqx does not find it on this computer. Put it beside tasqx, or install tasqx again.'
+    : 'You do this in a terminal.';
 
 /** Why automatic sync does not go well while it still tries. */
 export const triesWords = ({ tries }: NonNullable<AutomaticSync['failed']>, since: string): string =>
-  `Automatic sync ${tries === 1 ? `did not work ${since}` : `did not work ${tries} times, the first time ${since}`}. It tries again by itself, so you do not have to do anything. What you change stays on this computer until then.`;
+  `Automatic sync ${tries === 1 ? `did not work ${since}` : `did not work ${tries} times, the first time ${since}`}. It tries again automatically, so you do not have to do anything. What you change stays on this computer until then.`;

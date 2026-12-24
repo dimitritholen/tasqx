@@ -1074,7 +1074,7 @@ quarter.</p>
 if the copy is encrypted. Press <strong>Sync now</strong> to sync. The app then says what came in and
 if it sent anything. When a task got another number because two computers used the same
 one, it lists the old and the new number. You can go on working while a sync runs.</p>
-<p><strong>Sync by itself</strong> turns <a href="#wiki-syncing-between-machines--sync-by-itself">automatic sync</a> on
+<p><strong>Sync automatically</strong> turns <a href="#wiki-syncing-between-machines--sync-by-itself">automatic sync</a> on
 or off. It is the setting <code>sync.automatic</code>.</p>
 <p>When a sync fails and is tried again, only Settings says so. When you have to do
 something first, every other screen shows a line that leads to what to do.</p>

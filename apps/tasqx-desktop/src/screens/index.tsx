@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { setTheme, useTheme } from '../shell/theme';
 import type { Theme } from '../shell/theme';
 import { APP_VERSION, setUpdateCheck, useUpdates } from '../shell/updates';
+import { CheckField } from '../ui/CheckField';
 import { EmptyState, Field } from '../ui/primitives';
 
 export { ChartsScreen } from './ChartsScreen';
@@ -45,16 +46,12 @@ export function SettingsScreen({ connection, sync }: { connection?: ReactNode; s
 
       <section className="screen-section" aria-labelledby="settings-updates">
         <h2 id="settings-updates">Updates</h2>
-        <Field
+        <CheckField
           label="Check for a newer release"
           hint={`Asks GitHub once at start-up and says so when a release newer than ${APP_VERSION} exists. Nothing is downloaded or installed.`}
-        >
-          <input
-            type="checkbox"
-            checked={updates.enabled}
-            onChange={(event) => setUpdateCheck(event.target.checked)}
-          />
-        </Field>
+          checked={updates.enabled}
+          onChange={(event) => setUpdateCheck(event.target.checked)}
+        />
       </section>
 
       <section className="screen-section" aria-labelledby="settings-connection">

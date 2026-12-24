@@ -76,7 +76,7 @@ describe('Settings, Sync', () => {
     expect(it.transport.methods).toEqual(['sync.status']);
     expect(panel().getByRole('status')).toHaveTextContent('Nothing new: no tasks came in, and there was nothing to send.');
     await told(it, daemon, { last: { at: AT, by: 'automatic', ok: true, result: did({ pushed: true }) } });
-    expect(panel().getByRole('status')).toHaveTextContent(/^Synced by itself .* This computer sent its tasks\.$/);
+    expect(panel().getByRole('status')).toHaveTextContent(/^Synced automatically .* This computer sent its tasks\.$/);
   });
 
   it('shows on return a sync that ended or was started elsewhere meanwhile', async () => {
@@ -105,7 +105,7 @@ describe('the switch for automatic sync', () => {
   it('shows what the daemon says holds, not what was pressed', async () => {
     const daemon = syncDaemon(syncStatus());
     const it = await open(daemon.script);
-    const box = panel().getByRole('checkbox', { name: 'Sync by itself' });
+    const box = panel().getByRole('checkbox', { name: 'Sync automatically' });
     expect(box).not.toBeChecked();
     await it.user.click(box);
     await waitFor(() => expect(box).toBeChecked());

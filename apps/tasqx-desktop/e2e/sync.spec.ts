@@ -10,11 +10,16 @@ import { removeScratch, scratchFolder } from '../src/test/scratchFolder';
  * a scratch folder through `tasqx-remote-dir`, as two computers do.
  */
 
-const shared = scratchFolder();
+let shared = '';
 /** Another one, of one store alone. */
-const quiet = scratchFolder();
+let quiet = '';
+// Not while the file loads: the runner loads it too, and runs no `afterAll`.
+test.beforeAll(() => {
+  shared = scratchFolder();
+  quiet = scratchFolder();
+});
 /** Whoever pushes waits for this file to go, 30 seconds long. */
-const lock = join(shared, 'lock');
+const lock = () => join(shared, 'lock');
 
 const a = scratchApp((seed) => {
   seed.cli('add', 'From a');
@@ -65,21 +70,25 @@ test('what comes in shows on an open list and leaves what somebody types', async
 test('a running sync shows after leaving Settings, holds up nothing, and moves nothing', async ({ page }) => {
   a.app.cli('add', 'While it runs');
   await a.app.open(page, '#/settings');
-  const box = panel(page).getByRole('checkbox', { name: 'Sync by itself' });
+  const box = panel(page).getByRole('checkbox', { name: 'Sync automatically' });
   await expect(box).toBeVisible();
   const before = await box.boundingBox();
-  writeFileSync(lock, '');
+  const size = await panel(page).getByRole('button', { name: 'Sync now' }).boundingBox();
+  writeFileSync(lock(), '');
   const now = panel(page).getByRole('button', { name: 'Sync now' });
   await now.dblclick();
   await expect(line(page)).toHaveText('Syncing. You can go on working.');
   await expect(now).toBeFocused();
+  // It looks like any button that is off, and keeps its place.
+  await expect(now).toHaveCSS('border-style', 'dashed');
+  expect(await now.boundingBox()).toEqual(size);
   expect(await box.boundingBox()).toEqual(before);
 
   await page.getByRole('link', { name: /^Tasks/ }).first().click();
   await expect(page.getByRole('row', { name: /While it runs/ })).toBeVisible();
   await page.goBack();
   await expect(line(page)).toHaveText('Syncing. You can go on working.');
-  rmSync(lock);
+  rmSync(lock());
   await expect(line(page)).toHaveText(/This computer sent its tasks/, { timeout: 30_000 });
   expect(await box.boundingBox()).toEqual(before);
 });
@@ -87,10 +96,10 @@ test('a running sync shows after leaving Settings, holds up nothing, and moves n
 test('a sync in a terminal is seen to run and to end', async ({ page }) => {
   await b.app.open(page, '#/settings');
   b.app.cli('add', 'By hand');
-  writeFileSync(lock, '');
+  writeFileSync(lock(), '');
   const byHand = b.app.daemon.spawn(['sync']);
   await expect(line(page)).toHaveText('A sync is running in another program, such as a terminal.', { timeout: 20_000 });
-  rmSync(lock);
+  rmSync(lock());
   await byHand;
   await expect(line(page)).toHaveText('No sync is running.');
 });
@@ -99,9 +108,14 @@ test('the switch is the setting of the file, whoever changes it', async ({ page 
   const config = join(a.app.daemon.scratch, 'config.toml');
   writeFileSync(config, '# mine\n[sync]\nautomatic = false # not yet\n');
   await a.app.open(page, '#/settings');
-  const box = panel(page).getByRole('checkbox', { name: 'Sync by itself' });
+  const box = panel(page).getByRole('checkbox', { name: 'Sync automatically' });
   await expect(box).not.toBeChecked();
-  await box.press('Space');
+  // The words are the box, too, and they stand beside it.
+  const words = panel(page).getByText('Sync automatically', { exact: true });
+  const [at, beside] = [await box.boundingBox(), await words.boundingBox()];
+  expect(beside!.x).toBeGreaterThan(at!.x + at!.width);
+  expect(Math.abs(beside!.y + beside!.height / 2 - at!.y - at!.height / 2)).toBeLessThan(2);
+  await words.click();
   await expect(box).toBeChecked();
   expect(readFileSync(config, 'utf8')).toBe('# mine\n[sync]\nautomatic = true # not yet\n');
   a.app.cli('config', 'set', 'sync.automatic', 'false');
@@ -127,7 +141,9 @@ test('a sync that needs a person says so on every screen and leads to what to do
   await alone.app.open(page, '#/tasks');
   await page.getByRole('link', { name: 'See what to do' }).click();
   await expect(page.getByRole('heading', { name: 'Sync', exact: true })).toBeInViewport();
+  const ring = await page.getByRole('heading', { name: 'Sync', exact: true }).boundingBox();
+  expect(ring!.width).toBeLessThan(60);
   await expect(panel(page).getByRole('alert')).toContainText('tasqx sync setup');
   await expect(page.getByText('Sync has stopped and waits for you.')).toHaveCount(0);
-  expect(existsSync(lock)).toBe(false);
+  expect(existsSync(lock())).toBe(false);
 });
