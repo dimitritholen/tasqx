@@ -164,7 +164,7 @@ if the copy is encrypted. Press **Sync now** to sync. The app then says what cam
 if it sent anything. When a task got another number because two computers used the same
 one, it lists the old and the new number. You can go on working while a sync runs.
 
-**Sync by itself** turns [automatic sync](Syncing-Between-Machines.md#sync-by-itself) on
+**Sync automatically** turns [automatic sync](Syncing-Between-Machines.md#sync-by-itself) on
 or off. It is the setting `sync.automatic`.
 
 When a sync fails and is tried again, only Settings says so. When you have to do

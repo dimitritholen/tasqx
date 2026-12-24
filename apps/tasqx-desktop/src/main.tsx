@@ -5,6 +5,7 @@ import { App } from './App';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/components.css';
+import './styles/check-field.css';
 import './styles/shell.css';
 import './styles/rail.css';
 import './styles/keystrip.css';

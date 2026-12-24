@@ -73,12 +73,17 @@
   list-style: none;
 }
 
-/* A checkbox in Settings stands under its label, not in the middle of a box as wide as a field. */
-.screen-section .field input[type='checkbox'] {
-  align-self: start;
-  width: 24px;
-  height: 24px;
-  margin: 0;
+/* The ring of the focus that a link gives it fits the word. */
+#settings-sync {
+  width: fit-content;
+}
+
+/* It keeps the focus while a sync runs, so it is not `disabled`, and looks as if it were. */
+.sync-now .btn[aria-disabled='true'] {
+  border-style: dashed;
+  border-color: var(--border-control);
+  background: transparent;
+  color: var(--text-muted);
 }
 
 .sync-numbers li .mono {
