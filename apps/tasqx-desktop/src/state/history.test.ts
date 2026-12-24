@@ -66,9 +66,11 @@ describe('a task on earlier days', () => {
   });
 
   it('orders events by their instant, whatever offset the timestamp was written in', () => {
-    const start = { ...ev('a', 'start', 2, [null, 'active']), ts: '2026-12-19T23:30:00+14:00' };
-    const done = { ...ev('a', 'done', 2, ['active', 'done']), ts: '2026-12-19T10:00:00Z' };
-    // 23:30+14:00 is 09:30Z, so the start came first though its text sorts last.
+    const done = { ...ev('a', 'done', 2, ['active', 'done']), ts: at(2, 10) };
+    // Half an hour before it, on a clock 14 hours ahead: it came first though its text sorts last.
+    const ahead = new Date(Date.parse(done.ts) + 13.5 * 3_600_000).toISOString().replace('Z', '+14:00');
+    const start = { ...ev('a', 'start', 2, [null, 'active']), ts: ahead };
+    expect(ahead > done.ts).toBe(true);
     expect(life(row('a', 'done', 9, 2), [done, start], 5)).toEqual(['open', 'open', 'done', 'done', 'done']);
   });
 });

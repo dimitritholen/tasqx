@@ -4,6 +4,7 @@ import { doneFilter } from '../state/days';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { ago, atNoon, card, DONE, FINISHED, HISTORY, isTail, NOON, OPEN_ROWS, PAGE, panel, panelled, tail } from '../test/dashboard';
 import { baselineScript, COMPLETED_TOTAL, harness, live, mount } from '../test/harness';
+import { localDate } from '../test/localDate';
 import { fails, project, taskList, taskRow } from '../test/scripted';
 
 describe('DashboardScreen', () => {
@@ -96,7 +97,7 @@ describe('DashboardScreen', () => {
   });
 
   it('a date due today is late nowhere: not in the count, the caption or the project bar', async () => {
-    const today = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+    const today = `${localDate()}T00:00:00Z`;
     await live(panelled({}, [taskRow({ short_id: 1, project: 'api', due: today, created: ago(30) })]));
 
     expect(await within(panel('Projects')).findByRole('link', { name: 'api: 1 open task, 0 blocked, 0 late' })).toBeInTheDocument();
@@ -116,11 +117,10 @@ describe('DashboardScreen', () => {
   });
 
   it('says how late a date is from the end of its day, like the row does', async () => {
-    const due = `${new Date(NOON - 2 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`;
-    const over = Date.now() - Date.parse(due) - 86_400_000;
+    // Two days back, and that day ended a day and a half ago.
+    const due = `${localDate(NOON - 2 * 86_400_000)}T00:00:00Z`;
     await live(panelled({}, [taskRow({ short_id: 1, due, created: ago(30) })]));
-    const said = over >= 86_400_000 ? `${Math.floor(over / 86_400_000)}d` : `${Math.floor(over / 3_600_000)}h`;
-    await waitFor(() => expect(card('Overdue')).toHaveAccessibleDescription(new RegExp(`#1 · ${said}`)));
+    await waitFor(() => expect(card('Overdue')).toHaveAccessibleDescription(/#1 · 1d/));
   });
 
   it('a project with quotes in its name opens on a filter the daemon reads', async () => {
