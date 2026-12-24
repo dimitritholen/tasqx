@@ -91,6 +91,7 @@ use super::*;
 mod annotations;
 mod clock;
 mod completion;
+mod counts;
 mod modify;
 mod ops;
 mod relations;

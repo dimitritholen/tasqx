@@ -10,6 +10,7 @@ use crate::render::echo::fit::Give;
 use crate::render::echo::lifecycle::tracked_fact;
 use crate::render::echo::links::tag_set;
 use crate::render::echo::Titles;
+use crate::render::reports::token_counts::figures_of;
 use crate::render::{field_ts, s, san};
 use crate::theme::Ctx;
 
@@ -25,21 +26,7 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         .and_then(Value::as_str)
         .unwrap_or("?");
     let restored = result.get("restored").cloned().unwrap_or(Value::Null);
-    let verb = match op {
-        "stop" => "stop",
-        "tag.remove" => "untag",
-        "dependency.remove" => "undep",
-        "annotation.add" => "annotate",
-        "annotation.update" => "annotate --edit",
-        "annotation.move" => "annotate --move",
-        "adjust_tracked" => "adjust",
-        "done" => "done",
-        "cancel" => "cancel",
-        "modify" => "modify",
-        "tag.add" => "tag",
-        other => other,
-    };
-    let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb))));
+    let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb_of(op)))));
     match op {
         "stop" => {
             // `▶` in the rail says it is running again (rule 11); what the
@@ -139,6 +126,10 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
                 ));
             }
         }
+        "token.correct" => {
+            let back = format!("{} back", figures_of(&restored["tokens"]));
+            card.lead.push(Fact::changed(ctx, "card.strong", &back));
+        }
         "tag.add" => {
             let off = tag_list(&restored, "removed");
             let text = if off.is_empty() {
@@ -193,6 +184,22 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         }
     }
     draw(ctx, card, now)
+}
+
+/// The command a person typed for `op`, or `op` itself where they are the same
+/// word.
+fn verb_of(op: &str) -> &str {
+    match op {
+        "tag.remove" => "untag",
+        "dependency.remove" => "undep",
+        "annotation.add" => "annotate",
+        "annotation.update" => "annotate --edit",
+        "annotation.move" => "annotate --move",
+        "adjust_tracked" => "adjust",
+        "tag.add" => "tag",
+        "token.correct" => "tokens add --correct",
+        same => same,
+    }
 }
 
 #[cfg(test)]

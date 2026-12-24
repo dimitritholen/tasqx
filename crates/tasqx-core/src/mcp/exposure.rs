@@ -115,11 +115,11 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "store.import",
         "It can replace many tasks at once, and nobody would see beforehand which.",
     ),
-    // D167
+    // D99, D375
     (
         "token.remove",
-        "A count adds to the counts already there, so a second count does not correct a \
-         wrong one. A person removes a wrong count with `tasqx api` and token.remove.",
+        "It takes away any count, also a measured one and one of another agent. An agent \
+         corrects its own count with `tasqx_work`, action `add_tokens` and `correct`.",
     ),
     (
         "tokens.recompute",

@@ -80,17 +80,21 @@ pub(super) const ATTACHED: &[Row] = &[
     (
         "token.add",
         &["ref", "tool", "source", "confidence"],
-        "<code>{short_id, measurement}</code>. Records AI token spend; never bumps \
+        "<code>{short_id, measurement, replaced}</code>. Records AI token spend; never bumps \
          <code>_rev</code>. <code>total_tokens</code> is one unsplit count, refused beside \
          the split four (D167); a missing required field is refused together with every \
          other one missing. A repeated <code>idempotency_key</code> on the same task \
-         returns the measurement it already banked, unchanged.",
+         returns the measurement it already banked, unchanged. Counts add up; with \
+         <code>correct: true</code> this one replaces every self-report of the same \
+         <code>actor</code> on the task, and only then the answer has <code>replaced</code>, \
+         the counts that are gone (D375).",
     ),
     (
         "token.remove",
         &["measurement_id"],
-        "<code>{short_id, removed}</code>. Deletes one measurement by id — the correction path \
-         a wrong self-report otherwise has none of (D50, D67; #210). <code>removed</code> is \
+        "<code>{short_id, removed}</code>. Deletes one measurement by id, whoever recorded it \
+         and however (D99). To put your own wrong count right, use <code>token.add</code> with \
+         <code>correct</code>. <code>removed</code> is \
          the measurement object that is now gone.",
     ),
     (

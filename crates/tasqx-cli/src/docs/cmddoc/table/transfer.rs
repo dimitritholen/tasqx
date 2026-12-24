@@ -10,7 +10,8 @@ pub(super) const TRANSFER: &[CmdDoc] = &[
         method: "tokens.recompute + token.add",
         summary: "Record token spend after the fact, or repair stored attribution.",
         usage: "tasqx tokens recompute [--apply] | tasqx tokens add <ref> [--total N] [--in N] \
-                [--out N] [--cache-read N] [--cache-creation N] [--tool TOOL] [--model MODEL]",
+                [--out N] [--cache-read N] [--cache-creation N] [--tool TOOL] [--model MODEL] \
+                [--correct] [--holder NAME]",
         examples: &[
             ex_norun(
                 "tasqx tokens add 602 --total 37898",
@@ -20,6 +21,10 @@ pub(super) const TRANSFER: &[CmdDoc] = &[
                 "tasqx tokens add 602 --in 18400 --out 2600 --tool claude-code",
                 "the same, split",
             ),
+            ex_norun(
+                "tasqx tokens add 602 --total 37898 --correct",
+                "the right number, in place of the wrong one you added before",
+            ),
             ex("tasqx tokens recompute"),
             ex_norun(
                 "tasqx tokens recompute --apply",
@@ -28,6 +33,7 @@ pub(super) const TRANSFER: &[CmdDoc] = &[
         ],
         notes: &[
             "`add` records a self-report at confidence `medium` — what `done`'s token flags record, for a count that arrives later. `--total` is one unsplit number, kept apart from the four buckets and counted in full by a budget; give it alone or give the split flags, never both.",
+            "Counts add up, so a second `add` does not correct a wrong first one; `--correct` does. It replaces every self-report of yours on the task with this one, and `tasqx history` shows both numbers. Measured counts and those of another holder stay. An agent's connection is its own holder: `--holder NAME` corrects a count it reported. `--correct` exits 5 when you have no count there, and names who does.",
             "A bare `tasqx tokens recompute` prints the per-task delta and writes NOTHING; `--apply` is the explicit opt-in for the one verb in the API built to delete measurement rows.",
             "The pass runs two phases: rewrite the rows whose samples more than one task's window claims (`source=log-parse` only, self-report/OTLP never touched), and downgrade confidence to `low` for any task whose transcript is gone; then locate the transcript of every done Claude Code task with no measured (log-parse or OTLP) row and append a HIGH measurement if found. Tasks it cannot measure — no transcript found, or every sample contested — are reported as `skipped`.",
             "Stop any daemon on the store before `--apply`: the verb parses transcripts and runs in-process only (a daemon refuses it over the socket), and applying beside a live daemon is two writers — convergence on rerun is the safety net, not a license.",

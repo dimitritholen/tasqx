@@ -27,6 +27,31 @@ impl Engine {
             |r| r.get(0),
         )?)
     }
+
+    /// Replace tags — or union them, on a merge: a tag set is D3's
+    /// "already commutes" case, so both sides' labels stand.
+    fn import_tags(
+        tx: &rusqlite::Transaction,
+        id: &str,
+        tv: &Value,
+        merging: bool,
+        removed: &dyn Fn(String) -> bool,
+    ) -> Result<(), ApiError> {
+        if !merging {
+            tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
+        }
+        for tg in import_field(
+            "task",
+            id,
+            "tags",
+            opt_str_array(tv, "tags").and_then(normalize_tags),
+        )? {
+            if !removed(merge_removals::tag_key(&tg)) {
+                ensure_tag_link(tx, id, &tg)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ImportState {
@@ -56,26 +81,17 @@ impl ImportState {
                 .is_some_and(|l| l.removal(&[key]).is_some())
         };
 
-        // Replace tags — or union them, on a merge: a tag set is D3's
-        // "already commutes" case, so both sides' labels stand.
-        if !merging {
-            tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
-        }
-        for tg in import_field(
-            "task",
-            id,
-            "tags",
-            opt_str_array(tv, "tags").and_then(normalize_tags),
-        )? {
-            if !removed(merge_removals::tag_key(&tg)) {
-                ensure_tag_link(tx, id, &tg)?;
-            }
-        }
-
+        Engine::import_tags(tx, id, tv, merging, &removed)?;
         Engine::import_annotations(tx, id, tv, merging, take_payload, &removed)?;
         let checks_updated = Engine::import_checks(tx, id, tv, merging, now_ts, &removed)?;
         let refs_updated = super::git::import_refs(tx, id, tv, merging, now_ts)?;
-        Engine::import_token_measurements(tx, id, tv, merging)?;
+        // D375: what the two logs say of the corrected counts, on a merge.
+        let corrections = match merging {
+            true => tokens::Corrections::read(tx, id)?,
+            false => tokens::Corrections::default(),
+        };
+        Engine::import_token_measurements(tx, id, tv, merging, &corrections)?;
+        let counts_corrected = corrections.apply(tx, id)?;
 
         // Edges are deferred to pass 2: a payload may list a target *after*
         // its dependent, and the FOREIGN KEY would reject it here. A merge
@@ -94,6 +110,7 @@ impl ImportState {
             Some(ledger) => Engine::apply_task_removals(tx, id, ledger, &mut self.gone)?,
             None => false,
         };
-        Ok((checks_updated, refs_updated, removals_applied))
+        let removed_or_corrected = removals_applied || counts_corrected;
+        Ok((checks_updated, refs_updated, removed_or_corrected))
     }
 }

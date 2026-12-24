@@ -25,7 +25,7 @@ const NAMED: usize = 3;
 /// The ops that say nothing about progress: a lease that was prolonged or given
 /// up, and what tasqx or a hook records by itself. Every other op on a task is
 /// somebody working on it.
-const NOT_PROGRESS: [&str; 10] = [
+const NOT_PROGRESS: [&str; 11] = [
     "renew",
     "release",
     "briefed",
@@ -34,6 +34,7 @@ const NOT_PROGRESS: [&str; 10] = [
     "import",
     "tag.normalize",
     "token.add",
+    "token.correct",
     "token.remove",
     "tokens.attributed",
 ];

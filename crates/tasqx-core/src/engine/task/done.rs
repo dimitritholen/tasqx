@@ -35,6 +35,20 @@ fn delivery_note(
     Ok(Some(aid))
 }
 
+/// Record the count a completion came with, and who gave it (D375), in its
+/// event.
+fn count_at_completion(
+    tx: &Transaction,
+    task: &Task,
+    usage: &tokens::NewTokenUsage,
+    actor: Option<&str>,
+    payload: &mut Value,
+) -> Result<(), ApiError> {
+    payload["tokens"] = tokens::record_token_usage(tx, &task.id, usage)?;
+    payload["tokens_by"] = json!(actor.unwrap_or(SHELL_HOLDER));
+    Ok(())
+}
+
 impl Engine {
     /// `task.done` — complete a task. Param: `ref`. `pending|active -> done`;
     /// an active task's open interval is closed on the way, so finishing
@@ -217,7 +231,7 @@ impl Engine {
         // tests/engine/event_log.rs pins), and the completion is the occurrence the
         // measurement belongs to.
         if let Some(u) = &usage {
-            done_payload["tokens"] = tokens::record_token_usage(&tx, &task.id, u)?;
+            count_at_completion(&tx, &task, u, actor.as_deref(), &mut done_payload)?;
         }
         let checks_before =
             Self::pass_checks(&tx, &task, &checks_passed, evidence.as_deref(), &ts)?;

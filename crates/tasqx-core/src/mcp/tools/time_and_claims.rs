@@ -191,7 +191,8 @@ pub(in crate::mcp) const fn add_tokens() -> ToolSpec {
         name: "tasqx_add_tokens",
         method: "token.add",
         write: true,
-        destructive: false,
+        // D375: `correct` replaces a count, as `adjust_tracked` does the time.
+        destructive: true,
         idempotent: false,
         prep: Prep {
             pin_self_report: true,
@@ -199,13 +200,11 @@ pub(in crate::mcp) const fn add_tokens() -> ToolSpec {
             ..Prep::NONE
         },
         present: Present::NONE,
-        // D167, D50
-        description: "Record token spend on a task after the fact, e.g. a count that arrived \
-            after completion. Send the split counts, or `total_tokens` alone when only \
-            one number is known — never both. Stored as a self-report at confidence \
-            `medium`, as on `tasqx_complete_task`: nothing can check it, so it is never \
-            `high`; only a session-confirmed transcript or OTLP telemetry earns that. \
-            Reuse `idempotency_key` on a retry.",
+        // D167, D50, D375
+        description: "Record token spend on a task after the fact. Send the split counts, or \
+            `total_tokens` alone when only one number is known — never both. Stored as a \
+            self-report at confidence `medium`. Counts add up; `correct: true` replaces \
+            your own earlier ones. Reuse `idempotency_key` on a retry.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -218,7 +217,9 @@ pub(in crate::mcp) const fn add_tokens() -> ToolSpec {
                     "cache_read_tokens": { "type": "integer" },
                     "cache_creation_tokens": { "type": "integer" },
                     "total_tokens": { "type": "integer", "description": "One unsplit count, instead of the four." },
-                    "idempotency_key": { "type": "string", "description": "The same key twice on one task banks once." }
+                    "idempotency_key": { "type": "string", "description": "The same key twice on one task banks once." },
+                    "correct": { "type": "boolean", "description": "Replace your own counts." },
+                    "actor": { "type": "string", "description": "Who reported them." }
                 },
                 "required": ["ref"]
             })

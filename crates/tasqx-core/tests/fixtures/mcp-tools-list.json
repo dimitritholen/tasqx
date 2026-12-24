@@ -1324,7 +1324,7 @@
           "readOnlyHint": false,
           "title": "tasqx_work"
         },
-        "description": "Time, claims and spend on a task. `stop` stops its timer; `claim` takes or renews a lease other agents skip and `release` gives it back; `adjust_tracked` corrects tracked time by a signed `delta` with a `reason`; `add_tokens` records spend after the fact, always a self-report. Starting is `tasqx_start_task`.",
+        "description": "Time, claims and spend on a task. `stop` stops its timer; `claim` takes or renews a lease other agents skip and `release` gives it back; `adjust_tracked` corrects tracked time by a signed `delta` with a `reason`; `add_tokens` records spend after the fact, always a self-report, and counts add up: `correct: true` replaces yours. Starting is `tasqx_start_task`.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -1339,8 +1339,12 @@
               "type": "string"
             },
             "actor": {
-              "description": "Actor ID. Defaults to this connection. (stop, claim, release)",
+              "description": "Actor ID. Defaults to this connection. (stop, claim, release, add_tokens)",
               "type": "string"
+            },
+            "correct": {
+              "description": "Replace every count you reported on the task (this `actor`) with this one. A measured count and another's stay. (add_tokens)",
+              "type": "boolean"
             },
             "delta": {
               "description": "Signed duration: `-2h25m`, `+30m`. (adjust_tracked)",

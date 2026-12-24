@@ -12,6 +12,8 @@ mod archived_projects;
 #[cfg(test)]
 mod child_owners;
 #[cfg(test)]
+mod corrected_counts;
+#[cfg(test)]
 mod crafted;
 #[cfg(test)]
 mod doc_merge;

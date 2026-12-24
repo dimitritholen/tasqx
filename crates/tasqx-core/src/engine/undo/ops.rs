@@ -53,13 +53,14 @@
 ///    exact figure added to both `tracked_seconds` and
 ///    `tracked_adjustment_seconds`, so subtracting it restores both to the
 ///    second. It exists to be the correction that can itself be corrected.
+///  * **`token.correct`** (D375) — the payload carries the old and new counts, whole.
 ///
 /// A sixth entry needs the same proof, in writing, before it joins them: the
 /// guard `every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name`
 /// (tests/engine/source_scans.rs) forces every op the engine can write into this
 /// list or into [`NOT_UNDOABLE`], so the choice is always made deliberately — but it cannot
 /// check that a listed inverse is *correct*.
-pub const UNDOABLE_OPS: [&str; 12] = [
+pub const UNDOABLE_OPS: [&str; 13] = [
     "stop",
     "done",
     "cancel",
@@ -72,6 +73,7 @@ pub const UNDOABLE_OPS: [&str; 12] = [
     "annotation.move",
     "adjust_tracked",
     "accept",
+    "token.correct",
 ];
 
 /// Every other op the engine writes, paired with the reason `undo` refuses it
@@ -173,7 +175,7 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
     (
         "token.add",
         "A token measurement is the only record of what a turn cost, and a self-report cannot \
-         be recomputed; `tasqx tokens recompute` re-derives measurements, or \
+         be recomputed; `tasqx tokens add <ref> --total <count> --correct` replaces your own, or \
          `echo '{\"tasqx\":\"1\",\"method\":\"token.remove\",\"params\":\
          {\"measurement_id\":\"<id>\"}}' | tasqx api` retracts one written in error.",
     ),

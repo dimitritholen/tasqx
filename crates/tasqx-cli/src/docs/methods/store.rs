@@ -151,9 +151,12 @@ pub(super) const STORE: &[Row] = &[
         &[],
         "<code>{reverted, short_id, title, restored}</code> — <code>reverted</code> carries \
          the event id, its op and its timestamp. Undoes the <em>newest</em> event by \
-         APPENDING a compensating one, so the reversed event stays in the log. Seven ops are \
-         undoable (<code>stop</code>, <code>tag.remove</code>, <code>dependency.remove</code>, \
-         <code>annotation.add</code>, <code>annotation.update</code>, <code>annotation.move</code>, <code>adjust_tracked</code>); every other one is <code>conflict</code> naming itself \
+         APPENDING a compensating one, so the reversed event stays in the log. Thirteen ops \
+         are undoable (<code>stop</code>, <code>done</code>, <code>cancel</code>, \
+         <code>modify</code>, <code>tag.add</code>, <code>tag.remove</code>, \
+         <code>dependency.remove</code>, <code>annotation.add</code>, \
+         <code>annotation.update</code>, <code>annotation.move</code>, \
+         <code>adjust_tracked</code>, <code>accept</code>, <code>token.correct</code>); every other one is <code>conflict</code> naming itself \
          and what does take it back. The newest <em>event</em>, not the last call you made: a \
          call that changed nothing writes no event, so undo reaches past it — which is why the \
          answer names what it undid instead of saying ok. With <code>ref</code> the newest \

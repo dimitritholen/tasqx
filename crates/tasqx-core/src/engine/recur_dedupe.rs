@@ -56,3 +56,4 @@ mod moved_rows;
 mod tests;
 
 pub(super) use fold::fold_duplicate_occurrences;
+pub(super) use folded_ids::original_id;

@@ -146,7 +146,7 @@ pub(crate) struct Reopen {
 /// else, because that is the only position from which its inverses are exact
 /// rather than plausible (see `engine/undo.rs`); a `<ref>` here would look
 /// like a courtesy and would silently reach past whatever happened
-/// elsewhere. Twelve operations are undoable and every other one refuses by
+/// elsewhere. Thirteen operations are undoable and every other one refuses by
 /// name, saying what does take it back.
 #[derive(Args)]
 #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]

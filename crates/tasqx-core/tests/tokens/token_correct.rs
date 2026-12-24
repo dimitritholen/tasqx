@@ -1,0 +1,257 @@
+//! `token.add` with `correct` (D375): the caller's own self-reported count is
+//! replaced, and nothing else is.
+
+use crate::common::{count, engine};
+use serde_json::{json, Value};
+use tasqx_core::{dispatch, Engine, ErrorCode};
+
+/// One self-report of `input` tokens by `actor`, with `more` on top.
+fn report(actor: &str, input: i64, more: Value) -> Value {
+    let mut p = json!({
+        "ref": 1, "tool": "t", "source": "self-report", "confidence": "medium",
+        "input_tokens": input, "actor": actor,
+    });
+    for (k, v) in more.as_object().expect("an object") {
+        p[k] = v.clone();
+    }
+    p
+}
+
+fn one_task() -> Engine {
+    let e = engine();
+    e.task_add(&json!({ "title": "t", "budget_tokens": 1_000 }))
+        .unwrap();
+    e
+}
+
+/// The input counts the task holds, oldest first.
+fn counts(e: &Engine) -> Vec<i64> {
+    let task = e.task_get(&json!({ "ref": 1 })).unwrap();
+    let rows = task["tokens"].as_array().unwrap();
+    rows.iter()
+        .map(|m| m["input_tokens"].as_i64().unwrap())
+        .collect()
+}
+
+fn newest_event(e: &Engine) -> Value {
+    e.event_list(&json!({ "limit": 1 })).unwrap()["events"][0].clone()
+}
+
+#[test]
+fn a_correction_replaces_the_callers_counts_in_one_call() {
+    let e = one_task();
+    e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    e.token_add(&report("me", 300, json!({}))).unwrap();
+    assert_eq!(counts(&e), [4_200, 300], "without `correct` counts add up");
+
+    let r = e
+        .token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(counts(&e), [100]);
+    assert_eq!(r["measurement"]["input_tokens"], 100, "{r}");
+    let replaced = r["replaced"].as_array().unwrap();
+    let old: Vec<_> = replaced.iter().map(|m| m["input_tokens"].clone()).collect();
+    assert_eq!(old, [4_200, 300], "{r}");
+}
+
+/// The history has both numbers, and who reported the new one.
+#[test]
+fn the_event_of_a_correction_holds_the_old_and_the_new_count() {
+    let e = one_task();
+    e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    let ev = newest_event(&e);
+    assert_eq!(ev["op"], "token.correct", "{ev}");
+    assert_eq!(ev["payload"]["input_tokens"], 100, "{ev}");
+    assert_eq!(ev["payload"]["replaced"][0]["input_tokens"], 4_200, "{ev}");
+    assert_eq!(ev["payload"]["actor"], "me", "{ev}");
+}
+
+#[test]
+fn reports_and_the_budget_use_the_corrected_count() {
+    let e = one_task();
+    e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    let task = |e: &Engine| e.task_get(&json!({ "ref": 1 })).unwrap();
+    assert_eq!(task(&e)["over"], true);
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(task(&e)["fresh_tokens"], 100);
+    assert_eq!(task(&e)["over"], false);
+    let summary = dispatch(
+        &e,
+        "report.summary",
+        &json!({ "group_by": "project", "metrics": ["tokens_in"] }),
+    )
+    .unwrap();
+    assert_eq!(summary["groups"][0]["tokens_in"], 100, "{summary}");
+}
+
+/// A correction is about spend already reported, so a report over a period
+/// counts it where the count it replaces was.
+#[test]
+fn a_correction_stays_in_the_period_of_the_count_it_replaces() {
+    let e = one_task();
+    let first = e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    let fixed = e
+        .token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(
+        fixed["measurement"]["created"],
+        first["measurement"]["created"]
+    );
+}
+
+#[test]
+fn a_correction_leaves_a_measured_count_and_another_holders_alone() {
+    let e = one_task();
+    let measured = json!({ "source": "log-parse", "confidence": "low" });
+    e.token_add(&report("me", 7_000, measured)).unwrap();
+    e.token_add(&report("other", 50, json!({}))).unwrap();
+    e.token_add(&report("me", 4_200, json!({}))).unwrap();
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(counts(&e), [7_000, 50, 100]);
+}
+
+/// Nothing of the caller's is there: a new count would add up, which is what
+/// `correct` was sent to prevent. The refusal says whose counts are there.
+#[test]
+fn a_correction_with_nothing_of_its_own_to_replace_is_refused() {
+    let e = one_task();
+    let none = e
+        .token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap_err();
+    assert_eq!(none.code, ErrorCode::Conflict, "{}", none.message);
+    e.token_add(&report("other", 50, json!({}))).unwrap();
+    let theirs = e
+        .token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap_err();
+    assert_eq!(theirs.code, ErrorCode::Conflict);
+    assert!(theirs.message.contains("`other`"), "{}", theirs.message);
+    assert_eq!(counts(&e), [50]);
+}
+
+/// A count from before the log said who reported it is nobody's.
+#[test]
+fn a_count_without_a_recorded_holder_is_not_the_callers() {
+    let e = one_task();
+    e.token_add(&report("user", 50, json!({}))).unwrap();
+    e.conn()
+        .execute(
+            "UPDATE events SET payload = json_remove(payload, '$.actor') WHERE op = 'token.add'",
+            [],
+        )
+        .unwrap();
+    let err = e
+        .token_add(&report("user", 100, json!({ "correct": true })))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert!(err.message.contains("token.remove"), "{}", err.message);
+    assert_eq!(counts(&e), [50]);
+}
+
+#[test]
+fn a_correction_needs_a_count_and_a_self_report() {
+    let e = one_task();
+    e.token_add(&report("me", 50, json!({}))).unwrap();
+    let mut empty = report("me", 0, json!({ "correct": true }));
+    empty.as_object_mut().unwrap().remove("input_tokens");
+    let measured = report(
+        "me",
+        1,
+        json!({ "correct": true, "source": "otel", "confidence": "high" }),
+    );
+    for bad in [empty, measured] {
+        let err = e.token_add(&bad).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest, "{}", err.message);
+    }
+    assert_eq!(counts(&e), [50]);
+    e.token_add(&report("me", 0, json!({ "correct": true })))
+        .expect("a named zero is a count");
+    assert_eq!(counts(&e), [0]);
+}
+
+/// What `task.done` counted is a self-report of its actor too.
+#[test]
+fn a_count_given_at_completion_can_be_corrected() {
+    let e = one_task();
+    e.task_done(&json!({ "ref": 1, "tool": "t", "input_tokens": 4_200, "actor": "me" }))
+        .unwrap();
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(counts(&e), [100]);
+}
+
+/// A retry after a lost answer: each call banks once, and a late retry of the
+/// count that was replaced does not put it back.
+#[test]
+fn a_retry_with_its_key_changes_nothing_after_a_correction() {
+    let e = one_task();
+    let first = report("me", 4_200, json!({ "idempotency_key": "k1" }));
+    let fix = report(
+        "me",
+        100,
+        json!({ "idempotency_key": "k1", "correct": true }),
+    );
+    e.token_add(&first).unwrap();
+    let fixed = e.token_add(&fix).unwrap();
+    assert_eq!(
+        counts(&e),
+        [100],
+        "the key of the wrong count does not stop it"
+    );
+
+    for again in [&fix, &first] {
+        let r = e.token_add(again).unwrap();
+        assert_eq!(r["measurement"]["id"], fixed["measurement"]["id"], "{r}");
+    }
+    let second = report(
+        "me",
+        90,
+        json!({ "idempotency_key": "k2", "correct": true }),
+    );
+    e.token_add(&second).unwrap();
+    e.token_add(&fix).unwrap();
+    e.token_add(&first).unwrap();
+    assert_eq!(counts(&e), [90]);
+    let written = "SELECT COUNT(*) FROM events WHERE op = 'token.correct'";
+    assert_eq!(count(&e, written), 2);
+}
+
+#[test]
+fn undo_puts_the_replaced_counts_back_as_they_were() {
+    let e = one_task();
+    let keyed = report("me", 4_200, json!({ "idempotency_key": "k1" }));
+    e.token_add(&keyed).unwrap();
+    e.token_add(&report("me", 300, json!({}))).unwrap();
+    let rows = |e: &Engine| e.task_get(&json!({ "ref": 1 })).unwrap()["tokens"].clone();
+    let before = rows(&e);
+    e.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    let undone = e.event_revert_with(&json!({})).unwrap();
+    assert_eq!(undone["reverted"]["op"], "token.correct", "{undone}");
+    assert_eq!(rows(&e), before);
+
+    e.token_add(&keyed).expect("its key still answers");
+    assert_eq!(rows(&e), before);
+    e.token_add(&report("me", 90, json!({ "correct": true })))
+        .expect("they are the caller's again");
+    assert_eq!(counts(&e), [90]);
+}
+
+/// An export carries who reported what, so a restored store can be corrected.
+#[test]
+fn a_correction_survives_an_export_and_works_after_a_restore() {
+    let a = one_task();
+    a.token_add(&report("me", 4_200, json!({}))).unwrap();
+    a.token_add(&report("me", 100, json!({ "correct": true })))
+        .unwrap();
+    let b = engine();
+    b.store_import(&a.store_export(&json!({})).unwrap())
+        .unwrap();
+    assert_eq!(counts(&b), [100]);
+    b.token_add(&report("me", 90, json!({ "correct": true })))
+        .unwrap();
+    assert_eq!(counts(&b), [90]);
+}

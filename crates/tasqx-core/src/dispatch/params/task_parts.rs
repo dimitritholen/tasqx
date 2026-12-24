@@ -50,6 +50,8 @@ pub(super) const ROWS: &[Row] = &[
             "total_tokens",
             "confidence",
             "idempotency_key",
+            "actor",
+            "correct",
         ],
         false,
     ),

@@ -357,6 +357,8 @@ before you move the task file, and it is there. Or run it after the move.
 - **Notes, checks, tags and dependencies** of both sides are kept. If you removed one,
   it is removed everywhere.
 - **Tracked time** of both sides is added up.
+- **Token counts** of both sides are kept. If you corrected or removed one, the old one
+  is gone everywhere. If you corrected the same one on both, the last correction stays.
 - **You archived a project,** or brought one back. The last change wins. Tasks that you
   added to it on the other computer meanwhile come over, and it stays archived.
 - **You finished the same repeating task on both.** You get one next task, not two. On

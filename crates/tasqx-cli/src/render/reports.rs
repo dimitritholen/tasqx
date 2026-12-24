@@ -1,6 +1,9 @@
 //! `tasqx report`, `projects` and the `tokens` verbs (task #727 split of
 //! `render.rs`).
 
+pub(crate) mod token_counts;
+pub use token_counts::token_added;
+
 use crate::render::{
     cell, num_line, num_widths, onboarding_hint, pad, prose, row_cells, s, san, store_is_empty,
     width,
@@ -692,18 +695,6 @@ pub(crate) fn token_figures(sum: impl Fn(&str) -> u64) -> String {
         (true, t) => format!("total (unsplit) {t}"),
         (false, t) => format!("{four} · total (unsplit) {t}"),
     }
-}
-
-/// `tasqx tokens add` (D167): what was recorded, on which task, graded how.
-pub fn token_added(result: &Value) -> String {
-    let m = &result["measurement"];
-    format!(
-        "Recorded on #{}: {} · {}, {} confidence\n",
-        result["short_id"].as_i64().unwrap_or(0),
-        token_figures(|k| m.get(k).and_then(Value::as_u64).unwrap_or(0)),
-        san(m["source"].as_str().unwrap_or("?")),
-        san(m["confidence"].as_str().unwrap_or("?")),
-    )
 }
 
 pub fn tokens_recompute(ctx: &Ctx, result: &Value) -> String {

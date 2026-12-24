@@ -123,7 +123,7 @@ crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	a_terminal_without_unicode_still_fits_the_card
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	only_the_rail_column_carries_a_state_glyph
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_is_ascii
-crates/tasqx-cli/src/render/echo/undone.rs	lines	158	undone
+crates/tasqx-cli/src/render/echo/undone.rs	lines	148	undone
 crates/tasqx-cli/src/render/history.rs	lines	85	history
 crates/tasqx-cli/src/render/history.rs	args	6	history
 crates/tasqx-cli/src/render/memory.rs	file	547
@@ -132,7 +132,7 @@ crates/tasqx-cli/src/render/memory.rs	lines	69	memory_table
 crates/tasqx-cli/src/render/memory.rs	nesting	4	memory_hits
 crates/tasqx-cli/src/render/memory/tests.rs	file	759
 crates/tasqx-cli/src/render/notes.rs	lines	114	notes_table
-crates/tasqx-cli/src/render/reports.rs	file	846
+crates/tasqx-cli/src/render/reports.rs	file	837
 crates/tasqx-cli/src/render/reports.rs	lines	152	outcomes
 crates/tasqx-cli/src/render/reports.rs	lines	81	project_table
 crates/tasqx-cli/src/render/reports.rs	lines	200	report
@@ -356,7 +356,6 @@ crates/tasqx-cli/src/verbs/note.rs	nesting	4	run_note
 crates/tasqx-cli/src/verbs/report.rs	args	6	run_html_report
 crates/tasqx-cli/src/verbs/show.rs	args	6	run_brief
 crates/tasqx-cli/src/verbs/show.rs	args	6	run_next
-crates/tasqx-cli/src/verbs/tokens.rs	lines	41	run_tokens
 crates/tasqx-cli/src/work/codex_done.rs	lines	46	codex_done_correlation
 crates/tasqx-cli/src/work/hook_hint.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
 crates/tasqx-cli/src/work/launch.rs	lines	105	launch
@@ -676,7 +675,6 @@ crates/tasqx-core/src/engine/tests/list_sort.rs	lines	59	compare_by_created_and_
 crates/tasqx-core/src/engine/tests/list_sort.rs	lines	55	compare_by_never_calls_two_distinct_tasks_equal
 crates/tasqx-core/src/engine/tests/list_sort.rs	lines	46	compare_by_places_a_missing_value_last_in_both_directions
 crates/tasqx-core/src/engine/tests/lock_order.rs	lines	43	reads_before_lock
-crates/tasqx-core/src/engine/tokens/add.rs	lines	88	impl Engine::token_add
 crates/tasqx-core/src/engine/tokens/attribute.rs	lines	76	impl Engine::token_attribute
 crates/tasqx-core/src/engine/tokens/otlp_buffer.rs	lines	53	impl Engine::otlp_ingest
 crates/tasqx-core/src/engine/tokens/otlp_buffer/tests.rs	lines	57	otlp_status_reports_received_attributed_orphaned_and_last_seen
@@ -690,13 +688,11 @@ crates/tasqx-core/src/engine/transfer/export/event_log.rs	lines	63	impl Engine::
 crates/tasqx-core/src/engine/transfer/export/event_log.rs	args	6	impl Engine::export_events
 crates/tasqx-core/src/engine/transfer/export/task_rows.rs	lines	55	impl Engine::export_task
 crates/tasqx-core/src/engine/transfer/import.rs	lines	42	impl Engine::store_import
-crates/tasqx-core/src/engine/transfer/import/children.rs	lines	42	impl ImportState::import_task_children
 crates/tasqx-core/src/engine/transfer/import/children.rs	args	6	impl ImportState::import_task_children
 crates/tasqx-core/src/engine/transfer/import/children/annotations.rs	lines	45	impl Engine::import_annotations
 crates/tasqx-core/src/engine/transfer/import/children/annotations.rs	args	6	impl Engine::import_annotations
 crates/tasqx-core/src/engine/transfer/import/children/checks.rs	lines	68	impl Engine::import_checks
 crates/tasqx-core/src/engine/transfer/import/children/checks.rs	args	6	impl Engine::import_checks
-crates/tasqx-core/src/engine/transfer/import/children/measurements.rs	lines	91	impl Engine::import_token_measurements
 crates/tasqx-core/src/engine/transfer/import/dependencies.rs	lines	45	impl ImportState::wire_edges
 crates/tasqx-core/src/engine/transfer/import/dependencies.rs	nesting	4	impl ImportState::wire_edges
 crates/tasqx-core/src/engine/transfer/import/doc_rows.rs	lines	47	parse_import_doc

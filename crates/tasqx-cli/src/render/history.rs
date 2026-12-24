@@ -1,5 +1,6 @@
 //! `tasqx history <ref>` (D262): one task's events, newest first.
 
+use crate::render::reports::token_counts::count_event;
 use crate::render::{
     calendar_date, day_ago, due_cell, note_first_line, row_cells, s, san, width, MIN_TITLE_CELLS,
 };
@@ -168,9 +169,19 @@ fn change(ctx: &Ctx, op: &str, p: &Value, ids: &ShortIds, now: Timestamp) -> Str
                 .trim_end()
                 .to_string()
         }
+        "token.add" | "token.correct" | "token.remove" => count_event(p, arrow(ctx)),
         "undo" => format!("reverted {}", s(p, "reverted_op")),
         "modify" => fields(ctx, p, Some(now)),
         _ => fields(ctx, p, None),
+    }
+}
+
+/// From an old value to the new one, in what the terminal can draw.
+fn arrow(ctx: &Ctx) -> &'static str {
+    if ctx.caps.unicode {
+        "→"
+    } else {
+        "->"
     }
 }
 
@@ -187,8 +198,7 @@ fn fields(ctx: &Ctx, p: &Value, now: Option<Timestamp>) -> String {
     };
     let plain = |k: &str| map.get(k).and_then(|v| value(v, now));
     if let (Some(from), Some(to)) = (plain("from"), plain("to")) {
-        let arrow = if ctx.caps.unicode { "→" } else { "->" };
-        return format!("{from} {arrow} {to}");
+        return format!("{from} {} {to}", arrow(ctx));
     }
     map.iter()
         .filter(|(k, _)| k.as_str() != "before")

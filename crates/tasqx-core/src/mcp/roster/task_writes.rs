@@ -227,12 +227,12 @@ pub(super) const ANNOTATE_TASK: Facade = Facade {
 
 pub(super) const WORK: Facade = Facade {
     name: "tasqx_work",
-    // D236, D166, D167
+    // D236, D166, D167, D375
     description: "Time, claims and spend on a task. `stop` stops its timer; `claim` \
         takes or renews a lease other agents skip and `release` gives it back; \
         `adjust_tracked` corrects tracked time by a signed `delta` with a `reason`; \
-        `add_tokens` records spend after the fact, always a self-report. \
-        Starting is `tasqx_start_task`.",
+        `add_tokens` records spend after the fact, always a self-report, and counts \
+        add up: `correct: true` replaces yours. Starting is `tasqx_start_task`.",
     select: action(None),
     routes: &[
         act("stop", "tasqx_stop_timer", &[]),
@@ -251,6 +251,12 @@ pub(super) const WORK: Facade = Facade {
             "The four counts, or `total_tokens` alone; `model`, `tool`.",
         ),
         ("lease", "How long, default 30m, at most 24h."),
+        // D375
+        (
+            "correct",
+            "Replace every count you reported on the task (this `actor`) with this one. \
+             A measured count and another's stay.",
+        ),
     ],
     extra: &[],
     claim: false,

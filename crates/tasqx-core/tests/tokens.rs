@@ -34,5 +34,7 @@ mod support;
 mod task_done;
 #[path = "tokens/token_add.rs"]
 mod token_add;
+#[path = "tokens/token_correct.rs"]
+mod token_correct;
 #[path = "tokens/token_remove.rs"]
 mod token_remove;

@@ -3,6 +3,7 @@
 use super::annotations::{revert_annotation_add, revert_annotation_move, revert_annotation_update};
 use super::clock::{revert_adjust_tracked, revert_stop};
 use super::completion::revert_done;
+use super::counts::revert_token_correct;
 use super::modify::revert_modify;
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
@@ -233,6 +234,7 @@ impl Newest<'_> {
             "annotation.move" => revert_annotation_move(tx, task, self.payload),
             "adjust_tracked" => revert_adjust_tracked(tx, task, self.payload),
             "accept" => revert_accept(tx, task),
+            "token.correct" => revert_token_correct(tx, task, self.payload),
             // Unreachable while this match covers UNDOABLE_OPS, and an error
             // rather than a fallthrough precisely so that if the two ever drift
             // the store is left alone instead of being told the undo happened.

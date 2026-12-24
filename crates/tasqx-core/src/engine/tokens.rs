@@ -9,16 +9,21 @@ use super::*;
 
 mod add;
 mod attribute;
+mod correct;
 mod measurement;
 mod otlp_buffer;
 mod recompute;
 mod remove;
+mod reporter;
 mod rollup;
+mod settle;
 
 use attribute::has_attributed_event;
 pub(super) use measurement::{
-    measurement_from_row, opt_token_count, record_token_usage, refuse_total_beside_split,
-    NewTokenUsage, TOKEN_COLS,
+    insert_measurement, measurement_from_row, opt_token_count, record_token_usage,
+    refuse_total_beside_split, restore_measurement, NewTokenUsage, TOKEN_COLS,
 };
+use reporter::reported_by;
 use rollup::buckets;
 pub(super) use rollup::{bucket_json, measurement_totals, rollup_measurements};
+pub(super) use settle::Corrections;

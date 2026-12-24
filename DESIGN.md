@@ -550,7 +550,7 @@ tasqx [GLOBAL-FLAGS] [VERB] [REF...] [ARGS / FILTER] [--flags]
 | `tag`/`untag` | — | `tasqx tag 42 blocking` / `tasqx untag 42 blocking`. A tag is written the same way as in `add`/`modify` sugar — `+api` and `api` name one tag — and untagging a tag the task does not have is exit 4 that removes nothing (D52). The bare-ref form `tasqx 42 +blocking` is deferred with ref-first dispatch (**D260**). |
 | `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first; typed and applied read differently, **D320**), enter to read a task under its own row (**D341**), and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
 | `agenda` | `ag`, `cal` | `tasqx agenda [filter] [--days N]` — `list` ordered by time and grouped by day. Each task sits on the EARLIER of its `due` and `scheduled`; overdue first, always; 14 days ahead by default. Tasks with neither date, and tasks past the horizon, are counted under the table rather than dropped (D53). |
-| `undo` | `u` | Reverses the newest event by appending a compensating one — the log is never rewritten. Twelve operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`; D215, D238); every other one exits 5 naming itself and the verb that does take it back. No ref, and no redo (D54). |
+| `undo` | `u` | Reverses the newest event by appending a compensating one — the log is never rewritten. Thirteen operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`, `tokens add --correct`; D215, D238, D375); every other one exits 5 naming itself and the verb that does take it back. No ref, and no redo (D54). |
 
 **A mistyped verb** is refused, and the refusal names the similar subcommands (`tasqx stat` → *"tip:
 some similar subcommands exist: 'tag', 's', 'st', 'start'"*).
@@ -583,7 +583,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx report <name>` | `report.summary` | Feeds charts (§8) and HTML export. |
 | `tasqx docs` | *(none — no store)* | Generates the §8a user guide and opens it. Pure static content; never touches the store (D15). |
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
-| `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
+| `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of thirteen ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept`, `token.correct` (D54, D165, D166, D211, D215, D238, D375); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
 | `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock`, each store with connector settings of its own (D374), and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
@@ -814,8 +814,8 @@ $ tasqx undo
 ▌ undid untag   +blocking +release +api   M ▄▄▃▁ 7.2   work.tasqx
 ```
 `event.revert` appends the inverse of the **newest** event — the reversed event stays in the log, so
-`tasqx chart` reads "the tag came off, then that was undone". Twelve operations are undoable
-(D215, D238); every other one exits 5 naming itself and what does take it back (`start` →
+`tasqx chart` reads "the tag came off, then that was undone". Thirteen operations are undoable
+(D215, D238, D375); every other one exits 5 naming itself and what does take it back (`start` →
 `tasqx stop`,
 `archive` → `tasqx unarchive`). There is no redo, and no ref to aim it with: only the newest
 event can be reversed exactly, because nothing has happened since to have overwritten what the
@@ -1082,7 +1082,7 @@ except that a sparse `set` still clears the field (**D325**).
 | `tasqx_annotate_task` | W | `ref`, `body` (verbatim text; markdown fine), `include_body?` (transport-only, default true, D89) | `{short_id, annotation{id, body, created}}`; `body` → `body_bytes` when `include_body: false` (D89) | `annotation.add` |
 | `tasqx_update_annotation` | W | `ref`, `annotation_id`, `body`, `expected_rev?` | `{short_id, annotation{id, body, created}, _rev}` — the body replaced in place, id and `created` kept; `expected_rev` guards the TASK's `_rev` and is pinned by the server when omitted; `undo` puts the previous body back (D165) | `annotation.update` |
 | `tasqx_move_annotation` | W | `ref`, `annotation_id`, `to` | `{short_id, annotation{id, body, created}, to{short_id, title}}` — id, body and `created` kept, search follows; same task is `conflict`; undoable (**D211**) | `annotation.move` |
-| `tasqx_add_tokens` | W | `ref`, `tool?` (defaults to the handshake client), the four counts or `total_tokens`, `model?`, `idempotency_key?` | `{short_id, measurement}` — spend recorded after the fact, always `self-report` at `medium`: `source` and `confidence` are pinned by the server and refused from the caller (D167); `total_tokens` is one unsplit count, never beside the four | `token.add` |
+| `tasqx_add_tokens` | W | `ref`, `tool?` (defaults to the handshake client), the four counts or `total_tokens`, `model?`, `idempotency_key?`, `correct?`, `actor?` | `{short_id, measurement, replaced?}` — spend recorded after the fact, always `self-report` at `medium`: `source` and `confidence` are pinned by the server and refused from the caller (D167); `total_tokens` is one unsplit count, never beside the four; `correct: true` replaces the caller's own self-reports, listed in `replaced` (**D375**) | `token.add` |
 | `tasqx_remove_annotation` | W | `ref`, `annotation_id`, `expected_rev?` | `{short_id, removed{id, removed}}` — hard-deletes the body in storage, never echoes it; permanent, outside `undo` (D113) | `annotation.remove` |
 | `tasqx_add_dependency` | W | `ref`, `depends_on` (short_id or UUID) | `{short_id, depends_on[], blocked}`; cycle → `conflict` | `dependency.add` |
 | `tasqx_remove_dependency` | W | `ref`, `depends_on` | `{short_id, depends_on[], blocked}` (D67) | `dependency.remove` |
@@ -6023,6 +6023,8 @@ retroactively rewrite which week or month the corrected time is attributed to un
 replayed history.
 
 ### D99 — `token.add` gets a corrective half, bare removal by id, API-only and not undo-reversible
+
+(A correction that keeps the old value visible came later, for your own count only: D375.)
 
 **Decision:** `token.remove {measurement_id}` deletes one `token_usage` row by its own
 globally-unique id, `not_found` when the id does not resolve, its `token.remove` event carrying the
@@ -21709,6 +21711,71 @@ the two that share already would still sync with one place.
 **Where:** `crates/tasqx-core/src/remote/state_dirs.rs`,
 `crates/tasqx-cli/src/sync/{kept_in,own,shared,gone}.rs`, `sync/{lock,journal,setup}.rs`; tests
 in `sync/shared/tests.rs` and `crates/tasqx-cli/tests/sync/{beside,left,renamed}.rs`.
+
+### D375 — An agent corrects its own token count with `correct` on `token.add`; a merge does not bring the old count back (task #230; amends D99 and D167, extends D189, D191 and D215)
+
+**Problem.** Token counts add up. An agent that had reported 4,200,000 and then sent the
+right 37,898 left 4,237,898 on the task, in every report and in the budget. MCP had no
+way to take one back. The text that said so told a person to do it with `tasqx api`.
+
+**Why MCP had no removal.** D99 made `token.remove` and kept it off MCP. It takes away
+any count by its id, also a measured one and one of another agent, on figures that a
+person decides on. That reason still holds, so `token.remove` stays off MCP. What was
+missing is a smaller right: to replace what you said yourself.
+
+**Decision.** `token.add` takes `correct: true`. The new count then replaces every
+self-report of the same `actor` on that task, in one transaction. MCP has it on
+`tasqx_work`, action `add_tokens`, and the command line as `tasqx tokens add … --correct`.
+There is no new tool. Without `correct` nothing changes: counts add up, and an
+`idempotency_key` that was used gives the count it stored.
+
+- **Who reported it** was not recorded. `token.add`, and `task.done` with counts, now
+  write it in their event, as `actor` and `tokens_by`. MCP sends its connection's id and
+  the shell is `user`, as for a claim (D236). `--holder`, or `actor`, names another: a
+  person corrects for an agent, and an agent for its connection before a restart.
+- **It refuses** with `conflict` when that holder has no count there, and names the
+  holders who do. A count from before this version has no known holder, so it belongs to
+  nobody. The refusal gives its id and `token.remove`.
+- **A measured count** (`log-parse`, `otel`) is never replaced.
+- **One op, `token.correct`,** has the new count and, in `replaced`, the old ones whole.
+  `tasqx history` shows both. The new count gets the `created` of the newest one that it
+  replaces, so a report over a period keeps the spend where it was.
+- **`undo` takes it back** (the thirteenth op). The old counts return with their own id
+  and `created`, so it is an exact inverse. That is what D99 could not promise for a
+  removal, which stays outside `undo`.
+- **A late retry** of the wrong count, with its own key, does not bring it back. The
+  correction takes over the keys of what it replaces and answers with itself. Keys do
+  not travel in an export, as before.
+
+**On a merge** the logs of both sides decide, as in D372. A count that a correction
+replaced is gone, wherever it comes from. An `undo` of the correction turns that around.
+When both sides corrected the same count, the later one in D189's order stays, and never
+the sum. When a fold (D191) joins two tasks, the same rule goes over the result.
+
+A merge therefore also follows `token.remove`. Before, a removed count came back with
+the next sync. It has to, or a correction that somebody then removed would come back from
+the log.
+
+**Limits.** When both sides corrected, and one of them also replaced a count that the
+other had not seen, the later correction still wins whole. A restore is as it was.
+
+**With 0.19.0 on the other computer.** That one does not know `token.correct`. It takes
+in the new count and keeps the old one, so it shows the sum until it is upgraded. What
+it sends back does not bring the old count back here.
+
+**The size of `tools/list`.** The write listing grows by about 230 bytes. `tasqx_work`
+is not in the core profile, so that one stays the same. The snapshot
+`tests/fixtures/mcp-tools-list.json` has the exact text.
+
+**Rejected:**
+- `token.remove` on MCP, for the reason above. It is also two calls, with the wrong
+  figure or none between them.
+- A correction that names the id of the count. An agent that lost the answer has no id,
+  and MCP would need a check on whose it is all the same.
+- A negative count. It leaves two wrong figures that add up to a right one.
+
+**Where:** `engine/tokens/{add,correct,reporter,settle}.rs`, `engine/undo/counts.rs`,
+`mcp/tools/time_and_claims.rs`, `render/reports/token_counts.rs`.
 
 ### D376 — The desktop app asks before it goes past somebody's claim, by the name of who has it, and a start can end a claim (task #307; amends D236 and D368)
 
