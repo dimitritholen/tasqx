@@ -4,33 +4,37 @@ use super::support::{bin, npm_shims, ran_in_home, run, setup_bin};
 use crate::common::scratch;
 
 /// `cmd.exe` expands `%NAME%` in the batch file's own path, so what it runs
-/// could be another file than the one setup found. Refused before it starts.
+/// could be another file than the one setup found, and since Rust 1.101 the
+/// standard library starts none with a percent sign or a caret in its path
+/// (D326). Refused before anything starts, by a message that says what to do.
 #[cfg(windows)]
 #[test]
-fn a_shim_whose_path_cmd_would_expand_is_refused() {
-    let dir = scratch("percent");
-    // Where `%TASQX_T%` leads: a file setup never looked at.
-    for (at, ran) in [("npm %TASQX_T% x", "found"), ("npm other x", "other")] {
-        std::fs::create_dir_all(dir.join(at)).unwrap();
-        std::fs::write(
-            dir.join(at).join("codex.cmd"),
-            format!("@echo {ran}> \"{}\"\r\n", dir.join("ran.txt").display()),
-        )
-        .unwrap();
-    }
-    for flags in [&["--yes"][..], &["--yes", "--force"]] {
-        let (code, _, err) = run(bin(&dir)
-            .env("PATH", dir.join("npm %TASQX_T% x"))
-            .env("TASQX_T", "other")
-            .args(flags)
-            .args(["--only", "codex:mcp"]));
-        assert_eq!(code, 1, "{err}");
-        assert!(
-            err.contains("percent signs") && err.contains("%TASQX_T%"),
-            "{err}"
-        );
-        assert!(!dir.join("ran.txt").exists(), "{err}");
-        assert!(!dir.join("home").exists(), "nothing is created first");
+fn a_shim_whose_path_cmd_may_misread_is_refused() {
+    for (n, folder) in ["npm 100% x", "npm a^b x", "npm %TASQX_T% x"]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = scratch(&format!("misread{n}"));
+        // Where `%TASQX_T%` leads: a file setup never looked at.
+        for (at, ran) in [(folder, "found"), ("npm other x", "other")] {
+            std::fs::create_dir_all(dir.join(at)).unwrap();
+            let body = format!("@echo {ran}> \"{}\"\r\n", dir.join("ran.txt").display());
+            std::fs::write(dir.join(at).join("codex.cmd"), body).unwrap();
+        }
+        for flags in [&["--yes"][..], &["--yes", "--force"]] {
+            let (code, _, err) = run(bin(&dir)
+                .env("PATH", dir.join(folder))
+                .env("TASQX_T", "other")
+                .args(flags)
+                .args(["--only", "codex:mcp"]));
+            assert_eq!(code, 1, "{err}");
+            assert!(
+                err.contains(folder) && err.contains("install Codex in another folder"),
+                "{err}"
+            );
+            assert!(!dir.join("ran.txt").exists(), "{err}");
+            assert!(!dir.join("home").exists(), "nothing is created first");
+        }
     }
 }
 

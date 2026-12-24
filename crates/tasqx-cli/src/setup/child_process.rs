@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::agent_tools::Tool;
 use super::Home;
-use crate::agent_cli::{entries, find, is_shim, refuse_expandable};
+use crate::agent_cli::{entries, find, is_shim, refuse_misread};
 
 /// What to launch for `tool`, which `find` detected as `found`. With `--home`,
 /// that very file: Windows looks beside `tasqx.exe` before `PATH`, and a
@@ -14,7 +14,7 @@ use crate::agent_cli::{entries, find, is_shim, refuse_expandable};
 /// only `.exe` to a bare name (D326).
 ///
 /// A shim `cmd.exe` cannot be trusted with is refused here, before anything is
-/// started or created: one whose path it would expand, and one that `startable`
+/// started or created: one whose path it may misread, and one that `startable`
 /// refuses.
 pub(super) fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Result<PathBuf, String> {
     if !home.given && !found.as_deref().is_some_and(is_shim) {
@@ -23,7 +23,7 @@ pub(super) fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Resul
     let found = found.ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
     let found =
         std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))?;
-    refuse_expandable(&found, tool.label).map_err(|e| format!("failed: {e}"))?;
+    refuse_misread(&found, tool.label).map_err(|e| format!("failed: {e}"))?;
     startable(tool, home, &found)?;
     Ok(found)
 }

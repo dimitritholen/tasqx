@@ -310,32 +310,32 @@ fn write_the_argv_a_shim_was_given() {
     std::fs::write(to, argv.join("\0")).unwrap();
 }
 
-/// Task #157 (D326): what a shim hands on is what setup passed, whatever
-/// `cmd.exe` would make of it, from a directory whose own name holds a
-/// space, an ampersand and a percent sign; with `--home` and without.
+/// What a shim must hand on as it got it. The one with `echo` starts a second
+/// command when `cmd.exe` reads it as its own.
 #[cfg(windows)]
-#[test]
-fn a_shim_passes_every_argument_on_unchanged() {
-    let argv = [
-        "mcp",
-        "two words",
-        r#"say "hi""#,
-        "100%",
-        "%PATH%",
-        "%~dp0",
-        "a&b",
-        r#""&echo injected&""#,
-        "a|b<c>d",
-        "^caret^",
-        "bang!PATH!",
-        "(paren)",
-        r"C:\Program Files\x\",
-        "",
-        "--scope",
-    ];
-    let tmp = std::env::temp_dir().join(format!("tasqx-shim-{}", std::process::id()));
-    let bin = tmp.join("npm & 100% tools");
-    std::fs::create_dir_all(&bin).unwrap();
+const ARGV: [&str; 15] = [
+    "mcp",
+    "two words",
+    r#"say "hi""#,
+    "100%",
+    "%PATH%",
+    "%~dp0",
+    "a&b",
+    r#""&echo injected&""#,
+    "a|b<c>d",
+    "^caret^",
+    "bang!PATH!",
+    "(paren)",
+    r"C:\Program Files\x\",
+    "",
+    "--scope",
+];
+
+/// Starts `codex.cmd` in `bin` as setup does, with [`ARGV`], and gives back
+/// what the program behind it was given.
+#[cfg(windows)]
+fn through_shim(bin: &Path, home: &Home) -> Vec<String> {
+    std::fs::create_dir_all(bin).unwrap();
     let me = std::env::current_exe().unwrap();
     std::fs::write(
         bin.join("codex.cmd"),
@@ -346,23 +346,34 @@ fn a_shim_passes_every_argument_on_unchanged() {
         ),
     )
     .unwrap();
+    let shim = program(&CODEX, home, find_in("codex", bin.as_os_str())).unwrap();
+    assert_eq!(shim, bin.join("codex.cmd"));
+    let mut c = command(&CODEX, home, &shim).unwrap();
+    let out = c.args(ARGV).output().unwrap();
+    assert!(out.status.success(), "{}: {out:?}", bin.display());
+    assert!(
+        !String::from_utf8_lossy(&out.stdout).contains("injected"),
+        "a second command ran: {out:?}"
+    );
+    let got = std::fs::read_to_string(bin.join("argv.txt")).unwrap();
+    std::fs::remove_file(bin.join("argv.txt")).unwrap();
+    got.split('\0').map(str::to_string).collect()
+}
+
+/// Task #157 (D326): what a shim hands on is what setup passed, whatever
+/// `cmd.exe` would make of it, from a folder whose name holds a space and an
+/// ampersand; with `--home` and without.
+#[cfg(windows)]
+#[test]
+fn a_shim_passes_every_argument_on_unchanged() {
+    let tmp = std::env::temp_dir().join(format!("tasqx-shim-{}", std::process::id()));
     for given in [true, false] {
         let home = Home {
             dir: tmp.join("home"),
             given,
         };
-        let found = find_in("codex", bin.as_os_str());
-        let shim = program(&CODEX, &home, found).unwrap();
-        assert_eq!(shim, bin.join("codex.cmd"), "given {given}");
-        let out = command(&CODEX, &home, &shim)
-            .unwrap()
-            .args(argv)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "given {given}: {out:?}");
-        let got = std::fs::read_to_string(bin.join("argv.txt")).unwrap();
-        assert_eq!(got.split('\0').collect::<Vec<_>>(), argv, "given {given}");
-        std::fs::remove_file(bin.join("argv.txt")).unwrap();
+        let got = through_shim(&tmp.join("npm & tools"), &home);
+        assert_eq!(got, ARGV, "given {given}");
     }
     let _ = std::fs::remove_dir_all(&tmp);
 }

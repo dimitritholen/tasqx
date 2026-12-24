@@ -13,6 +13,8 @@ where the binaries, checksums and installers are.
   Done, Start, Stop and Cancel ask by name first: "builder-2 is working on this task.
   Mark it done anyway?" In the API `task.start` takes `force_claim`, and a refusal over
   a claim has the holder in `data.claimed_by`.
+- Windows: `tasqx setup` and `tasqx work` refuse a client that is only a `.cmd` in a folder with a
+  percent sign or a caret in its name, and say to install it in another folder.
 - **Desktop: the drawing of the Graph fits its box again** right after the task pane opens
   or closes.
 
