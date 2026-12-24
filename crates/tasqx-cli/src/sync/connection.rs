@@ -37,8 +37,13 @@ impl Connection {
         let Some(state) = read_state(&state_path(store))? else {
             return Ok(None);
         };
-        let saved = settings_of(store, &state)?;
-        Ok(Some(Connection::read(&saved, &state.connector)))
+        Connection::with_state(store, &state).map(Some)
+    }
+
+    /// The one that `state`, the one of `store`, leads to.
+    pub(super) fn with_state(store: &Path, state: &State) -> Result<Connection, ApiError> {
+        let saved = settings_of(store, state)?;
+        Ok(Connection::read(&saved, &state.connector))
     }
 
     /// The one that `connector` has settings for in the folder `dir`.

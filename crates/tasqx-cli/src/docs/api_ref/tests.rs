@@ -38,8 +38,11 @@ fn an_example_is_either_captured_or_labelled() {
         assert_eq!(labelled, typed, "`{}`", e.method);
     }
     let captured = EXAMPLES.iter().filter(|e| !e.fixture.is_empty()).count();
+    // No capture has a daemon, so it cannot ask what only a daemon answers.
+    let of_a_daemon = tasqx_core::dispatch::DAEMON_METHODS;
+    let can_be = EXAMPLES.iter().filter(|e| !of_a_daemon.contains(&e.method));
     assert!(
-        captured * 3 >= EXAMPLES.len() * 2,
+        captured * 3 >= can_be.count() * 2,
         "only {captured} are captured"
     );
 }
@@ -201,6 +204,8 @@ fn only_the_expected_methods_have_no_command() {
         "link.remove",
         "otlp.status",
         "reminder.fire",
+        "sync.start",
+        "sync.status",
         "token.remove",
     ];
     assert_eq!(orphans, BTreeSet::from(expected));

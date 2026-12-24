@@ -60,6 +60,7 @@ mod answers;
 mod asking;
 mod automatic;
 mod changed;
+mod child;
 mod cloud_folders;
 mod connection;
 mod connector;
@@ -67,6 +68,7 @@ mod copy_folder;
 mod facts;
 mod gone;
 mod guided;
+mod hosted;
 mod join_code;
 mod joining;
 mod journal;
@@ -86,9 +88,11 @@ mod setup;
 mod setup_id;
 mod shared;
 mod snapshots;
+mod standing;
 mod state;
 #[cfg(test)]
 mod tests;
+mod told;
 mod trial;
 mod turns;
 mod two_passphrases;
@@ -96,14 +100,16 @@ mod word_passphrase;
 
 pub(crate) use asking::refusal as setup_refusal;
 pub(crate) use automatic::{
-    forget as forget_automatic, keep, run as run_automatic, told_when_set, Times,
+    forget as forget_automatic, run as run_automatic, run_asked, told_when_set, Times,
 };
 pub(crate) use connection::settings_of;
 pub(crate) use connector::{connector_at, describe, short_version};
+pub(crate) use hosted::Syncs;
 pub(crate) use joining::show_code;
 pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, join, setup};
 pub(crate) use shared::leave as leave_shared;
+pub(crate) use standing::status;
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path, State};
 
 use automatic::Gate;
@@ -143,6 +149,7 @@ fn sync_locked(
     by: By,
     gate: &Arc<Gate>,
 ) -> Result<Value, ApiError> {
+    let _runs = turns::say_it_runs(&state::lock_path(store));
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
     let _shared = SyncLock::shared_by(by, store, &before, REFUSED)?;
@@ -237,29 +244,4 @@ pub(crate) fn not_set_up() -> ApiError {
         "sync is not set up: run `tasqx sync setup` to choose a OneDrive, Dropbox or iCloud \
          Drive folder, another folder or an R2 bucket",
     )
-}
-
-/// `tasqx sync --status`.
-pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
-    let store = store_path(be)?;
-    let state = read_state(&state_path(&store))?;
-    let encrypted = state.is_some() && read_key(&key_path(&store))?.is_some();
-    let mut result = json!({
-        "set_up": state.is_some(),
-        "encrypted": encrypted,
-        "connector": state.as_ref().map(|s| s.connector.clone()),
-        "version": state
-            .as_ref()
-            .and_then(|s| s.version.as_deref())
-            .map(crate::render::san),
-        "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
-        "automatic": automatic::standing(be, &store),
-    });
-    if let Some(last) = state.as_ref().and_then(|s| s.renumbered.as_ref()) {
-        last.tell(be, &mut result);
-    }
-    let now = crate::clock::now();
-    let text = crate::render::sync_status(ctx, &result, now)
-        + &crate::render::sync_automatic(ctx, &result, now);
-    Ok((result, text))
 }

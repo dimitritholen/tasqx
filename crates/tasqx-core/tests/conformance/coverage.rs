@@ -5,7 +5,26 @@ use crate::cases;
 use crate::vocabulary::Shape;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use tasqx_core::dispatch::DAEMON_METHODS;
 use tasqx_core::{dispatch, Engine, API_VERSION, PARAMS};
+
+/// The methods that a case freezes, and those that only a daemon answers (D379):
+/// there is none here to ask. `tasqx-cli`'s `tests/sync/through_daemon.rs` holds
+/// each of their answers, from a real one, to `response_docs`.
+fn covered() -> BTreeSet<&'static str> {
+    let frozen = cases().into_iter().map(|c| c.method);
+    frozen.chain(DAEMON_METHODS).collect()
+}
+
+/// The exception is only for a method that has no answer to freeze here.
+#[test]
+fn a_method_of_the_daemon_is_refused_in_process() {
+    let engine = Engine::open_in_memory().expect("in-memory store");
+    for method in DAEMON_METHODS {
+        let refused = dispatch(&engine, method, &json!({})).expect_err(method);
+        assert!(refused.message.contains("`tasqx daemon`"), "{refused}");
+    }
+}
 
 /// The floor, derived from the dispatch table rather than counted by hand.
 ///
@@ -20,7 +39,7 @@ use tasqx_core::{dispatch, Engine, API_VERSION, PARAMS};
 #[test]
 fn every_frozen_method_is_covered() {
     let declared: BTreeSet<&str> = PARAMS.iter().map(|(m, _, _)| *m).collect();
-    let covered: BTreeSet<&str> = cases().iter().map(|c| c.method).collect();
+    let covered = covered();
 
     let missing: Vec<&&str> = declared.difference(&covered).collect();
     assert!(
@@ -176,7 +195,7 @@ fn the_published_capability_list_is_exactly_the_frozen_method_set() {
         .iter()
         .map(|m| m.as_str().expect("method names are strings"))
         .collect();
-    let frozen: BTreeSet<&str> = cases().iter().map(|c| c.method).collect();
+    let frozen = covered();
     assert_eq!(
         advertised, frozen,
         "`core.capabilities` advertises a different method set than this suite freezes — a \

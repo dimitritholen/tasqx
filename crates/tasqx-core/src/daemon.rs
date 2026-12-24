@@ -77,6 +77,7 @@ mod shared;
 mod socket;
 #[cfg(feature = "test-support")]
 mod stand_in;
+mod sync_host;
 #[cfg(test)]
 mod tests;
 mod token_attribution;
@@ -89,6 +90,7 @@ pub use options::DaemonOptions;
 use server::serve_scoped;
 #[cfg(feature = "test-support")]
 pub(crate) use stand_in::{scripted_daemon, silent_daemon};
+pub use sync_host::SyncHost;
 
 /// Lock a mutex, recovering the guard even if a previous holder panicked while
 /// holding it. A single panicked dispatch must never permanently wedge the

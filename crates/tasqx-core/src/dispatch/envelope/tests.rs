@@ -20,7 +20,7 @@ fn an_import_by_path_reads_its_files_before_it_takes_the_engine() {
     std::fs::write(dir.join("a.md"), "# Alpha\n\nfirst").unwrap();
     let engine = Engine::open_in_memory().unwrap();
 
-    let answer = handle_envelope_taking(&import(&dir), || {
+    let answer = handle_envelope_taking(&import(&dir), None, || {
         std::fs::remove_dir_all(&dir).unwrap();
         &engine
     });
@@ -31,7 +31,7 @@ fn an_import_by_path_reads_its_files_before_it_takes_the_engine() {
 #[test]
 fn an_import_that_fails_on_its_files_never_takes_the_engine() {
     let gone = std::env::temp_dir().join("tasqx-envelope-import-no-such-folder");
-    let answer = handle_envelope_taking(&import(&gone), || -> &Engine {
+    let answer = handle_envelope_taking(&import(&gone), None, || -> &Engine {
         panic!("the engine was taken for a folder that cannot be read")
     });
     assert_eq!(answer["error"]["code"], "bad_request", "{answer}");
@@ -41,7 +41,7 @@ fn an_import_that_fails_on_its_files_never_takes_the_engine() {
 #[test]
 fn an_import_with_a_misspelled_key_is_refused_before_the_engine() {
     let input = r#"{"tasqx":"1","method":"memory.import","params":{"paht":"/x"}}"#;
-    let answer = handle_envelope_taking(input, || -> &Engine { panic!("engine taken") });
+    let answer = handle_envelope_taking(input, None, || -> &Engine { panic!("engine taken") });
     let message = answer["error"]["message"].as_str().unwrap();
     assert!(message.contains("unknown params key `paht`"), "{message}");
 }
@@ -85,7 +85,7 @@ impl Race {
     fn call(&self, method: &str, params: &Value, meanwhile: impl Fn(&Engine)) -> Value {
         self.taken.set(0);
         let input = json!({ "tasqx": "1", "method": method, "params": params }).to_string();
-        handle_envelope_taking(&input, || {
+        handle_envelope_taking(&input, None, || {
             self.taken.set(self.taken.get() + 1);
             if self.taken.get() == 2 {
                 meanwhile(&self.engine);

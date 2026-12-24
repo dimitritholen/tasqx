@@ -69,6 +69,9 @@ pub(crate) struct Sync {
     /// How the daemon runs it (D366). It ends when stdin does.
     #[arg(long, hide = true, conflicts_with = "status")]
     pub(crate) automatic: bool,
+    /// How the daemon runs one that a client asked for (D379). It ends the same.
+    #[arg(long, hide = true, conflicts_with_all = ["status", "automatic"])]
+    pub(crate) asked: bool,
 }
 
 #[derive(Subcommand)]

@@ -23,6 +23,10 @@ where the binaries, checksums and installers are.
   It was the end, so `tasqx report --html --since today` was refused and
   `completed.after:today` found nothing. `--until today` counts today whole.
 - `due today` no longer shows `23:59 UTC` behind it in the terminal.
+- **A program can ask the daemon how sync stands and start one** (D379): `sync.status`
+  and `sync.start` in the JSON API. The desktop app will use them for a sync screen.
+  `tasqx sync --status --json` also names the `place` of the shared copy, and the
+  `problem` when you have to act.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
   deadline with a time you typed still shows its time.

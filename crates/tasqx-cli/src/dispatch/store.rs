@@ -62,6 +62,7 @@ pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             action,
             status,
             automatic,
+            asked,
         }) => match action {
             Some(SyncAction::Setup { connector, set }) => {
                 sync::setup(be, ctx, connector.as_deref(), &set)
@@ -70,6 +71,7 @@ pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             Some(SyncAction::Join { code }) => sync::join(be, ctx, &code.join(" ")),
             None if status => sync::status(be, ctx),
             None if automatic => sync::run_automatic(be, ctx),
+            None if asked => sync::run_asked(be, ctx),
             None => sync::run(be, ctx),
         },
         _ => unreachable!("not routed here"),

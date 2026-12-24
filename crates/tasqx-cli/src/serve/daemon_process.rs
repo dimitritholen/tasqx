@@ -91,20 +91,22 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>, sync_faste
     }
 }
 
-/// Serve until the end, with the automatic sync beside it. That one is off
-/// until `sync.automatic` is on, which it looks at as long as it runs (D366).
+/// Serve until the end, with the syncs beside it: the automatic one, which is
+/// off until `sync.automatic` is on (D366), and those that a client asks for
+/// (D379).
 fn serve_and_keep(
     engine: Engine,
     socket: &str,
     shutdown: &Arc<AtomicBool>,
-    options: daemon::DaemonOptions,
+    mut options: daemon::DaemonOptions,
     times: sync::Times,
 ) -> std::io::Result<()> {
-    let keeper = sync::keep(&engine, socket, times, shutdown);
+    let syncs = sync::Syncs::begin(&engine, socket, times, shutdown);
+    options.sync = syncs.as_ref().map(sync::Syncs::host);
     let served = daemon::serve_with_options(engine, socket, shutdown.clone(), options);
     shutdown.store(true, Ordering::SeqCst);
-    if let Some(keeper) = keeper {
-        let _ = keeper.join();
+    if let Some(syncs) = syncs {
+        syncs.end();
     }
     served
 }

@@ -24,6 +24,10 @@ use params::check_params;
 /// The API major version this build speaks.
 pub const API_VERSION: &str = "1";
 
+/// The methods that only a daemon answers (D379): it knows which sync runs.
+/// Everywhere else they are refused, with who does.
+pub const DAEMON_METHODS: [&str; 2] = ["sync.status", "sync.start"];
+
 /// The single dispatch table. Routes a method name + params to a handler.
 /// This is the load-bearing seam every surface shares.
 pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
@@ -83,6 +87,13 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
         "note.update" => engine.note_update(params),
         "note.remove" => engine.note_remove(params),
         "note.promote" => engine.note_promote(params),
+        other => dispatch_whole_store(engine, other, params),
+    }
+}
+
+/// The methods over the store as a whole and the daemon.
+fn dispatch_whole_store(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
+    match method {
         "report.summary" => engine.report_summary(params),
         "report.outcomes" => engine.report_outcomes(params),
         "store.export" => engine.store_export(params),
@@ -93,6 +104,8 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
         "reminder.fire" => engine.reminder_fire(params),
         "core.capabilities" => engine.capabilities(),
         "otlp.status" => engine.otlp_status(),
+        "sync.status" => engine.sync_needs_the_daemon(),
+        "sync.start" => engine.sync_needs_the_daemon(),
         other => Err(ApiError::bad_request(format!(
             "unknown method: {other} — call core.capabilities for the method list"
         ))),

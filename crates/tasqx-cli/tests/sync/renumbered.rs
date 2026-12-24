@@ -176,6 +176,8 @@ fn nothing_renumbered_prints_and_records_what_it_did_before() {
         "automatic",
         "connector",
         "encrypted",
+        "place",
+        "problem",
         "set_up",
         "synced_at",
         "version",

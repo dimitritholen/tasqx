@@ -38,7 +38,7 @@ pub(super) use params::{param_doc, schema_badge};
 /// `tokens.recompute` files under `token` with `token.add`/`token.remove` — the
 /// two spellings are one subject, and a reader looking for "what tasqx knows
 /// about token spend" should not have to know that one of the three is plural.
-const GROUPS: [(&str, &str); 18] = [
+const GROUPS: [(&str, &str); 19] = [
     ("project", "Project methods"),
     ("task", "Task methods"),
     ("tag", "Tag methods"),
@@ -52,6 +52,7 @@ const GROUPS: [(&str, &str); 18] = [
     ("token", "Token methods"),
     ("report", "Report methods"),
     ("store", "Store methods"),
+    ("sync", "Sync methods"),
     ("event", "Event methods"),
     ("git", "Git methods"),
     ("reminder", "Reminder methods"),

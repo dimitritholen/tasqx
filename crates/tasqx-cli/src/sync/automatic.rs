@@ -31,12 +31,13 @@ mod settings;
 mod standing;
 
 pub(super) use gate::Gate;
-pub(crate) use keeper::keep;
+pub(super) use keeper::keep;
 pub(super) use more::has_more;
+pub(super) use outcome::Connection;
 pub(crate) use plan::Times;
 pub(crate) use report::forget;
-pub(crate) use run::run;
 pub(super) use run::{has_news, keep_how, last_event, may_go_on, News};
+pub(crate) use run::{run, run_asked};
 pub(super) use settings::{are_confirmed, confirm, mark};
 pub(super) use standing::standing;
 

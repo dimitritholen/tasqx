@@ -54,11 +54,19 @@ fn probe_engine() -> tasqx_core::Engine {
     e
 }
 
+/// Every row but those that only a daemon answers (D379). What those two answer
+/// is held to the reference by `tests/sync/through_daemon.rs`.
+fn answered_here() -> impl Iterator<Item = Row> {
+    let of_a_daemon = tasqx_core::dispatch::DAEMON_METHODS;
+    let rows = METHODS.iter().copied();
+    rows.filter(move |(method, ..)| !of_a_daemon.contains(method))
+}
+
 #[test]
 fn documented_required_params_match_what_the_engine_demands() {
     let e = probe_engine();
 
-    for (method, required, _returns) in METHODS.iter().copied() {
+    for (method, required, _returns) in answered_here() {
         let outcome = tasqx_core::dispatch(&e, method, &serde_json::json!({}));
 
         match required.first() {
@@ -107,7 +115,7 @@ fn documented_return_shapes_match_the_real_response_where_checkable() {
     let e = probe_engine();
     let mut checked = 0;
 
-    for (method, required, returns) in METHODS.iter().copied() {
+    for (method, required, returns) in answered_here() {
         // Only the no-required-params methods are callable here.
         if !required.is_empty() {
             continue;

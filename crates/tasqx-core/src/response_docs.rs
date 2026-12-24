@@ -41,6 +41,7 @@ mod projects;
 mod reports;
 mod service;
 mod store;
+mod sync;
 mod task_intake;
 mod task_reads;
 mod task_row;
@@ -58,6 +59,7 @@ pub use projects::*;
 pub use reports::*;
 pub use service::*;
 pub use store::*;
+pub use sync::*;
 pub use task_intake::*;
 pub use task_reads::*;
 pub use task_row::*;
@@ -131,6 +133,7 @@ const SHAPES: &[&[MethodShape]] = &[
     reports::SHAPES,
     service::SHAPES,
     store::SHAPES,
+    sync::SHAPES,
     task_intake::SHAPES,
     task_reads::SHAPES,
     task_row::SHAPES,

@@ -199,4 +199,28 @@ pub(super) const STORE: &[Row] = &[
          <code>last_seen</code> the newest sample's timestamp (<code>null</code> on an empty \
          buffer) — the only way to tell a misconfigured exporter from a healthy, quiet one.",
     ),
+    (
+        "sync.status",
+        &[],
+        "<code>{set_up, encrypted, connector, place, version, synced_at, problem, automatic, \
+         running, last}</code>. How the sync of this store stands (D379): what <code>tasqx sync \
+         --status --json</code> answers, with <code>running</code>, the sync that runs now, and \
+         <code>last</code>, how the last one of this daemon ended. It reads the files beside the \
+         store, so it never asks the network and never waits for a sync. Only a running \
+         <code>tasqx daemon</code> answers it. To be told of each change, send \
+         <code>subscribe</code> with <code>{\"sync\": true}</code>: when a sync of the daemon \
+         begins and when it ends, the connection gets an event <code>sync.changed</code> whose \
+         <code>data</code> has <code>running</code> and <code>last</code> as they are here.",
+    ),
+    (
+        "sync.start",
+        &[],
+        "<code>{started, running}</code>. Starts <code>tasqx sync</code> for the store of the \
+         daemon and answers at once (D379). How it ended comes as the event \
+         <code>sync.changed</code> and stays in <code>last</code> of <code>sync.status</code>. \
+         While one that a client asked for runs, it starts nothing and answers \
+         <code>started: false</code>. A sync in a terminal or an automatic one is waited for, as \
+         <code>tasqx sync</code> does. Refused with <code>bad_request</code> when sync is not \
+         set up. Only a running <code>tasqx daemon</code> answers it.",
+    ),
 ];

@@ -36,6 +36,8 @@ struct Subscriber {
     /// when the gap marker carrying the count is actually queued, so the debt
     /// can never be lost by the very congestion that created it.
     dropped: u64,
+    /// Whether it asked to be told of syncs (D379).
+    syncs: bool,
 }
 
 /// The frame that tells a subscriber it missed `dropped` events.
@@ -77,8 +79,20 @@ impl Hub {
     }
     pub(super) fn register(&self, tx: mpsc::SyncSender<String>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        lock_recover(&self.subs).push(Subscriber { id, tx, dropped: 0 });
+        lock_recover(&self.subs).push(Subscriber {
+            id,
+            tx,
+            dropped: 0,
+            syncs: false,
+        });
         id
+    }
+    /// The subscriber `id` is told of syncs from now on.
+    pub(super) fn tell_of_syncs(&self, id: u64) {
+        let mut subs = lock_recover(&self.subs);
+        for sub in subs.iter_mut().filter(|sub| sub.id == id) {
+            sub.syncs = true;
+        }
     }
     pub(super) fn unregister(&self, id: u64) {
         lock_recover(&self.subs).retain(|s| s.id != id);
@@ -111,13 +125,22 @@ impl Hub {
     /// `retain_mut`, not `retain`: the closure has to update `dropped`.
     pub(super) fn broadcast(&self, line: &str) {
         // Logged under the subscriber mutex, delivered after it (D281).
-        crate::log::deferred(|| self.broadcast_locked(line));
+        crate::log::deferred(|| self.broadcast_locked(line, |_| true));
+    }
+
+    /// The same, to who asked to be told of syncs. One that misses it hears so
+    /// as with any other event, and asks how sync stands.
+    pub(super) fn broadcast_sync(&self, line: &str) {
+        crate::log::deferred(|| self.broadcast_locked(line, |sub| sub.syncs));
     }
 
     /// [`Hub::broadcast`]'s body, run inside [`crate::log::deferred`].
-    fn broadcast_locked(&self, line: &str) {
+    fn broadcast_locked(&self, line: &str, is_for: fn(&Subscriber) -> bool) {
         let mut subs = lock_recover(&self.subs);
         subs.retain_mut(|sub| {
+            if !is_for(sub) {
+                return true;
+            }
             if sub.dropped > 0 {
                 match sub.tx.try_send(gap_notification(sub.dropped)) {
                     Ok(()) => {
@@ -141,27 +164,32 @@ impl Hub {
                     Err(mpsc::TrySendError::Disconnected(_)) => return false,
                 }
             }
-            match sub.tx.try_send(line.to_string()) {
-                Ok(()) => true,
-                Err(mpsc::TrySendError::Full(_)) => {
-                    // One line per congestion episode, not per lost event: the
-                    // operator needs to know a subscriber fell behind, and the
-                    // total arrives with the recovery line above.
-                    if sub.dropped == 0 {
-                        self.logger.log(
+            self.offer(sub, line)
+        });
+    }
+
+    /// Queue `line` for a subscriber that owes no gap: `false` when it is gone.
+    fn offer(&self, sub: &mut Subscriber, line: &str) -> bool {
+        match sub.tx.try_send(line.to_string()) {
+            Ok(()) => true,
+            Err(mpsc::TrySendError::Full(_)) => {
+                // One line per congestion episode, not per lost event: the
+                // operator needs to know a subscriber fell behind, and the
+                // total arrives with the recovery line above.
+                if sub.dropped == 0 {
+                    self.logger.log(
                             "daemon",
                             &format!(
                                 "subscriber {} is not draining its queue (cap {OUT_QUEUE_CAP}); dropping events",
                                 sub.id
                             ),
                         );
-                    }
-                    sub.dropped += 1;
-                    true
                 }
-                Err(mpsc::TrySendError::Disconnected(_)) => false,
+                sub.dropped += 1;
+                true
             }
-        });
+            Err(mpsc::TrySendError::Disconnected(_)) => false,
+        }
     }
 
     /// Deliver pending gap markers to subscribers whose queues have room
