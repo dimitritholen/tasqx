@@ -62,6 +62,7 @@ impl Saving {
             ctx: plain(100),
             env: &|_| None,
             fetch: &fetch,
+            begins: &|| Ok(()),
         };
         let mut remote = unused("dir");
         remote.connector = Connector::new(self.program.clone(), self.settings());
@@ -160,7 +161,7 @@ fn a_connection_that_another_setup_changed_meanwhile_is_not_replaced() {
     std::fs::write(state_path(&saving.store()), theirs).unwrap();
     let (saved, _) = saving.save(joined(), vec![]);
     let e = saved.unwrap_err();
-    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.code, tasqx_core::ErrorCode::Conflict);
     assert!(e.message.contains("while this one asked"), "{e}");
     let state = std::fs::read_to_string(state_path(&saving.store())).unwrap();
     assert_eq!(state, theirs);

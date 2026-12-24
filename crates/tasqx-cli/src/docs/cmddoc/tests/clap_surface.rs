@@ -55,6 +55,13 @@ fn every_internal_flag_is_hidden_from_help() {
         let arg = sub.get_arguments().find(|a| a.get_long() == Some(long));
         assert!(arg.expect(long).is_hide_set(), "{verb} --{long}");
     }
+    // `sync setup --asked`, for the daemon too (D381).
+    let sync = cmd.find_subcommand("sync").expect("sync");
+    let setup = sync.find_subcommand("setup").expect("sync setup");
+    let arg = setup
+        .get_arguments()
+        .find(|a| a.get_long() == Some("asked"));
+    assert!(arg.expect("asked").is_hide_set(), "sync setup --asked");
 }
 
 /// The general form of the guard above. Until this existed, NOTHING in the
@@ -263,21 +270,6 @@ fn every_nested_subcommand_appears_in_its_verbs_usage_line() {
 fn every_nested_subcommand_flag_is_documented_in_its_verbs_usage() {
     use clap::CommandFactory;
 
-    // (long, short) of every --flag on `cmd`'s descendants, help/version
-    // excluded — clap's own, as in the top-level guard.
-    fn nested_flags(cmd: &clap::Command, out: &mut Vec<(String, Option<char>)>) {
-        for sub in cmd.get_subcommands() {
-            for arg in sub.get_arguments() {
-                let Some(long) = arg.get_long() else { continue };
-                if matches!(long, "help" | "version") {
-                    continue;
-                }
-                out.push((long.to_string(), arg.get_short()));
-            }
-            nested_flags(sub, out);
-        }
-    }
-
     let cli = crate::Cli::command();
     let mut seen = 0;
     let mut undocumented: Vec<String> = Vec::new();
@@ -287,6 +279,8 @@ fn every_nested_subcommand_flag_is_documented_in_its_verbs_usage() {
         };
         let mut flags = Vec::new();
         nested_flags(sub, &mut flags);
+        // `sync setup --asked` has the name of `sync --asked`.
+        flags.retain(|(long, _)| !INTERNAL_FLAGS.contains(&(sub.get_name(), long.as_str())));
         seen += flags.len();
         for (long, short) in flags {
             // Token-matched with either spelling, same contract as the
@@ -352,5 +346,20 @@ fn command_ref_aliases_match_clap() {
         real.sort();
         ours.sort();
         assert_eq!(real, ours, "alias drift on `{}`", d.verb);
+    }
+}
+
+/// (long, short) of every --flag on `cmd`'s descendants, help/version
+/// excluded — clap's own, as in the top-level guard.
+fn nested_flags(cmd: &clap::Command, out: &mut Vec<(String, Option<char>)>) {
+    for sub in cmd.get_subcommands() {
+        for arg in sub.get_arguments() {
+            let Some(long) = arg.get_long() else { continue };
+            if matches!(long, "help" | "version") {
+                continue;
+            }
+            out.push((long.to_string(), arg.get_short()));
+        }
+        nested_flags(sub, out);
     }
 }

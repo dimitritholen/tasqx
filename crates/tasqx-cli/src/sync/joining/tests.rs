@@ -96,6 +96,7 @@ fn a_bucket_without_a_copy_is_not_joined() {
             ctx: crate::sync::guided::tests::plain(100),
             env: a.env,
             fetch: &|_, _, _| Ok(None),
+            begins: &|| Ok(()),
         };
         empty.join(d, unused("r2"), settings()).map(|_| ())
     });
@@ -137,6 +138,7 @@ fn only_the_settings_of_a_code_are_read_from_the_connector_s_file() {
             ctx: crate::sync::guided::tests::plain(100),
             env: a.env,
             fetch: a.fetch,
+            begins: &|| Ok(()),
         };
         here.saved(&state).unwrap()
     });

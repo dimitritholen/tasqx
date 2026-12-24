@@ -75,6 +75,8 @@ pub(super) struct Asking<'a> {
     pub(super) ctx: Ctx,
     pub(super) env: &'a dyn Fn(&str) -> Option<String>,
     pub(super) fetch: &'a Fetch<'a>,
+    /// Runs when a write begins: the locks are held, and nothing is changed yet.
+    pub(super) begins: &'a dyn Fn() -> Result<(), ApiError>,
 }
 
 pub(super) fn stdin_is_terminal() -> bool {
@@ -96,6 +98,7 @@ pub(crate) fn refusal(action: Option<&SyncAction>) -> Result<(), ApiError> {
         Some(SyncAction::Setup {
             connector: None,
             set,
+            asked: false,
         }) => set,
         Some(SyncAction::Join { code }) if !code.is_empty() => {
             return join_code::read(&code.join(" ")).map(|_| ());
@@ -125,6 +128,7 @@ impl<'a> Asking<'a> {
             ctx: Ctx::new(ctx.theme.clone(), caps).with_cols(detect_stderr_cols()),
             env: &|k| std::env::var(k).ok(),
             fetch: &fetch,
+            begins: &|| Ok(()),
         }
     }
 }

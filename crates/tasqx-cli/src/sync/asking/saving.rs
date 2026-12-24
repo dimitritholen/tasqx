@@ -1,11 +1,12 @@
 //! Saving a setup, after a last look at what it is based on (D354).
 
-use tasqx_core::{ApiError, ErrorCode};
+use tasqx_core::ApiError;
 
 use super::{Answers, Asking, Became, Remote, Seen};
 use crate::sync::answers::PASSPHRASE_ENV;
 use crate::sync::connection::Connection;
 use crate::sync::guided::{Before, Dialogue};
+use crate::sync::reason::Reason;
 use crate::sync::setup::Setup;
 use crate::sync::trial::{opens, Copy};
 
@@ -58,7 +59,10 @@ impl Asking<'_> {
                 values: &answers.values,
                 passphrase: &answers.agreed.passphrase,
             };
-            setup.write(&|| self.still_replaces(answers))?;
+            setup.write(&|| {
+                self.still_replaces(answers)?;
+                (self.begins)()
+            })?;
             if matches!(found, Found::Opens) && answers.agreed.became == Became::New {
                 answers.agreed.became = Became::Joined;
             }
@@ -70,12 +74,11 @@ impl Asking<'_> {
     /// answers take the place of.
     fn still_replaces(&self, answers: &Answers) -> Result<(), ApiError> {
         match &answers.shown {
-            Some(shown) if Connection::of(self.store)? != *shown => Err(ApiError::new(
-                ErrorCode::Conflict,
-                "sync: another setup changed where this store syncs, while this one asked. \
-                 Nothing was changed. Run it again to see where the store syncs now",
-                None,
-            )),
+            Some(shown) if Connection::of(self.store)? != *shown => Err(Reason::ConnectionChanged
+                .of(ApiError::conflict(
+                    "sync: another setup changed where this store syncs, while this one asked. \
+                     Nothing was changed. Run it again to see where the store syncs now",
+                ))),
             _ => Ok(()),
         }
     }
@@ -89,10 +92,13 @@ impl Asking<'_> {
                 true => Found::Opens,
                 false => Found::Shut(copy),
             }),
-            _ if answers.agreed.seen == Seen::Copy => Err(ApiError::bad_request(
-                "sync: the copy that this computer was to join is not there any more. Nothing was \
-                 changed. See that your other computers still sync with that place, and try again",
-            )),
+            _ if answers.agreed.seen == Seen::Copy => {
+                Err(Reason::CopyGone.of(ApiError::bad_request(
+                    "sync: the copy that this computer was to join is not there any more. \
+                     Nothing was changed. See that your other computers still sync with that \
+                     place, and try again",
+                )))
+            }
             _ => Ok(Found::TheSame),
         }
     }

@@ -57,6 +57,7 @@ use crate::backend::Backend;
 use crate::theme::Ctx;
 
 mod answers;
+mod asked;
 mod asking;
 mod automatic;
 mod changed;
@@ -65,6 +66,7 @@ mod cloud_folders;
 mod connection;
 mod connector;
 mod copy_folder;
+mod disconnect;
 mod facts;
 mod gone;
 mod guided;
@@ -80,6 +82,7 @@ mod naming;
 mod own;
 mod person;
 mod prompt;
+mod reason;
 mod renumbered;
 mod run_loop;
 mod seal;
@@ -99,23 +102,21 @@ mod two_passphrases;
 mod word_passphrase;
 mod work_dir;
 
+pub(crate) use asked::setup_asked;
 pub(crate) use asking::refusal as setup_refusal;
-pub(crate) use automatic::{
-    forget as forget_automatic, run as run_automatic, run_asked, told_when_set, Times,
-};
+pub(crate) use automatic::{run as run_automatic, run_asked, told_when_set, Times};
 pub(crate) use connection::settings_of;
 pub(crate) use connector::{connector_at, describe, short_version};
+pub(crate) use disconnect::disconnect;
 pub(crate) use hosted::Syncs;
 pub(crate) use joining::show_code;
-pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, join, setup};
-pub(crate) use shared::leave as leave_shared;
 pub(crate) use standing::status;
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path, State};
 
 use automatic::Gate;
 use connection::Connection;
-use lock::By;
+use lock::{By, SyncLock};
 use run_loop::{run_loop, Connected, Remote, Synced, Tally};
 use seal::SyncKey;
 use told::Hears;

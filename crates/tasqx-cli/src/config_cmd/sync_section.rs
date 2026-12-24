@@ -151,44 +151,8 @@ pub(super) fn submit_sync_setup(
     Ok(sync_info(be))
 }
 
-/// `d` (disconnect), confirmed: remove `<store>.sync.json` and
-/// `<store>.sync.key`. The remote itself is never touched — the confirm text
-/// says so, and there is nothing here that could reach it: no connector is
-/// even resolved.
-///
-/// It holds the store's `sync::SyncLock`, and the connector's when stores share
-/// its settings, so it waits up to
-/// `sync::lock::WAIT` for a sync or a setup to end and is refused after that
-/// (D337): removed while a sync ran, the state file came back when it ended. A
-/// setup left halfway is put back first.
-///
-/// The passphrase goes first and a failure stops it there, so the record that
-/// names the connection is the last thing left: what was not finished is still
-/// on the SYNC line, and `d` finishes it.
+/// `d` (disconnect), confirmed: the same [`sync::disconnect`] that a setup in the
+/// daemon runs. The remote itself is never touched, as the confirm text says.
 pub(super) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
-    let store = sync::store_path(be)?;
-    const REFUSED: &str = "nothing was disconnected";
-    let _store_lock = sync::SyncLock::store(&store, REFUSED)?;
-    // A state that cannot be read names no connector, and is removed all the
-    // same (D323).
-    let state = sync::read_state(&sync::state_path(&store)).ok().flatten();
-    let _shared_lock = match &state {
-        Some(state) => sync::SyncLock::shared(&store, state, REFUSED)?,
-        None => None,
-    };
-    if let Some(state) = &state {
-        sync::leave_shared(&store, state)?;
-    }
-    for path in [sync::key_path(&store), sync::state_path(&store)] {
-        if let Err(e) = std::fs::remove_file(&path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                return Err(ApiError::internal(format!(
-                    "sync: cannot remove {}: {e}",
-                    path.display()
-                )));
-            }
-        }
-    }
-    sync::forget_automatic(&store);
-    Ok(())
+    sync::disconnect(&sync::store_path(be)?, &|| Ok(()))
 }

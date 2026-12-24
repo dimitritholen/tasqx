@@ -263,6 +263,24 @@ fn a_folder_that_setup_made_goes_when_setup_does_not_finish() {
     assert!(new.is_dir(), "it was there before");
 }
 
+/// With the folders that it is in, as after a typing mistake.
+#[test]
+fn only_empty_folders_that_setup_made_go_again() {
+    let root = scratch("copy-made-in");
+    let there = root.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let new = there.join("a/b/c");
+    drop(make_writable(&new).unwrap());
+    assert!(there.is_dir(), "it was there before");
+    assert!(!there.join("a").exists(), "one is left");
+
+    let made = make_writable(&new).unwrap();
+    std::fs::write(there.join("a/photo.jpg"), "x").unwrap();
+    drop(made);
+    assert!(there.join("a/photo.jpg").is_file());
+    assert!(!there.join("a/b").exists());
+}
+
 #[test]
 fn a_folder_that_takes_no_file_is_refused_with_the_reason() {
     let root = scratch("copy-refused");

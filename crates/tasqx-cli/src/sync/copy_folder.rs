@@ -208,21 +208,40 @@ fn is_part_of_a_copy(name: &str) -> bool {
     matches!(name, "snapshots" | ".HEAD.icloud" | ".history.icloud")
 }
 
-/// A folder that setup made. It goes again when setup ends without
-/// [`keep`](Made::keep), unless something is in it by then.
-#[derive(Debug)]
-pub(super) struct Made(Option<PathBuf>);
+/// The folders that setup made, each inside the one before it. They go again when
+/// setup ends without [`keep`](Made::keep), up to one that has something in it by
+/// then. A folder that was there before is not among them.
+#[derive(Debug, Default)]
+pub(super) struct Made(Vec<PathBuf>);
 
 impl Made {
     pub(super) fn keep(mut self) {
-        self.0 = None;
+        self.0.clear();
+    }
+
+    /// Make `root`, and what it is in, one at a time: that tells which of them
+    /// are new, also when another program makes one meanwhile.
+    fn folder(root: &Path) -> io::Result<Made> {
+        let mut made = Made::default();
+        let absent: Vec<&Path> = root.ancestors().take_while(|dir| !dir.exists()).collect();
+        for dir in absent.into_iter().rev() {
+            match std::fs::create_dir(dir) {
+                Ok(()) => made.0.push(dir.to_path_buf()),
+                Err(_) if dir.is_dir() => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(made)
     }
 }
 
 impl Drop for Made {
     fn drop(&mut self) {
-        if let Some(dir) = &self.0 {
-            let _ = std::fs::remove_dir(dir);
+        // The innermost first. It takes only an empty one.
+        for dir in self.0.iter().rev() {
+            if std::fs::remove_dir(dir).is_err() {
+                return;
+            }
         }
     }
 }
@@ -230,10 +249,8 @@ impl Drop for Made {
 /// Make `root` when it is not there, and write a file in it to see that it
 /// takes one. The reason when it does not.
 pub(super) fn make_writable(root: &Path) -> Result<Made, String> {
-    let absent = !root.exists();
-    std::fs::create_dir_all(root)
-        .map_err(|e| format!("tasqx cannot make {}: {e}", root.display()))?;
-    let made = Made(absent.then(|| root.to_path_buf()));
+    let made =
+        Made::folder(root).map_err(|e| format!("tasqx cannot make {}: {e}", root.display()))?;
     let probe = root.join(format!(".tasqx-write-probe-{}", std::process::id()));
     std::fs::OpenOptions::new()
         .write(true)

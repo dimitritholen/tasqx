@@ -101,6 +101,10 @@ pub(crate) enum SyncAction {
         /// upper-cased, e.g. `TASQX_SYNC_SECRET_ACCESS_KEY`).
         #[arg(long = "set", value_name = "KEY=VALUE")]
         set: Vec<String>,
+        /// How the daemon runs one step for the desktop app (D381): the question
+        /// is a line of JSON on stdin. It ends when stdin does.
+        #[arg(long, hide = true, conflicts_with_all = ["connector", "set"])]
+        asked: bool,
     },
     /// Join the R2 copy of another computer with its join code. Without a code,
     /// show the join code of this one.

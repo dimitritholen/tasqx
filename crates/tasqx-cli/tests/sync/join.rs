@@ -3,7 +3,7 @@
 //! reaches the keyring of this machine (D199).
 
 #[path = "../../../tasqx-remote-r2/tests/fake_s3/mod.rs"]
-mod fake_s3;
+pub(crate) mod fake_s3;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ fn world(tag: &str) -> (World, FakeS3) {
     (world, FakeS3::start())
 }
 
-fn cmd(m: &Machine, s3: &FakeS3, args: &[&str]) -> Command {
+pub(crate) fn cmd(m: &Machine, s3: &FakeS3, args: &[&str]) -> Command {
     let mut cmd = m.cmd(args);
     cmd.env("TASQX_R2_ENDPOINT", s3.endpoint())
         .env("NO_PROXY", "127.0.0.1")
