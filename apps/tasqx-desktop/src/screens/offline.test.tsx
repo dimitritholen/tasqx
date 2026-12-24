@@ -7,7 +7,8 @@ import { cutOff, notice, tick, visit } from '../test/offline';
 
 /** What a screen does while the daemon is away (#127): the time of its own copy, or that there is none. */
 
-const at = (time: string) => Date.parse(`2026-09-19T${time}:00.000Z`);
+/** Local, so that it is the 19th in every zone. */
+const at = (time: string) => new Date(`2026-09-19T${time}:00`).getTime();
 const snapshot = (time: string) => `snapshot ${clock(at(time))}`;
 
 
