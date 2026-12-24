@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
+import { maybeSaved, type ApiError } from '../api/envelope';
 import type { SyncError, SyncStatus } from '../api/sync';
 import { useRoute } from '../shell/router';
-import { toSolve, useSync, useSyncAsked, useSyncPress, type Sync } from '../state/sync';
+import { stoppedBy, useSync, useSyncAsked, useSyncPress, type Sync } from '../state/sync';
 import { useNow } from '../state/useNow';
 import { CheckField } from '../ui/CheckField';
 import { Button } from '../ui/primitives';
@@ -50,7 +51,7 @@ function SyncBody() {
 
 function CannotTell({ error }: { error: SyncError }) {
   return (
-    <Solve lead="tasqx cannot read how sync stands. No sync runs until this is solved." error={error}>
+    <Solve lead="tasqx cannot read how sync stands, so it is not known if sync works. This is why:" error={error}>
       This page looks again automatically.
     </Solve>
   );
@@ -88,7 +89,6 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
   const now = useNow(10_000);
   const { relative, absolute } = when(sync.synced_at, now);
   const start = useSyncPress('sync.start');
-  const solve = toSolve({ data: sync, fresh: true, error: null, goodAt: null });
   // An automatic one gives way, so it holds up nobody.
   const runs = start.busy || (sync.running !== null && sync.running.by !== 'automatic');
   return (
@@ -106,9 +106,9 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
         <Button variant="primary" disabled={!live} aria-disabled={runs || undefined} aria-busy={runs || undefined} onClick={() => !runs && start.press()}>
           Sync now
         </Button>
-        <p role="status">{nowWords(sync, start.busy, solve !== null, now)}</p>
+        <p role="status">{nowWords(sync, start.busy, now)}</p>
       </div>
-      <Trouble sync={sync} solve={solve} refused={start.error} now={now} />
+      <Trouble sync={sync} refused={start.error} now={now} />
       <SyncNumbers sync={sync} now={now} />
       <Automatic sync={sync} live={live} />
     </div>
@@ -116,38 +116,68 @@ function Standing({ sync, live }: { sync: SyncStatus; live: boolean }) {
 }
 
 /** The one line that is always there, so that nothing under it moves when a sync begins. */
-function nowWords({ running, last }: SyncStatus, starts: boolean, waits: boolean, now: number): string {
+function nowWords(sync: SyncStatus, starts: boolean, now: number): string {
+  const { running, last } = sync;
   if (running !== null) return runningWords(running);
   if (starts) return runningWords({ by: 'request', since: null });
   // What went well before would speak against the problem under it.
-  if (waits) return '';
+  if (stoppedBy(sync) !== null) return '';
   return last === null ? 'No sync is running.' : endedWords(last, when(last.at, now).relative);
 }
 
 /** What is wrong, once, and whose turn it is. */
-function Trouble({ sync, solve, refused, now }: { sync: SyncStatus; solve: SyncError | null; refused: SyncError | null; now: number }) {
-  const { failed, on } = sync.automatic;
-  if (solve !== null) {
-    return (
-      <Solve lead="Sync waits for you. Nothing is sent or merged until this is solved:" error={solve}>
-        {helpWords(solve)} Then press Sync now.
-      </Solve>
-    );
-  }
-  if (on && failed !== undefined) {
-    return (
-      <div className="sync-note">
-        <p>{triesWords(failed, when(failed.since, now).relative)}</p>
-        <Said text={failed.message} />
+function Trouble({ sync, refused, now }: { sync: SyncStatus; refused: ApiError | null; now: number }) {
+  const stopped = stoppedBy(sync);
+  return (
+    <>
+      {stopped !== null && (sync.running === null ? <Waits error={stopped} /> : <Before error={stopped} />)}
+      {/* Always there, so that a screen reader says what comes in it. */}
+      <div className="sync-trouble" aria-live="polite">
+        {stopped === null && <Failure sync={sync} refused={refused} now={now} />}
       </div>
-    );
-  }
-  const error = refused ?? sync.last?.error;
-  if (error == null) return null;
+    </>
+  );
+}
+
+function Waits({ error }: { error: SyncError }) {
+  return (
+    <Solve lead="Sync waits for you. Nothing is sent or merged until this is solved:" error={error}>
+      {helpWords(error)} Then press Sync now.
+    </Solve>
+  );
+}
+
+/** The same while a sync runs, in the same place and as large, so that nothing under it moves. */
+function Before({ error }: { error: SyncError }) {
+  return (
+    <div className="edit-notice">
+      <p>This had to be solved before a sync could work:</p>
+      <Said text={error.message} />
+      <p>{helpWords(error)} The sync that runs now shows if it is solved.</p>
+    </div>
+  );
+}
+
+/** What needs nobody, or no more than another press. */
+function Failure({ sync: { automatic, last, running }, refused, now }: { sync: SyncStatus; refused: ApiError | null; now: number }) {
+  const { failed, on } = automatic;
+  // Its time runs on, and that is not read out.
+  if (on && failed !== undefined) return <Note lead={triesWords(failed, when(failed.since, now).relative)} text={failed.message} quiet />;
+  if (maybeSaved(refused)) return <Note lead="No answer came, so it is not known if a sync began. Press Sync now to try again." />;
+  if (refused !== null) return <Note lead={AGAIN} text={refused.message} />;
+  if (last?.error === undefined) return null;
+  return <Note lead={running === null ? AGAIN : AGAIN_NOW} text={last.error.message} quiet={running !== null} />;
+}
+
+const AGAIN = 'What you change stays on this computer until a sync works. Press Sync now to try again. This is why it stopped:';
+const AGAIN_NOW = 'What you change stays on this computer until a sync works. One runs now. This is why the last one stopped:';
+
+/** `quiet`: a screen reader does not say the lead each time that it changes. */
+function Note({ lead, text, quiet = false }: { lead: string; text?: string; quiet?: boolean }) {
   return (
     <div className="sync-note">
-      <p>What you change stays on this computer until a sync works. Press Sync now to try again. This is why it stopped:</p>
-      <Said text={error.message} />
+      <p aria-live={quiet ? 'off' : undefined}>{lead}</p>
+      {text !== undefined && <Said text={text} />}
     </div>
   );
 }
@@ -174,7 +204,7 @@ function Automatic({ sync: { automatic }, live }: { sync: SyncStatus; live: bool
     <CheckField
       label="Sync automatically"
       hint="Sends your changes after a few seconds, and looks for changes from your other computers every 5 minutes. It downloads the whole shared copy each time, so leave it off on a connection you pay for by use. This holds for every task file on this computer."
-      error={error === null ? undefined : `This did not change. ${said(error.message)}`}
+      error={error === null ? undefined : switchWords(error)}
       checked={automatic.on}
       disabled={!live}
       aria-disabled={busy || undefined}
@@ -182,6 +212,9 @@ function Automatic({ sync: { automatic }, live }: { sync: SyncStatus; live: bool
     />
   );
 }
+
+const switchWords = (error: ApiError): string =>
+  maybeSaved(error) ? 'No answer came, so this may not have changed. The box shows what tasqx said last.' : `This did not change. ${said(error.message)}`;
 
 function AutomaticInWords({ on }: { on: boolean }) {
   return (

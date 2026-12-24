@@ -19,7 +19,7 @@ export function CheckField({
         {hint}
       </span>
       {error !== undefined && (
-        <span className="field-error" id={errorId}>
+        <span className="field-error" id={errorId} role="alert">
           {error}
         </span>
       )}

@@ -229,8 +229,9 @@ pub(super) const STORE: &[Row] = &[
         "<code>{on, daemon, last, failed}</code>, as <code>automatic</code> of \
          <code>sync.status</code>. Turns automatic sync on or off (D380): <code>on</code> takes \
          <code>true</code> or <code>false</code>, and the answer says what holds now. It writes \
-         <code>sync.automatic</code> as <code>tasqx config set</code> does, for every task file \
-         on this computer, and changes no other setting. The daemon follows it without a \
-         restart. Only a running <code>tasqx daemon</code> answers it.",
+         <code>sync.automatic</code> as <code>tasqx config set</code> does, in the config folder \
+         of the daemon that answers. So it holds for every task file that uses that folder, and \
+         no other setting changes. The daemon follows it without a restart. Only a running \
+         <code>tasqx daemon</code> answers it.",
     ),
 ];
