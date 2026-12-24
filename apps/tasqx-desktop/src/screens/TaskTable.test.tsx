@@ -210,6 +210,13 @@ describe('TaskTable', () => {
     expect(within(rows[2] as HTMLElement).getAllByRole('gridcell')[6]).not.toHaveClass('due-late');
   });
 
+  it('names a deadline at the end of its day by its date, in the cell and in the tooltip (#151)', async () => {
+    await live(baselineScript(taskList([taskRow({ short_id: 1, due: '2099-12-21T23:59:59Z' })])));
+    const due = within(screen.getAllByRole('row')[1] as HTMLElement).getAllByRole('gridcell')[6];
+    expect(due).toHaveTextContent(/^21 Dec 99$/);
+    expect(due).toHaveAttribute('title', '2099-12-21');
+  });
+
   it('fills the grid with skeleton rows while the first page is in flight', () => {
     const it = harness(baselineScript(PAGE));
     it.store.startLoading('tasks');

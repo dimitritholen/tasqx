@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
-import { calendarDay, dueDay, elapsed, isOverdue } from '../state/due';
+import { calendarDay, dueDate, dueDay, elapsed, isOverdue } from '../state/due';
 import { paneKey } from '../state/paneFields';
 import { durationMs, formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
@@ -58,7 +58,7 @@ function DateFact({
   const { relative, absolute } = relativeTime(iso, now);
   return (
     <Fact label={label}>
-      <span className={cx('mono', danger && 'cell-danger')} title={absolute}>
+      <span className={cx('mono', danger && 'cell-danger')} title={(deadline ? dueDate(iso) : null) ?? absolute}>
         {Number.isNaN(at) ? iso : deadline ? dueDay(iso, now) : calendarDay(at, now)}
       </span>
       {!past && !Number.isNaN(at) && <span className="muted"> · {relative}</span>}

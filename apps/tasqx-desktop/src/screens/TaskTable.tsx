@@ -5,7 +5,7 @@ import { useConnection, useRefresh } from '../api';
 import { isRefusedQuery } from '../api/baseline';
 import type { TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
-import { dueCell } from '../state/due';
+import { dueCell, dueDate } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
@@ -244,7 +244,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                 <span className="cell-urg" role="gridcell">
                   <UrgencyMeter urgency={row.urgency} priority={row.priority} />
                 </span>
-                <span className={cx('cell-due', `due-${due.tone}`)} role="gridcell" title={row.due ?? undefined}>
+                <span className={cx('cell-due', `due-${due.tone}`)} role="gridcell" title={row.due === null ? undefined : (dueDate(row.due) ?? row.due)}>
                   {due.text}
                 </span>
                 {selected && !pane.shown && <ContextLine row={row} detail={state.selected.data} now={now} columns={COLUMNS.length} />}

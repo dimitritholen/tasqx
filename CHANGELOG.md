@@ -4,6 +4,12 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
+## Unreleased
+
+- Desktop app: a task that is due today, or at the end of a week, month or year,
+  shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
+  deadline with a time you typed still shows its time.
+
 ## 0.19.0
 
 tasqx can now sync by itself, and setting sync up takes a few keys: it finds your

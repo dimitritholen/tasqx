@@ -26,8 +26,13 @@ export function clock(at: Date | number): string {
 /** `today 17:00`, `tomorrow`, `Wed`, `29 Dec`, `1 Jan 27`: a time only when one was set. */
 export function calendarDay(ms: number, now: number): string {
   const date = new Date(ms);
-  const days = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
-  const time = date.getHours() === 0 && date.getMinutes() === 0 ? '' : ` ${clock(date)}`;
+  const midnight = date.getHours() === 0 && date.getMinutes() === 0;
+  return dayWords(date, now, midnight ? '' : ` ${clock(date)}`);
+}
+
+/** The day `date` falls on here; the time is said of today and tomorrow only. */
+function dayWords(date: Date, now: number, time = ''): string {
+  const days = Math.round((startOfDay(date.getTime()) - startOfDay(now)) / DAY);
   if (days === 0) return `today${time}`;
   if (days === 1) return `tomorrow${time}`;
   if (days > 1 && days < 7) return DAYS[date.getDay()]!;
@@ -37,6 +42,15 @@ export function calendarDay(ms: number, now: number): string {
 
 /** A deadline without a time is stored as midnight UTC (D53). */
 const isDateOnly = (ms: number): boolean => ms % DAY === 0;
+
+/** `due:today` and the other ends of a period are stored as the last second of their UTC day (D104). */
+const isEndOfDay = (ms: number): boolean => ms % DAY === DAY - 1000;
+
+/** The date of a deadline that is a whole day, `2026-12-21`; null for one with a time. */
+export function dueDate(due: string): string | null {
+  const at = Date.parse(due);
+  return isDateOnly(at) || isEndOfDay(at) ? new Date(at).toISOString().slice(0, 10) : null;
+}
 
 /**
  * Whether a deadline has been missed, by the daemon's own rule (`overdue_at`
@@ -59,12 +73,11 @@ export function isOverdue(row: { due: string | null; status: string }, now: numb
   return isOpen(row) && overdueAt(row.due, now);
 }
 
-/** A deadline as a calendar day; a date without a time is that date wherever the window is. */
+/** A deadline as a calendar day; one that is a whole day is that date wherever the window is, without a time. */
 export function dueDay(due: string, now: number): string {
-  const at = Date.parse(due);
-  if (!isDateOnly(at)) return calendarDay(at, now);
-  const day = new Date(at);
-  return calendarDay(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(), now);
+  if (dueDate(due) === null) return calendarDay(Date.parse(due), now);
+  const day = new Date(due);
+  return dayWords(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()), now);
 }
 
 /** `12m`, `1h 4m`, `1d 2h`: two units at most. */
