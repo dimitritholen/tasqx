@@ -19,7 +19,7 @@ const PAGING_KEYS: [&str; 3] = [
 ];
 
 /// The methods that act on no single object and answer with none.
-const NO_OBJECT: [&str; 7] = [
+const NO_OBJECT: [&str; 8] = [
     "report.summary",
     "report.outcomes",
     "store.import",
@@ -27,6 +27,7 @@ const NO_OBJECT: [&str; 7] = [
     "otlp.status",
     "sync.status",
     "sync.start",
+    "sync.automatic",
 ];
 
 /// The groups of a method's response by the path they sit at.

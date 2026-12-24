@@ -24,9 +24,9 @@ use params::check_params;
 /// The API major version this build speaks.
 pub const API_VERSION: &str = "1";
 
-/// The methods that only a daemon answers (D379): it knows which sync runs.
-/// Everywhere else they are refused, with who does.
-pub const DAEMON_METHODS: [&str; 2] = ["sync.status", "sync.start"];
+/// The methods that only a daemon answers (D379, D380): it knows which sync
+/// runs. Everywhere else they are refused, with who does.
+pub const DAEMON_METHODS: [&str; 3] = ["sync.status", "sync.start", "sync.automatic"];
 
 /// The single dispatch table. Routes a method name + params to a handler.
 /// This is the load-bearing seam every surface shares.
@@ -106,6 +106,7 @@ fn dispatch_whole_store(engine: &Engine, method: &str, params: &Value) -> Result
         "otlp.status" => engine.otlp_status(),
         "sync.status" => engine.sync_needs_the_daemon(),
         "sync.start" => engine.sync_needs_the_daemon(),
+        "sync.automatic" => engine.sync_automatic(params),
         other => Err(ApiError::bad_request(format!(
             "unknown method: {other} — call core.capabilities for the method list"
         ))),

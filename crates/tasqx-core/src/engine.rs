@@ -74,6 +74,7 @@ pub use memory::{
 pub use notes::{NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS, NOTE_STATUSES};
 pub(crate) use project_lookup::shell_quote;
 pub use rulings::STANDING_RULINGS_BUDGET;
+pub(crate) use store_info::switch_asked;
 pub use task_json::task_to_json;
 pub use undo::{NOT_UNDOABLE, UNDOABLE_OPS};
 pub(crate) use vocabulary::{

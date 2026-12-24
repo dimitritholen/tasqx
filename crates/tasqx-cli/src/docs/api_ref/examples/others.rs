@@ -262,4 +262,11 @@ pub(super) const OTHERS: &[Example] = &[
         response: r#"{"id":"sy2","ok":true,"result":{"running":{"by":"request","since":"2026-09-16T08:55:00.312Z"},"started":true},"tasqx":"1"}"#,
         why: "only a running daemon answers it, and it starts a sync with the folder or bucket of its own store, which no capture has.",
     },
+    Example {
+        method: "sync.automatic",
+        request: r#"{"tasqx":"1","id":"sy3","method":"sync.automatic","params":{"on":true}}"#,
+        fixture: "",
+        response: r#"{"id":"sy3","ok":true,"result":{"daemon":true,"last":{"at":"2026-09-16T08:55:02.114Z","did":{"attempts":1,"pushed":true,"snapshots_merged":1,"tasks_new":3,"tasks_updated":1,"version":"890299d6b56986024e9da57a51261e46a93d17a2dfb4040ccf0e654310be83f1"}},"on":true},"tasqx":"1"}"#,
+        why: "only a running daemon answers it, and it changes the `config.toml` of whoever asks, which no capture may do.",
+    },
 ];

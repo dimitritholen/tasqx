@@ -57,9 +57,10 @@ pub(super) fn is_on() -> bool {
     crate::config_cmd::config_is_enabled_now(SETTING)
 }
 
-pub(super) fn turn_on() -> Result<(), ApiError> {
+pub(super) fn turn(on: bool) -> Result<(), ApiError> {
     let setting = crate::config::find(SETTING).expect("sync.automatic is a registered setting");
-    crate::config::write_value(None, setting, "true").map(|_| ())
+    let value = if on { "true" } else { "false" };
+    crate::config::write_value(None, setting, value).map(|_| ())
 }
 
 /// What `tasqx config set` says under a setting that turned this on, a line

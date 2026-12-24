@@ -196,6 +196,14 @@ fn a_write_method_outside_the_allowlist_is_refused() {
     assert_eq!(events(&r.socket).len(), before, "the store did not change");
 }
 
+/// D380: whether this computer syncs by itself is in its `config.toml`.
+#[test]
+fn a_browser_cannot_turn_automatic_sync_on_or_off() {
+    let r = rig();
+    let rep = write(r.port, "sync.automatic", json!({ "on": true }));
+    assert_eq!(rep.status, 403, "{}", rep.body);
+}
+
 /// D357: a browser cannot have the daemon read a folder, and is not told
 /// whether there is one.
 #[test]

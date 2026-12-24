@@ -5,9 +5,9 @@ use std::ops::Deref;
 
 use serde_json::{json, Map, Value};
 
-use super::{check_params, dispatch, API_VERSION};
+use super::{check_params, dispatch, API_VERSION, DAEMON_METHODS};
 use crate::daemon::SyncHost;
-use crate::engine::{import_looking_between, import_request, Engine};
+use crate::engine::{import_looking_between, import_request, switch_asked, Engine};
 use crate::error::{ApiError, ErrorBody};
 use crate::types::ApiRequest;
 
@@ -82,14 +82,7 @@ fn run<E: Deref<Target = Engine>>(
     engine: impl Fn() -> E,
 ) -> Result<Value, ApiError> {
     match (method, sync) {
-        ("sync.status", Some(host)) => {
-            check_params(method, params)?;
-            host.status()
-        }
-        ("sync.start", Some(host)) => {
-            check_params(method, params)?;
-            host.start()
-        }
+        (_, Some(host)) if DAEMON_METHODS.contains(&method) => ask_host(host, method, params),
         ("memory.import", _) => {
             check_params(method, params)?;
             let request = import_request(params)?;
@@ -103,6 +96,16 @@ fn run<E: Deref<Target = Engine>>(
             engine().land_refresh(&probed)
         }
         _ => dispatch(&engine(), method, params),
+    }
+}
+
+/// One of [`DAEMON_METHODS`], answered by who has the syncs of this daemon.
+fn ask_host(host: &dyn SyncHost, method: &str, params: &Value) -> Result<Value, ApiError> {
+    check_params(method, params)?;
+    match method {
+        "sync.start" => host.start(),
+        "sync.automatic" => host.set_automatic(switch_asked(params)?),
+        _ => host.status(),
     }
 }
 

@@ -13,46 +13,51 @@ use crate::tree::Tree;
 use crate::world::{as_set_up_by, Machine, Older, World, PASSPHRASE};
 
 /// A daemon that finds the connectors of `m` alone, not an installed one.
-fn daemon_of(m: &Machine) -> Daemon {
+pub(crate) fn daemon_of(m: &Machine) -> Daemon {
     Daemon::start_with(m, &[("PATH", &m.world.path_var)])
 }
 
 /// A client that is told of each sync.
-struct Client(Conn);
+pub(crate) struct Client(Conn);
 
 impl Client {
-    fn of(daemon: &Daemon) -> Client {
-        let conn = try_connect(&daemon.socket).unwrap();
-        let mut client = Client(conn);
+    /// One that is told of nothing. The daemon lets go of a client that leaves
+    /// its events unread for some seconds, so a test that waits takes this one.
+    pub(crate) fn untold(daemon: &Daemon) -> Client {
+        Client(try_connect(&daemon.socket).unwrap())
+    }
+
+    pub(crate) fn of(daemon: &Daemon) -> Client {
+        let mut client = Client::untold(daemon);
         let ack = client.ask("subscribe", &json!({ "sync": true }));
         assert_eq!(ack, json!({ "subscribed": true, "sync": true }));
         client
     }
 
-    fn answer(&mut self, method: &str, params: &Value) -> Value {
+    pub(crate) fn answer(&mut self, method: &str, params: &Value) -> Value {
         self.0.request(method, params).unwrap()
     }
 
-    fn ask(&mut self, method: &str, params: &Value) -> Value {
+    pub(crate) fn ask(&mut self, method: &str, params: &Value) -> Value {
         let answer = self.answer(method, params);
         assert_eq!(answer["ok"], true, "{method}: {answer}");
         answer["result"].clone()
     }
 
-    fn status(&mut self) -> Value {
+    pub(crate) fn status(&mut self) -> Value {
         let status = self.ask("sync.status", &json!({}));
         is_as_documented("sync.status", &status);
         status
     }
 
-    fn start(&mut self) -> Value {
+    pub(crate) fn start(&mut self) -> Value {
         let started = self.ask("sync.start", &json!({}));
         is_as_documented("sync.start", &started);
         started
     }
 
     /// The next thing that this client is told of a sync.
-    fn told(&mut self) -> Value {
+    pub(crate) fn told(&mut self) -> Value {
         loop {
             match self.0.next_frame().unwrap().expect("the daemon is there") {
                 Frame::Event(told) if told["event"] == "sync.changed" => {
@@ -64,7 +69,7 @@ impl Client {
     }
 
     /// How the sync that runs ends, as this client is told.
-    fn end(&mut self) -> Value {
+    pub(crate) fn end(&mut self) -> Value {
         loop {
             let told = self.told();
             if told["running"].is_null() {
@@ -74,7 +79,7 @@ impl Client {
     }
 
     /// Start one and see it end.
-    fn sync(&mut self) -> Value {
+    pub(crate) fn sync(&mut self) -> Value {
         let started = self.start();
         assert_eq!(started["started"], true, "{started}");
         assert_eq!(started["running"]["by"], "request", "{started}");
@@ -85,7 +90,7 @@ impl Client {
 /// Every key of `answer` is in the API reference with its type, and every key
 /// that is always there is there. The conformance suite of the core has no
 /// daemon to ask.
-fn is_as_documented(method: &str, answer: &Value) {
+pub(crate) fn is_as_documented(method: &str, answer: &Value) {
     let mut paths: Vec<&str> = result_shape(method).iter().map(|(path, _)| *path).collect();
     paths.dedup();
     assert!(!paths.is_empty(), "{method} is not documented");

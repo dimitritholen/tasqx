@@ -25,6 +25,10 @@ impl SyncHost for Fake {
         Err(ApiError::bad_request("not now"))
     }
 
+    fn set_automatic(&self, on: bool) -> Result<Value, ApiError> {
+        Ok(json!({ "on": on }))
+    }
+
     fn tells(&self, tell: Tell) {
         *self.0.lock().unwrap() = Some(tell);
     }
@@ -62,7 +66,7 @@ fn only_who_asked_for_it_is_told_of_a_sync() {
 /// Whoever holds the engine can wait for a disk; how sync stands is known
 /// without it.
 #[test]
-fn both_methods_answer_while_the_engine_is_taken() {
+fn they_answer_while_the_engine_is_taken() {
     let mut sh = shared(Engine::open_in_memory().unwrap());
     sh.sync = Some(Arc::new(Fake::default()));
     let sh = Arc::new(sh);
@@ -88,7 +92,7 @@ fn both_methods_answer_while_the_engine_is_taken() {
 }
 
 #[test]
-fn without_a_host_both_methods_say_who_answers_them() {
+fn without_a_host_the_methods_say_who_answers_them() {
     let sh = shared(Engine::open_in_memory().unwrap());
     for method in crate::dispatch::DAEMON_METHODS {
         let answer = sh.answer(&json!({ "tasqx": "1", "method": method }).to_string());
@@ -96,4 +100,26 @@ fn without_a_host_both_methods_say_who_answers_them() {
         let said = answer["error"]["message"].as_str().unwrap();
         assert!(said.contains("`tasqx daemon`"), "{said}");
     }
+}
+
+/// D380: it can only turn that one setting on or off.
+#[test]
+fn automatic_sync_takes_true_or_false_and_nothing_else() {
+    let mut sh = shared(Engine::open_in_memory().unwrap());
+    sh.sync = Some(Arc::new(Fake::default()));
+    let ask = |params: Value| {
+        let line = json!({ "tasqx": "1", "method": "sync.automatic", "params": params });
+        sh.answer(&line.to_string())
+    };
+    for on in [true, false] {
+        assert_eq!(ask(json!({ "on": on }))["result"], json!({ "on": on }));
+    }
+    for wrong in [json!("true"), json!(1), json!(null), json!([true])] {
+        let refused = ask(json!({ "on": wrong }));
+        let said = refused["error"]["message"].as_str().unwrap();
+        assert!(said.contains("true or false"), "{wrong}: {said}");
+    }
+    assert_eq!(ask(json!({}))["error"]["code"], "bad_request");
+    let other = ask(json!({ "on": true, "key": "theme.name" }));
+    assert_eq!(other["error"]["code"], "bad_request", "{other}");
 }

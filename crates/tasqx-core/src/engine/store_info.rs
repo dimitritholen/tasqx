@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Whether `sync.automatic` turns it on or off (D380). Nothing that only looks
+/// like a boolean passes.
+pub(crate) fn switch_asked(p: &Value) -> Result<bool, ApiError> {
+    let on = opt_bool(p, "on").ok().flatten();
+    on.ok_or_else(|| ApiError::bad_request("`on` must be true or false"))
+}
+
 impl Engine {
     /// Capabilities, including the current default project (gap fix A1) and
     /// the store this engine is answering from (D74).
@@ -34,9 +41,17 @@ impl Engine {
     /// answers them (D379).
     pub(crate) fn sync_needs_the_daemon(&self) -> Result<Value, ApiError> {
         Err(ApiError::bad_request(
-            "a running `tasqx daemon` answers this method. Without one, `tasqx sync` syncs and \
-             `tasqx sync --status` says how it stands",
+            "a running `tasqx daemon` answers this method. Without one, `tasqx sync` syncs, \
+             `tasqx sync --status` says how it stands, and `tasqx config set sync.automatic \
+             true` turns automatic sync on",
         ))
+    }
+
+    /// `sync.automatic` where no daemon answers it: that comes before what
+    /// was wrong with the `on` it got.
+    pub(crate) fn sync_automatic(&self, p: &Value) -> Result<Value, ApiError> {
+        self.sync_needs_the_daemon()
+            .and_then(|_| switch_asked(p).map(Value::Bool))
     }
 
     /// The path of the store this engine writes to, or `None` for an

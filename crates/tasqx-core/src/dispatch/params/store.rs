@@ -74,4 +74,6 @@ pub(super) const ROWS: &[Row] = &[
     // D379: about the one connection of the store, so there is nothing to choose.
     ("sync.status", &[], false),
     ("sync.start", &[], false),
+    // D380: one setting of `config.toml`, and no other can be named.
+    ("sync.automatic", &["on"], false),
 ];

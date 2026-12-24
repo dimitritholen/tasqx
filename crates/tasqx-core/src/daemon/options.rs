@@ -62,7 +62,7 @@ pub struct DaemonOptions {
     /// the **idle branch alone**: a Ctrl-C is the operator's own act and
     /// leaves no note.
     pub retired_marker: Option<std::path::PathBuf>,
-    /// Who answers `sync.status` and `sync.start` (D379). `None`, the default,
+    /// Who answers `sync.status`, `sync.start` and `sync.automatic` (D379, D380). `None`, the default,
     /// refuses both with where they are answered.
     pub sync: Option<Arc<dyn SyncHost>>,
 }
