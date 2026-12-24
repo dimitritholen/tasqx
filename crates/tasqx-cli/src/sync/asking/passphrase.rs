@@ -5,10 +5,12 @@ use std::path::PathBuf;
 
 use tasqx_core::{remote, ApiError};
 
-use super::{Asking, Became, Look, Remote, DIR, R2};
-use crate::sync::answers::{collect_passphrase, PASSPHRASE_ENV};
+use super::{stdin_is_terminal, Asking, Became, Look, Remote, DIR, R2};
+use crate::sync::answers::{collect_passphrase, AskTwice, PASSPHRASE_ENV};
 use crate::sync::guided::{Before, Dialogue};
 use crate::sync::looking::has_a_copy;
+use crate::sync::person::at_hand;
+use crate::sync::prompt;
 use crate::sync::trial::opens;
 
 /// A passphrase, and what it is for.
@@ -22,7 +24,7 @@ pub(in crate::sync) struct Agreed {
 /// What the remote held when the passphrase was agreed on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::sync) enum Seen {
-    /// Nobody looked, or tasqx cannot.
+    /// Nobody is to look again, or tasqx cannot.
     NotLooked,
     Nothing,
     Copy,
@@ -79,6 +81,34 @@ impl Asking<'_> {
             passphrase,
             became,
             seen: Seen::of(&before),
+        })
+    }
+
+    /// The passphrase where no dialogue can be held. One that a script gives has
+    /// to open the copy that is there, too (#532). Nobody is asked anything
+    /// after that, so a second look before the write would find the same.
+    pub(super) fn not_in_a_dialogue(
+        &self,
+        remote: &Remote,
+        values: &remote::Values,
+    ) -> Result<Agreed, ApiError> {
+        let passphrase = if (self.env)(PASSPHRASE_ENV).is_some() {
+            let mut person = at_hand();
+            let mut dialogue = Dialogue {
+                person: person.as_mut(),
+                ctx: &self.ctx,
+            };
+            let look = |d: &mut Dialogue| self.before(d, remote, values);
+            self.passphrase(&mut dialogue, &look)?.passphrase
+        } else {
+            let ask = prompt::passphrase;
+            let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
+            collect_passphrase(self.env, ask)?
+        };
+        Ok(Agreed {
+            passphrase,
+            became: Became::Unsaid,
+            seen: Seen::NotLooked,
         })
     }
 

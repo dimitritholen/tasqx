@@ -88,9 +88,14 @@ fn a_new_folder_brings_all_tasks_together(count: usize) {
     let mut stranger = world.machine("d");
     stranger.passphrase = "of nobody";
     stranger.ok(&["init", "home"]);
+    // Before the copies arrived in it: a setup tries the passphrase on them.
+    let aside = folder(&world, "aside");
+    std::fs::rename(&shared, &aside).unwrap();
     for m in machines.iter().chain([&stranger]) {
         set_up_in(m, &shared);
     }
+    std::fs::remove_dir(&shared).unwrap();
+    std::fs::rename(&aside, &shared).unwrap();
     let before = files(&shared);
     for (m, mine) in machines.iter().zip(["HEAD", "HEAD-B", "HEAD-C"]) {
         is_stopped(m, mine, &shared);

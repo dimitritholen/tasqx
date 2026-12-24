@@ -9,7 +9,7 @@ use tasqx_core::ApiError;
 use crate::command::SyncAction;
 use crate::theme::{detect_stderr_cols, Caps, Ctx};
 
-use super::answers::{collect_passphrase, collect_values, Ask, AskTwice, PASSPHRASE_ENV};
+use super::answers::{collect_values, Ask, PASSPHRASE_ENV};
 use super::automatic;
 use super::cloud_folders::Machine;
 use super::connection::Connection;
@@ -50,7 +50,7 @@ pub(super) enum Became {
     New,
     /// One more, of a copy that is there.
     Joined,
-    /// Not known, because the passphrase was given and nobody was asked.
+    /// Not said, because the passphrase was given and nobody was asked.
     Unsaid,
 }
 
@@ -145,7 +145,6 @@ impl Asking<'_> {
     pub(super) fn about(&self, name: &str, given: remote::Values) -> Result<Answers, ApiError> {
         let remote = self.remote(name)?;
         let values = self.values(&remote, given)?;
-        // A script gives the passphrase, and its remote is not looked at.
         let asks = can_show() && (self.env)(PASSPHRASE_ENV).is_none();
         let mut shown = None;
         let agreed = if asks {
@@ -158,13 +157,7 @@ impl Asking<'_> {
             shown = Some(self.agrees_to_replace(&mut dialogue, &remote, &values)?);
             self.passphrase(&mut dialogue, &|d| self.before(d, &remote, &values))?
         } else {
-            let ask = prompt::passphrase;
-            let ask = stdin_is_terminal().then_some(&ask as &AskTwice);
-            Agreed {
-                passphrase: collect_passphrase(self.env, ask)?,
-                became: Became::Unsaid,
-                seen: Seen::NotLooked,
-            }
+            self.not_in_a_dialogue(&remote, &values)?
         };
         Ok(Answers {
             remote,

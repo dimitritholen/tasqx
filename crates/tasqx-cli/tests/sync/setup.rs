@@ -1,6 +1,7 @@
 //! `tasqx sync setup` off a terminal, as a script runs it, and what a sync does
 //! with a copy that is not all here.
 
+use crate::join::files;
 use crate::world::World;
 
 #[test]
@@ -138,4 +139,45 @@ fn a_secret_field_in_set_is_refused_and_nothing_is_recorded() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("TASQX_SYNC_SECRET_ACCESS_KEY"), "{err}");
     assert!(!a.state_file().exists());
+}
+
+/// Task #532: a script was told that all went well, and the next sync refused.
+#[test]
+fn a_script_with_a_wrong_passphrase_is_refused_and_changes_nothing() {
+    let world = World::new("script-wrong");
+    let (a, b) = (world.machine("a"), world.machine("b"));
+    a.set_up();
+    a.ok(&["init", "home"]);
+    a.ok(&["add", "from a"]);
+    a.ok(&["sync"]);
+
+    // It syncs elsewhere, and goes on with that.
+    let path = |folder: &std::path::Path| format!("path={}", folder.display());
+    let own = path(&world.root.join("own"));
+    b.ok(&["init", "home"]);
+    b.ok(&["sync", "setup", "dir", "--set", &own]);
+    b.ok(&["sync"]);
+    let before = files(&b.dir);
+    let copy = files(&world.remote());
+
+    let shared = path(&world.remote());
+    let set_up = |passphrase: &str| {
+        let mut setup = b.cmd(&["sync", "setup", "dir", "--set", &shared]);
+        let out = setup.env("TASQX_SYNC_PASSPHRASE", passphrase).output();
+        let out = out.expect("run tasqx");
+        let said = [out.stdout, out.stderr].concat();
+        (out.status.code(), String::from_utf8(said).unwrap())
+    };
+    let (code, said) = set_up("hunter2 hunter2");
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("is not the one of the copy"), "{said}");
+    assert!(said.contains("Nothing was changed"), "{said}");
+    assert!(!said.contains("hunter2"), "{said}");
+    assert_eq!(files(&b.dir), before);
+    assert_eq!(files(&world.remote()), copy);
+
+    let (code, said) = set_up(crate::world::PASSPHRASE);
+    assert_eq!(code, Some(0), "{said}");
+    b.ok(&["sync"]);
+    assert!(b.export().to_string().contains("from a"));
 }

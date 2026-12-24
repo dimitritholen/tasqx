@@ -309,11 +309,12 @@ fn what_only_a_person_can_solve_waits_for_that_person() {
     let world = World::new("auto-person");
     let a = world.machine("a");
     a.set_up();
-    a.ok(&["sync"]);
-    let before = head(&world);
+    // Before there is a copy: a setup tries its passphrase on one (#532).
     let mut b = world.machine("b");
     b.passphrase = "quite another passphrase";
     set_up_and_on(&b);
+    a.ok(&["sync"]);
+    let before = head(&world);
     b.ok(&["add", "Not lost"]);
     let daemon = Daemon::start(&b);
     until("it fails", || automatic(&b)["failed"].is_object());
@@ -357,7 +358,13 @@ fn a_setup_with_a_wrong_passphrase_is_noticed_without_a_change() {
     set_up_and_on(&a);
     a.ok(&["sync"]);
     a.passphrase = "quite another passphrase";
+    // While the copy is away: a setup tries its passphrase on one (#532).
+    let away = world.root.join("away");
+    std::fs::rename(world.remote(), &away).unwrap();
+    std::fs::create_dir(world.remote()).unwrap();
     a.set_up();
+    std::fs::remove_dir(world.remote()).unwrap();
+    std::fs::rename(&away, world.remote()).unwrap();
     let _daemon = Daemon::start(&a);
     until("it says so", || automatic(&a)["failed"].is_object());
     assert_eq!(automatic(&a)["failed"]["for_a_person"], true);
