@@ -2,31 +2,26 @@
 //! object that the connector is in (`tasqx_core`'s `exec::owned`), but a moment
 //! after `wait` says that tasqx itself is gone. In that moment the connector can
 //! take the lock of the shared folder that the test has just freed, and die with
-//! it (task #509).
+//! it (task #509). A sync that a daemon started ends by itself when the daemon
+//! is gone, and its connector with it, on Unix too.
 
 use std::process::Child;
 
-/// Each tasqx program under a process, at the moment that this was made.
-/// Elsewhere than on Windows it knows of none: see `held::kill_with_connector`.
-pub(crate) struct Tree {
-    #[cfg(windows)]
-    below: Vec<std::os::windows::io::OwnedHandle>,
-}
-
-#[cfg(not(windows))]
-impl Tree {
-    pub(crate) fn under(_child: &Child) -> Tree {
-        Tree {}
-    }
-
-    pub(crate) fn wait_until_gone(self) {}
-}
-
+#[cfg(unix)]
+use unix as system;
 #[cfg(windows)]
+use windows as system;
+
+/// Each process under another, at the moment that this was made. On Windows only
+/// the tasqx programs.
+pub(crate) struct Tree {
+    below: Vec<system::Handle>,
+}
+
 impl Tree {
     /// Ask before `child` is ended: after that nothing says who was its child.
     pub(crate) fn under(child: &Child) -> Tree {
-        let all = windows::processes();
+        let all = system::processes();
         let mut under = vec![child.id()];
         let mut at = 0;
         while let Some(&parent) = under.get(at) {
@@ -34,16 +29,72 @@ impl Tree {
             under.extend(of_it.map(|process| process.id));
             at += 1;
         }
-        let below = under[1..].iter().filter_map(|&id| windows::open(id));
+        let below = under[1..].iter().filter_map(|&id| system::open(id));
         Tree {
             below: below.collect(),
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.below.len()
+    }
+
     pub(crate) fn wait_until_gone(self) {
         for process in self.below {
-            assert!(windows::is_gone(&process), "a connector is left");
+            assert!(system::is_gone(&process), "a connector is left");
         }
+    }
+}
+
+struct Process {
+    id: u32,
+    parent: u32,
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::Process;
+
+    /// Far more than a process that is being ended takes.
+    const AT_MOST: Duration = Duration::from_secs(30);
+
+    pub(super) type Handle = libc::pid_t;
+
+    pub(super) fn processes() -> Vec<Process> {
+        let list = Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid="])
+            .output()
+            .expect("run ps");
+        assert!(list.status.success(), "no list of processes");
+        let list = String::from_utf8(list.stdout).expect("ps writes numbers");
+        let numbers = |line: &str| {
+            let mut numbers = line.split_whitespace().map(|n| n.parse().ok());
+            Some(Process {
+                id: numbers.next()??,
+                parent: numbers.next()??,
+            })
+        };
+        list.lines().filter_map(numbers).collect()
+    }
+
+    pub(super) fn open(id: u32) -> Option<Handle> {
+        Handle::try_from(id).ok()
+    }
+
+    pub(super) fn is_gone(&process: &Handle) -> bool {
+        let started = Instant::now();
+        // SAFETY: `kill` takes two numbers and touches no memory of ours; signal
+        // 0 only asks whether the process is there.
+        while unsafe { libc::kill(process, 0) } == 0 {
+            if started.elapsed() > AT_MOST {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
     }
 }
 
@@ -60,13 +111,12 @@ mod windows {
         OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
     };
 
+    use super::Process;
+
     /// Far more than a process that is being ended takes, in milliseconds.
     const AT_MOST: u32 = 30_000;
 
-    pub(super) struct Process {
-        pub(super) id: u32,
-        pub(super) parent: u32,
-    }
+    pub(super) type Handle = OwnedHandle;
 
     /// Every tasqx program that runs. The number of a parent can be one that was
     /// given away since, so what is not ours is left out: nobody waits for that.

@@ -82,7 +82,7 @@ impl Now {
 }
 
 impl Runs {
-    pub(super) fn of(store: &Path) -> Runs {
+    pub(in crate::sync) fn of(store: &Path) -> Runs {
         Runs {
             store: store.to_path_buf(),
             now: Mutex::default(),
@@ -90,7 +90,7 @@ impl Runs {
         }
     }
 
-    pub(super) fn tells(&self, tell: Tell) {
+    pub(in crate::sync) fn tells(&self, tell: Tell) {
         let _ = self.tell.set(tell);
     }
 

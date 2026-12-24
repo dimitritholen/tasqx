@@ -129,7 +129,47 @@ impl Keeper {
             .run("--automatic", self.times.longest, &is_over);
         let gave_way = |e: &Value| e["code"] == json!(ErrorCode::Conflict);
         let outcome = ran.outcome().filter(|o| !o.as_ref().is_err_and(gave_way));
+        // First what the report says: who is told of the end asks for it at once.
+        let ended = before.ended(ran.exit);
         self.runs.ended(Who::Automatic, outcome, ran.ran_on);
-        before.ended(ran.exit)
+        ended
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::super::report;
+    use super::*;
+    use crate::sync::tests::scratch;
+
+    /// Who is told that a sync ended asks at once how sync stands.
+    #[test]
+    fn a_failure_is_written_down_before_anybody_is_told_of_the_end() {
+        let store = scratch("keeper-order").join("tasks.db");
+        let runs = Arc::new(Runs::of(&store));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let (tells, of_it) = (Arc::clone(&told), store.clone());
+        runs.tells(Box::new(move |now| {
+            let failed = report::read(&of_it)["failed"].is_object();
+            tells
+                .lock()
+                .unwrap()
+                .push((now["running"].is_null(), failed));
+        }));
+        let keeper = Keeper {
+            starter: Starter {
+                program: store.with_file_name("not there"),
+                socket: String::new(),
+                store,
+            },
+            runs,
+            times: Times::default(),
+            shutdown: Arc::default(),
+            log: None,
+        };
+        keeper.sync();
+        assert_eq!(*told.lock().unwrap(), [(false, false), (true, true)]);
     }
 }

@@ -6,8 +6,10 @@ use std::time::Duration;
 use super::*;
 use crate::daemon::admission::Admission;
 use crate::daemon::client::{try_connect, Frame};
+use crate::daemon::events::poll_loop;
 use crate::daemon::lock_recover;
 use crate::daemon::socket::bind;
+use crate::daemon::sync_host::tests::Fake;
 use crate::daemon::tests::{client_test_socket, shared, with_deadline};
 use crate::engine::Engine;
 
@@ -180,4 +182,43 @@ fn an_import_reads_its_folder_while_another_call_holds_the_engine() {
     assert_eq!(answer["error"]["code"], "bad_request", "{answer}");
     sh.shutdown.store(true, Ordering::Relaxed);
     let _ = server.join();
+}
+
+/// D379: how sync stands is known without the engine, and that holds for the
+/// next request on the same connection too. An event that such an answer does
+/// not push comes with the next look of the poller.
+#[test]
+fn what_needs_no_engine_does_not_wait_for_it_afterwards_and_loses_no_event() {
+    let socket = client_test_socket("no-engine");
+    let mut sh = shared(Engine::open_in_memory().unwrap());
+    sh.sync = Some(Arc::new(Fake::default()));
+    let server = serve_one_conn(&socket, sh.clone());
+    let mut conn = try_connect(&socket).expect("connect");
+
+    let taken = lock_recover(&sh.engine);
+    taken.task_add(&json!({ "title": "Meanwhile" })).unwrap();
+    let mut conn = with_deadline("the methods of the host", move || {
+        conn.subscribe().expect("subscribe ack");
+        for (method, params) in [
+            ("sync.status", json!({})),
+            ("sync.start", json!({})),
+            ("sync.automatic", json!({ "on": true })),
+            ("sync.status", json!({})),
+        ] {
+            conn.request(method, &params).expect(method);
+        }
+        conn
+    });
+    drop(taken);
+
+    let (poller, stop) = (sh.clone(), Arc::clone(&sh.shutdown));
+    let poller = thread::spawn(move || poll_loop(poller, stop));
+    let frame = with_deadline("the event of the task", move || conn.next_frame());
+    let Ok(Some(Frame::Event(told))) = frame else {
+        panic!("no event came");
+    };
+    assert_eq!(told["data"]["op"], "add", "{told}");
+    sh.shutdown.store(true, Ordering::Relaxed);
+    poller.join().expect("poller");
+    server.join().expect("connection thread");
 }

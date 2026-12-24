@@ -13,8 +13,9 @@ use serde_json::Value;
 
 #[cfg(unix)]
 use crate::rig::hangs;
-use crate::rig::{assert_no_secret, blobs, has, head, looks_again, nothing_syncs, until, Daemon};
-use crate::tree::Tree;
+use crate::rig::{
+    assert_no_secret, blobs, has, head, looks_again, nothing_syncs, under_a_sync, until, Daemon,
+};
 use crate::world::{as_set_up_by, Machine, Older, World};
 
 fn set_up_and_on(m: &Machine) {
@@ -234,7 +235,7 @@ fn a_daemon_that_is_killed_leaves_no_sync_behind() {
     let daemon = Daemon::start(&a);
     until("a sync waits to push", || blobs(&world) == 1);
     assert!(!nothing_syncs(&a));
-    let below = Tree::under(&daemon.child);
+    let below = under_a_sync(&daemon);
     drop(daemon);
     let began = Instant::now();
     until("it is gone", || nothing_syncs(&a));

@@ -32,8 +32,8 @@ pub(super) type Exit = Result<Option<ExitStatus>, String>;
 pub(super) struct Starter {
     /// This program. It is found once: what is at its path after an update is
     /// another one, or nothing.
-    program: PathBuf,
-    socket: String,
+    pub(super) program: PathBuf,
+    pub(super) socket: String,
     pub(super) store: PathBuf,
 }
 

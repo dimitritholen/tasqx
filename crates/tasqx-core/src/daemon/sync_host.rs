@@ -39,4 +39,4 @@ pub(super) fn connect(host: &dyn SyncHost, hub: &Hub) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
