@@ -145,7 +145,8 @@ sync says so and waits until they are sent, 2 minutes at most.
 
 **To see how it goes,** run `tasqx sync --status`. It shows if automatic sync is on, when it
 last ran and what it did. If it failed, the status shows why, since when, and if you have to
-do something. Other commands say nothing about it and do not wait for it.
+do something. The [desktop app](Desktop-App.md#sync) shows the same in Settings. Other
+commands say nothing about it and do not wait for it.
 
 **When it fails,** for example without a network, it tries again after 5, 10 and 20 minutes,
 and then every 30 minutes. Your changes stay on this computer until it works again. It asks
@@ -178,7 +179,8 @@ tasqx config set sync.automatic false
 ```
 
 A sync that is running stops too, unless it is already sending your changes. You can also
-change it on the screen of `tasqx config edit`. The setting is for every task
+change it on the screen of `tasqx config edit`, or in the
+[desktop app](Desktop-App.md#sync). The setting is for every task
 file on this computer that syncs. `sync setup` does not ask again when it is already on.
 
 ## Cloudflare R2, step by step

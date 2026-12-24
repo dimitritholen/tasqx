@@ -30,7 +30,10 @@ const REPORT_DEADLINE_MS = 600_000;
 const LONG = new Set(['report.summary', 'memory.import', 'memory.refresh']);
 
 /** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
-const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|summary)$/;
+const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|status|summary)$/;
+
+/** What a sync does is asked again on the next connection, so nobody has to check it. */
+const SHOWN_AGAIN = /^sync\./;
 
 const unanswered = (method: string, limit: number): string =>
   `the daemon did not answer in ${limit / 1000} s; ${READS.test(method) ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
@@ -114,10 +117,10 @@ export class ApiClient {
     await this.transport.close();
   }
 
-  /** Register this connection for pushes; the daemon acks, it sends no snapshot. */
+  /** Register this connection for pushes, those about sync too (D379); the daemon acks, it sends no snapshot. An older one ignores `sync`. */
   async subscribe(): Promise<void> {
     const id = this.nextId();
-    const result = await this.send<{ subscribed?: boolean }>(id, { method: 'subscribe', id });
+    const result = await this.send<{ subscribed?: boolean }>(id, { method: 'subscribe', id, params: { sync: true } });
     if (result?.subscribed !== true) {
       throw new ApiError('unavailable', 'desktop client: subscribe was not acknowledged');
     }
@@ -134,7 +137,7 @@ export class ApiClient {
       return await this.send<T>(id, { tasqx: '1', id, method, params });
     } catch (err) {
       if (err instanceof ApiError) err.asked = said(method, params);
-      if (sent && !READS.test(method)) this.tellLost(toApiError(err), method, params, connection);
+      if (sent && !READS.test(method) && !SHOWN_AGAIN.test(method)) this.tellLost(toApiError(err), method, params, connection);
       throw err;
     }
   }

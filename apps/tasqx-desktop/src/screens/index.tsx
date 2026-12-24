@@ -19,13 +19,13 @@ export { TaskInspector } from './TaskInspector';
 export { TasksScreen } from './TasksScreen';
 export { TriageScreen } from './TriageScreen';
 
-/** `connection` is the real connection panel once the API client is wired in. */
-export function SettingsScreen({ connection }: { connection?: ReactNode }) {
+/** `connection` and `sync` are the real panels once the API client is wired in. */
+export function SettingsScreen({ connection, sync }: { connection?: ReactNode; sync?: ReactNode }) {
   const theme = useTheme();
   const updates = useUpdates();
   return (
     <div className="screen">
-      <p className="screen-lede">Appearance, updates and connection, stored on this machine.</p>
+      <p className="screen-lede">Appearance, updates, the connection and sync, for this computer.</p>
 
       <section className="screen-section" aria-labelledby="settings-appearance">
         <h2 id="settings-appearance">Appearance</h2>
@@ -63,6 +63,8 @@ export function SettingsScreen({ connection }: { connection?: ReactNode }) {
           <EmptyState title="Not connected" message="The daemon connection panel arrives with the API client." />
         )}
       </section>
+
+      {sync}
     </div>
   );
 }

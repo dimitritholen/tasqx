@@ -74,8 +74,8 @@ release then takes no more files.
 Every run of the **Desktop** workflow that builds uploads one artifact per
 runner, with the bundles as Tauri names them: `tasqx-desktop-macos-latest`, `tasqx-desktop-windows-latest` and
 `tasqx-desktop-ubuntu-latest`. It builds on pull requests and pushes to `main`
-that touch `apps/tasqx-desktop`, `crates/tasqx-core`, `crates/tasqx-cli`, a
-desktop script or the workflow, on every `v*` tag, and on demand:
+that touch `apps/tasqx-desktop`, `crates/tasqx-core`, `crates/tasqx-cli`,
+`crates/tasqx-remote-dir`, a desktop script or the workflow, on every `v*` tag, and on demand:
 
 ```console
 gh workflow run desktop.yml --ref main
@@ -254,7 +254,7 @@ other's data or your store. Seed data goes in through the CLI with
 the same way.
 
 ```console
-cargo build -p tasqx-cli
+cargo build -p tasqx-cli -p tasqx-remote-dir
 cd apps/tasqx-desktop
 npx playwright install chromium   # once
 npm run e2e

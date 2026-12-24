@@ -86,7 +86,7 @@ describe('ApiClient', () => {
     const client = new ApiClient(t);
     await client.connect();
     await client.subscribe();
-    expect(at(t.sent, 0)).toBe(`{"method":"subscribe","id":"${lastId(t)}"}`);
+    expect(at(t.sent, 0)).toBe(`{"method":"subscribe","id":"${lastId(t)}","params":{"sync":true}}`);
   });
 
   it('rejects a subscribe the daemon did not acknowledge', async () => {

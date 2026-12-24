@@ -108,11 +108,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 
 The root Cargo workspace does not include `apps/tasqx-desktop` (its `src-tauri/`
 is its own workspace). When you touch the desktop app, run the checks
-`.github/workflows/desktop.yml` runs — building `tasqx-cli` first because the
-desktop integration test spawns the real daemon against a scratch store:
+`.github/workflows/desktop.yml` runs — building `tasqx-cli` and the folder connector first
+because the desktop tests spawn the real daemon against a scratch store:
 
 ```console
-cargo build -p tasqx-cli
+cargo build -p tasqx-cli -p tasqx-remote-dir
 (cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run && npm run build && npm run e2e)
 (cd apps/tasqx-desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --no-fail-fast)
 ```

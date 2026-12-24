@@ -6,7 +6,7 @@
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 e2e/keyboard.spec.ts	lines	46	test
 src/App.tsx	lines	92	ConnectedApp
-src/api/connection.ts	file	390
+src/api/connection.ts	file	365
 src/api/transport.test.ts	lines	51	scriptHost
 src/api/types.ts	file	346
 src/screens/ChartViews.tsx	lines	78	DagChart
