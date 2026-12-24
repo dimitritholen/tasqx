@@ -49,6 +49,8 @@ pub(super) fn titles(be: &mut Backend) -> Vec<String> {
 pub(super) fn set_up() -> State {
     State {
         connector: "fake".into(),
+        kept_in: kept_in::KeptIn::Own,
+        setup: None,
         version: None,
         synced_at: None,
         event: None,

@@ -43,7 +43,7 @@ pub(super) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
         .and_then(|t| t.parse::<jiff::Timestamp>().ok())
         .map(|at| render::day_ago(at, now));
     tui::settings::SyncInfo {
-        target: sync_target(&store, &state.connector),
+        target: sync_target(&store, &state),
         connector: Some(state.connector),
         version: state.version.as_deref().map(sync::short_version),
         synced_relative,
@@ -55,16 +55,17 @@ pub(super) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
 
 /// Where the connector keeps this store's snapshots, for the two whose
 /// settings file tasqx knows: the folder of `dir`, the bucket and the object
-/// key of `r2`. Read from `remotes/<name>/config.json`, which holds no secret,
+/// key of `r2`. Read from the connector's `config.json`, which holds no secret,
 /// and only these fields of it. The protocol (D198) has no verb that asks, so
-/// any other connector's is `None`, as is a file that does not say.
-fn sync_target(store: &std::path::Path, name: &str) -> Option<String> {
-    let read = || sync::saved_settings(store, name).ok();
+/// any other connector's is `None`, as is a file that does not say, or that can
+/// be another store's (D374).
+fn sync_target(store: &std::path::Path, state: &sync::State) -> Option<String> {
+    let read = || sync::settings_of(store, state).ok();
     let said = |config: &Value, key: &str| {
         let text = render::san(config.get(key)?.as_str()?);
         (!text.is_empty()).then_some(text)
     };
-    match name {
+    match state.connector.as_str() {
         "dir" => said(&read()?, "path"),
         "r2" => {
             let config = read()?;
@@ -155,7 +156,8 @@ pub(super) fn submit_sync_setup(
 /// says so, and there is nothing here that could reach it: no connector is
 /// even resolved.
 ///
-/// It holds the store's `sync::SyncLock` and the connector's, so it waits up to
+/// It holds the store's `sync::SyncLock`, and the connector's when stores share
+/// its settings, so it waits up to
 /// `sync::lock::WAIT` for a sync or a setup to end and is refused after that
 /// (D337): removed while a sync ran, the state file came back when it ended. A
 /// setup left halfway is put back first.
@@ -169,15 +171,14 @@ pub(super) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
     let _store_lock = sync::SyncLock::store(&store, REFUSED)?;
     // A state that cannot be read names no connector, and is removed all the
     // same (D323).
-    let name = sync::read_state(&sync::state_path(&store)).ok().flatten();
-    let _connector_lock = match name {
-        Some(state) => Some(sync::SyncLock::connector(
-            &store,
-            &state.connector,
-            REFUSED,
-        )?),
+    let state = sync::read_state(&sync::state_path(&store)).ok().flatten();
+    let _shared_lock = match &state {
+        Some(state) => sync::SyncLock::shared(&store, state, REFUSED)?,
         None => None,
     };
+    if let Some(state) = &state {
+        sync::leave_shared(&store, state)?;
+    }
     for path in [sync::key_path(&store), sync::state_path(&store)] {
         if let Err(e) = std::fs::remove_file(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {

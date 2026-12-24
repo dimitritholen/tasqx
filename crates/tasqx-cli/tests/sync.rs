@@ -8,6 +8,7 @@
 //! daemon. Two directories rather than two files side by side because the
 //! connector's state (D198, `remote::state_dir`) lives beside the store: two
 //! machines never share it, and a test that let them would hide a leak.
+//! `sync/beside.rs` and `sync/left.rs` are the ones about two stores in one directory (D374).
 //!
 //! The connector is a sibling workspace binary, so this suite finds it next
 //! to `tasqx` in cargo's target directory — `cargo test --workspace` builds
@@ -18,11 +19,17 @@
 
 #[path = "sync/automatic.rs"]
 mod automatic;
+#[path = "sync/beside.rs"]
+mod beside;
 mod common;
 #[path = "sync/held.rs"]
 mod held;
 #[path = "sync/join.rs"]
 mod join;
+#[path = "sync/left.rs"]
+mod left;
+#[path = "sync/renamed.rs"]
+mod renamed;
 #[path = "sync/renumbered.rs"]
 mod renumbered;
 #[path = "sync/setup.rs"]
@@ -82,7 +89,7 @@ fn setup_with_set_records_the_connector_beside_the_store_and_a_refusal_records_n
     a.set_up();
     let state: Value =
         serde_json::from_slice(&std::fs::read(a.state_file()).expect("state written")).unwrap();
-    assert_eq!(state["connector"], "dir", "{state}");
+    assert_eq!(state["own_connector"], "dir", "{state}");
     assert_eq!(state["version"], Value::Null, "not synced yet: {state}");
     assert!(
         !state
@@ -520,7 +527,7 @@ fn through_a_daemon_the_merge_lands_in_the_daemons_store_and_nothing_else() {
         "sync state beside the daemon's store"
     );
     assert!(
-        served.join("remotes").join("dir").is_dir(),
+        served.join("tasks.db.sync.remotes/dir").is_dir(),
         "connector state beside it too"
     );
 }

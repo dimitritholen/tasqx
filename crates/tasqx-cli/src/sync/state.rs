@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use tasqx_core::remote;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 
 use super::io_error;
+use super::kept_in::KeptIn;
 use super::renumbered::Renumbered;
 
 /// The store the backend writes to. Through a daemon that is the daemon's
@@ -55,20 +55,50 @@ pub(super) fn journal_path(store: &Path) -> PathBuf {
     beside(store, ".sync.setup")
 }
 
+/// The files in `store`'s directory that are named as [`beside`] names one with
+/// `suffix`, of whichever store.
+pub(super) fn files_beside(store: &Path, suffix: &str) -> Result<Vec<PathBuf>, ApiError> {
+    let dir = match store.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let cannot = |e| io_error(format!("cannot read {}", dir.display()))(e);
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(cannot)? {
+        let path = entry.map_err(cannot)?.path();
+        let name = path.file_name().unwrap_or_default();
+        if name.as_encoded_bytes().ends_with(suffix.as_bytes()) {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
 /// This store's remote and its last successful sync. `sync setup` writes the
 /// connector with no version; a sync fills the other two in, and `renumbered`
 /// when it changed numbers here, which stays until another sync does. `event`
 /// is the last one in the store's log that the remote holds: what comes after it
 /// is what an automatic sync has to push (D366). `settings` marks where it
-/// syncs, so that one only goes where a person has synced or set up.
+/// syncs, so that one only goes where a person has synced or set up. `setup` is
+/// the id of the setup that it is from, for a store with a folder of its own
+/// ([`super::own`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct State {
     pub(crate) connector: String,
+    pub(crate) kept_in: KeptIn,
+    pub(crate) setup: Option<String>,
     pub(crate) version: Option<String>,
     pub(crate) synced_at: Option<String>,
     pub(crate) event: Option<String>,
     pub(crate) settings: Option<String>,
     pub(crate) renumbered: Option<Renumbered>,
+}
+
+impl State {
+    /// The folder where the connector keeps the settings of `store`.
+    pub(super) fn dir(&self, store: &Path) -> Result<PathBuf, ApiError> {
+        self.kept_in.dir(store, &self.connector)
+    }
 }
 
 /// The state, or `None` when there is no state file. A file that cannot be
@@ -86,10 +116,12 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
     };
     let v: Value = serde_json::from_slice(&bytes).map_err(|e| corrupt(&e.to_string()))?;
     let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let (kept_in, connector) =
+        KeptIn::read(&v).ok_or_else(|| corrupt("no valid `own_connector` or `connector`"))?;
     Ok(Some(State {
-        connector: field("connector")
-            .filter(|c| remote::is_valid_name(c))
-            .ok_or_else(|| corrupt("no valid `connector`"))?,
+        connector,
+        kept_in,
+        setup: field("setup"),
         version: field("version"),
         synced_at: field("synced_at"),
         event: field("event"),
@@ -111,10 +143,13 @@ pub(super) fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, ApiError> 
 /// Write the state whole or not at all.
 pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
     let mut body = json!({
-        "connector": state.connector,
+        state.kept_in.key(): state.connector,
         "version": state.version,
         "synced_at": state.synced_at,
     });
+    if let Some(setup) = &state.setup {
+        body["setup"] = json!(setup);
+    }
     if let Some(event) = &state.event {
         body["event"] = json!(event);
     }
@@ -190,6 +225,8 @@ mod tests {
         assert_eq!(path, dir.join("tasks.db.sync.json"));
         let s = State {
             connector: "dir".into(),
+            kept_in: KeptIn::Own,
+            setup: Some("i".into()),
             version: Some("abc".into()),
             synced_at: Some("2026-09-27T10:00:00Z".into()),
             event: Some("e".into()),
@@ -208,6 +245,8 @@ mod tests {
         assert_eq!(read_state(&path).unwrap(), Some(s));
         let set_up_only = State {
             connector: "r2".into(),
+            kept_in: KeptIn::Shared,
+            setup: None,
             version: None,
             synced_at: None,
             event: None,

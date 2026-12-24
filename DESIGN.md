@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). |
+| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock`, each store with connector settings of its own (D374), and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -12485,6 +12485,7 @@ connector's own, created by the runner, where `configure` saves its settings (an
 It is `remotes/<remote>/` beside the store (`tasqx_core::remote::state_dir`), derived from the
 store's path rather than resolved on its own so it follows `$TASQX_DB` exactly as the store does: a
 scratch store gets scratch connector state, and a dev build cannot reach the real one's credentials.
+(**Amended by D374**: it is `<store>.sync.remotes/<remote>/`, one for each store.)
 It is private: on Unix the runner creates it and a missing `remotes/` above it with mode 0700, and
 tightens an existing one open to group or world back to 0700 before any call; `tasqx-remote-dir`
 does the same itself and writes its `config.json` 0600.
@@ -19722,7 +19723,8 @@ those three screens.
 
 **Ruling.**
 
-- **Two locks, one order.** `tasqx sync`, `sync setup` (and the connect form of
+- **Two locks, one order.** (**Amended by D374**: the connector's lock is only for a
+  store that still uses the shared folder.) `tasqx sync`, `sync setup` (and the connect form of
   `config edit`, which runs the same write) and `config edit`'s disconnect hold
   the operating system's exclusive lock on `<store>.sync.lock` for all they do,
   and then the lock on `remotes/<name>.lock`, beside the folder the connector
@@ -20443,7 +20445,8 @@ closed.
 
 **Accepted cost.** Two stores in one directory still share one set of connector
 settings, so the last setup decides for both (task #229). On macOS nothing ties a
-connector, and it runs as before (task #232).
+connector, and it runs as before (task #232). (**Amended by D374**: a setup no longer
+writes in that folder.)
 
 **Where:** `crates/tasqx-cli/src/sync/{journal,lock}.rs`,
 `crates/tasqx-cli/src/sync/journal/record.rs`, `crates/tasqx-core/src/exec/owned.rs`;
@@ -21320,7 +21323,9 @@ hold `event` was replaced or put back from an older copy, and is not mixed with 
 shared one. `event.list` takes an `id` for that. A setup forgets `event`, so the next
 automatic sync opens the copy.
 
-**It syncs only where a person last did.** The stores in one folder share the settings of
+**It syncs only where a person last did.** (**Amended by D374**: each setup gives a store
+settings of its own, and a sync by hand stops too when the shared ones may not be its
+own.) The stores in one folder share the settings of
 a connector (#229), so the setup of one can move another. A setup and a sync by hand
 that ended well write `settings` in `<store>.sync.json`, and an automatic sync that finds
 another place stops for a person. `settings` is a hash of the connector and the folder,
@@ -21588,6 +21593,122 @@ document, and each undo from before it would stay unsolved.
 
 **Where:** `engine/transfer/import/{undone_occurrences,as_made}.rs`,
 `engine/task/spawn.rs`, `engine/undo/completion.rs`.
+
+### D374 — Each store has connector settings of its own, in `<store>.sync.remotes/<name>`; a store that an older tasqx set up goes on with the shared `remotes/<name>` where it is, and stops when they may be another store's (task #229; amends D198, D337, D351 and D366)
+
+**The problem.** `<store>.sync.json` and `<store>.sync.key` are per store, but the folder
+of the connector was `remotes/<name>` beside the store. With `a.db` and `b.db` in one
+directory, both through `dir`, the setup of `b` wrote its path over that of `a`. The next
+`tasqx sync` of `a` merged the tasks of `b` into `a` and pushed `a` to the place of `b`.
+
+**Decision.**
+
+- **A setup writes only in the store's own folder,** `<store>.sync.remotes/<name>`, with
+  the id of the setup (D366) beside it. The store's lock is enough for that. Nothing that
+  one store does changes the settings of another, and a setup no longer waits for a sync
+  of a store beside it.
+- **A store uses that folder only when it is from its own setup.** The folder has the name
+  of the task file and stays after a disconnect, a rename or a removal, so the next task
+  file with that name finds it. Each setup writes its id in the state file too (`setup`),
+  and every sync, by hand and automatic, and a join code stop when the two differ or one
+  is missing (`bad_request`, exit 2), before the connector runs. No released version wrote
+  `own_connector`, so each such state has an id. The mark of D366 would not do for this:
+  it changes with `TASQX_R2_ENDPOINT`, which a sync by hand accepts. A setup writes the id
+  before the connector's `configure`, so new settings never stand beside the id of the
+  state from before them, and its record puts back both.
+- **The record of a setup under way (D337) names its id too,** and is put back only over
+  the state from before that setup or the one that the setup wrote. Beside any other it is
+  of a task file that had the name before, and is removed. The folder is then as that
+  setup left it, which the ids tell.
+- **Nothing is copied from the old folder.** The state file says which of the two a store
+  uses: the name of the connector is under `own_connector` for its own folder, and under
+  `connector` for the shared one, as every state file up to 0.19.0 has it. So a store that
+  was set up before goes on with the settings where they are, until it is set up again.
+  There is no carry-over that could be interrupted, or that a daemon and a person could
+  do at once. A connector that ties something to the path of its folder, as an entry in
+  a keyring, still finds it.
+- **Whoever uses the shared folder first proves that the settings are its own,** at each
+  sync, by hand too, under the lock of D337. This version never writes a connector's
+  settings there, only an older tasqx does. They are its own when:
+  - the mark of its last sync or setup (`settings`, D366) is that of the settings now. For
+    a connector whose place tasqx does not know, the mark is the id of the setup, which
+    0.18.0 does not renew. So there no store without a mark may share them.
+  - it has no mark, which is a store of 0.18.0 or older, and nothing says that another
+    store was there: no other state file in the directory names the connector in that
+    folder or cannot be read, no setup left an id, and, for `dir` and `r2`, the settings
+    are not newer than the store's state, which every setup and sync writes last.
+- **Else it stops, for a person** (`bad_request`, exit 2): nothing is pulled, merged or
+  sent. It says why, names the state files of other stores that are the reason, and says to
+  run `tasqx sync setup` for this store. That goes also for a join code, and the screens do
+  not show a place that may be another store's.
+- **A store that leaves the shared folder leaves an id there,** by a setup, a join and a
+  disconnect, also when it is alone: a store of 0.18.0 that is moved in later would take
+  the settings for its own. An id that is there stays when the store that leaves has a
+  mark, as it can be the mark of one that stays. A setup does this before its record
+  begins. So one that fails or is killed, and is put back with a later file time, does not
+  make the settings those of the store. When they surely were, the store's state gets their
+  mark first, so that a store that was always alone goes on after a setup that failed. The
+  record of 0.18.0 does not speak of an id, and putting it back leaves the one that is
+  there.
+- **When the settings are not there at all,** as after a task file was renamed or moved
+  without them, the sync stops before the connector runs (`bad_request`, exit 2). It says
+  to take `<store>.sync.remotes` along or to run `tasqx sync setup`. For a store in the
+  shared folder it names only the setup, as the folder it had can hold another store's.
+
+**An older tasqx on the same store.** Until the next setup nothing changed for it, and it
+syncs. After that, 0.18.0 and 0.19.0 find no `connector` in the state file. A sync, an
+automatic one, a status and a setup then fail with "is not a valid sync state", and touch
+nothing. That is meant: with a name they can read, they would sync the store with whatever
+the shared folder leads to. The record of a setup under way (D337) has its connector
+under the same two names, as an older tasqx puts back the records of every store beside
+its own (D351). To go back for good, remove `<store>.sync.json` and set up with the older
+one. An older tasqx that sets up another store still writes in the shared folder. The
+stores that use that folder notice it, and the others are not touched.
+
+**Accepted cost.**
+
+- A store that is set up again from the shared folder starts as never synced, also at the
+  same place. The first sync then opens and merges the copy that it had already.
+- A store of 0.18.0 can be stopped although it was always alone: when a restore of its
+  files gave the settings a later time than the state, after 0.18.0 wrote the state of a
+  store that a later version had marked, when its first sync with this version could not
+  write its state, when a setup by 0.18.0 or over it was put back halfway, when another
+  file beside it ends in `.sync.json`, when 0.18.0 sets it up where a store left an id, or
+  when a setup through a connector that tasqx does not know ended between the id and the
+  mark that names it. One setup solves each.
+- A store of 0.19.0 through a connector that tasqx does not know also needs a setup after
+  one of 0.18.0 was moved in beside it and set up again: that one renews the id when it
+  leaves, as nobody can tell whose settings they are.
+- The record of a setup by 0.19.0 or older has no id to tell whose it is. When its task
+  file was renamed before the next sync, it is put back over the one that has the name now.
+- The file times are what tells for `dir` and `r2` that a store which is gone had set up the
+  shared folder. When a restore, or a disk with a coarse clock, gives those settings a time
+  that is not later than the state of a store of 0.18.0, that store takes them for its own.
+  So does one of 0.18.0 that last synced elsewhere after 0.18.0 disconnected the other
+  store, and is then moved in without its own `remotes`.
+- An R2 store in the shared folder also stops for a person when `TASQX_R2_ENDPOINT` is
+  another one than at its last sync. The error says so.
+- When 0.18.0 took away the last trace of another store, and the connector is one that
+  tasqx does not know, nothing is left to notice. A disconnect does that, and so does a
+  setup that moves the other store to another connector, a person who removes its state
+  file, or a disconnect by this version when that file cannot be read. The store that stays
+  then syncs as it did before this decision.
+- With such a connector, 0.19.0 can give a store that 0.18.0 set up the mark of another
+  one, as 0.18.0 does not renew the id. When the other one set up before it, that one then
+  goes on with settings that are not its own. It takes both old versions in use on one
+  computer.
+- The old `remotes` folder is never removed. Another store can be using it, and tasqx does
+  not know what a connector keeps there.
+
+**Rejected: copy the settings to the store's own folder at the first sync.** It needs the
+same proof, and it adds a copy that can be interrupted, a folder in two versions, and a
+connector that does not find what it tied to the old path. **Rejected: refuse a second
+store in a directory through the same connector.** It takes away what people do now, and
+the two that share already would still sync with one place.
+
+**Where:** `crates/tasqx-core/src/remote/state_dirs.rs`,
+`crates/tasqx-cli/src/sync/{kept_in,own,shared,gone}.rs`, `sync/{lock,journal,setup}.rs`; tests
+in `sync/shared/tests.rs` and `crates/tasqx-cli/tests/sync/{beside,left,renamed}.rs`.
 
 ### D376 — The desktop app asks before it goes past somebody's claim, by the name of who has it, and a start can end a claim (task #307; amends D236 and D368)
 

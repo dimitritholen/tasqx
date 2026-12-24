@@ -49,6 +49,9 @@ use serde_json::Value;
 
 pub use crate::exec::Limits;
 use crate::exec::{self, ExecError};
+pub use state_dirs::{shared_state_dir, state_dir};
+
+mod state_dirs;
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
@@ -484,18 +487,6 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     {
         std::fs::create_dir_all(dir)
     }
-}
-
-/// Where remote `remote`'s connector keeps its state: `remotes/<remote>/`
-/// beside the store at `db_path`.
-///
-/// Derived from the store's path rather than resolved separately, so it
-/// follows `$TASQX_DB` exactly as the store does: a scratch store gets scratch
-/// connector state, and no dev build can reach the real one's credentials.
-pub fn state_dir(db_path: &Path, remote: &str) -> Result<PathBuf, Error> {
-    checked(remote)?;
-    let base = db_path.parent().unwrap_or(Path::new(""));
-    Ok(base.join("remotes").join(remote))
 }
 
 /// One connector executable and the state directory it runs with.

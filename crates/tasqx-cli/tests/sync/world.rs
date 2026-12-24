@@ -40,6 +40,49 @@ pub(crate) fn link_exe(from: &Path, to: &Path) {
     std::fs::copy(from, to).expect("copy the connector");
 }
 
+/// A version from before each store had settings of its own (D374).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Older {
+    /// It does not keep where a store syncs (D366).
+    V0_18,
+    V0_19,
+}
+
+/// Make what `store` keeps to sync through `connector` what `older` would have
+/// left: settings in the folder that the stores beside it share, over those of
+/// whichever store was set up before.
+pub(crate) fn as_set_up_by(older: Older, store: &Path, connector: &str) {
+    let beside = |ending: &str| {
+        let name = store.file_name().unwrap().to_string_lossy();
+        store.with_file_name(format!("{name}{ending}"))
+    };
+    let own = beside(".sync.remotes");
+    let shared = store.with_file_name("remotes");
+    std::fs::create_dir_all(&shared).unwrap();
+    let _ = std::fs::remove_dir_all(shared.join(connector));
+    std::fs::rename(own.join(connector), shared.join(connector)).unwrap();
+    let config = shared.join(connector).join("config.json");
+    // Written anew, as a setup does: before the state.
+    std::fs::write(&config, std::fs::read(&config).unwrap()).unwrap();
+    let id = format!("{connector}.setup");
+    if older == Older::V0_19 {
+        std::fs::copy(own.join(&id), shared.join(&id)).unwrap();
+    }
+    std::fs::remove_dir_all(own).unwrap();
+
+    let path = beside(".sync.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let fields = state.as_object_mut().unwrap();
+    let name = fields.remove("own_connector").expect("a new setup");
+    fields.insert("connector".into(), name);
+    fields.remove("setup").expect("the id of the setup");
+    if older == Older::V0_18 {
+        fields.remove("event");
+        fields.remove("settings");
+    }
+    std::fs::write(path, state.to_string()).unwrap();
+}
+
 /// One test's world: a `bin` dir holding the connector, a remote folder, and
 /// the machines.
 pub(crate) struct World {
@@ -181,6 +224,11 @@ impl Machine<'_> {
         let last = lines.pop().expect("a status");
         assert!(last.starts_with("automatic   off"), "{text}");
         lines
+    }
+
+    /// The folder where `connector` keeps the settings of this store.
+    pub(crate) fn settings_of(&self, connector: &str) -> PathBuf {
+        self.dir.join("tasks.db.sync.remotes").join(connector)
     }
 
     pub(crate) fn state_file(&self) -> PathBuf {

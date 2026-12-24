@@ -6,6 +6,7 @@ use std::process::Command;
 use tasqx_core::ErrorCode;
 
 use super::*;
+use crate::sync::shared::are_ours;
 use crate::sync::state::journal_path;
 use crate::sync::tests::{scratch, set_up};
 
@@ -24,7 +25,7 @@ fn connector(dir: &Path, also: &str) -> Connector {
         .arg(text)
         .status();
     assert!(written.unwrap().success());
-    Connector::new(program, dir.join("remotes").join("fake"))
+    Connector::new(program, dir.join("tasks.db.sync.remotes").join("fake"))
 }
 
 /// Task #315: the report was gone, though the connection it speaks of was back.
@@ -51,4 +52,31 @@ fn a_setup_that_is_put_back_keeps_the_last_report() {
     std::fs::remove_dir(journal_path(&store)).unwrap();
     set_up_with(&connector(&dir, "")).unwrap();
     assert!(!report.exists(), "of another connection");
+}
+
+/// D374, review round 1: the settings of `dir` are from another store that is
+/// gone. A setup that is put back at its last step gives the state a later time
+/// than theirs, which must not make them those of this store.
+#[test]
+fn a_setup_that_is_put_back_does_not_make_the_shared_settings_its_own() {
+    let dir = scratch("setup-shared");
+    let store = dir.join("tasks.db");
+    let old = State {
+        connector: "dir".into(),
+        kept_in: KeptIn::Shared,
+        ..set_up()
+    };
+    write_state(&state_path(&store), &old).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let settings = KeptIn::Shared.dir(&store, "dir").unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("config.json"), r#"{"path":"/b"}"#).unwrap();
+    assert!(!are_ours(&store, &old).unwrap());
+
+    let stuck = connector(&dir, "rm tasks.db.sync.setup && mkdir tasks.db.sync.setup");
+    let values = remote::Values::new();
+    apply_setup(&store, "fake", &stuck, &[], values, "words".into()).unwrap_err();
+    let state = read_state(&state_path(&store)).unwrap().expect("a state");
+    assert_eq!(state, old, "it is put back");
+    assert!(!are_ours(&store, &state).unwrap());
 }

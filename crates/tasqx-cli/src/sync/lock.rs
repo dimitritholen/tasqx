@@ -1,16 +1,16 @@
-//! A store's sync, setup and disconnect run one at a time, and so does
-//! everything that changes a connector's settings beside it (D337).
+//! A store's sync, setup and disconnect run one at a time (D337), and so does
+//! what uses the settings that several stores share (D374).
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use tasqx_core::{remote, ApiError, ErrorCode};
+use tasqx_core::{ApiError, ErrorCode};
 
-use super::connector::remote_error;
 use super::io_error;
 use super::journal;
-use super::state::lock_path;
+use super::kept_in::KeptIn;
+use super::state::{lock_path, State};
 use super::turns;
 
 /// How long a sync, a setup or a disconnect waits for a lock before it is
@@ -39,8 +39,9 @@ pub(super) enum By {
 /// The operating system's exclusive lock on a lock file, released when
 /// dropped, or by the system when the process ends, however it ends.
 ///
-/// There are two, always taken in this order: the store's
-/// (`<store>.sync.lock`), then the connector's (`remotes/<name>.lock`). The
+/// The store's (`<store>.sync.lock`) is all that a store with settings of its
+/// own needs. One that is still in the folder that stores share takes that of
+/// the connector there (`remotes/<name>.lock`) too, always after its own. The
 /// files themselves are never removed: a process waiting on one would then
 /// hold a lock on a file nobody else opens any more, beside one that the next
 /// process creates and locks too.
@@ -68,23 +69,45 @@ impl SyncLock {
         Ok(lock)
     }
 
-    /// The lock on the settings the connector `name` keeps in `remotes/<name>`
-    /// beside the store, which every store in that directory syncing through
-    /// `name` shares (#229). Taken with the store's held, never before it. Once
-    /// it is held, those settings are put back when a setup of any of these
-    /// stores was stopped halfway (D351).
-    pub(crate) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
-        SyncLock::connector_within(Waits::of(WAIT), store, name, refused)
+    /// The lock that `state`, the one of `store`, needs besides that of the store.
+    pub(crate) fn shared(
+        store: &Path,
+        state: &State,
+        refused: &str,
+    ) -> Result<Option<SyncLock>, ApiError> {
+        SyncLock::shared_within(Waits::of(WAIT), store, state, refused)
     }
 
     /// The same for a sync.
-    pub(super) fn connector_by(
+    pub(super) fn shared_by(
         by: By,
         store: &Path,
-        name: &str,
+        state: &State,
         refused: &str,
-    ) -> Result<SyncLock, ApiError> {
-        SyncLock::connector_within(by.waits(), store, name, refused)
+    ) -> Result<Option<SyncLock>, ApiError> {
+        SyncLock::shared_within(by.waits(), store, state, refused)
+    }
+
+    fn shared_within(
+        waits: Waits,
+        store: &Path,
+        state: &State,
+        refused: &str,
+    ) -> Result<Option<SyncLock>, ApiError> {
+        match state.kept_in {
+            KeptIn::Own => Ok(None),
+            KeptIn::Shared => {
+                SyncLock::connector_within(waits, store, &state.connector, refused).map(Some)
+            }
+        }
+    }
+
+    /// The lock on the settings the connector `name` keeps in `remotes/<name>`
+    /// beside the store, which the stores in that directory shared up to 0.19.0
+    /// (#229). Taken with the store's held, never before it. Once it is held, those settings are put back when a setup of any of these
+    /// stores was stopped halfway (D351).
+    pub(super) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
+        SyncLock::connector_within(Waits::of(WAIT), store, name, refused)
     }
 
     fn connector_within(
@@ -133,13 +156,16 @@ impl By {
 }
 
 fn connector_lock_path(store: &Path, name: &str) -> Result<PathBuf, ApiError> {
-    let dir = remote::state_dir(store, name).map_err(remote_error)?;
-    Ok(dir.with_file_name(format!("{name}.lock")))
+    Ok(KeptIn::Shared.dir(store, name)?.with_extension("lock"))
 }
 
-/// The locks of a sync of `store` through the connector `name`.
-pub(super) fn locks(store: &Path, name: &str) -> Result<Vec<PathBuf>, ApiError> {
-    Ok(vec![lock_path(store), connector_lock_path(store, name)?])
+/// The locks of a sync of `store`, which has `state`.
+pub(super) fn locks(store: &Path, state: &State) -> Result<Vec<PathBuf>, ApiError> {
+    let mut locks = vec![lock_path(store)];
+    if state.kept_in == KeptIn::Shared {
+        locks.push(connector_lock_path(store, &state.connector)?);
+    }
+    Ok(locks)
 }
 
 /// Lock `path`, waiting for whoever holds it; `what` names the holder in the

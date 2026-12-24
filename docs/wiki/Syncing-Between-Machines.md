@@ -293,9 +293,8 @@ If another computer sends its changes at the same moment, tasqx starts again, th
 times at most. After that it exits with 5. Run it again. You lose nothing.
 
 On one computer, a sync, a setup and a disconnect (`d` in `config edit`) of one task
-file run one at a time. One that finds another running waits up to 5 seconds. It can
-wait 5 seconds more when another task file in the same folder syncs through the same
-connector. Then it stops and changes nothing. The commands exit with 5. The screen of
+file run one at a time. One that finds another running waits up to 5 seconds.
+Then it stops and changes nothing. The commands exit with 5. The screen of
 `config edit` shows the error and stays open. Try again when the other is done.
 
 This uses file locks. If your task file is on a network drive, the drive may not pass
@@ -312,6 +311,43 @@ of your system is not put back: the new one stays there.
 [Sync by itself](#sync-by-itself).
 
 Agents cannot sync. There is no MCP tool for it.
+
+### Several task files in one folder
+
+Each task file has its own sync: its own shared place, settings and passphrase. What
+you do with one changes nothing for the others.
+
+tasqx 0.19.0 and older kept the settings of a connector once for all task files in a
+folder, in `remotes`. A task file that was set up then goes on with them, and you do not
+have to set it up again. Only when tasqx cannot tell whether they are from this task
+file, `tasqx sync` stops, sends nothing and exits with 2. That can happen when a second
+task file in the folder was set up through the same connector. Run `tasqx sync setup`
+for the one that stopped, and choose its place again.
+
+After a setup, that task file no longer syncs with tasqx 0.19.0 or older. The older one
+says that `tasks.db.sync.json` "is not a valid sync state", and sends nothing. To go back
+to it for good, remove that file and run `tasqx sync setup` with the older one.
+
+### Rename or move a task file
+
+These belong to the task file `tasks.db`, and have its name:
+
+- `tasks.db.sync.json`: where it syncs, and the last sync;
+- `tasks.db.sync.key`: the passphrase;
+- `tasks.db.sync.remotes`: the folder with the settings of the connector.
+
+Stop `tasqx daemon` first. Then look whether there is a `.sync.remotes` folder with the new
+name already. A task file that had this name before leaves it, also when you disconnected
+it. Remove it, or give it another name. If you do not, `mv` and `Move-Item` put your folder
+inside the old one, and say nothing.
+
+Now give all of them the new name, or move all of them. The folder always has the name of
+the task file, with `.sync.remotes` after it. If it is not there, or if it is from another
+task file, `tasqx sync` stops, sends nothing and exits with 2. Put the right folder there,
+or run `tasqx sync setup` and choose the same place again.
+
+Is there no such folder? Then tasqx 0.19.0 or older set up the sync. Run `tasqx sync setup`
+before you move the task file, and it is there. Or run it after the move.
 
 ## What merges, and what wins
 
@@ -356,7 +392,8 @@ passphrase file, `tasks.db.sync.key`. **Write the passphrase down before you pre
 without it.
 
 The shared copy and the other computers stay as they are. The connector keeps its own
-settings on this computer, in the folder `remotes` next to your task file. The R2
+settings on this computer, in the folder `tasks.db.sync.remotes` next to your task file,
+or in `remotes` when tasqx 0.19.0 or older set it up. The R2
 secret stays in the password store of your system.
 
 ## Secrets

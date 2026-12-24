@@ -91,7 +91,7 @@ impl Connection {
             let Some(state) = read_state(&state_path(store))? else {
                 return Ok(None);
             };
-            let setup = setup_id(store, &state.connector)?;
+            let setup = setup_id(&state.dir(store)?)?;
             Ok(Some([Some(state.connector), setup, state.synced_at]))
         };
         Connection(read().map_err(|e: ApiError| e.message))

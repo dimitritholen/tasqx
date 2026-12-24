@@ -107,11 +107,10 @@ fn a_disconnect_while_a_sync_runs_is_refused_and_the_sync_leaves_both_files() {
     assert_eq!(files(&store), (false, false));
 }
 
-/// Review round 1: two stores in one directory share the connector's
-/// settings (#229), so a setup of one while the other syncs is kept out by
-/// the connector's lock, and the folder the sync uses does not move.
+/// Task #229: a setup of one store is none of the business of another that syncs
+/// beside it, and the folder the sync uses does not move.
 #[test]
-fn a_setup_of_another_store_beside_a_running_sync_is_refused() {
+fn a_setup_of_another_store_beside_a_running_sync_goes_on() {
     let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
     let Some(dir) = sync_tui_scratch("beside-sync") else {
         return;
@@ -121,7 +120,7 @@ fn a_setup_of_another_store_beside_a_running_sync_is_refused() {
     backend(&store)
         .call("task.add", &json!({ "title": "Water the plants" }))
         .unwrap();
-    let config = dir.join("remotes").join("dir").join("config.json");
+    let config = dir.join("tasks.db.sync.remotes/dir/config.json");
     let before = std::fs::read(&config).unwrap();
     let syncing = HeldSync::start(&store, &remote);
 
@@ -133,14 +132,8 @@ fn a_setup_of_another_store_beside_a_running_sync_is_refused() {
         elsewhere.to_string_lossy().into_owned(),
     )]);
     let connector = sync::connector_at(&other, "dir").unwrap();
-    let e = sync::apply_setup(&other, "dir", &connector, &[], values, "pass".into())
-        .expect_err("the connector's settings are in use");
-    assert_eq!(e.code, tasqx_core::ErrorCode::Conflict, "{}", e.message);
-    assert!(
-        e.message.contains("shares the `dir` connector"),
-        "{}",
-        e.message
-    );
+    sync::apply_setup(&other, "dir", &connector, &[], values, "pass".into())
+        .expect("it has settings of its own");
     assert_eq!(std::fs::read(&config).unwrap(), before);
     syncing.release();
 }
