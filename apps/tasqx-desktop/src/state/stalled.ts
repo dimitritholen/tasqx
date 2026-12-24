@@ -14,6 +14,9 @@ export interface Stalled {
 /** The shell's own name as a holder (D236): the person at this computer, so nobody else. */
 const SHELL = 'user';
 
+/** Who else holds `row`: null where nobody does, or the person at this computer. */
+export const otherHolder = ({ claimed_by: by }: Pick<TaskRow, 'claimed_by'>): string | null => (by == null || by === SHELL ? null : by);
+
 const UNITS = [
   { name: 'day', secs: 86_400 },
   { name: 'hour', secs: 3600 },
@@ -35,7 +38,7 @@ export function stalledOf(row: MaybeStalled, now: number): Stalled | null {
   return {
     short: weeks ? `${Math.floor(count / 7)}w` : `${count}${name[0]!}`,
     words: `${count} ${name}${count === 1 ? '' : 's'}`,
-    holder: row.claimed_by == null || row.claimed_by === SHELL ? null : row.claimed_by,
+    holder: otherHolder(row),
   };
 }
 

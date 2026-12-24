@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { TaskDetail } from '../api/types';
 import { clock, dueDate, dueDay, elapsed, isOverdue } from '../state/due';
 import { relativeTime } from '../state/relative';
+import { ClaimedError } from '../state/guard';
 import { ACTIONS } from '../state/openTask';
 import { stalledFacts, stalledOf } from '../state/stalled';
 import { selectRowById, useStore } from '../state/store';
@@ -132,7 +133,8 @@ function TaskActions({ task, more: items, triage }: HeaderProps) {
         {items.length > 0 && <MoreActions task={id} items={items} disabled={!writable} />}
       </div>
       {!writable && <p className="pane-paused">Paused while offline · reading still works</p>}
-      <Refusal error={error ?? triage.refusal} />
+      {/* A claim is asked about, in the body: there the answers stay in reach. */}
+      <Refusal error={error instanceof ClaimedError ? null : (error ?? triage.refusal)} />
     </div>
   );
 }

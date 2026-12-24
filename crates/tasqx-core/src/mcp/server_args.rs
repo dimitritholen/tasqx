@@ -48,6 +48,12 @@ pub(super) const PINNED_ARGS: &[(&str, &str, &str)] = &[
         "over MCP the claim holder and the clock's actor are one value, `actor`; \
          `holder` exists for the CLI, whose `--holder` must leave the clock anonymous.",
     ),
+    (
+        "tasqx_start_timer",
+        "force_claim",
+        "it takes a task from whoever is working on it, which a person decides: the desktop app \
+         asks first. An agent that finds a stranded claim ends it with `tasqx_release_task`.",
+    ),
 ];
 
 /// Tool arguments this server READS AND DOES NOT FORWARD, each with the reason

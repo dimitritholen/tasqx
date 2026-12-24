@@ -32,7 +32,7 @@ function normalize(key: string, mod: boolean): string {
   return mod && key.length === 1 ? key.toLowerCase() : key;
 }
 
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   // closest() also catches a node inside an editable host, and works where
   // isContentEditable is not implemented (jsdom).

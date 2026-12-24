@@ -666,7 +666,7 @@ crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_mod
 crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen
 crates/tasqx-core/src/engine/task/snapshots.rs	lines	103	impl Engine::load_task_snapshots_counted_for
 crates/tasqx-core/src/engine/task/spawn.rs	lines	103	impl Engine::spawn_next
-crates/tasqx-core/src/engine/task/start.rs	lines	148	impl Engine::task_start_via
+crates/tasqx-core/src/engine/task/start.rs	lines	143	impl Engine::task_start_via
 crates/tasqx-core/src/engine/task/start.rs	nesting	4	impl Engine::task_start_via
 crates/tasqx-core/src/engine/task/stop.rs	lines	48	impl Engine::task_stop
 crates/tasqx-core/src/engine/task/triage.rs	lines	48	impl Engine::task_triage

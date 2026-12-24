@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 
 import type { GitRef, TaskDetail } from '../api/types';
+import { PaneClaimAsk } from './ClaimAsk';
 import type { MenuItem } from './MoreActions';
 import { usePaneKeys } from './paneFocus';
 import { PaneSection } from './paneParts';
@@ -62,6 +63,7 @@ export function TaskView({ task, loading, root }: { task: TaskDetail; loading: b
         <TriagePart task={task} desk={triage} />
         {/* Here and not in the head: the head does not scroll, and the answers have to stay in reach. */}
         <div className="pane-cancel" data-focus-group="actions">
+          <PaneClaimAsk task={task.id} />
           {cancel.key !== null && <CancelAsk task={task} ask={cancel} />}
           <p className="pane-said" role="status">
             {cancel.said}

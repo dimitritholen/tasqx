@@ -22,6 +22,8 @@ pub(super) struct StartTask {
     /// The CLI's `--holder` sends this so the D140 clock actor stays
     /// anonymous; over MCP the two are one value and this stays absent.
     pub(super) holder: Option<String>,
+    /// D376: end another holder's live claim instead of being refused by it.
+    pub(super) force_claim: bool,
 }
 
 /// Correlation metadata captured at the moment work starts or completes
@@ -63,6 +65,7 @@ pub(super) fn parse_start_task(p: &Value) -> Result<StartTask, ApiError> {
         correlation: parse_correlation(p)?,
         actor: opt_str_nonempty(p, "actor")?,
         holder: opt_str_nonempty(p, "holder")?,
+        force_claim: opt_bool(p, "force_claim")?.unwrap_or(false),
     })
 }
 

@@ -1,6 +1,8 @@
 import type { TaskDetail } from '../api/types';
 import { guardOn } from '../state/guard';
+import { otherHolder } from '../state/stalled';
 import { useStore } from '../state/store';
+import { useWrites } from './paneWrites';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { Quote } from './Quote';
@@ -37,7 +39,11 @@ export function useCancelAsk(task: TaskDetail): Ask {
 /** What cancelling does to this task, so the yes is to that and nothing more (#109). */
 export function CancelAsk({ task, ask }: { task: TaskDetail; ask: Ask }) {
   const { store } = useStore();
+  const { can } = useWrites();
   const id = task.short_id;
+  const holder = otherHolder(task);
+  // The question names the holder, so its yes goes past that claim and past no other (D376).
+  const over = holder !== null && can('task.cancel', 'force_claim') && can('task.cancel', 'expected_rev') ? { force_claim: true } : {};
   return (
     <PaneAsk
       ask={ask}
@@ -51,21 +57,22 @@ export function CancelAsk({ task, ask }: { task: TaskDetail; ask: Ask }) {
         const { unblocked = [] } = await store.task.write<{ unblocked?: number[] }>(
           task.id,
           'task.cancel',
-          { ref: task.id },
+          { ref: task.id, ...over },
           guardOn(task, seen, still),
         );
         return unblocked.length === 0 ? `Cancelled #${id}.` : `Cancelled #${id}. No longer blocked: ${shortIds(unblocked)}.`;
       }}
     >
       <p>
-        Cancel <strong>#{id}</strong>? It leaves the working list and keeps everything on it; Reopen brings it back.
+        {holder !== null && `${holder} is working on this task. `}
+        Cancel <strong>#{id}</strong>
+        {holder === null ? '?' : ' anyway?'} It leaves the working list and keeps everything on it; Reopen brings it back.
       </p>
       {/* A title can be a paragraph: it scrolls, so that the answers stay in reach. */}
       <Quote text={task.title} />
       {task.active_since !== null && <p>It is running: the clock stops and its time is kept.</p>}
       {task.blocks.length > 0 && <p>It stops blocking {shortIds(task.blocks)}.</p>}
       {task.recurrence !== null && <p>It repeats, and no next one is made.</p>}
-      {task.claimed_by != null && <p>{task.claimed_by} has claimed it.</p>}
     </PaneAsk>
   );
 }

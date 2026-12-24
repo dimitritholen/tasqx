@@ -120,7 +120,9 @@ Select a task and press `i`, or press Enter. The pane opens on the right.
 
 ![A task open in the task pane](img/desktop-task-pane-light.webp)
 
-At the top are Start or Stop, Done and Edit. Below them are the fields of the
+At the top are Start or Stop, Done and Edit. When someone else has
+[claimed](Working-on-Tasks.md#tasqx-claim) the task, the app says who and asks before it
+goes on. Below them are the fields of the
 task, its checks, the tasks it is linked to, and its annotations. You can add a
 tag, a check, a link or an annotation in the pane. Every change goes to the daemon at once, so
 the CLI and other windows see it.

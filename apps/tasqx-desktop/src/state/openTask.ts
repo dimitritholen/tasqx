@@ -3,7 +3,8 @@ import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { Annotation, TaskDetail, TaskRow } from '../api/types';
 import { oldest } from './annotations';
 import type { EditDrafts } from './editDrafts';
-import { ChangedError, guardOnStanding, isBehind } from './guard';
+import { ChangedError, claimInTheWay, guardOnClaim, guardOnStanding, isBehind } from './guard';
+import type { ClaimedError } from './guard';
 import type { Guard } from './guard';
 import type { PaneFields, PaneHost } from './paneFields';
 import { idle, landed } from './slice';
@@ -256,8 +257,25 @@ export class OpenTask {
 
   /** Start, stop, done or reopen, on `row` as the pane, a list or the running card shows it: one of them at a time. */
   press(row: TaskRow, method: string): Promise<boolean> {
+    return this.act(row, method, {}, guardOnStanding(row, method));
+  }
+
+  /** The reader's yes to one press that a claim was in the way of (D376): past that claim, and past no other. */
+  goAhead({ row, method }: ClaimedError): Promise<boolean> {
+    return this.act(row, method, { force_claim: true }, guardOnClaim(row, method));
+  }
+
+  private act(row: TaskRow, method: string, over: { force_claim?: true }, guard: Guard): Promise<boolean> {
     const { id } = row;
-    return this.fields.submitOnce(id, ACTIONS, async () => void (await this.write(id, method, { ref: id }, guardOnStanding(row, method))));
+    return this.fields.submitOnce(id, ACTIONS, async () => {
+      try {
+        await this.write(id, method, { ref: id, ...over }, guard);
+      } catch (err) {
+        // Without the revision a yes could go past a claim the reader never saw.
+        const canGoAhead = ['force_claim', 'expected_rev'].every((param) => this.client().supportsParam(method, param));
+        throw canGoAhead ? claimInTheWay(row, method, err) : err;
+      }
+    });
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */

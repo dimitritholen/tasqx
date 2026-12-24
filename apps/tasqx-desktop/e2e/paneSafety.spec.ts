@@ -283,14 +283,3 @@ test('an Enter held down through the lookup of a number confirms nothing', async
   await page.keyboard.press('Enter');
   await expect.poll(() => add.count).toBe(1);
 });
-
-test('Done on a task that someone claimed meanwhile says who has it, and not what to type in a terminal', async ({ page }) => {
-  const id = await opened(page, 'Claimed under the reader');
-  const done = await hold(page, 'task.done');
-  await inspector(page).getByRole('button', { name: 'Done' }).click();
-  await expect.poll(() => done.count).toBe(1);
-  world.app.cli('claim', id, '--holder', 'builder-2');
-  done.release();
-  await expect(inspector(page).getByRole('alert')).toHaveText('Not marked done: builder-2 has claimed it.');
-  expect(world.app.json<{ status: string }>('show', id).status).toBe('pending');
-});

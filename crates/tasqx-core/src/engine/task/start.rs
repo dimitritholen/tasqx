@@ -1,6 +1,6 @@
 //! `task.start`: run the clock on a task.
 
-use super::claim_state::{claimed_elsewhere, live_claim_on, renew_on_start};
+use super::claim_state::{claim_start_guard, live_claim_on, renew_on_start};
 use super::holder::{clock_named, identity, SHELL_HOLDER};
 use super::lease::{parse_lease, DEFAULT_LEASE_SECS};
 use super::refusal::{article_for_status, guard_rev};
@@ -32,26 +32,21 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let mut task = self.resolve_ref_value_on(&tx, &command.target)?;
         guard_rev(expected_rev, &task)?;
-        // D291: `claim` takes the lease in this transaction, so a start
-        // refused below rolls it back; `expected_rev` guarded the task before.
-        if let Some(lease) = claim_lease {
-            let holder = identity(command.holder.as_deref(), command.actor.as_deref());
-            self.claim_within(&tx, &task, &holder, lease)?;
-            task = self.resolve_ref_value_on(&tx, &command.target)?;
-        }
-
         // D236: a live claim by another holder refuses the start — before the
         // already-running answer too, so a claimed running task is not
         // reported as started for somebody who does not hold it.
-        let claim_now = crate::clock::now();
-        let live_claim = live_claim_on(&tx, &task.id, claim_now)?;
         let starter = identity(command.holder.as_deref(), command.actor.as_deref());
         let starter = starter.as_str();
-        if let Some((by, until)) = &live_claim {
-            if by != starter {
-                return Err(claimed_elsewhere(task.short_id, by, &until.to_string()));
-            }
+        claim_start_guard(&tx, &task, starter, command.force_claim)?;
+        // D291: `claim` takes the lease in this transaction, so a start
+        // refused below rolls it back; `expected_rev` guarded the task before.
+        if let Some(lease) = claim_lease {
+            self.claim_within(&tx, &task, starter, lease)?;
+            task = self.resolve_ref_value_on(&tx, &command.target)?;
         }
+        // Past the guard a live claim is the starter's own.
+        let claim_now = crate::clock::now();
+        let live_claim = live_claim_on(&tx, &task.id, claim_now)?;
 
         match task.status {
             Status::Active => {

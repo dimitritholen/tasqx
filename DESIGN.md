@@ -14331,6 +14331,8 @@ The CLI's `stop`, `done`, `cancel` and `modify` take `--holder` to act as a name
 A task running on another holder's clock cannot be claimed; the shell's clock is `user`'s.
 Every other write is allowed: a claim allocates work, it does not lock the row.
 
+*Amended by D376: `task.start` takes `force_claim` too, and then ends the claim.*
+
 **D6 with D140, and what a claim adds.**
 A start without `keep` auto-stops the starter's own running clocks (the owner is the identity the
 clock's start recorded: `holder`, else `actor`, else the shell).
@@ -21166,7 +21168,7 @@ up to date after it was read, but only a read says that all of it was right.
 | Action | Refused when this changed |
 |---|---|
 | Cancel | What the question says: the title, the status, whether it runs and since when, what it blocks, its recurrence, the claim |
-| Done, Start, Stop, Reopen | The status or the claim |
+| Done, Start, Stop, Reopen | The status or the claim (**D376**: where only the claim is in the way, the app asks) |
 | The mark of a check | That check: its text, its state, its evidence |
 
 Anything else, such as a note, a date or for Done a title, is no reason: the
@@ -21581,3 +21583,46 @@ document, and each undo from before it would stay unsolved.
 
 **Where:** `engine/transfer/import/{undone_occurrences,as_made}.rs`,
 `engine/task/spawn.rs`, `engine/undo/completion.rs`.
+
+### D376 — The desktop app asks before it goes past somebody's claim, by the name of who has it, and a start can end a claim (task #307; amends D236 and D368)
+
+**Decision.** Done, Start, Stop and Cancel on a task that another holder has claimed
+ask first: "builder-2 is working on this task. Mark it done anyway?" The buttons are the
+action by its name and "Leave it", which has the focus. Cancel asks already, so its one
+question names the holder. The question stands in the pane of the task, or over the
+screen where the press came from a row or the running card and no pane shows it.
+
+- `force_claim` goes only with the yes, for that one action, and always with
+  `expected_rev`. A daemon that does not take both is not asked to go past a claim.
+- The yes is to the holder in the question. When the claim ended meanwhile, by time or
+  by a release, the action goes ahead, as nobody is overridden. When another holder has
+  it, nothing is written and the question comes again with that name. When the status
+  changed, D368's refusal says so.
+- A claim that came between the reader's look and the press is asked about in the same
+  way. D368 refused that press.
+
+**In the API.**
+
+- A `conflict` over another holder's live claim, from `start`, `claim`, `stop`, `done`,
+  `cancel`, `triage` and a `modify` to cancelled, has `data: {claimed_by, claim_expires}`,
+  so a client need not read the sentence.
+- `task.start` takes `force_claim`. It ends the other claim in the transaction of the
+  start, as a `release` event with `claim_forced`, which is what a merge reads a claim
+  from. A start that is refused for another reason leaves the claim, and so does a start
+  of a task that already runs, which writes nothing.
+
+**Why.** The refusal was a dead end: it named a parameter and a flag, and the app had no
+way to go on. A person at the screen can know that an agent is gone, or wants the task
+back. A start that left the claim in place would have a task run on one holder's clock
+under another's claim, which the reader could then not stop without being asked again.
+
+**Not on the CLI or over MCP.** An agent that is refused a start should take other work,
+not pass a flag. Who does mean it has `release --force-claim` and then `start`.
+
+**Rejected: `task.release` and then `task.start` from the app.** When the second is
+refused, the holder has lost the claim for nothing. **Rejected: buttons that are off
+with the reason.** It leaves the dead end.
+
+**Where:** `engine/task/claim_state.rs` (`claim_start_guard`, `claim_conflict`),
+`apps/tasqx-desktop/src/state/guard.ts` (`ClaimedError`, `guardOnClaim`),
+`src/state/openTask.ts` (`goAhead`), `src/screens/{ClaimAsk,TaskCancel,Notices}.tsx`.

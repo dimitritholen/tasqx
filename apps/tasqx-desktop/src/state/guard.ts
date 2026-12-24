@@ -1,5 +1,6 @@
 import { ApiError } from '../api/envelope';
 import type { TaskDetail, TaskRow } from '../api/types';
+import { otherHolder } from './stalled';
 
 /** What a write was decided on, and what is said when that is not how it is any more (D329, D368). */
 export interface Guard {
@@ -65,11 +66,42 @@ export function guardOnStanding(row: TaskRow, method: string): Guard {
   return { id: row.id, rev: row._rev, same: (now) => standingChanges(row, now).length === 0, says };
 }
 
+/** The same for a yes to going past the claim `row` names (D376): one that has ended is no reason to stop, one of somebody else is. */
+export function guardOnClaim(row: TaskRow, method: string): Guard {
+  const guard = guardOnStanding(row, method);
+  return { ...guard, same: (now) => guard.same(now) || (now.status === row.status && now.claimed_by == null) };
+}
+
 /** The write was refused as the task is not what the reader decided on. It is said in words, so without its code. */
 export class ChangedError extends ApiError {
-  constructor(guard: Guard, now: TaskDetail | null) {
+  constructor(
+    guard: Guard,
+    readonly now: TaskDetail | null,
+  ) {
     super('conflict', guard.says?.(now) ?? `It changed since you saw it.${now === null ? '' : ' This is how it is now.'}`);
   }
+}
+
+/** Only the claim of somebody else is in the way of a press: the reader is asked whether to go ahead (D376). */
+export class ClaimedError extends ApiError {
+  constructor(
+    /** What was pressed, with the claim that is in the way: that one and no other is what a yes goes past. */
+    readonly row: TaskRow & { claimed_by: string },
+    readonly method: string,
+  ) {
+    super('conflict', `${row.claimed_by} is working on it.`);
+  }
+}
+
+/** `err`, or the question it comes down to: `row` still stands as it was pressed, and somebody else has it. */
+export function claimInTheWay(row: TaskRow, method: string, err: unknown): unknown {
+  if (err instanceof ChangedError) {
+    const { now } = err;
+    const holder = now === null || now.status !== row.status ? null : otherHolder(now);
+    return holder === null ? err : new ClaimedError({ ...row, claimed_by: holder, _rev: now!._rev }, method);
+  }
+  const attached = err instanceof ApiError ? (err.data?.['data'] as { claimed_by?: unknown } | null | undefined) : undefined;
+  return typeof attached?.claimed_by === 'string' ? new ClaimedError({ ...row, claimed_by: attached.claimed_by }, method) : err;
 }
 
 /** Whether the daemon refused the revision, and not for another conflict: only then does it name the current one. */

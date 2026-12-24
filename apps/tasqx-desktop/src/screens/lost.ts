@@ -32,13 +32,18 @@ export const isNothing = ({ unsaved, sending, unanswered }: Lost): boolean => un
 
 const named = (shortId: number, title: string) => `#${shortId} “${excerpt(title)}”`;
 
-function changeTo(store: DashboardStore, id: string): string {
-  const { selected, memoryDetail, projects } = store.getState();
-  const project = projects.data.find((each) => each.id === id);
-  if (project !== undefined) return projectChange(project);
+/** `#3 “Its title”`, of a task this window has read. */
+function taskName(store: DashboardStore, id: string): string {
+  const { selected, memoryDetail } = store.getState();
   const open = [selected.data, memoryDetail.data.task].find((each) => each?.id === id);
   const task = store.task.newest(id) ?? open ?? selectRowById(store.getState(), id);
-  return task === undefined ? 'a change to a task' : `a change to ${named(task.short_id, task.title)}`;
+  return task === undefined ? 'a task' : named(task.short_id, task.title);
+}
+
+function changeTo(store: DashboardStore, id: string): string {
+  const project = store.getState().projects.data.find((each) => each.id === id);
+  if (project !== undefined) return projectChange(project);
+  return `a change to ${taskName(store, id)}`;
 }
 
 /** The writes to the store open now that got no answer, in words, by the key that ends each. */
@@ -46,10 +51,10 @@ export const unansweredNames = (store: DashboardStore): [key: string, name: stri
   Object.entries(store.getState().unanswered).map(([key, what]) => [key, what === true ? changeTo(store, key) : what]);
 
 /** The refusals of a press on a task (D368), in words, by its uuid: the pane shows that of its own task. */
-export const refusedPresses = (store: DashboardStore): { id: string; name: string; error: ApiError }[] =>
+export const refusedPresses = (store: DashboardStore): { id: string; name: string; task: string; error: ApiError }[] =>
   Object.entries(store.getState().paneWrites).flatMap(([key, { error }]) => {
     const id = key.split(':', 1)[0]!;
-    return error === null || key !== paneKey(id, ACTIONS) ? [] : [{ id, name: changeTo(store, id), error }];
+    return error === null || key !== paneKey(id, ACTIONS) ? [] : [{ id, name: changeTo(store, id), task: taskName(store, id), error }];
   });
 
 /** The writes to other stores that got no answer, in words, and the label of the store each went to: only there can it be checked (D336). */
