@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use crate::events::Sink;
-use crate::stream::{open_stream, shutdown, Stream};
+use crate::stream::{open_stream, same_user, shutdown, Stream};
 
 #[cfg(test)]
 mod tests;
@@ -121,13 +121,14 @@ fn write_lines(
 }
 
 /// Connect to `socket`, replacing any live connection, and start its reader
-/// and writer threads. Blocks for as long as the open does.
+/// and writer threads. Blocks for as long as the open does. Answers whether the
+/// daemon runs as this user (D383).
 pub(crate) fn connect<S: Sink + Clone>(
     daemon: &Arc<Daemon>,
     sink: S,
     generation: u64,
     socket: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     connect_with(daemon, sink, generation, || open_stream(socket)).map_err(|err| {
         if err == DAEMON_NOT_RUNNING {
             format!("{DAEMON_NOT_RUNNING}: {socket}")
@@ -162,13 +163,14 @@ fn connect_with<S: Sink + Clone>(
     sink: S,
     generation: u64,
     open: impl FnOnce() -> std::io::Result<Stream>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if daemon.generation.load(Ordering::SeqCst) != generation {
         return Err(CONNECT_SUPERSEDED.to_string());
     }
     let stream = open().map_err(|e| open_failure(&e))?;
     let reader = stream.try_clone().map_err(|e| e.to_string())?;
     let writer = stream.try_clone().map_err(|e| e.to_string())?;
+    let ours = same_user(&stream);
     let (lines, queue) = mpsc::channel();
 
     let mut live = daemon.live.lock().expect("daemon connection lock");
@@ -188,7 +190,7 @@ fn connect_with<S: Sink + Clone>(
     std::thread::spawn(move || read_lines(s, d, reader, generation));
     let d = Arc::clone(daemon);
     std::thread::spawn(move || write_lines(sink, d, writer, queue, generation));
-    Ok(())
+    Ok(ours)
 }
 
 /// Queue one frame for the writer thread. Never blocks on the daemon, so it

@@ -22122,10 +22122,17 @@ there: it can be another user's own daemon, on any day, and nothing was sent.
 `$XDG_RUNTIME_DIR`, or the data folder. Who names a socket in a folder that others can write in,
 such as `/tmp`, does not have that.
 
+**The desktop page can send a secret** (for #335). `connect` answers `sameUser`: the daemon runs
+as the user of the app. On Windows no other connection is made. On Unix the host asks the system
+who is at the other end. A page offers nothing that sends a secret when it is false. The values of
+`sync.setup` are in no text that the page makes: an error, or what "Copy details" copies, names
+the method only. The host turns off that WebView2 keeps what is typed in ordinary fields.
+
 **Rejected: ask which process serves the pipe, and whose that is.** Windows need not let an
 ordinary program look into an elevated one, and a process number can be given out again.
 **Rejected: the user's name in the pipe name.** Another user can make that pipe first just as
 well, and an app and a daemon of different versions would no longer find each other.
 
 **Where:** `crates/tasqx-core/src/daemon/{pipe_owner,reach,socket}.rs`,
-`crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/stream.rs`.
+`crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/{stream,lib}.rs`,
+`apps/tasqx-desktop/src/api/client.ts`.

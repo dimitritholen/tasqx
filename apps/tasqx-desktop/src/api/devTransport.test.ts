@@ -46,7 +46,7 @@ describe('DevHttpTransport', () => {
     const source = FakeEventSource.instances[0]!;
     expect(source.url).toMatch(/^\/__tasqx\/events\?session=.+/);
     source.emit('open');
-    await expect(connecting).resolves.toEqual({ socket: 'dev-bridge' });
+    await expect(connecting).resolves.toEqual({ socket: 'dev-bridge', sameUser: true });
   });
 
   it('delivers message events to onLine', async () => {

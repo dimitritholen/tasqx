@@ -48,6 +48,48 @@ fn open_stream_as(socket: &str, me: &Sid) -> std::io::Result<Stream> {
     Ok(pipe)
 }
 
+/// Whether the daemon at the other end runs as this user. The page offers
+/// nothing that sends a secret when it does not (D383).
+#[cfg(unix)]
+pub(crate) fn same_user(stream: &Stream) -> bool {
+    // SAFETY: geteuid only answers a number.
+    peer_uid(stream).is_ok_and(|uid| uid == unsafe { libc::geteuid() })
+}
+
+/// `open_stream` gives no other stream.
+#[cfg(windows)]
+pub(crate) fn same_user(_: &Stream) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
+    use std::os::fd::AsRawFd;
+
+    // SAFETY: all zeros are a valid ucred.
+    let mut peer: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    let (level, name) = (libc::SOL_SOCKET, libc::SO_PEERCRED);
+    let into = (&raw mut peer).cast();
+    // SAFETY: the kernel writes at most `size` bytes, the size of `peer`.
+    match unsafe { libc::getsockopt(stream.as_raw_fd(), level, name, into, &mut size) } {
+        0 => Ok(peer.uid),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
+    use std::os::fd::AsRawFd;
+
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: both point at numbers of this function's own.
+    match unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } {
+        0 => Ok(uid),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
 /// Unblock the reader and writer threads parked on clones of `stream`.
 pub(crate) fn shutdown(stream: &Stream) {
     #[cfg(unix)]

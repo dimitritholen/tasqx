@@ -33,6 +33,28 @@ use connection::Daemon;
 pub use daemon_commands::ConnectInfo;
 use navigation::app_navigation;
 
+/// Built here and not from the config alone (`create: false`), so the webview
+/// carries the navigation guard and keeps nothing that is typed.
+fn main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let dev = tauri::is_dev()
+        .then(|| app.config().build.dev_url.clone())
+        .flatten();
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .ok_or("tauri.conf.json declares no window")?;
+    tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+        // WebView2 keeps what is typed in ordinary fields and offers it again.
+        // It has a setting of its own for passwords, which is off.
+        .general_autofill_enabled(false)
+        .on_navigation(move |url| app_navigation(url, dev.as_ref()))
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -42,23 +64,7 @@ pub fn run() {
             if cfg!(target_os = "macos") {
                 closing::quit_asks_first(app.handle())?;
             }
-            // The window is built here and not from the config alone
-            // (`create: false`), so its webview carries the navigation guard.
-            let dev = tauri::is_dev()
-                .then(|| app.config().build.dev_url.clone())
-                .flatten();
-            let config = app
-                .config()
-                .app
-                .windows
-                .first()
-                .ok_or("tauri.conf.json declares no window")?
-                .clone();
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .on_navigation(move |url| app_navigation(url, dev.as_ref()))
-                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-                .build()?;
-            Ok(())
+            main_window(app)
         })
         .on_window_event(closing::on_window_event)
         .invoke_handler(tauri::generate_handler![

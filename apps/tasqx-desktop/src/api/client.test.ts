@@ -1,6 +1,7 @@
 import { FakeTransport } from '../test/fakeTransport';
 import { ApiClient } from './client';
 import { ApiError, parseFrame, type Capabilities, type EventFrame } from './envelope';
+import type { Connected } from './transport';
 
 const CAPS: Capabilities = {
   api: '1',
@@ -207,8 +208,8 @@ describe('ApiClient', () => {
     const t = new FakeTransport();
     const settles: { resolve: () => void; reject: (err: Error) => void }[] = [];
     t.connect = () =>
-      new Promise<{ socket: string }>((resolve, reject) => {
-        settles.push({ resolve: () => resolve({ socket: t.socket }), reject });
+      new Promise<Connected>((resolve, reject) => {
+        settles.push({ resolve: () => resolve({ socket: t.socket, sameUser: true }), reject });
       });
     const client = new ApiClient(t);
     const reasons: string[] = [];
