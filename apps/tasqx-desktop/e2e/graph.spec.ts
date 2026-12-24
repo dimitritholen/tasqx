@@ -236,6 +236,37 @@ test('the drawing is as wide as its box after the pane opens and closes, without
   expect(await resized(), 'once for each').toBe(2);
 });
 
+test('the drawing is as wide as its box again in the next frame, when the pane opened and closed within one', async ({ page }) => {
+  await openAlone(page, 'Alone and quick');
+  const canvas = page.getByTestId('graph-canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  // The click redraws at the width beside the pane. Esc follows in the same task, so no frame shows that width.
+  await canvas.evaluate((element: HTMLElement) => {
+    const drawing = element.querySelector('canvas')!;
+    const wide = element.offsetWidth;
+    const frame = () => new Promise(requestAnimationFrame);
+    const quick = new Promise((resolve) => {
+      const watch = new MutationObserver(async () => {
+        watch.disconnect();
+        const beside = wide - drawing.offsetWidth;
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        do await frame();
+        while (element.offsetWidth !== wide);
+        // An observer is told after the callbacks of a frame.
+        await frame();
+        resolve({ beside, spare: wide - drawing.offsetWidth });
+      });
+      watch.observe(drawing, { attributeFilter: ['width'] });
+    });
+    Object.assign(window, { quick });
+  });
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const { beside, spare } = await page.evaluate(() => (window as unknown as { quick: Promise<{ beside: number; spare: number }> }).quick);
+  expect(beside, 'the pane took its room').toBeGreaterThan(100);
+  expect(spare).toBe(0);
+});
+
 test('a wheel turn that brings the drawing under the pointer does not zoom it', async ({ page }) => {
   await openAlone(page, 'Alone above');
   const before = await tops(page);
