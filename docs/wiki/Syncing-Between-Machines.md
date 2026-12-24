@@ -446,9 +446,13 @@ tasqx sync setup r2 --set account_id=... --set bucket=tasqx --set access_key_id=
 tasqx sync
 ```
 
+When the folder or bucket holds a copy already, `sync setup` and `sync join` try the
+passphrase on it. If it is wrong they change nothing and exit with 2. On a new computer your
+cloud app may still be downloading the copy. `sync setup` then waits up to a minute for it,
+changes nothing and exits with 2. Run the same command again once the copy is there.
+
 With a [join code](#join-with-a-code) you need no `--set`. The two `SECRET_ACCESS_KEY`
-variables and the passphrase stay as above. `join` tries the passphrase, and exits with 2
-if it is wrong:
+variables and the passphrase stay as above:
 
 ```console
 tasqx sync join TQX1-...

@@ -20737,6 +20737,10 @@ that cannot be read is "not completely here yet".
 (5) is left for other connectors. `sync setup <connector>` with the passphrase in the
 environment stays as it was: nothing is looked at, and a wrong one shows at the first
 sync. `sync setup` that asks, and `sync join`, do check a passphrase from there.
+(**Amended by task #532**: that one is tried on the copy too, with the same look. A wrong
+one is refused with exit code 2 and changes nothing: a script was told that all went well.
+So is a copy that is not completely here after a minute, because then no passphrase can
+be tried on it. The same command can be run again once the copy has arrived.)
 (4) R2 has a join code. It holds the account ID, the bucket, the Access Key ID and the
 object key: all that `describe` does not mark secret. The Access Key ID is among them
 because the connector marks it as not secret, it signs nothing without its secret, and

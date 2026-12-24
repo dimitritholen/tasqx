@@ -89,6 +89,12 @@ where the binaries, checksums and installers are.
 - **A token count that you corrected or removed stays gone after a sync.** For that,
   both computers need this version: until then the older one still counts the old number
   too, and each `tasqx sync` by hand sends the file again.
+- `tasqx sync setup` in a script tries the passphrase on the copy that is there. A wrong
+  one changes nothing and exits with 2. It was taken, and only the next sync refused.
+  For a copy that is still arriving it now waits up to a minute, and then exits with 2 as
+  well: run it again when the copy is there.
+- With `--json`, a refusal of `tasqx sync setup` or `sync join` has a `reason` in `data`
+  that a program can act on, such as `wrong_passphrase` or `copy_gone` (D381).
 
 ## 0.19.0
 
