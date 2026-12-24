@@ -139,9 +139,9 @@ tasqx sync setup <name>
 program starts. Each task file has its own folder, and on macOS and Linux only the user
 can read it. For the task file `tasks.db` it is `tasks.db.sync.remotes/<name>`, next to
 that file. If tasqx 0.19.0 or older set up the sync, it stays `remotes/<name>` until the
-next `tasqx sync setup`, and your program finds there what it kept. The first setup starts
-with an empty folder. A later one can find what an earlier setup left there, also that of
-another task file that had the same name. So save everything you need from the answers in
+next `tasqx sync setup`, and your program finds there what it kept. Any setup, also the first
+one of a task file, can find files in the folder: an earlier setup left them, or another task
+file that had the same name. So save everything you need from the answers in
 `configure`, and use nothing that was there before. Always read the variable, and do not
 build the path yourself.
 
