@@ -29,6 +29,8 @@ where the binaries, checksums and installers are.
 - Desktop: while a sync runs, Settings and the notice no longer say that an older failure
   waits for you. When the status cannot be read or an answer gets lost, they say that it is
   not known.
+- Desktop: a screen reader no longer reads the line beside "Sync now" again each time that
+  only its time changes.
 - **A program can ask the daemon how sync stands and start one** (D379): `sync.status`
   and `sync.start` in the JSON API. `tasqx sync --status --json` also names the `place`
   of the shared copy, and the `problem` when you have to act.
