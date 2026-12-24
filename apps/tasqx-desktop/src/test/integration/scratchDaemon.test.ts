@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { env, platform } from 'node:process';
 
-import { ScratchDaemon } from '../scratchDaemon';
+import { BIN, ScratchDaemon } from '../scratchDaemon';
+import { removeScratch, scratchFolder } from '../scratchFolder';
 
 /**
  * The scratch daemon owns its whole world, not just its store and socket: a
@@ -54,6 +56,29 @@ describe('the scratch daemon', { timeout: 60_000 }, () => {
   it('reads its config from its own scratch directory', () => {
     daemon = new ScratchDaemon();
     expect(daemon.cli(['config', 'path']).trim()).toBe(join(daemon.scratch, 'config.toml'));
+  });
+
+  // `tasqx sync setup` looks for its connector on the PATH alone. A developer
+  // has one installed there, of some other version, and CI has none.
+  it.each(platform === 'win32' ? ['PATH', 'Path'] : ['PATH'])('runs the connector of this build, whatever is on the %s', (name) => {
+    const installed = scratchFolder();
+    const connector = `tasqx-remote-dir${platform === 'win32' ? '.exe' : ''}`;
+    writeFileSync(join(installed, connector), 'not a program', { mode: 0o755 });
+    mkdirSync(join(installed, 'copy'));
+    const own = Object.entries(env).filter(([key]) => key.toUpperCase() === 'PATH');
+    for (const [key] of own) delete env[key];
+    env[name] = installed;
+    try {
+      daemon = new ScratchDaemon();
+      const paths = Object.entries(daemon.env).filter(([key]) => key.toUpperCase() === 'PATH');
+      expect(paths).toEqual([['PATH', [dirname(BIN), installed].join(delimiter)]]);
+      daemon.syncThrough(join(installed, 'copy'));
+      expect(JSON.parse(daemon.cli(['--json', 'sync', '--status']))).toMatchObject({ set_up: true, connector: 'dir', problem: null });
+    } finally {
+      delete env[name];
+      for (const [key, value] of own) env[key] = value;
+      removeScratch(installed);
+    }
   });
 
   it('still takes a clock a call pins on purpose', () => {

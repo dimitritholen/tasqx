@@ -72,10 +72,12 @@ test('a running sync shows after leaving Settings, holds up nothing, and moves n
   await a.app.open(page, '#/settings');
   const box = panel(page).getByRole('checkbox', { name: 'Sync automatically' });
   await expect(box).toBeVisible();
-  const before = await box.boundingBox();
-  const size = await panel(page).getByRole('button', { name: 'Sync now' }).boundingBox();
-  writeFileSync(lock(), '');
   const now = panel(page).getByRole('button', { name: 'Sync now' });
+  // A click scrolls to a button that is not all in view, so that comes first.
+  await now.hover();
+  const before = await box.boundingBox();
+  const size = await now.boundingBox();
+  writeFileSync(lock(), '');
   await now.dblclick();
   await expect(line(page)).toHaveText('Syncing. You can go on working.');
   await expect(now).toBeFocused();
@@ -90,6 +92,8 @@ test('a running sync shows after leaving Settings, holds up nothing, and moves n
   await expect(line(page)).toHaveText('Syncing. You can go on working.');
   rmSync(lock());
   await expect(line(page)).toHaveText(/This computer sent its tasks/, { timeout: 30_000 });
+  // Coming back began at the top of the page again.
+  await now.hover();
   expect(await box.boundingBox()).toEqual(before);
 });
 
