@@ -204,6 +204,7 @@ fn only_the_expected_methods_have_no_command() {
         "link.remove",
         "otlp.status",
         "reminder.fire",
+        "sync.automatic",
         "sync.start",
         "sync.status",
         "token.remove",

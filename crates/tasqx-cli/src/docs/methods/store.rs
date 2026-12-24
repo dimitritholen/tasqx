@@ -223,4 +223,14 @@ pub(super) const STORE: &[Row] = &[
          <code>tasqx sync</code> does. Refused with <code>bad_request</code> when sync is not \
          set up. Only a running <code>tasqx daemon</code> answers it.",
     ),
+    (
+        "sync.automatic",
+        &["on"],
+        "<code>{on, daemon, last, failed}</code>, as <code>automatic</code> of \
+         <code>sync.status</code>. Turns automatic sync on or off (D380): <code>on</code> takes \
+         <code>true</code> or <code>false</code>, and the answer says what holds now. It writes \
+         <code>sync.automatic</code> as <code>tasqx config set</code> does, for every task file \
+         on this computer, and changes no other setting. The daemon follows it without a \
+         restart. Only a running <code>tasqx daemon</code> answers it.",
+    ),
 ];

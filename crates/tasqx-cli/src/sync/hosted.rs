@@ -1,5 +1,6 @@
 //! The syncs of a daemon (D379): the automatic ones, and those that a client
-//! asks for with `sync.start`. `sync.status` says how it all stands.
+//! asks for with `sync.start`. `sync.status` says how it all stands, and
+//! `sync.automatic` turns the first on or off (D380).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,7 +11,7 @@ use serde_json::{json, Value};
 use tasqx_core::daemon::SyncHost;
 use tasqx_core::{ApiError, Engine};
 
-use super::automatic::{keep, Times};
+use super::automatic::{keep, standing as automatic, turn, Times};
 use super::child::Starter;
 use super::state::{journal_path, read_state, state_path};
 use super::told::is_ours;
@@ -112,6 +113,12 @@ impl SyncHost for Host {
             }));
         }
         Ok(json!({ "started": begun.started, "running": begun.running }))
+    }
+
+    fn set_automatic(&self, on: bool) -> Result<Value, ApiError> {
+        turn(on)?;
+        // Read back: what holds is for `sync.automatic` to say, not for who asked.
+        Ok(automatic(&self.starter.store, true))
     }
 
     fn tells(&self, tell: Box<dyn Fn(Value) + Send + Sync>) {

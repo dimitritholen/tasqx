@@ -22043,3 +22043,34 @@ and a client waits 30 seconds for an answer (D296). **Rejected: the client asks
 `crates/tasqx-cli/src/sync/{hosted,child,standing,told}.rs`, `sync/hosted/runs.rs`; tests in
 `crates/tasqx-cli/tests/sync/through_daemon.rs`, which also holds both answers to the API
 reference.
+
+### D380 — A daemon turns automatic sync on and off: `sync.automatic` (task #121; amends D379)
+
+**Decision.** One method more that only a daemon answers, so that the desktop app can have
+a switch: `sync.automatic {"on": true}`. It writes the setting `sync.automatic` with the same
+function as `tasqx config set`, and answers `automatic` of `sync.status` as it is after
+that. What holds is read back and not assumed: a client shows the answer.
+
+- **It can change that one setting.** The app has no way to write `config.toml`, and this
+  is no general one: `on` takes `true` or `false`, and there is no key to give.
+- **It is for every task file on this computer,** as the setting is (D366). Who shows a
+  switch says so, and shows none for a store that is not set up to sync.
+- **The daemon follows it without a restart,** as it follows the file. "Off is off" of D366
+  stands: an automatic sync ends, but finishes a merge or a push that has begun. One that
+  somebody asked for with `sync.start` goes on.
+- **Who may call it** is as D379 says for the other two. The board does not have it, and no
+  MCP tool does: whether a computer sends its tasks away is for a person.
+
+**One writer of `config.toml` at a time.** `config set` and `config unset` read the whole
+file and put it back, so a daemon and a terminal that write at one moment lost the change of
+one. Both now take the lock of `config.toml.lock` around the two. It waits 5 seconds and is
+then a `conflict`. Where that file cannot be made or locked, the write goes on as before. A
+`sync = 3` where a section has to stand is refused; that panicked.
+
+**Rejected: `config.set` in the API.** It would let each client of the socket change what
+the daemon starts, such as the settings of telemetry. **Rejected: the app starts `tasqx
+config set`.** The app starts no `tasqx`, and does not know where it is.
+
+**Where:** `sync/hosted.rs` (`set_automatic`), `config/turn.rs`,
+`crates/tasqx-core/src/dispatch/envelope.rs` (`ask_host`); tests in
+`crates/tasqx-cli/tests/sync/switched.rs`.

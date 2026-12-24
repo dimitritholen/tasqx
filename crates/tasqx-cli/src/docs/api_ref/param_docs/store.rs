@@ -137,6 +137,13 @@ pub(super) const STORE: &[ParamDoc] = &[
         "An absolute path to read the whole document from instead of sending it inline — for a document too big for a daemon's 1 MiB frame (D201). Refused beside <code>tasks</code>; <code>merge</code> and <code>dry_run</code> still come from these params, never from the file.",
     ),
     (
+        "sync.automatic",
+        "on",
+        "boolean",
+        "",
+        "<code>true</code> turns automatic sync on, <code>false</code> turns it off.",
+    ),
+    (
         "event.list",
         "limit",
         "integer",

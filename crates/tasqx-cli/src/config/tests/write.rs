@@ -194,7 +194,8 @@ name = \"nord\"
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n != "config.toml")
+        // The lock stays (D380).
+        .filter(|n| n != "config.toml" && n != "config.toml.lock")
         .collect();
     assert!(
         leftovers.is_empty(),
@@ -241,4 +242,40 @@ name = \"nord\"
         leftovers.is_empty(),
         "a failed write left scratch files behind: {leftovers:?}"
     );
+}
+
+/// A daemon writes the file too (D380). Each writer reads the whole file and
+/// puts it back, so two at the same moment lost the change of one.
+#[test]
+fn two_who_write_at_the_same_moment_both_keep_their_change() {
+    let dir = temp_dir("two-writers");
+    let settings = ["tokens.enabled", "otlp.enabled", "sync.automatic"];
+    for round in 0..20 {
+        let value = if round % 2 == 0 { "true" } else { "false" };
+        std::thread::scope(|scope| {
+            for key in settings {
+                let dir = &dir;
+                scope.spawn(move || write_value(Some(dir), find(key).unwrap(), value).unwrap());
+            }
+        });
+        for key in settings {
+            let now = toml_value(Some(&dir), find(key).unwrap());
+            assert_eq!(now.as_deref(), Some(value), "{key} in round {round}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It panicked, which a person can bring about with one line by hand.
+#[test]
+fn a_section_that_is_no_section_is_refused_and_left_alone() {
+    let dir = temp_dir("no-section");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "sync = 3 # mine\n").unwrap();
+    let refused = write_value(Some(&dir), find("sync.automatic").unwrap(), "true").unwrap_err();
+    assert!(refused.message.contains("`sync`"), "{refused}");
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after, "sync = 3 # mine\n");
+    let _ = std::fs::remove_dir_all(&dir);
 }

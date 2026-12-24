@@ -143,4 +143,12 @@ pub(super) const SHAPES: &[MethodShape] = &[
         "sync.start",
         &[("result", R_SYNC_START), ("result.running", SYNC_RUNNING)],
     ),
+    (
+        "sync.automatic",
+        &[
+            ("result", SYNC_AUTOMATIC),
+            ("result.last", SYNC_AUTOMATIC_LAST),
+            ("result.failed", SYNC_AUTOMATIC_FAILED),
+        ],
+    ),
 ];

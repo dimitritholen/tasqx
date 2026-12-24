@@ -223,7 +223,7 @@ impl Asking<'_> {
         if !dialogue.syncs_by_itself(&in_shell) {
             return dialogue.will_not_sync_by_itself();
         }
-        match automatic::turn_on() {
+        match automatic::turn(true) {
             Ok(()) => dialogue.will_sync_by_itself(),
             Err(e) => dialogue.refused(&format!("Automatic sync is not on: {}", e.message)),
         }

@@ -38,6 +38,8 @@ mod rig;
 mod setup;
 #[path = "sync/status.rs"]
 mod status;
+#[path = "sync/switched.rs"]
+mod switched;
 #[path = "sync/through_daemon.rs"]
 mod through_daemon;
 #[path = "sync/tree.rs"]

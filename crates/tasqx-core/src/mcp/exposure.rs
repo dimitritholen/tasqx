@@ -115,7 +115,11 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "store.import",
         "It can replace many tasks at once, and nobody would see beforehand which.",
     ),
-    // D201, D379
+    // D201, D379, D380
+    (
+        "sync.automatic",
+        "Whether your computer syncs by itself is for you to decide.",
+    ),
     (
         "sync.start",
         "Sending your tasks to another place is for you to decide.",

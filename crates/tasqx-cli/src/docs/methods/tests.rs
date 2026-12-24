@@ -54,7 +54,7 @@ fn probe_engine() -> tasqx_core::Engine {
     e
 }
 
-/// Every row but those that only a daemon answers (D379). What those two answer
+/// Every row but those that only a daemon answers (D379). What those answer
 /// is held to the reference by `tests/sync/through_daemon.rs`.
 fn answered_here() -> impl Iterator<Item = Row> {
     let of_a_daemon = tasqx_core::dispatch::DAEMON_METHODS;

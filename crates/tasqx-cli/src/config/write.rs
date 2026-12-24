@@ -9,6 +9,7 @@ use crate::config::file::{parse_config, WRITES};
 use crate::config::location::dir_or_default;
 use crate::config::many::canonical_many;
 use crate::config::setting::{Choices, Home, Kind, Setting, MAX_TIMEOUT_MINUTES};
+use crate::config::turn;
 use crate::config::value::{is_valid_minutes, is_valid_port, parse_span, SPAN_TAKES};
 
 /// Load a `config.toml` as an editable document, preserving comments and
@@ -92,6 +93,17 @@ fn parse_value(s: &Setting, value: &str) -> Result<toml_edit::Value, ApiError> {
     }
 }
 
+/// `sync = 3` stands where `[sync]` has to.
+fn no_section(path: &std::path::Path, s: &Setting) -> ApiError {
+    let (section, _) = s.parts();
+    ApiError::bad_request(format!(
+        "`{section}` in {} is a value, so {} has no place there. The file was left untouched: \
+         take that line out first",
+        path.display(),
+        s.key
+    ))
+}
+
 /// Set one setting in `config.toml`, creating the section if needed.
 pub fn write_value(
     dir: Option<&std::path::Path>,
@@ -105,6 +117,8 @@ pub fn write_value(
     }
     let parsed = parse_value(s, value)?;
     let path = dir.join("config.toml");
+    let _ = std::fs::create_dir_all(&dir);
+    let _turn = turn::take(&dir)?;
     let mut doc = read_document(&path)?;
     let (section, name) = s.parts();
     // Seed a real `[section]` table when the file does not have one yet.
@@ -113,6 +127,9 @@ pub fn write_value(
     // the hand-editable shape a config file the user opens should have.
     if !doc.contains_key(section) {
         doc.insert(section, toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    if !doc[section].is_table_like() {
+        return Err(no_section(&path, s));
     }
     // Replace the VALUE, not the Item. `doc[section][name] = parsed` swaps the
     // whole entry including its decor, which silently drops an inline comment:
@@ -143,6 +160,7 @@ pub fn clear_value(dir: Option<&std::path::Path>, s: &Setting) -> Result<bool, A
         )));
     }
     let path = dir.join("config.toml");
+    let _turn = turn::take(&dir)?;
     let mut doc = read_document(&path)?;
     let (section, name) = s.parts();
     let existed = doc
