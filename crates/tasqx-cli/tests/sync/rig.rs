@@ -1,14 +1,14 @@
 //! A real `tasqx daemon` on a scratch store, and what a test looks at to know
 //! what it did. Every wait of the daemon's own sync is some hundred times shorter.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::common;
 use crate::tree::Tree;
-use crate::world::{Machine, World};
+use crate::world::{Machine, World, CONNECTOR};
 
 /// Far more than any of it takes, on a machine that does ten things at once.
 pub(crate) const AT_MOST: Duration = Duration::from_secs(60);
@@ -29,7 +29,7 @@ pub(crate) struct Daemon {
 }
 
 impl Daemon {
-    /// Without the connector's folder, as at a sign-in: it is found beside
+    /// Without a connector on the `PATH`, as at a sign-in: it is found beside
     /// `tasqx`.
     pub(crate) fn start(m: &Machine) -> Daemon {
         Daemon::start_with(m, &[])
@@ -43,9 +43,11 @@ impl Daemon {
             ),
             false => m.dir.join("d.sock").to_string_lossy().into_owned(),
         };
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
         let mut command = common::raw_bin(&m.config_dir, &m.dir.join("tasks.db"));
         command
             .env_remove("TASQX_NOW")
+            .env("PATH", without_connectors(&inherited))
             .envs(env.iter().copied())
             .args(["daemon", "--socket", &socket, "--sync-faster", "300"])
             .stdin(Stdio::null())
@@ -72,6 +74,31 @@ impl Daemon {
             text(&out.stderr),
         )
     }
+}
+
+/// `path` without each folder that holds a connector. One that is installed goes
+/// before the one beside `tasqx`, and the tests are about that one.
+fn without_connectors(path: &OsStr) -> OsString {
+    let is_one = |name: OsString| name.to_string_lossy().starts_with("tasqx-remote-");
+    let has_none = |dir: &std::path::PathBuf| {
+        let entries = std::fs::read_dir(dir);
+        !entries.is_ok_and(|all| all.flatten().any(|entry| is_one(entry.file_name())))
+    };
+    std::env::join_paths(std::env::split_paths(path).filter(has_none)).expect("join PATH")
+}
+
+#[test]
+fn an_installed_connector_is_not_on_the_path_of_a_daemon() {
+    let scratch = tasqx_scratch::dir("rig-path");
+    let dirs = ["tools", "installed", "not-there"].map(|name| scratch.join(name));
+    for dir in &dirs[..2] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let connector = format!("{CONNECTOR}{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(dirs[1].join(connector), "").unwrap();
+    let path = without_connectors(&std::env::join_paths(&dirs).unwrap());
+    let left: Vec<_> = std::env::split_paths(&path).collect();
+    assert_eq!(left, [dirs[0].clone(), dirs[2].clone()]);
 }
 
 /// Killed and not asked: each sync under way ends by itself, which is what
