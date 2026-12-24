@@ -37,6 +37,10 @@ impl Saving {
         })
     }
 
+    fn settings(&self) -> PathBuf {
+        self.root.join("tasks.db.sync.remotes/dir")
+    }
+
     fn store(&self) -> PathBuf {
         self.root.join("tasks.db")
     }
@@ -60,7 +64,7 @@ impl Saving {
             fetch: &fetch,
         };
         let mut remote = unused("dir");
-        remote.connector = Connector::new(self.program.clone(), self.root.join("remotes/dir"));
+        remote.connector = Connector::new(self.program.clone(), self.settings());
         let path = self.root.join("remote").display().to_string();
         let mut answers = Answers {
             remote,
@@ -107,7 +111,7 @@ fn a_copy_that_went_after_it_was_tried_is_not_joined() {
     assert!(why.contains("Nothing was changed"), "{why}");
     assert_eq!(saving.key(), None);
     assert!(!state_path(&saving.store()).exists());
-    assert!(!saving.root.join("remotes/dir/config.json").exists());
+    assert!(!saving.settings().join("config.json").exists());
 }
 
 #[test]

@@ -222,7 +222,7 @@ pub(super) fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
 /// What disconnecting does, as `config_cmd::disconnect_sync` does it: it
 /// removes `<store>.sync.json` and `<store>.sync.key` and resolves no
 /// connector. So the remote keeps its snapshots, and the connector keeps what
-/// `configure` had it save: its state directory (`remotes/<name>/`) and, for
+/// `configure` had it save: its state directory (D374) and, for
 /// `r2`, the secret in the OS keyring. What that is, and where the snapshots
 /// are, tasqx knows of the two connectors it ships. The protocol (D198) has no
 /// verb that says either, so of any other connector the question says that.
@@ -247,7 +247,7 @@ fn confirm_body(sync: &SyncInfo) -> Vec<(&'static str, String)> {
     }
     let target = match (&sync.target, name) {
         (Some(target), _) => target.clone(),
-        (None, "dir" | "r2") => format!("not known: the settings of {name} cannot be read"),
+        (None, "dir" | "r2") => "not known: `tasqx sync` says why".to_string(),
         (None, _) => format!("not known: the {name} connector does not tell tasqx"),
     };
     let removes = if sync.key_file {

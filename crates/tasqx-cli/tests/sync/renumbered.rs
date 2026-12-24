@@ -162,7 +162,14 @@ fn nothing_renumbered_prints_and_records_what_it_did_before() {
     let keys = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
     assert_eq!(
         keys(state(&b)),
-        ["connector", "event", "settings", "synced_at", "version"]
+        [
+            "event",
+            "own_connector",
+            "settings",
+            "setup",
+            "synced_at",
+            "version"
+        ]
     );
     let status = keys(b.json(&["sync", "--status"]));
     let always = [

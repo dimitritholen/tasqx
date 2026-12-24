@@ -149,7 +149,7 @@ fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
     // the connector's name, no version yet, and the key at 0600.
     let state: Value =
         serde_json::from_slice(&std::fs::read(sync::state_path(&store)).unwrap()).unwrap();
-    assert_eq!(state["connector"], "dir");
+    assert_eq!(state["own_connector"], "dir");
     assert_eq!(state["version"], Value::Null);
     let key = std::fs::read_to_string(sync::key_path(&store)).unwrap();
     assert_eq!(key, "correct horse battery staple");
@@ -219,6 +219,25 @@ fn disconnect_removes_both_files_and_leaves_the_remote_untouched() {
     );
 }
 
+/// D374, review round 1: a store that is alone leaves an id too, for one that
+/// is moved in later.
+#[test]
+fn a_disconnect_leaves_an_id_with_the_settings_that_stores_shared() {
+    for connector in ["dir", "own"] {
+        let dir = scratch_dir(&format!("left-{connector}"));
+        let store = dir.join("tasks.db");
+        let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
+        let shared = dir.join("remotes").join(connector);
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("config.json"), r#"{"path":"/b"}"#).unwrap();
+        let state = json!({ "connector": connector }).to_string();
+        std::fs::write(sync::state_path(&store), state).unwrap();
+        disconnect_sync(&mut be).expect("disconnect");
+        assert!(!sync::state_path(&store).exists());
+        assert!(shared.with_extension("setup").is_file(), "{connector}");
+    }
+}
+
 /// Every file under `dir` with its bytes.
 fn bytes_under(dir: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
@@ -259,7 +278,7 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
 
     let watched = |dir: &std::path::Path| {
         let mut all = bytes_under(&dir.join("remote"));
-        all.extend(bytes_under(&dir.join("remotes")));
+        all.extend(bytes_under(&dir.join("tasks.db.sync.remotes")));
         for path in [sync::state_path(&store), sync::key_path(&store)] {
             if let Ok(bytes) = std::fs::read(&path) {
                 all.insert(path, bytes);
@@ -300,7 +319,7 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
         "it removed more, or less, than it says"
     );
     assert!(
-        left.contains_key(&dir.join("remotes").join("dir").join("config.json")),
+        left.contains_key(&dir.join("tasks.db.sync.remotes/dir/config.json")),
         "the connector's settings stay, as the question says"
     );
     assert!(left.keys().any(|p| p.starts_with(&remote)));
@@ -417,10 +436,11 @@ fn a_secret_a_connector_repeats_is_in_no_message() {
 fn the_sync_target_is_the_folder_or_the_bucket_and_never_a_secret() {
     let mut s = Screen::connected("target");
     let mut target = |name: &str, config: &str| {
-        let at = s.dir.join("remotes").join(name);
+        let at = s.dir.join("tasks.db.sync.remotes").join(name);
         std::fs::create_dir_all(&at).unwrap();
         std::fs::write(at.join("config.json"), config).unwrap();
-        let state = json!({ "connector": name }).to_string();
+        std::fs::write(at.with_extension("setup"), "an id").unwrap();
+        let state = json!({ "own_connector": name, "setup": "an id" }).to_string();
         std::fs::write(sync::state_path(&s.store), state).unwrap();
         crate::config_cmd::sync_info(&mut s.be).target
     };

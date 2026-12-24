@@ -15,9 +15,12 @@ use super::automatic;
 use super::connector::{remote_error_without, secrets_it_sees, without_secrets};
 use super::guided::Dialogue;
 use super::journal::Journal;
+use super::kept_in::KeptIn;
 use super::lock::SyncLock;
+use super::own;
 use super::person::at_hand;
 use super::setup_id;
+use super::shared;
 use super::state::{key_path, read_state, state_path, store_path, write_key, write_state, State};
 
 /// `tasqx sync setup [<connector>] [--set key=value]…`. Without a connector it
@@ -135,9 +138,10 @@ pub(crate) fn apply_setup(
 /// `secret` holds the keys of the fields that were asked for as secrets, from
 /// the `describe` the user answered: asked again, the connector may say less.
 ///
-/// It holds the store's lock and the connector's throughout, and keeps a
-/// journal: a setup that fails, or is killed, halfway is put back whole
-/// (D337).
+/// It holds the store's lock throughout, and keeps a journal: a setup that
+/// fails, or is killed, halfway is put back whole (D337). The settings go to a
+/// folder of this store's own, also when an older tasqx set it up in the one that
+/// stores share, so no setup touches another store (D374).
 pub(super) struct Setup<'a> {
     pub(super) store: &'a Path,
     pub(super) name: &'a str,
@@ -154,28 +158,49 @@ impl Setup<'_> {
     pub(super) fn write(&self, may: &dyn Fn() -> Result<(), ApiError>) -> Result<(), ApiError> {
         const REFUSED: &str = "nothing was set up";
         let _store_lock = SyncLock::store(self.store, REFUSED)?;
-        let _connector_lock = SyncLock::connector(self.store, self.name, REFUSED)?;
+        let old = read_state(&state_path(self.store))?;
+        let _shared_lock = match &old {
+            Some(old) => SyncLock::shared(self.store, old, REFUSED)?,
+            None => None,
+        };
         may()?;
-        self.write_locked()
+        if let Some(old) = &old {
+            shared::leave(self.store, old)?;
+        }
+        self.write_locked(old)
     }
 
-    fn write_locked(&self) -> Result<(), ApiError> {
+    fn write_locked(&self, old: Option<State>) -> Result<(), ApiError> {
         let Setup { store, name, .. } = *self;
-        let old = read_state(&state_path(store))?;
-        let journal = Journal::begin(store, name)?;
-        setup_id::renew(store, name).map_err(|e| journal.fail(e))?;
+        let kept_in = KeptIn::Own;
+        let dir = kept_in.dir(store, name)?;
+        // Only the folder of its own last setup says anything about its last sync.
+        let old_is_here = match &old {
+            Some(old) => {
+                old.connector == name && old.kept_in == kept_in && own::is_of_its_setup(store, old)?
+            }
+            None => false,
+        };
+        let id = setup_id::new()?;
+        let journal = Journal::begin(store, name, &id)?;
+        // First, so that no folder with new settings has the id of the state
+        // from before them.
+        setup_id::write(&dir, &id).map_err(|e| journal.fail(e))?;
         configure(self.connector, name, self.secret, self.values).map_err(|e| journal.fail(e))?;
         // The same remote set up again keeps its last sync. Another connector, or
         // this one pointed at another folder or bucket, starts with none, since
-        // that version names a different remote.
+        // that version names a different remote. So does one from the shared
+        // folder, whose settings can have been another store's.
         let unchanged = journal.connector_unchanged().map_err(|e| journal.fail(e))?;
         // What a sync renumbered is about this store, whatever its remote.
         let renumbered = old.as_ref().and_then(|old| old.renumbered.clone());
-        let old = old.filter(|old| old.connector == name && unchanged);
+        let old = old.filter(|_| old_is_here && unchanged);
         write_key(&key_path(store), self.passphrase).map_err(|e| journal.fail(e))?;
-        let settings = automatic::mark(store, name).map_err(|e| journal.fail(e))?;
+        let settings = automatic::mark(&dir, name).map_err(|e| journal.fail(e))?;
         let state = State {
             connector: name.to_string(),
+            kept_in,
+            setup: Some(id),
             version: old.as_ref().and_then(|old| old.version.clone()),
             synced_at: old.as_ref().and_then(|old| old.synced_at.clone()),
             // The passphrase can be another one, so the next automatic sync

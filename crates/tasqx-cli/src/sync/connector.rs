@@ -6,9 +6,11 @@ use std::path::Path;
 use tasqx_core::remote::{self, Connector};
 use tasqx_core::ApiError;
 
+use super::kept_in::KeptIn;
+
+/// The connector `name` for a setup of `store`, with a folder of its own.
 pub(crate) fn connector_at(store: &Path, name: &str) -> Result<Connector, ApiError> {
-    let state = remote::state_dir(store, name).map_err(remote_error)?;
-    Connector::find(name, state).map_err(remote_error)
+    Connector::find(name, KeptIn::Own.dir(store, name)?).map_err(remote_error)
 }
 
 /// `describe`, with what it says to a person cleaned of control characters; a

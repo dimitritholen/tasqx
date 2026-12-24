@@ -2,36 +2,37 @@
 //! so that one which fails, or is killed, halfway is put back whole.
 //!
 //! `<store>.sync.setup` is written before the first change and holds the
-//! connector's name, the files directly in its folder `remotes/<name>`, the id
+//! connector's name, the files directly in the folder of its settings, the id
 //! of its last setup, the key file and the state file, each as it was (or absent). The steps then
-//! run in one order — the connector's `configure`, the key, the state — and
+//! run in one order — the id, the connector's `configure`, the key, the state — and
 //! the record is removed only once the last of them succeeded. A step that
 //! fails puts back from the record; so does the next sync, setup or
 //! disconnect of the store when it finds a record left by a process that was
 //! killed. Putting back compares each file with the record and writes only one
 //! that differs, so a write that failed after its rename is put back too, and
-//! one that never happened costs nothing.
+//! one that never happened costs nothing. A record of another task file, which
+//! had the name before, is not put back but removed ([`is_of_this_store`]).
 //!
-//! The connector's folder is shared by every store in the directory, so it is
-//! put back by whichever of them takes the connector's lock next, before that
-//! one reads or changes it ([`put_back_shared`], D351). The record then says
-//! so, and its own store puts back only the key and the state: by then the
-//! folder can hold a later setup of another store.
+//! A record that a tasqx up to 0.19.0 left is of the folder that every store in
+//! the directory shares (D374). That one is put back by whichever of them takes
+//! the connector's lock next, before that one reads it ([`put_back_shared`],
+//! D351). The record then says so, and its own store puts back only the key and
+//! the state: by then the folder can hold a later setup of another store.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use tasqx_core::{remote, ApiError};
+use tasqx_core::ApiError;
 
-use super::connector::remote_error;
 use super::io_error;
+use super::kept_in::KeptIn;
 use super::lock::SyncLock;
 use super::setup_id::setup_id_path;
-use super::state::{journal_path, key_path, read_if_present, state_path};
+use super::state::{files_beside, journal_path, key_path, read_if_present, read_state, state_path};
 
 mod record;
 
-use record::{records_beside, Files, Record};
+use record::{Files, Record};
 
 /// A setup under way: its record is on disk until [`Journal::finish`].
 pub(super) struct Journal {
@@ -43,11 +44,25 @@ impl Journal {
     /// Read what is there now and write it down, before any change. A file
     /// that cannot be read, or a record that cannot be written, stops the
     /// setup with nothing changed.
-    pub(super) fn begin(store: &Path, name: &str) -> Result<Journal, ApiError> {
+    ///
+    /// `id` is that of the setup, which goes into the state that it writes.
+    pub(super) fn begin(store: &Path, name: &str, id: &str) -> Result<Journal, ApiError> {
+        Journal::begin_in(KeptIn::Own, store, name, Some(id.to_string()))
+    }
+
+    fn begin_in(
+        kept_in: KeptIn,
+        store: &Path,
+        name: &str,
+        id: Option<String>,
+    ) -> Result<Journal, ApiError> {
+        let dir = kept_in.dir(store, name)?;
         let record = Record {
-            files: Some(files_in(&connector_dir(store, name)?)?),
-            setup_id: read_if_present(&setup_id_path(store, name)?)?,
+            files: Some(files_in(&dir)?),
+            setup_id: Some(read_if_present(&setup_id_path(&dir))?),
+            becomes: id,
             connector: name.to_string(),
+            kept_in,
             key: read_if_present(&key_path(store))?,
             state: read_if_present(&state_path(store))?,
         };
@@ -59,7 +74,7 @@ impl Journal {
     /// Whether the connector's files are what they were: the same folder or
     /// bucket set up again.
     pub(super) fn connector_unchanged(&self) -> Result<bool, ApiError> {
-        let dir = connector_dir(&self.store, &self.record.connector)?;
+        let dir = self.record.dir(&self.store)?;
         Ok(Some(files_in(&dir)?) == self.record.files)
     }
 
@@ -88,8 +103,8 @@ impl Journal {
 }
 
 /// Put back a setup that a killed process left halfway, when there is one.
-/// The store's lock is held; this takes the connector's for as long as it
-/// takes, and taking it puts the connector's folder back.
+/// The store's lock is held. For the shared folder this takes the connector's
+/// too, for as long as it takes, and taking it puts that folder back.
 pub(super) fn recover(store: &Path, refused: &str) -> Result<(), ApiError> {
     let path = journal_path(store);
     let Some(bytes) = read_if_present(&path)? else {
@@ -101,28 +116,51 @@ pub(super) fn recover(store: &Path, refused: &str) -> Result<(), ApiError> {
             path.display()
         ))
     })?;
-    let _connector = SyncLock::connector(store, &record.connector, refused)?;
-    let own = Record {
-        files: None,
-        ..record
+    if !is_of_this_store(store, &record)? {
+        return remove_if_present(&path);
+    }
+    let (_connector, record) = match record.kept_in {
+        KeptIn::Own => (None, record),
+        KeptIn::Shared => {
+            let lock = SyncLock::connector(store, &record.connector, refused)?;
+            let files = None;
+            (Some(lock), Record { files, ..record })
+        }
     };
-    roll_back(store, &own).map_err(|why| not_put_back(&path, &why, refused))
+    roll_back(store, &record).map_err(|why| not_put_back(&path, &why, refused))
 }
 
-/// Put back the folder of the connector `name` from every record beside
+/// Whether the state beside `store` is the one from before the setup of
+/// `record`, or the one that it wrote. Another is of a task file that has the
+/// name now, and the record stayed when the one before it was renamed or
+/// removed. An older tasqx gave its setup no id that the record names.
+fn is_of_this_store(store: &Path, record: &Record) -> Result<bool, ApiError> {
+    let Some(id) = &record.becomes else {
+        return Ok(true);
+    };
+    let path = state_path(store);
+    if read_if_present(&path)? == record.state {
+        return Ok(true);
+    }
+    let now = read_state(&path).ok().flatten();
+    Ok(now.and_then(|state| state.setup).as_ref() == Some(id))
+}
+
+/// Put back the shared folder of the connector `name` from every record beside
 /// `store` that still holds it, this store's or another's. The connector's
 /// lock is held, so the setup that left such a record is over. One that does
 /// not parse names no connector and is its own store's to report.
 pub(super) fn put_back_shared(store: &Path, name: &str, refused: &str) -> Result<(), ApiError> {
-    for path in records_beside(store)? {
+    for path in files_beside(store, ".sync.setup")? {
         let record = read_if_present(&path)?.and_then(|bytes| Record::from_json(&bytes));
-        let Some(record) = record.filter(|r| r.connector == name) else {
+        let Some(record) = record.filter(|r| r.kept_in == KeptIn::Shared && r.connector == name)
+        else {
             continue;
         };
         if record.files.is_none() {
             continue;
         }
-        let failed = restore_shared(store, &record);
+        let failed = restore_settings(store, &record);
         if !failed.is_empty() {
             return Err(not_put_back(&path, &failed.join("; "), refused));
         }
@@ -146,7 +184,7 @@ fn not_put_back(record: &Path, why: &str, refused: &str) -> ApiError {
 /// Put back each file the record holds, each on its own, and remove the
 /// record once all of them are back. The failures, joined, when any.
 fn roll_back(store: &Path, record: &Record) -> Result<(), String> {
-    let mut failed = restore_shared(store, record);
+    let mut failed = restore_settings(store, record);
     let own = [
         (key_path(store), &record.key),
         (state_path(store), &record.state),
@@ -168,20 +206,21 @@ fn roll_back(store: &Path, record: &Record) -> Result<(), String> {
     }
 }
 
-/// Put back what every store in the directory shares, the connector's folder and
-/// the id of its setup, unless that was done. The failures.
-fn restore_shared(store: &Path, record: &Record) -> Vec<String> {
+/// Put back the connector's folder and the id of its setup, unless that was
+/// done. The failures.
+fn restore_settings(store: &Path, record: &Record) -> Vec<String> {
     let Some(files) = &record.files else {
         return Vec::new();
     };
-    let name = &record.connector;
-    let (dir, id) = match (connector_dir(store, name), setup_id_path(store, name)) {
-        (Ok(dir), Ok(id)) => (dir, id),
-        (Err(e), _) | (_, Err(e)) => return vec![e.message],
+    let dir = match record.dir(store) {
+        Ok(dir) => dir,
+        Err(e) => return vec![e.message],
     };
     let mut failed = restore_files(&dir, files);
-    let id = restore(&id, record.setup_id.as_deref());
-    failed.extend(id.err().map(|e| e.message));
+    if let Some(id) = &record.setup_id {
+        let id = restore(&setup_id_path(&dir), id.as_deref());
+        failed.extend(id.err().map(|e| e.message));
+    }
     failed
 }
 
@@ -218,10 +257,6 @@ fn restore(path: &Path, saved: Option<&[u8]>) -> Result<(), ApiError> {
         Some(bytes) => tasqx_core::atomic_file::write_atomic(path, bytes, Some(0o600))
             .map_err(io_error(format!("cannot write {}", path.display()))),
     }
-}
-
-fn connector_dir(store: &Path, name: &str) -> Result<PathBuf, ApiError> {
-    remote::state_dir(store, name).map_err(remote_error)
 }
 
 /// The regular files directly in `dir`, by name; none when it does not exist.

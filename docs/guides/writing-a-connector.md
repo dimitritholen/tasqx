@@ -133,7 +133,16 @@ tasqx sync setup <name>
 
 `TASQX_REMOTE_STATE_DIR` names a folder for your program only. It exists before your
 program starts. Each task file has its own folder, and on macOS and Linux only the user
-can read it.
+can read it. For the task file `tasks.db` it is `tasks.db.sync.remotes/<name>`, next to
+that file. If tasqx 0.19.0 or older set up the sync, it stays `remotes/<name>` until the
+next `tasqx sync setup`, and your program finds there what it kept. The first setup starts
+with an empty folder. A later one can find what an earlier setup left there, also that of
+another task file that had the same name. So save everything you need from the answers in
+`configure`, and use nothing that was there before. Always read the variable, and do not
+build the path yourself.
+
+If you keep something outside this folder, for example a password, give it a name that
+belongs to these settings. Otherwise the setup of a second task file replaces it.
 
 Keep passwords in the keyring of the system, if you can. `tasqx-remote-r2` does this.
 

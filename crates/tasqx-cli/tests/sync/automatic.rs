@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::common;
-use crate::world::{Machine, World};
+use crate::world::{as_set_up_by, Machine, Older, World};
 
 /// Far more than any of it takes, on a machine that does ten things at once.
 const AT_MOST: Duration = Duration::from_secs(60);
@@ -253,8 +253,8 @@ fn a_running_sync_ends_when_it_is_turned_off() {
     assert_ne!(head(&world), before);
 }
 
-/// Review round 1: stores in one folder share the settings of a connector, so
-/// the setup of one sent the tasks of the other to its own place.
+/// Review round 1: up to 0.19.0 the stores in one folder shared the settings of a
+/// connector, so the setup of one sent the tasks of the other to its own place.
 #[test]
 fn a_store_that_another_setup_moved_waits_for_a_person() {
     moved_by_another_setup("dir");
@@ -281,8 +281,11 @@ fn moved_by_another_setup(connector: &str) {
     std::fs::create_dir_all(&elsewhere).unwrap();
     let path = format!("path={}", elsewhere.display());
     let mut other = a.cmd(&["sync", "setup", connector, "--set", &path]);
-    let other = other.env("TASQX_DB", a.dir.join("other.db")).output();
+    as_set_up_by(Older::V0_19, &a.dir.join("tasks.db"), connector);
+    let beside = a.dir.join("other.db");
+    let other = other.env("TASQX_DB", &beside).output();
     assert!(other.unwrap().status.success());
+    as_set_up_by(Older::V0_19, &beside, connector);
 
     a.ok(&["add", "Private"]);
     let _daemon = Daemon::start_with(&a, &[("PATH", &world.path_var)]);
@@ -290,15 +293,15 @@ fn moved_by_another_setup(connector: &str) {
     let failed = automatic(&a)["failed"].clone();
     assert_eq!(failed["for_a_person"], true, "{failed}");
     let why = failed["message"].as_str().unwrap();
-    assert!(why.contains("another place"), "{failed}");
-    assert!(!elsewhere.join("HEAD").exists(), "nothing went there");
+    assert!(why.contains("cannot tell whether"), "{failed}");
 
-    a.ok(&["sync"]);
-    let before = std::fs::read(elsewhere.join("HEAD")).unwrap();
-    a.ok(&["add", "Now it may"]);
-    until("a sync by hand confirmed it", || {
-        std::fs::read(elsewhere.join("HEAD")).unwrap() != before
+    let before = head(&world);
+    let path = format!("path={}", world.remote().display());
+    a.ok(&["sync", "setup", connector, "--set", &path]);
+    until("a setup gave it its own settings", || {
+        head(&world) != before
     });
+    assert!(!elsewhere.join("HEAD").exists(), "nothing went there");
 }
 
 /// A state file of 0.18.0 does not say where the store synced.
@@ -308,12 +311,7 @@ fn a_store_that_was_set_up_before_this_waits_for_one_sync_by_hand() {
     let a = world.machine("a");
     a.set_up();
     a.ok(&["sync"]);
-    let state = std::fs::read(a.state_file()).unwrap();
-    let mut state: Value = serde_json::from_slice(&state).unwrap();
-    for new in ["event", "settings"] {
-        state.as_object_mut().unwrap().remove(new).expect(new);
-    }
-    std::fs::write(a.state_file(), state.to_string()).unwrap();
+    as_set_up_by(Older::V0_18, &a.dir.join("tasks.db"), "dir");
     let said = a.ok(&["config", "set", "sync.automatic", "true"]);
     let words: Vec<&str> = said.split_whitespace().collect();
     assert!(words.join(" ").contains("Run `tasqx sync` once"), "{said}");

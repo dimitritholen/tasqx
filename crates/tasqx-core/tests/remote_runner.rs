@@ -599,7 +599,7 @@ fn state_dir_lives_beside_the_store() {
     let db = Path::new("/scratch/store/tasks.db");
     assert_eq!(
         tasqx_core::remote::state_dir(db, "dir").unwrap(),
-        Path::new("/scratch/store/remotes/dir")
+        Path::new("/scratch/store/tasks.db.sync.remotes/dir")
     );
     assert!(tasqx_core::remote::state_dir(db, "../evil").is_err());
 }

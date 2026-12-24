@@ -1,7 +1,7 @@
 use super::super::asking::tests::{unused, with, OF_THE_COPY};
 use super::super::asking::Became;
 use super::super::guided::tests::Does;
-use super::super::tests::scratch;
+use super::super::tests::{scratch, set_up};
 use super::*;
 use serde_json::json;
 use std::path::Path;
@@ -120,8 +120,14 @@ fn the_page_after_a_new_copy_gives_the_whole_command() {
 fn only_the_settings_of_a_code_are_read_from_the_connector_s_file() {
     let root = scratch("joining-saved");
     let store = root.join("tasks.db");
-    let dir = root.join("remotes/r2");
+    let state = State {
+        connector: R2.into(),
+        setup: Some("an id".into()),
+        ..set_up()
+    };
+    let dir = state.dir(&store).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.with_extension("setup"), "an id").unwrap();
     let mut config = json!(settings());
     config["secret_access_key"] = json!("s3cret");
     std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
@@ -132,7 +138,7 @@ fn only_the_settings_of_a_code_are_read_from_the_connector_s_file() {
             env: a.env,
             fetch: a.fetch,
         };
-        here.saved().unwrap()
+        here.saved(&state).unwrap()
     });
     assert_eq!(saved, settings());
 }

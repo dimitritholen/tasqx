@@ -10,13 +10,15 @@ use crate::theme::Ctx;
 
 use super::answers::{check_given, collect_passphrase};
 use super::asking::{can_show, stdin_is_terminal, Answers, Asking, Remote, R2};
-use super::connection::{saved_settings, Connection};
+use super::connection::{settings_of, Connection};
+use super::gone;
 use super::guided::{Before, Dialogue};
 use super::join_code::{self, SETTINGS};
 use super::lock::SyncLock;
 use super::person::at_hand;
 use super::prompt::AtTerminal;
-use super::state::{read_state, state_path, store_path};
+use super::shared;
+use super::state::{read_state, state_path, store_path, State};
 
 /// Another address for R2, which the connector reads at every call and keeps
 /// nowhere (D199).
@@ -110,9 +112,11 @@ impl Asking<'_> {
                 state.connector
             )));
         }
-        let _connector_lock = SyncLock::connector(self.store, R2, REFUSED)?;
+        let _shared_lock = SyncLock::shared(self.store, &state, REFUSED)?;
+        gone::check(self.store, &state, REFUSED)?;
+        shared::check(self.store, &state, REFUSED)?;
         settings_are_public(&self.remote(R2)?)?;
-        join_code::write(&self.saved()?)
+        join_code::write(&self.saved(&state)?)
     }
 
     /// Where this computer reaches R2, when that is not Cloudflare's own
@@ -124,8 +128,8 @@ impl Asking<'_> {
     }
 
     /// The settings of a code, as `tasqx-remote-r2` saved them.
-    fn saved(&self) -> Result<Values, ApiError> {
-        let config = saved_settings(self.store, R2)?;
+    fn saved(&self, state: &State) -> Result<Values, ApiError> {
+        let config = settings_of(self.store, state)?;
         let setting = |key: &str| Some((key.to_string(), config.get(key)?.as_str()?.to_string()));
         Ok(SETTINGS.into_iter().filter_map(setting).collect())
     }

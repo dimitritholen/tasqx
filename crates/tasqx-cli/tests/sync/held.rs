@@ -18,7 +18,7 @@ fn blobs(remote: &Path) -> usize {
 
 /// The folder `m`'s `dir` connector points at, from its own settings.
 fn connector_folder(m: &Machine) -> String {
-    let file = m.dir.join("remotes").join("dir").join("config.json");
+    let file = m.settings_of("dir").join("config.json");
     let config: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     config["path"].as_str().expect("a path").to_string()
 }
@@ -274,9 +274,8 @@ fn kill_a_setup_at(m: &Machine, folder: &Path) {
     panic!("every setup ended before it could be killed");
 }
 
-/// Task #249: two stores in one directory share the connector's settings, and
-/// the first one's next command put back what its killed setup had found, over
-/// a setup the second had finished since.
+/// Task #249: the first store's next command puts back what its killed setup had
+/// found, and touches nothing of a setup that a store beside it finished since.
 #[test]
 fn a_killed_setup_leaves_a_later_setup_of_a_store_beside_it_alone() {
     let world = World::new("killed-beside");
@@ -294,10 +293,12 @@ fn a_killed_setup_leaves_a_later_setup_of_a_store_beside_it_alone() {
     let out = b.env("TASQX_DB", a.dir.join("b.db")).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     assert!(a.dir.join("b.db.sync.json").is_file(), "a second store");
-    assert_eq!(connector_folder(&a), of_b.display().to_string());
+    let config = a.dir.join("b.db.sync.remotes/dir/config.json");
+    let settings_of_b = std::fs::read(&config).unwrap();
 
     a.ok(&["sync"]);
-    assert_eq!(connector_folder(&a), of_b.display().to_string());
+    assert_eq!(connector_folder(&a), world.remote().display().to_string());
+    assert_eq!(std::fs::read(&config).unwrap(), settings_of_b);
     assert!(!a.dir.join("tasks.db.sync.setup").exists());
 }
 

@@ -28,8 +28,9 @@ fn synced(tag: &str) -> (PathBuf, State, Before) {
         synced_at: Some("2026-12-23T10:00:00Z".into()),
         ..set_up()
     };
-    std::fs::create_dir_all(store.with_file_name("remotes")).unwrap();
-    setup_id::renew(&store, "fake").unwrap();
+    let settings = state.dir(&store).unwrap();
+    std::fs::create_dir_all(&settings).unwrap();
+    setup_id::renew(&settings).unwrap();
     writes(&store, &state);
     let before = Before::of(&store);
     (store, state, before)
@@ -45,7 +46,7 @@ fn writes(store: &Path, state: &State) {
 }
 
 fn is_set_up_again(store: &Path) {
-    setup_id::renew(store, "fake").unwrap();
+    setup_id::renew(&set_up().dir(store).unwrap()).unwrap();
     writes(store, &set_up());
     report::forget(store);
 }

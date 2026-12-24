@@ -17,6 +17,13 @@ where the binaries, checksums and installers are.
   percent sign or a caret in its name, and say to install it in another folder.
 - **Desktop: the drawing of the Graph fits its box again** right after the task pane opens
   or closes.
+- **Two task files in one folder no longer share the settings of a connector** (D374).
+  When you set up sync for one, the other could go on to sync with the place of the
+  first, and mix the tasks of both. Now each has settings of its own. A sync that you set
+  up earlier goes on without a new setup. Only if tasqx cannot tell whose the old
+  settings are does `tasqx sync` stop. It sends nothing then, and asks you to run `tasqx
+  sync setup` for that task file. Restart `tasqx daemon` after the upgrade: once you run
+  a setup with this version, 0.19.0 and older refuse to sync that task file.
 
 ## 0.19.0
 

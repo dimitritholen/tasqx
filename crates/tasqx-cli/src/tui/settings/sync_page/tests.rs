@@ -250,10 +250,7 @@ fn the_question_names_the_target_and_what_each_connector_keeps() {
     assert!(other.contains(says), "{other}");
     assert!(other.contains("can include a credential"), "{other}");
     let gone = ask(connected("dir"));
-    assert!(
-        gone.contains("the settings of dir cannot be read"),
-        "{gone}"
-    );
+    assert!(gone.contains("`tasqx sync` says why"), "{gone}");
 }
 
 /// A passphrase file that is there and cannot be read is still one that is

@@ -50,7 +50,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use tasqx_core::remote::{self, Limits};
+use tasqx_core::remote::{self, Connector, Limits};
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
@@ -65,14 +65,17 @@ mod connection;
 mod connector;
 mod copy_folder;
 mod facts;
+mod gone;
 mod guided;
 mod join_code;
 mod joining;
 mod journal;
+mod kept_in;
 mod layout;
 mod lock;
 mod looking;
 mod naming;
+mod own;
 mod person;
 mod prompt;
 mod renumbered;
@@ -81,6 +84,7 @@ mod seal;
 mod secret_screen;
 mod setup;
 mod setup_id;
+mod shared;
 mod snapshots;
 mod state;
 #[cfg(test)]
@@ -94,12 +98,13 @@ pub(crate) use asking::refusal as setup_refusal;
 pub(crate) use automatic::{
     forget as forget_automatic, keep, run as run_automatic, told_when_set, Times,
 };
-pub(crate) use connection::saved_settings;
+pub(crate) use connection::settings_of;
 pub(crate) use connector::{connector_at, describe, short_version};
 pub(crate) use joining::show_code;
 pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, join, setup};
-pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
+pub(crate) use shared::leave as leave_shared;
+pub(crate) use state::{key_path, read_key, read_state, state_path, store_path, State};
 
 use automatic::Gate;
 use connection::Connection;
@@ -140,29 +145,41 @@ fn sync_locked(
 ) -> Result<Value, ApiError> {
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
-    let _connector = SyncLock::connector_by(by, store, &name, REFUSED)?;
-    let settings = match by {
-        By::Person => automatic::confirm(store, &name)?,
-        By::Itself => {
-            automatic::heed(gate, lock::locks(store, &name)?);
-            let now = automatic::mark(store, &name)?;
-            automatic::are_confirmed(&before, now.as_deref())?;
-            now
-        }
-    };
+    let _shared = SyncLock::shared_by(by, store, &before, REFUSED)?;
+    if by == By::Itself {
+        automatic::heed(gate, lock::locks(store, &before)?);
+    }
+    gone::check(store, &before, REFUSED)?;
+    shared::check(store, &before, REFUSED)?;
+    let dir = before.dir(store)?;
+    let settings = automatic::mark(&dir, &name)?;
+    if by == By::Itself {
+        automatic::are_confirmed(&before, settings.as_deref())?;
+    }
     let key = key_of(store, &name)?;
-    let connector = connector_at(store, &name)?.with_limits(Limits {
-        timeout: remote::TRANSFER_TIMEOUT,
-        ..Limits::default()
-    });
-    let folder = Connection::saved(store, &name)?.folder().map(Into::into);
-    let remote = Connected { connector, folder };
+    let remote = connected(&dir, &name)?;
     let mut tally = Tally::new(store, before).by(by).through(gate);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
     if ended.is_ok() {
-        tally.renumbered.state.settings = settings;
+        // Not before it: an id that no state has the mark of says that another
+        // store was set up in the shared folder.
+        let confirmed = settings.or_else(|| automatic::confirm(&dir, &name).ok().flatten());
+        tally.renumbered.state.settings = confirmed;
     }
     finish(be, ended, tally)
+}
+
+/// The connector `name` with the settings in the folder `dir`.
+fn connected(dir: &Path, name: &str) -> Result<Connected, ApiError> {
+    let connector = Connector::find(name, dir.to_path_buf()).map_err(connector::remote_error)?;
+    let limits = Limits {
+        timeout: remote::TRANSFER_TIMEOUT,
+        ..Limits::default()
+    };
+    Ok(Connected {
+        connector: connector.with_limits(limits),
+        folder: Connection::saved(dir, name).folder().map(Into::into),
+    })
 }
 
 fn key_of(store: &Path, name: &str) -> Result<SyncKey, ApiError> {

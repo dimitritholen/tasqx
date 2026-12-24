@@ -104,6 +104,22 @@ fn a_second_computer_syncs_with_the_code_and_the_two_secrets() {
     assert_eq!(json["join_code"], code.as_str());
 }
 
+/// D374, review round 1: a join takes a store out of the folder that an older
+/// tasqx shared between stores, as a setup does, and says so there.
+#[test]
+fn a_join_leaves_an_id_with_the_settings_that_it_no_longer_uses() {
+    let (world, s3) = world("join-left");
+    let (_, code) = first(&world, &s3);
+    let b = world.machine("b");
+    let shared = b.dir.join("remotes").join("r2");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("config.json"), "{}").unwrap();
+    std::fs::write(b.key_file(), PASSPHRASE).unwrap();
+    std::fs::write(b.state_file(), r#"{"connector":"r2"}"#).unwrap();
+    ok(&b, &s3, &["sync", "join", &code]);
+    assert!(shared.with_extension("setup").is_file());
+}
+
 /// Over every field that the connector itself calls secret, and the
 /// passphrase, in each of the forms that a code could hold it in.
 #[test]
@@ -123,7 +139,7 @@ fn a_code_holds_no_secret() {
     assert_eq!(secret, ["secret_access_key"]);
 
     // Another secret of either kind gives the same code: neither is in it.
-    let config = std::fs::read_to_string(a.dir.join("remotes/r2/config.json")).unwrap();
+    let config = std::fs::read_to_string(a.settings_of("r2").join("config.json")).unwrap();
     for key in &secret {
         assert!(!config.contains(key.as_str()), "{config}");
     }
