@@ -26,6 +26,8 @@ interface FakeSigma {
   cameraListeners: ReturnType<typeof vi.fn>;
   cameraUpdated: (() => void)[];
   frame: unknown;
+  size: { width: number; height: number };
+  refresh: ReturnType<typeof vi.fn>;
 }
 
 vi.mock('sigma', () => ({
@@ -76,7 +78,12 @@ vi.mock('sigma', () => ({
       this.frame = frame;
     }
 
-    refresh() {}
+    size = { width: 800, height: 520 };
+    getDimensions() {
+      return this.size;
+    }
+
+    refresh = vi.fn();
 
     setSettings(settings: Record<string, unknown>) {
       Object.assign(this.settings, settings);
@@ -226,6 +233,49 @@ test('another theme recolours the labels of the nodes and of the edges', async (
     style.removeProperty('--color-text');
     style.removeProperty('--color-muted');
   }
+});
+
+describe('the size of its box', () => {
+  const observed: { tell: () => void; element: Element; disconnect: ReturnType<typeof vi.fn> }[] = [];
+
+  beforeEach(() => {
+    observed.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        disconnect = vi.fn();
+        constructor(private readonly tell: () => void) {}
+        observe(element: Element) {
+          observed.push({ tell: this.tell, element, disconnect: this.disconnect });
+        }
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('is followed at once, one redraw for each change, until the drawing goes', async () => {
+    const view = render(<GraphCanvas {...props()} />);
+    await waitFor(() => expect(observed).toHaveLength(1));
+    const { tell, element, disconnect } = observed[0]!;
+    const { refresh, size } = sigmas[0]!;
+    const box = { width: size.width, height: size.height };
+    expect(element).toBe(view.getByTestId('graph-canvas'));
+    Object.defineProperties(element, { offsetWidth: { get: () => box.width }, offsetHeight: { get: () => box.height } });
+
+    // An observer tells the size it starts with: that is drawn already.
+    tell();
+    expect(refresh).not.toHaveBeenCalled();
+    box.width = 460;
+    tell();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // A box that is not on screen has nothing to draw in.
+    box.width = 0;
+    tell();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the wheel over the canvas', () => {

@@ -186,8 +186,7 @@ test('a click on the empty canvas clears the selection and shows what waited, an
 
 test('a click on the selected node opens the pane that Esc closed', async ({ page }) => {
   await openAlone(page, 'Alone and closed');
-  // The drawing itself, not its box: it keeps its width when the pane closes, and the node is in its middle.
-  const canvas = page.getByTestId('graph-canvas').locator('canvas').first();
+  const canvas = page.getByTestId('graph-canvas');
   const heading = inspector(page).getByRole('heading', { level: 2, name: 'Alone and closed' });
   const click = async (): Promise<void> => {
     await canvas.scrollIntoViewIfNeeded();
@@ -207,6 +206,34 @@ test('a click on the selected node opens the pane that Esc closed', async ({ pag
   await page.getByRole('button', { name: 'List view' }).click();
   await node(page, 'Alone and closed').click();
   await expect(heading).toBeVisible();
+});
+
+test('the drawing is as wide as its box after the pane opens and closes, without a click, and is then left alone', async ({ page }) => {
+  await openAlone(page, 'Alone and resized');
+  const canvas = page.getByTestId('graph-canvas');
+  const width = () => canvas.evaluate((element: HTMLElement) => element.offsetWidth);
+  const spare = () => canvas.evaluate((element: HTMLElement) => element.offsetWidth - element.querySelector('canvas')!.offsetWidth);
+  // Sigma writes the width of a canvas each time it takes another size.
+  await canvas.evaluate((element) => {
+    const seen = { resized: 0 };
+    Object.assign(window, { seen });
+    new MutationObserver((changes) => (seen.resized += changes.length)).observe(element.querySelector('canvas')!, { attributeFilter: ['width'] });
+  });
+  const resized = () => page.evaluate(() => (window as unknown as { seen: { resized: number } }).seen.resized);
+
+  const wide = await width();
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(inspector(page)).toBeVisible();
+  expect(await width()).toBeLessThan(wide);
+  await expect.poll(spare, 'with the pane open').toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(inspector(page)).toBeHidden();
+  expect(await width()).toBe(wide);
+  await expect.poll(spare, 'after it closed').toBe(0);
+  await page.waitForTimeout(ZOOM_MS);
+  expect(await resized(), 'once for each').toBe(2);
 });
 
 test('a wheel turn that brings the drawing under the pointer does not zoom it', async ({ page }) => {
