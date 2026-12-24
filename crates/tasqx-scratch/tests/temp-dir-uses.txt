@@ -18,9 +18,9 @@ crates/tasqx-cli/src/serve/board.rs 1
 crates/tasqx-cli/src/serve/watch_feed_tests.rs 1
 crates/tasqx-cli/src/setup/tests.rs 8
 crates/tasqx-cli/src/sync.rs 1
-crates/tasqx-cli/src/sync/run_loop.rs 1
 crates/tasqx-cli/src/sync/tests.rs 1
 crates/tasqx-cli/src/sync/trial.rs 1
+crates/tasqx-cli/src/sync/work_dir.rs 1
 crates/tasqx-cli/src/tests/config_verb.rs 1
 crates/tasqx-cli/src/tests/docs_open.rs 1
 crates/tasqx-cli/src/tests/settings_screen.rs 1

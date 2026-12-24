@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::SystemTime;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tasqx_core::{ApiError, ErrorCode};
 
 use super::plan::Ended;
@@ -76,21 +76,22 @@ impl Before {
 }
 
 /// What a setup, a disconnect and a sync that ended well change, and a sync that
-/// failed does not: the connector, its last setup and the last sync. `None` when
-/// there is no connection, and an error when it cannot be read.
-#[derive(PartialEq)]
-pub(in crate::sync) struct Connection(Result<Option<[Option<String>; 3]>, String>);
+/// failed does not: the connector, its last setup and the last sync. `null` when
+/// there is no connection, and a text when it cannot be read. As JSON, for the
+/// daemon to hear it from the sync that it started.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::sync) struct Connection(pub(in crate::sync) Value);
 
 impl Connection {
     pub(in crate::sync) fn of(store: &Path) -> Connection {
         let read = || {
             let Some(state) = read_state(&state_path(store))? else {
-                return Ok(None);
+                return Ok(Value::Null);
             };
             let setup = setup_id(&state.dir(store)?)?;
-            Ok(Some([Some(state.connector), setup, state.synced_at]))
+            Ok(json!([state.connector, setup, state.synced_at]))
         };
-        Connection(read().map_err(|e: ApiError| e.message))
+        Connection(read().unwrap_or_else(|e: ApiError| json!(e.message)))
     }
 }
 

@@ -20,10 +20,11 @@ use super::connector::{remote_error_without, secrets_it_sees, R2_SECRET_ENV};
 use super::guided::Dialogue;
 use super::io_error;
 use super::looking::not_here;
-use super::run_loop::{WorkDir, MAX_ATTEMPTS};
+use super::run_loop::MAX_ATTEMPTS;
 use super::seal::{self, OpenError};
 use super::setup::configure;
 use super::two_passphrases::{self, Tried};
+use super::work_dir::WorkDir;
 
 /// The most a trial waits for a folder, as setup does for a copy to arrive.
 const FOLDER_LIMIT: Duration = Duration::from_secs(60);

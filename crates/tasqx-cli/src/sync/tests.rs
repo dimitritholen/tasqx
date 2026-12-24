@@ -6,6 +6,7 @@ use tasqx_core::{Engine, ErrorCode};
 use super::run_loop::{Remote, MAX_ATTEMPTS};
 use super::state::State;
 use super::*;
+use crate::sync::told::Words;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tasqx_core::remote::{PushOutcome, Snapshot};
@@ -105,6 +106,7 @@ pub(super) struct Fake {
     /// Runs once, after a pull has read the remote: what happens here meanwhile.
     pub(super) after_pull: RefCell<Option<Box<dyn FnOnce()>>>,
     pub(super) fail_push: bool,
+    pub(super) hears: Hears,
 }
 
 impl Fake {
@@ -116,11 +118,16 @@ impl Fake {
             before_push: RefCell::new(None),
             after_pull: RefCell::new(None),
             fail_push: false,
+            hears: Hears::APerson,
         }
     }
 }
 
 impl Remote for Fake {
+    fn words(&self) -> Words<'_> {
+        Words::of("fake", self.hears)
+    }
+
     fn pull(&self, out_dir: &Path) -> Result<Vec<Snapshot>, remote::Error> {
         std::fs::create_dir_all(out_dir).unwrap();
         // A fixed file name per slot, as tasqx-remote-r2 writes one: a
@@ -372,6 +379,35 @@ fn a_sync_that_fails_after_the_merge_keeps_and_points_at_the_new_numbers() {
 }
 
 /// The error may be a daemon's, whose `data` this process does not choose.
+/// D379: a connector that is not ours can put a secret in its version and in its
+/// errors. A person at a terminal sees them, the clients of a daemon do not.
+#[test]
+fn the_daemon_hears_nothing_that_another_connector_wrote() {
+    let dir = scratch("unsaid");
+    let mut be = store(&dir, "a");
+    add(&mut be, "Mine");
+    let sealed_by_another = SyncKey::cheap("another one");
+    let sealed_by_another = seal::seal(&sealed_by_another, &document_of(&["x"])).unwrap();
+    let cases = [
+        (sealed_by_another, "passphrase"),
+        (sealed(b"{\"tasks\": 5}"), "tasks"),
+        (snapshot_of(&["Theirs"]), "terminal"),
+    ];
+    for (bytes, still_said) in cases {
+        for hears in [Hears::APerson, Hears::TheDaemon] {
+            let mut fake = Fake::new(vec![("s3cret".into(), bytes.clone())]);
+            (fake.hears, fake.fail_push) = (hears, true);
+            let ended = run_loop(&mut be, &fake, &dir, &key(), &mut tally(&dir));
+            let said = ended.unwrap_err().message;
+            let is_quoted = said.contains("s3cret") || said.contains("the link dropped");
+            assert_eq!(is_quoted, hears == Hears::APerson, "{said}");
+            if hears == Hears::TheDaemon {
+                assert!(said.contains(still_said), "{said}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_error_whose_data_is_no_object_still_gives_the_tasks() {
     let dir = scratch("odd-data");

@@ -27,6 +27,9 @@ where the binaries, checksums and installers are.
   and `sync.start` in the JSON API. The desktop app will use them for a sync screen.
   `tasqx sync --status --json` also names the `place` of the shared copy, and the
   `problem` when you have to act.
+- When the daemon syncs through a connector that is not `dir` or `r2` and that fails, the
+  status no longer quotes the connector, which could name a secret. Run `tasqx sync` to
+  see what it said.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
   deadline with a time you typed still shows its time.

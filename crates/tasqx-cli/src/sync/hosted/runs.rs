@@ -38,11 +38,31 @@ pub(in crate::sync) struct Runs {
 
 #[derive(Default)]
 struct Now {
-    /// Each that runs, and since when: at most one of either.
-    running: Vec<(Who, String)>,
+    /// Each that runs: at most one of either.
+    running: Vec<Run>,
     last: Option<Last>,
     /// What the clients were told last.
     told: Value,
+}
+
+struct Run {
+    who: Who,
+    since: String,
+    /// The connection when it began.
+    connection: Connection,
+}
+
+impl Run {
+    fn told(&self) -> Value {
+        json!({ "by": self.who.name(), "since": self.since })
+    }
+}
+
+/// Whether a sync began, and the one that runs: that one, or the one that was
+/// there already.
+pub(in crate::sync) struct Begun {
+    pub(super) started: bool,
+    pub(super) running: Value,
 }
 
 /// How a sync ended, and what the connection was then: after another sync, a
@@ -55,9 +75,9 @@ struct Last {
 impl Now {
     /// One that somebody asked for comes first: the automatic one gives way.
     fn running(&self) -> Option<Value> {
-        let of = |who| self.running.iter().find(|(runs, _)| *runs == who);
-        let (who, since) = of(Who::Request).or_else(|| of(Who::Automatic))?;
-        Some(json!({ "by": who.name(), "since": since }))
+        let of = |who| self.running.iter().find(|run| run.who == who);
+        let run = of(Who::Request).or_else(|| of(Who::Automatic))?;
+        Some(run.told())
     }
 }
 
@@ -78,21 +98,44 @@ impl Runs {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Note that a sync for `who` begins: `false` when one runs already.
-    pub(in crate::sync) fn begins(&self, who: Who) -> bool {
+    /// Note that a sync for `who` begins, unless one runs already.
+    pub(in crate::sync) fn begins(&self, who: Who) -> Begun {
         let mut now = self.now();
-        if now.running.iter().any(|(runs, _)| *runs == who) {
-            return false;
+        if let Some(run) = now.running.iter().find(|run| run.who == who) {
+            return Begun {
+                started: false,
+                running: run.told(),
+            };
         }
-        now.running.push((who, crate::clock::now().to_string()));
+        let run = Run {
+            who,
+            since: crate::clock::now().to_string(),
+            connection: Connection::of(&self.store),
+        };
+        let running = run.told();
+        now.running.push(run);
         self.say(&mut now);
-        true
+        Begun {
+            started: true,
+            running,
+        }
     }
 
-    /// Note that it ended, and how: `None` when it gave way.
-    pub(in crate::sync) fn ended(&self, who: Who, outcome: Option<Result<Value, Value>>) {
+    /// Note that it ended, and how: `None` when it gave way. `ran_on`: the
+    /// connection as that sync left it. A person can have made another one since,
+    /// of which this outcome says nothing. One that did not say it was killed,
+    /// and then it is the one that it began with.
+    pub(in crate::sync) fn ended(
+        &self,
+        who: Who,
+        outcome: Option<Result<Value, Value>>,
+        ran_on: Option<Connection>,
+    ) {
         let mut now = self.now();
-        now.running.retain(|(runs, _)| *runs != who);
+        let at = now.running.iter().position(|run| run.who == who);
+        let Some(run) = at.map(|at| now.running.remove(at)) else {
+            return;
+        };
         if let Some(outcome) = outcome {
             let mut said = json!({
                 "at": crate::clock::now().to_string(),
@@ -103,7 +146,7 @@ impl Runs {
                 Ok(result) => said["result"] = result,
                 Err(error) => said["error"] = error,
             }
-            let connection = Connection::of(&self.store);
+            let connection = ran_on.unwrap_or(run.connection);
             now.last = Some(Last { said, connection });
         }
         self.say(&mut now);
@@ -140,5 +183,71 @@ impl Runs {
 
     pub(super) fn last(&self) -> Value {
         self.last_of(&self.now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync::state::state_path;
+    use crate::sync::tests::scratch;
+
+    fn is_set_up(store: &Path, setup: &str) {
+        let remotes = store.with_file_name("tasks.db.sync.remotes");
+        std::fs::create_dir_all(&remotes).unwrap();
+        std::fs::write(remotes.join("dir.setup"), setup).unwrap();
+        let state = json!({ "own_connector": "dir", "setup": setup });
+        std::fs::write(state_path(store), state.to_string()).unwrap();
+    }
+
+    fn failed() -> Option<Result<Value, Value>> {
+        Some(Err(json!({ "code": "internal", "message": "no folder" })))
+    }
+
+    /// The lock is free before the daemon hears of the end, so a person can set
+    /// up in between.
+    #[test]
+    fn an_outcome_counts_only_for_the_setup_that_it_ran_against() {
+        let store = scratch("runs-setup").join("tasks.db");
+        let runs = Runs::of(&store);
+        is_set_up(&store, "one");
+        runs.begins(Who::Request);
+        let ran_on = Some(Connection::of(&store));
+        runs.ended(Who::Request, failed(), ran_on.clone());
+        assert_eq!(runs.last()["ok"], false);
+
+        runs.begins(Who::Request);
+        is_set_up(&store, "two");
+        runs.ended(Who::Request, failed(), ran_on);
+        assert_eq!(runs.last(), Value::Null, "of the setup before");
+
+        // One that was killed says nothing.
+        runs.begins(Who::Request);
+        runs.ended(Who::Request, failed(), None);
+        assert_eq!(runs.last()["ok"], false);
+        runs.begins(Who::Request);
+        is_set_up(&store, "three");
+        runs.ended(Who::Request, failed(), None);
+        assert_eq!(runs.last(), Value::Null);
+
+        // A setup before the sync got to it: it ran against the new one.
+        runs.begins(Who::Request);
+        is_set_up(&store, "four");
+        runs.ended(Who::Request, failed(), Some(Connection::of(&store)));
+        assert_eq!(runs.last()["ok"], false);
+    }
+
+    /// Whoever asks hears of the run that was there then, also when it has ended
+    /// by the time of the answer.
+    #[test]
+    fn a_start_names_the_run_that_it_found() {
+        let runs = Runs::of(&scratch("runs-begun").join("tasks.db"));
+        let first = runs.begins(Who::Request);
+        let second = runs.begins(Who::Request);
+        runs.ended(Who::Request, failed(), None);
+        assert!(first.started && !second.started);
+        assert_eq!(first.running["by"], "request");
+        assert_eq!(first.running, second.running);
+        assert_eq!(runs.running(), Value::Null);
     }
 }

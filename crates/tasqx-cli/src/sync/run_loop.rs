@@ -10,13 +10,15 @@ use tasqx_core::ApiError;
 use crate::backend::Backend;
 
 use super::automatic::{self, Gate, News};
-use super::connector::remote_error;
-use super::io_error;
 use super::lock::By;
 use super::renumbered::Record;
 use super::seal::SyncKey;
-use super::snapshots::{export, merge, open_snapshots, push_snapshot, same_store, Pulled};
+use super::snapshots::{
+    export, merge, open_snapshots, pull_snapshots, push_snapshot, same_store, Pulled,
+};
 use super::state::State;
+use super::told::{Hears, Words};
+use super::work_dir::WorkDir;
 
 /// Attempts before a sync that keeps losing the race gives up.
 pub(super) const MAX_ATTEMPTS: u32 = 3;
@@ -26,6 +28,8 @@ pub(super) const MAX_ATTEMPTS: u32 = 3;
 pub(super) trait Remote {
     fn pull(&self, out_dir: &Path) -> Result<Vec<Snapshot>, remote::Error>;
     fn push(&self, in_path: &Path, expected: Option<&str>) -> Result<PushOutcome, remote::Error>;
+    /// What may be passed on of what it says.
+    fn words(&self) -> Words<'_>;
     /// Where the snapshots are, when that is a folder.
     fn folder(&self) -> Option<&Path> {
         None
@@ -36,6 +40,8 @@ pub(super) trait Remote {
 pub(super) struct Connected {
     pub(super) connector: Connector,
     pub(super) folder: Option<PathBuf>,
+    pub(super) name: String,
+    pub(super) hears: Hears,
 }
 
 impl Remote for Connected {
@@ -47,56 +53,12 @@ impl Remote for Connected {
         self.connector.push(in_path, expected)
     }
 
+    fn words(&self) -> Words<'_> {
+        Words::of(&self.name, self.hears)
+    }
+
     fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
-    }
-}
-
-/// A directory for one attempt, private to this user, gone when dropped.
-pub(super) struct WorkDir(PathBuf);
-
-impl WorkDir {
-    pub(super) fn new(root: &Path, attempt: u32) -> Result<WorkDir, ApiError> {
-        let dir = root.join(dir_name(std::process::id(), attempt));
-        // Never into a directory somebody else made: a leftover of our own
-        // (a crashed run under a recycled pid) is cleared first, and then the
-        // create is non-recursive, so it fails rather than adopt one.
-        let _ = std::fs::remove_dir_all(&dir);
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(false);
-        // On Windows a directory under the user's temp dir is already
-        // private to them, so only Unix narrows the mode.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&dir)
-            .map_err(io_error(format!("cannot create {}", dir.display())))?;
-        Ok(WorkDir(dir))
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for WorkDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn dir_name(process: u32, attempt: u32) -> String {
-    format!("tasqx-sync-{process}-{attempt}")
-}
-
-/// Remove what a sync in `process` left when it was stopped: the store as it is
-/// before it is sealed.
-pub(super) fn sweep(process: u32) {
-    for attempt in 1..=MAX_ATTEMPTS {
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(dir_name(process, attempt)));
     }
 }
 
@@ -239,7 +201,7 @@ fn one_attempt(
     key: &SyncKey,
     tally: &mut Tally,
 ) -> Result<Option<Synced>, ApiError> {
-    let found = remote.pull(&work.0.join("pull")).map_err(remote_error)?;
+    let found = pull_snapshots(remote, work.path())?;
     let news = match tally.by {
         By::Person => News::There,
         By::Itself => automatic::has_news(tally, &found)?,
@@ -256,7 +218,7 @@ fn one_attempt(
         let event = tally.renumbered.state.event.clone().unwrap_or_default();
         return Ok(Some(ended(version.clone(), event, false)));
     }
-    let pulled = open_snapshots(remote.folder(), &work.0, found, key)?;
+    let pulled = open_snapshots(remote, work.path(), found, key)?;
     for snapshot in pulled.iter().filter(|_| news == News::There) {
         let gate = Arc::clone(&tally.gate);
         // Until its numbers are written down: no later sync would name them.
@@ -268,14 +230,14 @@ fn one_attempt(
     // once more. The other way round it would be missed.
     let event = automatic::last_event(be)?;
     tally.finds(Some(&event));
-    let (doc, export) = export(be, &work.0)?;
+    let (doc, export) = export(be, work.path())?;
     if let [only] = pulled.as_slice() {
         if !has_to_push(tally, only, &export) {
             return Ok(Some(ended(only.version.clone(), event, false)));
         }
     }
     let hold = tally.gate.hold()?;
-    let outcome = push_snapshot(remote, &work.0, &doc, head.as_deref(), key)?;
+    let outcome = push_snapshot(remote, work.path(), &doc, head.as_deref(), key)?;
     Ok(match outcome {
         PushOutcome::Pushed { version } => {
             hold.has_sent();

@@ -4,15 +4,16 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tasqx_core::Engine;
+use tasqx_core::{ApiError, Engine};
 
-use super::run_loop::sweep;
+use super::automatic::Connection;
+use super::work_dir::sweep;
 
 /// How long a sync that is told to end may take before it is killed.
 const ENDS_WITHIN: Duration = Duration::from_secs(3);
@@ -41,6 +42,45 @@ pub(super) struct Ran {
     pub(super) exit: Exit,
     /// What it answered with `--json`: `null` when it could not.
     said: Value,
+    /// The connection as it left it, `None` when it did not say.
+    pub(super) ran_on: Option<Connection>,
+}
+
+/// Where a sync that a daemon started puts [`Ran::ran_on`]: in its result, or in
+/// the `data` of its error. The daemon takes it out.
+const RAN_ON: &str = "ran_on";
+
+/// What a sync answers the daemon that started it.
+pub(super) fn beside(
+    ended: Result<Value, ApiError>,
+    ran_on: &Connection,
+) -> Result<Value, ApiError> {
+    match ended {
+        Ok(mut did) => {
+            did[RAN_ON] = ran_on.0.clone();
+            Ok(did)
+        }
+        Err(e) => {
+            let data = e.data.clone().filter(Value::is_object);
+            let mut data = data.unwrap_or_else(|| json!({}));
+            data[RAN_ON] = ran_on.0.clone();
+            Err(ApiError::new(e.code, e.message, Some(data)))
+        }
+    }
+}
+
+fn taken_out(said: &mut Value) -> Option<Connection> {
+    let of_error = said
+        .pointer_mut("/error/data")
+        .and_then(Value::as_object_mut);
+    let Some(data) = of_error else {
+        return said.as_object_mut()?.remove(RAN_ON).map(Connection);
+    };
+    let ran_on = data.remove(RAN_ON);
+    if data.is_empty() {
+        said["error"].as_object_mut()?.remove("data");
+    }
+    ran_on.map(Connection)
 }
 
 impl Ran {
@@ -85,6 +125,7 @@ impl Starter {
                 return Ran {
                     exit: Err(why),
                     said: Value::Null,
+                    ran_on: None,
                 };
             }
         };
@@ -92,9 +133,11 @@ impl Starter {
         let exit = see_it_end(child, longest, is_over);
         let said = said.and_then(|said| said.recv_timeout(ENDS_WITHIN).ok());
         let said = said.and_then(|said| serde_json::from_slice(&said).ok());
+        let mut said: Value = said.unwrap_or_default();
         Ran {
             exit,
-            said: said.unwrap_or_default(),
+            ran_on: taken_out(&mut said),
+            said,
         }
     }
 
@@ -106,7 +149,7 @@ impl Starter {
             .args(["--json", "--socket", &self.socket, "sync", how])
             // Should the daemon be gone by then, it is still this store.
             .env("TASQX_DB", &self.store)
-            .envs(self.path().map(|path| ("PATH", path)))
+            .env("PATH", self.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -126,10 +169,11 @@ impl Starter {
     /// The `PATH` of this process and behind it the folder of this program: a
     /// daemon that starts when somebody signs in has no more than the `PATH` of
     /// the system, and the connectors are installed beside `tasqx`.
-    fn path(&self) -> Option<OsString> {
+    pub(super) fn path(&self) -> OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        let own = self.program.parent()?.to_path_buf();
-        std::env::join_paths(std::env::split_paths(&path).chain([own])).ok()
+        let own = self.program.parent().map(Path::to_path_buf);
+        let all = std::env::join_paths(std::env::split_paths(&path).chain(own));
+        all.unwrap_or(path)
     }
 }
 

@@ -129,7 +129,7 @@ impl Keeper {
             .run("--automatic", self.times.longest, &is_over);
         let gave_way = |e: &Value| e["code"] == json!(ErrorCode::Conflict);
         let outcome = ran.outcome().filter(|o| !o.as_ref().is_err_and(gave_way));
-        self.runs.ended(Who::Automatic, outcome);
+        self.runs.ended(Who::Automatic, outcome, ran.ran_on);
         before.ended(ran.exit)
     }
 }

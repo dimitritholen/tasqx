@@ -11,10 +11,12 @@ use tasqx_core::{ApiError, ErrorCode};
 use super::gate::Gate;
 use super::{ending, is_on, is_where_it_was, report};
 use crate::backend::Backend;
+use crate::sync::child::beside;
 use crate::sync::lock::By;
 use crate::sync::run_loop::Tally;
 use crate::sync::state::store_path;
-use crate::sync::told::error_told;
+use crate::sync::told::{error_told, Hears};
+use crate::sync::Order;
 use crate::theme::Ctx;
 
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
@@ -35,7 +37,9 @@ pub(crate) fn run_asked(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
 
 /// Sync, and answer the daemon, which passes it on.
 fn ended(be: &mut Backend, ctx: &Ctx, store: &Path, by: By, gate: &Arc<Gate>) -> crate::CmdOutcome {
-    let did = crate::sync::sync_once(be, store, by, gate).map_err(|e| error_told(store, e))?;
+    let hears = Hears::TheDaemon;
+    let (ended, ran_on) = crate::sync::sync_once(be, store, Order { by, hears, gate });
+    let did = beside(ended.map_err(|e| error_told(store, e)), &ran_on)?;
     let text = crate::render::synced(ctx, &did);
     Ok((did, text))
 }

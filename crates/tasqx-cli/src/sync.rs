@@ -97,6 +97,7 @@ mod trial;
 mod turns;
 mod two_passphrases;
 mod word_passphrase;
+mod work_dir;
 
 pub(crate) use asking::refusal as setup_refusal;
 pub(crate) use automatic::{
@@ -115,8 +116,9 @@ pub(crate) use state::{key_path, read_key, read_state, state_path, store_path, S
 use automatic::Gate;
 use connection::Connection;
 use lock::By;
-use run_loop::{run_loop, Connected, Synced, Tally};
+use run_loop::{run_loop, Connected, Remote, Synced, Tally};
 use seal::SyncKey;
+use told::Hears;
 
 fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
     move |e| ApiError::internal(format!("sync: {what}: {e}"))
@@ -125,30 +127,44 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let result = sync_once(be, &store, By::Person, &Arc::new(Gate::open()))?;
+    let order = Order {
+        by: By::Person,
+        hears: Hears::APerson,
+        gate: &Arc::new(Gate::open()),
+    };
+    let result = sync_once(be, &store, order).0?;
     let text = crate::render::synced(ctx, &result);
     Ok((result, text))
 }
 
 const REFUSED: &str = "nothing was synced";
 
-/// Sync `store`, keep how it went and answer it.
-fn sync_once(be: &mut Backend, store: &Path, by: By, gate: &Arc<Gate>) -> Result<Value, ApiError> {
-    let (_lock, ended) = match SyncLock::store_by(by, store, REFUSED) {
-        Ok(lock) => (Some(lock), sync_locked(be, store, by, gate)),
+/// What sync is asked for.
+#[derive(Clone, Copy)]
+struct Order<'a> {
+    by: By,
+    hears: Hears,
+    gate: &'a Arc<Gate>,
+}
+
+/// Sync `store`, keep how it went and answer it, with the connection as this
+/// sync left it: once the lock is free, a setup can make another one.
+fn sync_once(
+    be: &mut Backend,
+    store: &Path,
+    order: Order,
+) -> (Result<Value, ApiError>, automatic::Connection) {
+    let (_lock, ended) = match SyncLock::store_by(order.by, store, REFUSED) {
+        Ok(lock) => (Some(lock), sync_locked(be, store, order)),
         Err(e) => (None, Err(e)),
     };
-    automatic::keep_how(store, by, &ended);
-    ended
+    automatic::keep_how(store, order.by, &ended);
+    (ended, automatic::Connection::of(store))
 }
 
 /// The sync itself, with the store's lock held.
-fn sync_locked(
-    be: &mut Backend,
-    store: &Path,
-    by: By,
-    gate: &Arc<Gate>,
-) -> Result<Value, ApiError> {
+fn sync_locked(be: &mut Backend, store: &Path, order: Order) -> Result<Value, ApiError> {
+    let Order { by, hears, gate } = order;
     let _runs = turns::say_it_runs(&state::lock_path(store));
     let before = read_state(&state_path(store))?.ok_or_else(not_set_up)?;
     let name = before.connector.clone();
@@ -164,7 +180,7 @@ fn sync_locked(
         automatic::are_confirmed(&before, settings.as_deref())?;
     }
     let key = key_of(store, &name)?;
-    let remote = connected(&dir, &name)?;
+    let remote = connected(&dir, &name, hears)?;
     let mut tally = Tally::new(store, before).by(by).through(gate);
     let ended = run_loop(be, &remote, &std::env::temp_dir(), &key, &mut tally);
     if ended.is_ok() {
@@ -173,11 +189,11 @@ fn sync_locked(
         let confirmed = settings.or_else(|| automatic::confirm(&dir, &name).ok().flatten());
         tally.renumbered.state.settings = confirmed;
     }
-    finish(be, ended, tally)
+    finish(be, ended, tally).map(|did| remote.words().answer(did))
 }
 
 /// The connector `name` with the settings in the folder `dir`.
-fn connected(dir: &Path, name: &str) -> Result<Connected, ApiError> {
+fn connected(dir: &Path, name: &str, hears: Hears) -> Result<Connected, ApiError> {
     let connector = Connector::find(name, dir.to_path_buf()).map_err(connector::remote_error)?;
     let limits = Limits {
         timeout: remote::TRANSFER_TIMEOUT,
@@ -186,6 +202,8 @@ fn connected(dir: &Path, name: &str) -> Result<Connected, ApiError> {
     Ok(Connected {
         connector: connector.with_limits(limits),
         folder: Connection::saved(dir, name).folder().map(Into::into),
+        name: name.to_string(),
+        hears,
     })
 }
 
