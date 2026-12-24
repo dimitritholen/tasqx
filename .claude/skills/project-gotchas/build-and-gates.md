@@ -23,3 +23,9 @@
 - Cause: `.cargo/config.toml` sets `TZ=UTC0` for everything cargo launches (D377), so a test never sees the machine's zone. `jiff` honours `TZ` on Windows too, and caches the zone for five minutes in one process.
 - Fix: run the binary in a child process with its own `TZ` and `TASQX_NOW`, as `crates/tasqx-cli/tests/local_day.rs` does. Use POSIX zones (`CET-1CEST,M3.5.0,M10.5.0/3`), which need no zone database.
 - Source: tasqx task #151, 2026-12-24.
+
+## A sync test that kills a daemon leaves `remote/lock` behind, now and then
+- Symptom: a test in `crates/tasqx-cli/tests/sync/` that kills a daemon, deletes the lock of `tasqx-remote-dir` and syncs again fails with a busy place, only on a loaded machine.
+- Cause: on Windows the connector of the killed sync lives a moment longer than its tasqx. It can take the lock again after the test deleted it and then die, and a left lock blocks pushes for 150 s.
+- Fix: ask `Tree::under(&child)` before the kill and call its `wait_until_gone` before the lock is removed.
+- Source: tasqx task #509, 2026-12-24, `crates/tasqx-cli/tests/sync/tree.rs`.
