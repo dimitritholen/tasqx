@@ -167,6 +167,24 @@ export function holdFrame(sigma: Renderer, inPlace: boolean): void {
   sigma.setCustomBBox(inPlace && isWide ? frame : null);
 }
 
+/**
+ * Keep the drawing the size of its box: Sigma measures that only when the window
+ * changes or at a refresh, and the pane beside it changes it without either. An
+ * observer runs after layout and before the paint, so what is drawn there and
+ * then never shows at the old size. The canvases have no part in the size of the
+ * box, so a redraw does not call for another. The result stops following.
+ */
+export function followBox(sigma: Renderer, element: HTMLElement): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  const watch = new ResizeObserver(() => {
+    const [drawn, width, height] = [sigma.getDimensions(), element.offsetWidth, element.offsetHeight];
+    const isShown = width > 0 && height > 0;
+    if (isShown && (drawn.width !== width || drawn.height !== height)) sigma.refresh();
+  });
+  watch.observe(element);
+  return () => watch.disconnect();
+}
+
 /** How long the canvas is still before a gesture is over: a wheel zoom is many small ones, and a double click two. */
 export const GESTURE_REST_MS = 500;
 

@@ -3,7 +3,7 @@ import type { MutableRefObject } from 'react';
 
 import type { GraphModel } from '../state/graph';
 import type { GraphCamera } from '../state/graphViews';
-import { createRenderer, guardWheel, holdFrame, readPalette, recolour, watchGestures } from './graphRenderer';
+import { createRenderer, followBox, guardWheel, holdFrame, readPalette, recolour, watchGestures } from './graphRenderer';
 import type { Palette, Renderer } from './graphRenderer';
 
 /**
@@ -70,11 +70,13 @@ function useRenderer(props: GraphCanvasProps) {
     if (element === null) return;
     let cancelled = false;
     let unwatch = () => {};
+    let unfollow = () => {};
     const unguard = guardWheel(element);
     createRenderer(element, { props: live, palette }, () => !cancelled)
       .then((sigma) => {
         if (sigma === null) return;
         renderer.current = sigma;
+        unfollow = followBox(sigma, element);
         unwatch = watchGestures(sigma, element, (moving) => live.current.onMoving(moving));
       })
       .catch((err: unknown) => {
@@ -83,6 +85,7 @@ function useRenderer(props: GraphCanvasProps) {
     return () => {
       cancelled = true;
       unwatch();
+      unfollow();
       unguard();
       const sigma = renderer.current;
       renderer.current = null;
