@@ -24,7 +24,7 @@ const LOOK: Duration = Duration::from_millis(100);
 
 /// End when stdin does. The daemon holds its other end, and no process that is
 /// gone holds anything, however it went.
-pub(super) fn with_the_daemon(gate: Arc<Gate>) {
+pub(in crate::sync) fn with_the_daemon(gate: Arc<Gate>) {
     std::thread::spawn(move || {
         let mut rest = [0; 64];
         while std::io::stdin().read(&mut rest).is_ok_and(|n| n > 0) {}

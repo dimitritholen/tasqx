@@ -22087,6 +22087,63 @@ config set`.** The app starts no `tasqx`, and does not know where it is.
 `crates/tasqx-core/src/dispatch/envelope.rs` (`ask_host`); tests in
 `crates/tasqx-cli/tests/sync/switched.rs`.
 
+### D381 — The desktop app sets sync up through a child process, one step at a time: `tasqx sync setup --asked` (task #335; extends D337, D354 and D379)
+
+**Decision.** A hidden mode of `sync setup`, as `sync --asked` is one of `sync`. The daemon
+starts `tasqx --json sync setup --asked`, writes one line of JSON to its stdin and reads
+one JSON answer from its stdout. The steps are `look`, `save`, `code` and `disconnect`. A
+child does one of them and ends. The methods of the daemon and the screen are later steps
+of the same task.
+
+The checks and the write are those of the terminal, not a copy of them: the trial of the
+passphrase, the second look, the comparison under the lock, the journal. So both leave the
+same files. That includes the trial of a passphrase that a script gives (D354 (3), as amended).
+
+- **`look`** names a place: `connector` with `values` and `secrets`, or a join `code` with
+  `secrets`. It answers whether a copy is there (`copy`), where the store syncs now (`now`),
+  whether that is the same place, and for a folder the `path` that the copy goes to: a
+  folder with other files gets a `tasqx-sync` inside it. It saves nothing. To see that a
+  folder takes files it makes one that is not there, and takes away again what it made, as
+  a refused save does: with the folders it is in, and never one that was there or that
+  holds something. The terminal does the same. A look that is cancelled can leave them.
+- **`save`** names the same place, with that `path`, and the `passphrase` among the
+  `secrets`. `shown` gives back `now` and `copy` of the look, which is what the person
+  agreed to. When either is no longer so, nothing is written.
+- **`code`** answers the join code of this store. With a `code` it answers where that one
+  leads, without asking the bucket.
+- **`disconnect`** takes the connection away. With `shown` only the one that was shown.
+
+**A refusal has a `reason`** in `data`, beside the sentence for a person:
+`wrong_passphrase`, `copy_arrived`, `copy_gone`, `connection_changed`, `no_copy` (a join
+code that is early) and `bad_code`. `sync setup --json` in a terminal has them too. A copy
+that arrived is told also when the passphrase opens it: the person chose a new passphrase
+for a new copy, and joins one that they have not seen.
+
+**Cancelling is closing its stdin,** which also happens when the daemon goes. Before the
+write the child ends at once, and nothing was changed. A write that has begun gets 2
+seconds to finish. Cut off after that, or killed, its journal puts the old connection back
+at the next sync, setup or step (D337). Each step does that before it says where the store
+syncs.
+
+**Secrets** come in on stdin only. They go to our own connector, by the way that a setup in
+a terminal has, and into no argument. Every refusal is told without them, also where the
+connector repeats one. A question that cannot be read is refused without what the parser
+says, which would quote it. The child reads no `TASQX_SYNC_*` of who started it: a
+passphrase that a daemon happens to have in its environment is not what the person typed. A
+passphrase under 4 characters is not looked for in a refusal: no connector is ever given
+one, and hiding it would withhold every sentence that has those letters.
+
+**Only `dir` and `r2`.** Of another connector tasqx cannot look at the place first, nor
+tell what it says is a secret (D379). The refusal names `tasqx sync setup <name>`.
+
+**Rejected: the daemon does it in its own process.** The engine is in the core crate and the
+connectors are in the CLI, and a look can block for minutes on a file that is only online.
+A process can be ended. **Rejected: one child for the whole dialogue.** It would hold what a
+person typed for as long as the window is open.
+
+**Where:** `sync/asked.rs` and `sync/asked/`, `sync/reason.rs`, `sync/disconnect.rs`; tests
+in `crates/tasqx-cli/tests/sync/asked.rs` and `asked/`.
+
 ### D382 — A time is the reader's own too: a clock without an offset is the one of this computer, typed and shown, and a stored moment does not change (task #538; overrules D132, amends D53, D104, D131, D214 and D377)
 
 **Decision** (the owner, 2026-12-24). `17:00`, `tomorrow 09:00` and `2026-01-02 09:00` mean

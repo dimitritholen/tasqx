@@ -4,11 +4,14 @@
 use tasqx_core::remote;
 use tasqx_core::ApiError;
 
+/// What the name of each such variable begins with.
+pub(super) const SECRET_ENV_PREFIX: &str = "TASQX_SYNC_";
+
 /// The environment variable a secret field can be given in, off a terminal:
 /// `TASQX_SYNC_<KEY>`, the key upper-cased with anything but a letter or a
 /// digit made `_`. Read once by `sync setup`, handed to `configure`, never
 /// stored by tasqx.
-fn secret_env(key: &str) -> String {
+pub(super) fn secret_env(key: &str) -> String {
     let key: String = key
         .chars()
         .map(|c| {
@@ -19,7 +22,7 @@ fn secret_env(key: &str) -> String {
             }
         })
         .collect();
-    format!("TASQX_SYNC_{key}")
+    format!("{SECRET_ENV_PREFIX}{key}")
 }
 
 /// Where `sync setup` reads the sync passphrase off a terminal.

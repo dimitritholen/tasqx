@@ -108,33 +108,16 @@ impl Dialogue<'_> {
         self.rows(&rows);
     }
 
-    /// The folder typed, `None` to go back to the list. One that holds other
-    /// files gets a folder of tasqx's own inside it, as a cloud folder does.
+    /// The folder typed, `None` to go back to the list.
     fn typed_folder(&mut self, home: Option<&Path>) -> Result<Option<PathBuf>, ApiError> {
         let typed = self.person.line("Folder, or Enter to go back")?;
         self.gap();
-        // A file manager's "copy as path" puts quotes around it.
         let text = typed.trim().trim_matches('"');
         if text.is_empty() {
             return Ok(None);
         }
-        let Some(folder) = expand_home(text, home).filter(|p| p.is_absolute()) else {
-            self.refused(&format!(
-                "{} is not a whole path. Type it from the start, such as {}",
-                san(text),
-                if cfg!(windows) {
-                    r"D:\Shared\tasqx."
-                } else {
-                    "/mnt/shared/tasqx."
-                }
-            ));
-            return Ok(None);
-        };
-        Ok(Some(if is_in_use(&folder) {
-            folder.join(OWN_FOLDER)
-        } else {
-            folder
-        }))
+        let folder = whole_folder(text, home);
+        Ok(folder.map_err(|why| self.refused(&why)).ok())
     }
 
     /// The folder to use in a cloud folder: tasqx's own, or the cloud folder
@@ -221,6 +204,29 @@ impl Dialogue<'_> {
     fn rows(&mut self, rows: &[Row]) {
         self.person.say(&layout::rows(self.ctx, rows));
     }
+}
+
+/// The folder for the copy that `typed` names, or why it names none. One that
+/// holds other files gives tasqx's own folder inside it.
+pub(super) fn whole_folder(typed: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+    // A file manager's "copy as path" puts quotes around it.
+    let text = typed.trim().trim_matches('"');
+    let folder = expand_home(text, home).filter(|p| p.is_absolute());
+    let folder = folder.ok_or_else(|| {
+        format!(
+            "{} is not a whole path. Type it from the start, such as {}",
+            san(text),
+            if cfg!(windows) {
+                r"D:\Shared\tasqx."
+            } else {
+                "/mnt/shared/tasqx."
+            }
+        )
+    })?;
+    Ok(match is_in_use(&folder) {
+        true => folder.join(OWN_FOLDER),
+        false => folder,
+    })
 }
 
 /// A path as it is shown: without control characters, which a name can hold.

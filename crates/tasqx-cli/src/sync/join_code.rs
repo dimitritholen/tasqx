@@ -20,6 +20,8 @@
 use tasqx_core::remote::Values;
 use tasqx_core::ApiError;
 
+use super::reason::Reason;
+
 const HEAD: &str = "TQX1";
 /// What every version of a code begins with.
 const MARK: &str = "TQX";
@@ -91,7 +93,9 @@ pub(super) fn read(typed: &str) -> Result<Values, ApiError> {
 }
 
 fn refusal(why: &str) -> ApiError {
-    ApiError::bad_request(format!("sync join: {why}. Nothing was changed"))
+    Reason::BadCode.of(ApiError::bad_request(format!(
+        "sync join: {why}. Nothing was changed"
+    )))
 }
 
 /// The values of a payload whose checksum is right.

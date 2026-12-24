@@ -48,9 +48,14 @@ fn dir_name(process: u32, attempt: u32) -> String {
     format!("tasqx-sync-{process}-{attempt}")
 }
 
-/// Remove what a sync in `process` left when it was stopped.
+/// How many looks a setup without a person takes at most, each in a directory
+/// that is numbered after those of the attempts (`trial.rs`).
+const LOOKS: u32 = 1;
+
+/// Remove what a sync, or a setup for the daemon, in `process` left when it was
+/// stopped.
 pub(super) fn sweep(process: u32) {
-    for attempt in 1..=MAX_ATTEMPTS {
+    for attempt in 1..=MAX_ATTEMPTS + LOOKS {
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(dir_name(process, attempt)));
     }
 }

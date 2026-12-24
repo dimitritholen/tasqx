@@ -33,7 +33,7 @@ fn set_up_at(m: &Machine, folder: &Path) -> (i32, String, String) {
 }
 
 /// Start `cmd`, a tasqx that [`kill_with_connector`] can end.
-fn spawn(cmd: &mut Command) -> Child {
+pub(crate) fn spawn(cmd: &mut Command) -> Child {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(cmd, 0);
     cmd.spawn().expect("spawn tasqx")
@@ -43,7 +43,7 @@ fn spawn(cmd: &mut Command) -> Child {
 /// macOS nothing ties a connector to its tasqx (D337): one that is left would go
 /// on with its push, and then remove the lock that the next test step has put
 /// there. Windows and Linux end it with tasqx, Windows a moment later (task #509).
-fn kill_with_connector(mut child: Child) {
+pub(crate) fn kill_with_connector(mut child: Child) {
     #[cfg(windows)]
     let below = Tree::under(&child);
     // The group is the child's own, and the connector is in it. Nobody has

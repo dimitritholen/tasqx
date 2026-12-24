@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 tasqx-core = { path = "../tasqx-core", version = "0.19.0" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
 # PINNED EXACTLY, and the `=` is the guard, not a style choice.

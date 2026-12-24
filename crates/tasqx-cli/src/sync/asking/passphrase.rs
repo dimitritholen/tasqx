@@ -11,6 +11,7 @@ use crate::sync::guided::{Before, Dialogue};
 use crate::sync::looking::has_a_copy;
 use crate::sync::person::at_hand;
 use crate::sync::prompt;
+use crate::sync::reason::Reason;
 use crate::sync::trial::opens;
 
 /// A passphrase, and what it is for.
@@ -42,10 +43,10 @@ impl Seen {
 
 /// The refusal of a passphrase that a script gave.
 pub(super) fn not_the_one_given() -> ApiError {
-    ApiError::bad_request(format!(
+    Reason::WrongPassphrase.of(ApiError::bad_request(format!(
         "sync: the passphrase in {PASSPHRASE_ENV} is not the one of the copy that is there. \
          Nothing was changed"
-    ))
+    )))
 }
 
 impl Asking<'_> {

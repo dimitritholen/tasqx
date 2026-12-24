@@ -39,6 +39,12 @@ impl Tree {
         self.below.len()
     }
 
+    /// End each of them, and leave their parent.
+    pub(crate) fn end(self) {
+        assert!(!self.below.is_empty(), "nothing to end");
+        self.below.iter().for_each(system::end);
+    }
+
     pub(crate) fn wait_until_gone(self) {
         for process in self.below {
             assert!(system::is_gone(&process), "a connector is left");
@@ -84,6 +90,11 @@ mod unix {
         Handle::try_from(id).ok()
     }
 
+    pub(super) fn end(&process: &Handle) {
+        // SAFETY: `kill` takes two numbers and touches no memory of ours.
+        unsafe { libc::kill(process, libc::SIGKILL) };
+    }
+
     pub(super) fn is_gone(&process: &Handle) -> bool {
         let started = Instant::now();
         // SAFETY: `kill` takes two numbers and touches no memory of ours; signal
@@ -108,7 +119,7 @@ mod windows {
         TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     };
 
     use super::Process;
@@ -148,9 +159,14 @@ mod windows {
     /// `None` for one that is gone already.
     pub(super) fn open(id: u32) -> Option<OwnedHandle> {
         // SAFETY: it takes numbers only, and its answer is checked before use.
-        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, id) };
+        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, id) };
         // SAFETY: the handle is live, and nobody else closes it.
         (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+    }
+
+    pub(super) fn end(process: &OwnedHandle) {
+        // SAFETY: the handle is live and was opened with the right to end it.
+        unsafe { TerminateProcess(process.as_raw_handle(), 1) };
     }
 
     pub(super) fn is_gone(process: &OwnedHandle) -> bool {

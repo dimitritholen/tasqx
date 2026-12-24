@@ -22,6 +22,7 @@ pub(in crate::sync) fn with<T>(
         ctx: plain(100),
         env: &|_| None,
         fetch: &|_, _, _| Ok(Some(copy_of(&[OF_THE_COPY]))),
+        begins: &|| Ok(()),
     };
     let mut dialogue = Dialogue {
         person: &mut person,
@@ -135,6 +136,7 @@ fn the_environment_answers_before_the_person() {
             ctx: plain(100),
             env: &env,
             fetch: &|_, _, _| panic!("fetched"),
+            begins: &|| Ok(()),
         };
         let mut dialogue = Dialogue {
             person: &mut person,
@@ -189,6 +191,7 @@ fn without_a_connector_or_a_terminal_the_refusal_names_the_way_out() {
     let setup = |connector: Option<&str>, set: &[&str]| SyncAction::Setup {
         connector: connector.map(str::to_string),
         set: set.iter().map(|s| s.to_string()).collect(),
+        asked: false,
     };
     assert!(refusal(None).is_ok());
     assert!(refusal(Some(&setup(Some("dir"), &["path=/x"]))).is_ok());

@@ -17,6 +17,7 @@ use super::join_code::{self, SETTINGS};
 use super::lock::SyncLock;
 use super::person::at_hand;
 use super::prompt::AtTerminal;
+use super::reason::Reason;
 use super::shared;
 use super::state::{read_state, state_path, store_path, State};
 
@@ -39,9 +40,7 @@ impl OfACode {
 impl Asking<'_> {
     /// The answers that a code and its person give.
     pub(super) fn joined(&self, typed: &str) -> Result<Answers, ApiError> {
-        let code = OfACode(join_code::read(typed)?);
-        let remote = self.remote(R2)?;
-        let settings = code.allowed_by(&remote)?;
+        let (remote, settings) = self.of_a_code(typed)?;
         let asks = stdin_is_terminal();
         if !asks {
             // What is missing is said before anything else is.
@@ -69,6 +68,14 @@ impl Asking<'_> {
         })
     }
 
+    /// Where a code leads: the connector, and the settings that the code holds.
+    pub(super) fn of_a_code(&self, typed: &str) -> Result<(Remote, Values), ApiError> {
+        let code = OfACode(join_code::read(typed)?);
+        let remote = self.remote(R2)?;
+        let settings = code.allowed_by(&remote)?;
+        Ok((remote, settings))
+    }
+
     /// Join the copy that these settings lead to. A code for a bucket without
     /// one is early: a new passphrase here would not be the first computer's.
     pub(super) fn join(
@@ -78,10 +85,7 @@ impl Asking<'_> {
         values: Values,
     ) -> Result<Answers, ApiError> {
         let look = |d: &mut Dialogue| match self.before(d, &remote, &values)? {
-            Before::Nothing => Err(ApiError::bad_request(
-                "sync join: there is no tasqx copy in this bucket yet. Run `tasqx sync` on the \
-                 first computer, and then join again. Nothing was changed",
-            )),
+            Before::Nothing => Err(no_copy_yet()),
             found => Ok(found),
         };
         let agreed = self.passphrase(dialogue, &look)?;
@@ -133,6 +137,14 @@ impl Asking<'_> {
         let setting = |key: &str| Some((key.to_string(), config.get(key)?.as_str()?.to_string()));
         Ok(SETTINGS.into_iter().filter_map(setting).collect())
     }
+}
+
+/// The refusal of a code that is early.
+pub(super) fn no_copy_yet() -> ApiError {
+    Reason::NoCopy.of(ApiError::bad_request(
+        "sync join: there is no tasqx copy in this bucket yet. Run `tasqx sync` on the first \
+         computer, and then join again. Nothing was changed",
+    ))
 }
 
 /// `tasqx sync join` without a code: this computer's own. The code is all that

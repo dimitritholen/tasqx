@@ -85,10 +85,14 @@ pub(super) fn error_told(store: &Path, error: ApiError) -> ApiError {
     ApiError { message, ..error }
 }
 
-/// `message` without them, line by line: the way out of two passphrases is a
-/// list.
+/// `message` without them.
 pub(super) fn told(store: &Path, message: &str) -> String {
-    let secrets = secrets(store);
+    without(&secrets(store), message)
+}
+
+/// `message` without `secrets`, line by line: the way out of two passphrases is a
+/// list.
+pub(super) fn without(secrets: &[String], message: &str) -> String {
     let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
     let lines = message.lines().map(|line| {
         let indent = line.len() - line.trim_start().len();

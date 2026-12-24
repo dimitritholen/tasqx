@@ -4,6 +4,8 @@
 use crate::join::files;
 use crate::world::World;
 
+mod asked;
+
 #[test]
 fn setup_off_a_terminal_without_a_required_value_names_the_field() {
     let world = World::new("missing");
