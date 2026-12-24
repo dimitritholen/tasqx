@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use tasqx_scratch as _;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};

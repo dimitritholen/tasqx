@@ -1,8 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 // Imported rather than taken off the globals: `types` in tsconfig.json
 // deliberately does not carry "node", so app code cannot reach them.
@@ -10,6 +9,7 @@ import { env as processEnv, platform } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { NodeSocketTransport } from './nodeTransport';
+import { removeScratch, scratchFolder } from './scratchFolder';
 
 /**
  * A real `tasqx daemon` on a store in a temp directory that nothing else can
@@ -54,7 +54,7 @@ export class ScratchDaemon {
 
   constructor() {
     ensureBinary();
-    this.scratch = mkdtempSync(join(tmpdir(), 'tasqx-desktop-'));
+    this.scratch = scratchFolder();
     this.db = join(this.scratch, 'tasks.db');
     // Windows has no socket file: the daemon takes a bare pipe name (anything
     // path-shaped gets sanitized and hashed, so the test could not name it) and
@@ -112,9 +112,7 @@ export class ScratchDaemon {
 
   async dispose(): Promise<void> {
     await this.stop();
-    // maxRetries/retryDelay: the OS can lag a beat behind the exit event in
-    // releasing its handle on tasks.db.
-    rmSync(this.scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removeScratch(this.scratch);
   }
 
   /** Up means a connection actually completes — a socket file can exist unbound. */

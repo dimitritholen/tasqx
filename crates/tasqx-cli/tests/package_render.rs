@@ -7,6 +7,8 @@
 //! holds `PACKAGE_REPOS_TOKEN` and against a maintainer's real store, and the
 //! comment came out with holes. The exit code was 0.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

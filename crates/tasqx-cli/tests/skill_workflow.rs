@@ -10,6 +10,8 @@
 //! task tracking through this file, so a stale count here misleads an agent
 //! that never opens a terminal to check.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

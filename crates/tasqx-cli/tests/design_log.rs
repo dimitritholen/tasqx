@@ -15,6 +15,8 @@
 //! duplicate or out-of-order D-number in §12, which is what two edits of one
 //! entry's heading become under `union`.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

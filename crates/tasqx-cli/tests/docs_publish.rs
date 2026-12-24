@@ -4,6 +4,8 @@
 //! The guide asks no server for anything, and a link preview needs an address.
 //! So the tags for it are in the published copy and nowhere else.
 
+use tasqx_scratch as _;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

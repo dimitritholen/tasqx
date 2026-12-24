@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use tasqx_core::remote::Limits;
 use tasqx_core::remote::{Configured, Connector, Error};
+use tasqx_scratch as _;
 
 const FAKE: &str = "TASQX_FAKE_CONNECTOR";
 
@@ -268,11 +269,7 @@ fn fake(mode: &str) {
 fn scratch(label: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let n = N.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
-        "tasqx-remote-runner-{label}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = std::env::temp_dir().join(format!("tasqx-runner-{label}-{n}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

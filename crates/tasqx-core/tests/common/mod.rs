@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use tasqx_scratch as _;
+
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, ApiError, Engine, McpServer};
 

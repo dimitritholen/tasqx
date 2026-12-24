@@ -3,6 +3,8 @@
 //! extra environment, so the endpoint and secret overrides go into this test
 //! binary's own environment; this file holds one test so nothing races it.
 
+use tasqx_scratch as _;
+
 mod fake_s3;
 
 use std::collections::BTreeMap;

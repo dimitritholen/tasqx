@@ -9,6 +9,8 @@
 //! (`render.rs` re-exporting its children) is a re-export, not a re-import,
 //! and is not what this guards.
 
+use tasqx_scratch as _;
+
 use std::path::{Path, PathBuf};
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

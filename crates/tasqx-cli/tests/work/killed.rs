@@ -142,7 +142,7 @@ impl Drop for World {
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        tasqx_scratch::remove(&self.dir);
     }
 }
 

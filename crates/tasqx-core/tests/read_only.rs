@@ -23,6 +23,8 @@
 //! is the guard that was missing, and it pins what actually happens rather than
 //! what was hoped.
 
+use tasqx_scratch as _;
+
 use serde_json::json;
 use tasqx_core::{storage, Engine};
 
@@ -60,7 +62,7 @@ static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 impl Drop for Store {
     fn drop(&mut self) {
         if let Some(dir) = self.path.parent() {
-            let _ = std::fs::remove_dir_all(dir);
+            tasqx_scratch::remove(dir);
         }
     }
 }

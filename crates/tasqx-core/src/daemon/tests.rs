@@ -23,10 +23,8 @@ pub(super) fn client_test_socket(label: &str) -> String {
         format!("tasqx-client-{label}-{}-{n}", std::process::id())
     } else {
         std::env::temp_dir()
-            .join(format!(
-                "tasqx-client-{label}-{}-{n}.sock",
-                std::process::id()
-            ))
+            // Short: macOS allows 103 bytes for the whole path.
+            .join(format!("{label}-{n}.sock"))
             .to_string_lossy()
             .into_owned()
     }

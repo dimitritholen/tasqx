@@ -1,0 +1,23 @@
+[package]
+name = "tasqx-scratch"
+# Fixed, and not the workspace's version: this crate is never released, and a
+# version of its own keeps it out of scripts/bump-version.sh and both lockfiles'
+# release diffs.
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Test support for the tasqx workspace: a temp folder per test binary, removed when it ends."
+
+# Only ever a dev-dependency. Linking it into a product binary would make that
+# binary start itself a second time (see src/lib.rs).
+[dependencies]
+
+# Both are in the lockfile already, through tasqx-core.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

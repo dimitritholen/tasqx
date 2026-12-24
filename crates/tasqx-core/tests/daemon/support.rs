@@ -27,7 +27,8 @@ pub(super) fn unique_target() -> (String, String) {
         stem
     } else {
         std::env::temp_dir()
-            .join(format!("{stem}.sock"))
+            // Short: macOS allows 103 bytes for the whole path.
+            .join(format!("{pid}-{n}.sock"))
             .to_string_lossy()
             .into_owned()
     };

@@ -14,6 +14,8 @@
 //! That never raises a number or the number of rows, and writes nothing while
 //! something grew.
 
+use tasqx_scratch as _;
+
 #[path = "support/size_baseline.rs"]
 mod size_baseline;
 #[path = "support/size_scan.rs"]

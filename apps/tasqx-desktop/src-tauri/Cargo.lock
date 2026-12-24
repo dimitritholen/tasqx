@@ -3090,8 +3090,17 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "tasqx-scratch",
  "tauri",
  "tauri-build",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tasqx-scratch"
+version = "0.0.0"
+dependencies = [
+ "libc",
  "windows-sys 0.61.2",
 ]
 

@@ -6,6 +6,8 @@
 //! HTTP to it — the same bytes a browser, or an attacker's page, would send.
 //! Each module in `board/` holds one subject; `support` holds the rig.
 
+use tasqx_scratch as _;
+
 #[path = "board/drag_writes.rs"]
 mod drag_writes;
 #[path = "board/panel_writes.rs"]

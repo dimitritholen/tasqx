@@ -16,6 +16,7 @@ is a bug worth reporting.
 | `crates/tasqx-cli` | The `tasqx` binary: argument parsing, rendering, the TUI screens and the in-binary docs. |
 | `crates/tasqx-remote-dir` | Remote connector binary that keeps store snapshots in a local or synced folder (network share, Dropbox, Syncthing). |
 | `crates/tasqx-remote-r2` | Remote connector binary that keeps store snapshots in a Cloudflare R2 bucket. |
+| `crates/tasqx-scratch` | Test support, never released: a temp folder per test binary. |
 | `apps/tasqx-desktop` | The Tauri + React desktop app: its own npm project and separate Cargo workspace (`src-tauri/`), built by `.github/workflows/desktop.yml`. |
 | `docs/wiki`, `docs/guides` | User documentation. Drift guards in `crates/tasqx-cli/tests/` check both. |
 | `docs/site` | The `tasqx docs` site's own pages (overview, filters, the start of each reference), rendered with the wiki and the guides. |
@@ -275,6 +276,11 @@ diff against.
 A fix lands with a test that was **watched fail against the original code**. When
 you add a guard, prove it bites by injecting the drift it claims to catch. A test
 nobody has seen go red has an unknown failure mode.
+
+A test that needs a folder takes it from `tasqx_scratch::dir("tag")`, and a new
+file in a crate's `tests/` names the crate once (`use tasqx_scratch as _;`), so
+nothing stays behind in the temp folder; a scan refuses a new `temp_dir()`
+(D378). `TASQX_KEEP_SCRATCH=1` keeps the folder of a run in which a test failed.
 
 ## Decisions
 

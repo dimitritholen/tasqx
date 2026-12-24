@@ -8,6 +8,8 @@
 //!   `thread::spawn`: each of their threads goes through `log::spawn`, which
 //!   carries the daemon's sink into the thread for `log::line` (task #88).
 
+use tasqx_scratch as _;
+
 use std::path::Path;
 
 #[path = "support/rust_source.rs"]

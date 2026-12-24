@@ -2308,6 +2308,7 @@ dependencies = [
  "sha2",
  "signal-hook",
  "tasqx-core",
+ "tasqx-scratch",
  "tempfile",
  "toml_edit",
  "unicode-segmentation",
@@ -2329,6 +2330,7 @@ dependencies = [
  "serde_json",
  "syn",
  "tasqx-core",
+ "tasqx-scratch",
  "tempfile",
  "unicode-width",
  "uuid",
@@ -2343,6 +2345,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tasqx-core",
+ "tasqx-scratch",
 ]
 
 [[package]]
@@ -2355,7 +2358,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "tasqx-core",
+ "tasqx-scratch",
  "ureq",
+]
+
+[[package]]
+name = "tasqx-scratch"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

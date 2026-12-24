@@ -135,6 +135,8 @@ signal-hook = "0.3"
 libc = "0.2"
 
 [dev-dependencies]
+# A temp folder per test binary, removed when it ends.
+tasqx-scratch = { path = "../tasqx-scratch", version = "0.0.0" }
 # A per-test scratch directory that no other process can share. A fixed path
 # under CARGO_TARGET_TMPDIR is one file for every concurrent `cargo test` of the
 # same target dir, and one run's truncating write is the other's empty read

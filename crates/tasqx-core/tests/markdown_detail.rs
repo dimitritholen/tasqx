@@ -8,6 +8,8 @@
 //! Each module in `markdown_detail/` holds one part of the view; the options every
 //! one of them renders with stand here.
 
+use tasqx_scratch as _;
+
 #[path = "markdown_detail/annotations.rs"]
 mod annotations;
 #[path = "markdown_detail/coverage.rs"]
