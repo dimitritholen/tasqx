@@ -90,9 +90,7 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         .iter()
         .filter(|t| {
             field_ts(t, "due").is_some_and(|d| {
-                !overdue_at(d, now)
-                    && deadline_date(d, now) == today
-                    && status_is_open(&s(t, "status"))
+                !overdue_at(d, now) && deadline_date(d) == today && status_is_open(&s(t, "status"))
             })
         })
         .count();

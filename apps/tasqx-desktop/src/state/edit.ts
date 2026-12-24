@@ -1,4 +1,5 @@
 import type { TaskDetail } from '../api/types';
+import { typedDate } from './due';
 
 /**
  * A task edit in progress (D160): the values as the user is typing them, the
@@ -43,9 +44,14 @@ export interface TaskDraft {
   gone: boolean;
 }
 
+const DATES: ReadonlySet<EditField> = new Set<EditField>(['due', 'scheduled', 'wait']);
+
 export function editValues(task: TaskDetail): EditValues {
   const values = {} as EditValues;
-  for (const field of EDIT_FIELDS) values[field] = task[field] ?? '';
+  for (const field of EDIT_FIELDS) {
+    const stored = task[field] ?? '';
+    values[field] = DATES.has(field) ? typedDate(stored) : stored;
+  }
   return values;
 }
 

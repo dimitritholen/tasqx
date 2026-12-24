@@ -8,6 +8,7 @@ use super::modify::revert_modify;
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
+use crate::datetime::local_day::clock::stamp_said;
 
 impl Engine {
     /// `event.revert {ref?, expected_rev?}` — undo the newest event in the log.
@@ -270,8 +271,9 @@ fn not_undoable(op: &str, event_ts: &str) -> String {
             )
         });
     format!(
-        "the newest thing in this store's log is `{op}` (at {event_ts}), and `undo` will not \
+        "the newest thing in this store's log is `{op}` (at {}), and `undo` will not \
          reverse it. {reason} `undo` reverses exactly these operations and nothing else: {}.",
+        stamp_said(event_ts),
         UNDOABLE_OPS.join(", ")
     )
 }

@@ -1,6 +1,7 @@
 //! The page: its frame, its header and its footer.
 
 use serde_json::Value;
+use tasqx_core::datetime::local_day::clock::offset_text;
 
 use crate::html::model::Model;
 use crate::html::palette::palette;
@@ -42,6 +43,18 @@ impl<'a> Page<'a> {
         }
     }
 
+    /// How long the store has been in use, and whose days these are: the page is
+    /// read on other computers too (D382). The offset and not the name of the zone,
+    /// which would tell a reader where its maker is.
+    fn storeline(&self) -> String {
+        format!(
+            "<p class=\"storeline\">Store started {} · {} · sparklines are one point per 7 days, shaded = the period · days are those of the computer that made this page ({})</p>",
+            long_date(self.m.store_start),
+            count(self.m.bins(&[]).len(), "week") + " of history",
+            offset_text(self.m.now),
+        )
+    }
+
     pub(super) fn render(&self) -> String {
         let all: Vec<usize> = (0..self.m.tasks.len()).collect();
         let mut scopes = vec![Scope { key: "*", ix: &all }];
@@ -77,10 +90,9 @@ impl<'a> Page<'a> {
             each(&|s| self.lede(s), "span", "")
         ));
         b.push_str(&format!(
-            "<div id=\"band\" aria-label=\"The period at a glance\">{}<p class=\"storeline\">Store started {} · {} · sparklines are one point per 7 days, shaded = the period · times in UTC</p></div>",
+            "<div id=\"band\" aria-label=\"The period at a glance\">{}{}</div>",
             each(&|s| self.band(s), "div", "band"),
-            long_date(self.m.store_start),
-            count(self.m.bins(&[]).len(), "week") + " of history",
+            self.storeline(),
         ));
         b.push_str(&format!(
             "<section id=\"standup\" aria-labelledby=\"h-su\"><h2 id=\"h-su\">Standup</h2>\

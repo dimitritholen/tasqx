@@ -162,7 +162,7 @@ Shows what happened to one task, the newest first.
 tasqx history 42
 ```
 
-Each line has the time in UTC, what was done, what changed, and who did it if that is
+Each line has the time, what was done, what changed, and who did it if that is
 known. You see the last 50 changes. `--limit 200` shows more.
 
 ## Dependencies

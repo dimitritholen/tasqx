@@ -14,6 +14,7 @@ use jiff::Timestamp;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
+use tasqx_core::datetime::local_day::clock::time_text;
 
 use crate::render;
 use crate::theme::Ctx;
@@ -181,14 +182,7 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> (Vec<Row>
             spans.push(Span::raw("   "));
         }
         let note = match view.read.filter(|_| view.lost) {
-            Some(read) => {
-                let t = read.to_zoned(jiff::tz::TimeZone::UTC).time();
-                Some(format!(
-                    "connection lost; tasks as of {:02}:{:02} UTC",
-                    t.hour(),
-                    t.minute()
-                ))
-            }
+            Some(read) => Some(format!("connection lost; tasks as of {}", time_text(read))),
             None if view.lost => Some("connection lost; no tasks read yet".to_string()),
             None => (view.dropped > 0).then(|| {
                 format!(

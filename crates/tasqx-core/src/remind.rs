@@ -17,7 +17,7 @@
 //! and [`parse_spec`] / [`resolve`] need **no clock at all** — the stored form is
 //! already canonical, so the scheduler's hot path can never read a hidden clock.
 //! Like `datetime::parse_when`, the absolute branch counts days on the local
-//! calendar (D377), and a clock time with no offset is UTC (D132).
+//! calendar (D377) and reads a clock time on the local clock (D382).
 
 use jiff::Timestamp;
 
@@ -161,8 +161,7 @@ mod tests {
         "2026-07-15T12:00:00Z".parse().unwrap()
     }
 
-    /// The parser reads no zone (D132); `tests/utc_clock.rs` proves that under
-    /// a non-UTC `TZ`.
+    /// These run in UTC; `tests/local_clock.rs` has the clock of another zone.
     fn p(s: &str) -> Remind {
         parse_remind(s, now()).unwrap()
     }

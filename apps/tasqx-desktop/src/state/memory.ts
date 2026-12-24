@@ -1,3 +1,4 @@
+import { localDate } from './days';
 import type { MemoryHit, MemoryListRow } from '../api/types';
 
 /**
@@ -96,8 +97,9 @@ export function applyMemoryFilters(rows: MemoryResultRow[], filters: MemoryFilte
     if (filters.standing === 'standing' && row.standing !== true) return false;
     if (filters.standing === 'not_standing' && row.standing !== false) return false;
     if (row.modified === null) return true;
-    if (filters.modifiedAfter !== null && row.modified.slice(0, 10) < filters.modifiedAfter) return false;
-    if (filters.modifiedBefore !== null && row.modified.slice(0, 10) > filters.modifiedBefore) return false;
+    const day = localDate(row.modified);
+    if (filters.modifiedAfter !== null && day < filters.modifiedAfter) return false;
+    if (filters.modifiedBefore !== null && day > filters.modifiedBefore) return false;
     return true;
   });
 }

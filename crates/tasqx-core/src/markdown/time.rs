@@ -1,8 +1,11 @@
 //! Instants and durations as words.
 
+use jiff::civil::Date;
 use jiff::Timestamp;
 
-use crate::datetime::local_day::clock_instant;
+use crate::datetime::local_day::{
+    clock::with_offset, clock_instant, deadline_date, local_date, whole_day,
+};
 
 /// How instants and durations are written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,6 +32,10 @@ pub struct DetailOpts {
 /// time is as far off as the local day it begins or ends (D377). When something
 /// happened is [`fmt_stamp`]'s.
 ///
+/// Under `Both` a moment is on the clock here with its offset (D382), so an agent
+/// can tell a person the time and hand the same text back. A whole day stays as it
+/// is stored, which reads back as that day.
+///
 /// An unparseable value falls back to itself. The store holds RFC-3339 strings,
 /// so this should not happen — but "should not" is not "cannot", and a detail
 /// view is the wrong place to discover that by panicking.
@@ -39,16 +46,29 @@ pub struct DetailOpts {
 /// keep in sync. The layout stays separate — this converges the *values*, not
 /// the theme-dependent rendering D49 kept out of this module on purpose.
 pub fn fmt_instant(iso: &str, opts: &DetailOpts) -> String {
-    fmt_at(iso, opts, clock_instant)
+    fmt_at(iso, opts, clock_instant, set_text)
 }
 
 /// [`fmt_instant`] for when something happened, or a lease runs out: a moment,
 /// also one that falls on midnight UTC.
 pub fn fmt_stamp(iso: &str, opts: &DetailOpts) -> String {
-    fmt_at(iso, opts, |at| at)
+    fmt_at(iso, opts, |at| at, |_, at| with_offset(at))
 }
 
-fn fmt_at(iso: &str, opts: &DetailOpts, on_the_clock: fn(Timestamp) -> Timestamp) -> String {
+/// A date somebody set, as text that reads back as the same one.
+fn set_text(iso: &str, at: Timestamp) -> String {
+    match whole_day(at) {
+        Some(_) => iso.to_string(),
+        None => with_offset(at),
+    }
+}
+
+fn fmt_at(
+    iso: &str,
+    opts: &DetailOpts,
+    on_the_clock: fn(Timestamp) -> Timestamp,
+    text: fn(&str, Timestamp) -> String,
+) -> String {
     if iso.is_empty() {
         return String::new();
     }
@@ -59,7 +79,7 @@ fn fmt_at(iso: &str, opts: &DetailOpts, on_the_clock: fn(Timestamp) -> Timestamp
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => rel,
-        TimeFormat::Both => format!("{iso} ({rel})"),
+        TimeFormat::Both => format!("{} ({rel})", text(iso, then)),
     }
 }
 
@@ -217,41 +237,39 @@ pub(super) fn card_duration(iso: &str) -> String {
 }
 
 /// A date somebody set on the card, in the form its `opts.time` calls for — but never
-/// the clock: `Both` prints the calendar DATE (the first 10 cells of the
-/// RFC-3339 string) beside the relative phrase, not the full timestamp
-/// [`fmt_instant`] would.
+/// the clock: `Both` prints the calendar DATE here beside the relative phrase, not
+/// the full timestamp [`fmt_instant`] would.
 ///
-/// D146 again: a duration is a span with nothing to be wrong about, but a
-/// clock is a moment, and the store's clock is UTC. `docs/maintainers/terminal-style.md`
-/// §3 makes this argument for the CLI's own screens — a UTC clock reads as the
-/// wall clock to anyone not on UTC, and a deadline stamped `17:00` is wrong by
-/// the reader's offset the moment they are not in London in winter — and a
-/// card pasted into a chat or a pull request is read by exactly that
-/// unknown-timezone audience the terminal is not. The date carries no such
-/// claim, so it stays; the relative phrase already said "when" in words that
-/// need no timezone at all.
+/// D146: a card pasted into a chat or a pull request is read by people on other
+/// clocks, for whom a time without its zone is wrong. The relative phrase already
+/// says "when" in words that need no zone.
 ///
 /// `Iso` and `Relative` are unchanged from [`fmt_instant`]: `Iso` is the exact
 /// stored string, kept so the goldens that pin it stay deterministic, and
 /// `Relative` was already clock-free. Unparseable input falls back to the raw
 /// string, as [`fmt_instant`] does.
 pub(super) fn card_instant(iso: &str, opts: &DetailOpts) -> String {
-    card_at(iso, opts, fmt_instant)
+    card_at(iso, opts, fmt_instant, deadline_date)
 }
 
 /// [`card_instant`] for when something happened, as [`fmt_stamp`] is.
 pub(super) fn card_stamp(iso: &str, opts: &DetailOpts) -> String {
-    card_at(iso, opts, fmt_stamp)
+    card_at(iso, opts, fmt_stamp, local_date)
 }
 
-fn card_at(iso: &str, opts: &DetailOpts, fmt: fn(&str, &DetailOpts) -> String) -> String {
-    if opts.time != TimeFormat::Both || iso.parse::<Timestamp>().is_err() {
-        return fmt(iso, opts);
-    }
+fn card_at(
+    iso: &str,
+    opts: &DetailOpts,
+    fmt: fn(&str, &DetailOpts) -> String,
+    day: fn(Timestamp) -> Date,
+) -> String {
+    let at = match iso.parse::<Timestamp>() {
+        Ok(at) if opts.time == TimeFormat::Both => at,
+        _ => return fmt(iso, opts),
+    };
     let relative = DetailOpts {
         time: TimeFormat::Relative,
         now: opts.now,
     };
-    let date = if iso.len() >= 10 { &iso[..10] } else { iso };
-    format!("{date} ({})", fmt(iso, &relative))
+    format!("{} ({})", day(at), fmt(iso, &relative))
 }

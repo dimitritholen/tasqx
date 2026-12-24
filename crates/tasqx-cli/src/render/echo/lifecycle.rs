@@ -131,12 +131,7 @@ pub fn claimed(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Strin
         _ => "claimed",
     };
     let expires = s(result, "claim_expires");
-    let mut until = crate::render::instant_value(ctx, InstantKind::Stamp, &expires, now);
-    // D132: a clock on screen is UTC and says so, after the clock.
-    let (day, rest) = until.split_at(until.find(" (").unwrap_or(until.len()));
-    if day.contains(':') && !day.ends_with('Z') {
-        until = format!("{day} UTC{rest}");
-    }
+    let until = crate::render::instant_value(ctx, InstantKind::Stamp, &expires, now);
     let what = format!("{verb} by {} until {until}", san(&s(result, "claimed_by")));
     draw(ctx, Card::new(task, outcome(ctx, &what)), now)
 }
@@ -177,9 +172,7 @@ pub fn adjusted(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Stri
 pub fn done(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Timestamp) -> String {
     // When it was done, as a calendar day (P1b: the moment reaches the human
     // surface) — through `day_ago`, the past-facing half of the vocabulary,
-    // which prints no clock. `due_cell` spells a deadline, and a deadline's
-    // clock is UTC: rendered at 18:22 CEST it said `done today 16:22`, which
-    // reads as the wall clock and is wrong by the offset (D126 l).
+    // which prints no clock: whoever just ran the command knows the time.
     let when = field_ts(result, "completed")
         .map(|c| format!("done {}", day_ago(c, now)))
         .unwrap_or_else(|| "done".to_string());

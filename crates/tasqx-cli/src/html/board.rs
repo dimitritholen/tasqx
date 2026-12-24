@@ -168,6 +168,8 @@ async function load(){
 }
 function later(){clearTimeout(timer);timer=setTimeout(load,150)}
 function dated(s,n){const m=/^(\d+)-(\d+)-(\d+)T(00:00:00|23:59:59)Z$/.exec(s);return m?new Date(+m[1],m[2]-1,+m[3]+n):new Date(s)} function day(d){return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
+function local(s){const m=/^(.{10})(T00:00:00Z|T23:59:59Z)$/.exec(s),d=new Date(s),p=n=>String(n).padStart(2,"0");return m?[m[1],m[2]]:[d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),"T"+d.toTimeString().slice(0,8)]}
+function due(s){const t=local(s)[1];return day(dated(s,0))+(t.endsWith("Z")?"":" "+t.slice(1,6))}
 function band(u){return u>=12?"danger":u>=6?"warn":""}
 function hit(t){
  const q=state.q;if(!q)return true;
@@ -185,7 +187,7 @@ function card(t,col){
  const m=el("div","meta");
  if(t.project)m.append(el("span","",t.project));
  if(col==="done"&&t.completed)m.append(el("span","","done "+day(new Date(t.completed))));
- else if(t.due){const late=dated(t.due,1)<=new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+day(dated(t.due,0))))}
+ else if(t.due){const late=dated(t.due,1)<=new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+due(t.due)))}
  (t.tags||[]).forEach(g=>m.append(el("span","","+"+g)));
  if(t.claimed_by&&t.claimed_by!==SHELL)m.append(el("span","held","claimed by "+t.claimed_by+(t.claim_expires?" until "+new Date(t.claim_expires).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"")));
  li.append(m);
@@ -239,7 +241,7 @@ async function open(id){
   const row=(k,v)=>{if(v==null||v==="")return;dl.append(el("dt","",k),el("dd","",v))};
   row("Status",t.status+(t.blocked?" (blocked)":""));row("Project",t.project);row("Priority",t.priority);
   row("Urgency",String(t.urgency));row("Tags",(t.tags||[]).map(g=>"+"+g).join(" "));
-  if(!W){row("Due",t.due&&day(dated(t.due,0)));row("Estimate",t.estimate);row("Blocked by",(t.depends_on||[]).map(d=>"#"+d).join(" "))}
+  if(!W){row("Due",t.due&&due(t.due));row("Estimate",t.estimate);row("Blocked by",(t.depends_on||[]).map(d=>"#"+d).join(" "))}
   row("Notes",String(t.annotations_total||0));
   const b=$("pbody");b.replaceChildren(dl);
   if((t.checks||[]).length){
@@ -357,9 +359,9 @@ function tick(t,c){
  const l=el("label","",c.body);l.htmlFor=i.id;li.append(i," ",l);return li;
 }
 function field(t,id,label,type,val,key){
- const w=el("div","fld"),l=el("label","",label),i=el("input");const d=type==="date",orig=val||"";l.htmlFor=id;i.id=id;i.type=type;i.value=d?orig.slice(0,10):orig;
- // A date input holds a day only: keep the time the field had (due tomorrow 17:00).
- i.addEventListener("change",()=>{const v=i.value.trim();act(t,"task.modify",{set:{[key]:v?(d?v+orig.slice(10):v):null}})});
+ const w=el("div","fld"),l=el("label","",label),i=el("input");const at=type==="date"&&val&&local(val);l.htmlFor=id;i.id=id;i.type=type;i.value=at?at[0]:val||"";
+ // A date input holds a day only: keep the time the field had, on the clock here (D382).
+ i.addEventListener("change",()=>{const v=i.value.trim();act(t,"task.modify",{set:{[key]:v?(at?v+at[1]:v):null}})});
  w.append(l,i);return w;
 }
 function edits(t){
@@ -610,15 +612,12 @@ mod tests {
         assert!(SCRIPT.contains("nt.addEventListener(\"input\",()=>{draft=nt.value})"));
     }
 
-    /// Every panel write sends the panel's current `_rev` (via `act`), and the
-    /// footer shows the revision the last fetch returned.
-    /// A date field keeps the time its value had: the input shows the day, and
-    /// a change sends the new day plus the original suffix, so editing the date
-    /// of "tomorrow 17:00" does not drop the 17:00. A cleared field sends null.
+    /// A date field keeps the time its value had, so editing the date of "tomorrow
+    /// 17:00" does not drop the 17:00. The desktop app's tests run the script.
     #[test]
     fn a_date_edit_keeps_the_time_of_day() {
-        assert!(SCRIPT.contains("i.value=d?orig.slice(0,10):orig"));
-        assert!(SCRIPT.contains("v?(d?v+orig.slice(10):v):null"));
+        assert!(SCRIPT.contains("i.value=at?at[0]:val"));
+        assert!(SCRIPT.contains("v?(at?v+at[1]:v):null"));
         for f in [
             "t.due,\"due\"",
             "t.wait,\"wait\"",

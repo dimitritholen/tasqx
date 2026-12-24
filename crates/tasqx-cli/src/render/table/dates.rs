@@ -1,10 +1,9 @@
 //! Dates as a table spells them.
 
 use jiff::civil::{Date, Weekday};
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, Unit};
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{deadline_date, local_date, whole_day};
+use tasqx_core::datetime::local_day::{clock::time_text, deadline_date, local_date, whole_day};
 
 /// `Sep`, `Jan` — the month as a `DUE` cell abbreviates it. Only ever fed
 /// `Date::month`, whose range is 1..=12; anything else would be a jiff bug, and
@@ -36,24 +35,23 @@ pub(crate) fn month_abbrev(m: i8) -> String {
 /// tomorrow only, the two days on which "when today" is still a live question,
 /// and only when one was typed ([`typed_clock`]).
 pub(crate) fn due_cell(due: Timestamp, now: Timestamp) -> String {
-    day_cell(due, deadline_date(due, now), now)
+    day_cell(deadline_date(due), typed_clock(due), now)
 }
 
-/// [`due_cell`] for the instant something happened, or a lease runs out: the day
-/// is the local one it falls on, where a deadline keeps the date it was typed as
-/// (D377). The clock is UTC in both (D132).
+/// [`due_cell`] for the instant something happened, or a lease runs out: a moment,
+/// also one on the second that stands for a whole day in a deadline (D377).
 pub(crate) fn stamp_cell(at: Timestamp, now: Timestamp) -> String {
-    day_cell(at, local_date(at), now)
+    day_cell(local_date(at), Some(time_text(at)), now)
 }
 
-fn day_cell(at: Timestamp, day: Date, now: Timestamp) -> String {
+fn day_cell(day: Date, clock: Option<String>, now: Timestamp) -> String {
     let today = local_date(now);
     let days = day
         .since((Unit::Day, today))
         .map_or(0, |s| s.get_days())
         .into();
 
-    let clock = typed_clock(at).map_or_else(String::new, |t| format!(" {t}"));
+    let clock = clock.map_or_else(String::new, |t| format!(" {t}"));
 
     match days {
         0i64 => format!("today{clock}"),
@@ -65,13 +63,10 @@ fn day_cell(at: Timestamp, day: Date, now: Timestamp) -> String {
     }
 }
 
-/// The UTC clock of `at`, or `None` for a date without a time: that one ends
-/// with the local day (D377), and `23:59` beside clocks that are UTC said it
-/// ended with theirs.
+/// The time of `at` on the clock here (D382), or `None` for a date without one:
+/// that ends with the day (D377), and `23:59` is a time nobody typed.
 pub(crate) fn typed_clock(at: Timestamp) -> Option<String> {
-    let t = at.to_zoned(TimeZone::UTC).time();
-    let none = whole_day(at).is_some() || (t.hour() == 0 && t.minute() == 0);
-    (!none).then(|| format!("{:02}:{:02}", t.hour(), t.minute()))
+    whole_day(at).is_none().then(|| time_text(at))
 }
 
 /// `13 Sep`, `4 Jan 27`: the one spelling of a calendar date on the terminal
@@ -107,7 +102,7 @@ pub(crate) fn day_ago(at: Timestamp, now: Timestamp) -> String {
 
 /// [`day_ago`] for a deadline that has passed.
 pub(crate) fn due_ago(due: Timestamp, now: Timestamp) -> String {
-    days_ago(deadline_date(due, now), local_date(now))
+    days_ago(deadline_date(due), local_date(now))
 }
 
 fn days_ago(day: Date, today: Date) -> String {

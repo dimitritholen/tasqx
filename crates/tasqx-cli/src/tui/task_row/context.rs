@@ -106,7 +106,7 @@ pub(super) fn context_units(
     if matches!(f.edge, Edge::Running(_) | Edge::Stalled(_)) {
         units.extend(clock_units(f));
         if let Some(s) = f.since.as_ref().filter(|_| f.stalled.is_none()) {
-            units.push(unit(format!("since {s} UTC"), None, 4));
+            units.push(unit(format!("since {s}"), None, 4));
         }
         units.extend(due_unit(2));
         if let Some(e) = &f.estimate {

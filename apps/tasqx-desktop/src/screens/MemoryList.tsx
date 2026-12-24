@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
+import { localDate } from '../state/days';
 import type { MemoryResultRow } from '../state/memory';
 import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
@@ -132,7 +133,7 @@ export function MemoryList({
                 <StandingCell standing={row.standing} />
               </span>
               <span className="memory-cell mono" role="gridcell">
-                {row.modified === null ? <Dash /> : row.modified.slice(0, 10)}
+                {row.modified === null ? <Dash /> : localDate(row.modified)}
               </span>
             </div>
           ))}

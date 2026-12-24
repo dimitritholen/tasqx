@@ -70,7 +70,7 @@ fn the_running_clock_counts_this_run_from_active_since() {
         assert_eq!(f.edge().text(true), "▶ 12m");
         assert_eq!(
             context(&f, 200, false, true),
-            "Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h"
+            "Running 12m  ·  since 11:48  ·  due today 17:00  ·  2h"
         );
     }
 }

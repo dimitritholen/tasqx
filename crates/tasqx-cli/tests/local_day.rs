@@ -4,13 +4,15 @@
 //! the answers are the same on any machine. The zones are POSIX strings, which
 //! need no zone database.
 
+#[path = "common/at.rs"]
+mod at;
 mod common;
 #[path = "common/world.rs"]
 mod world;
 
-use std::path::PathBuf;
 use std::process::Stdio;
 
+use at::At;
 use serde_json::{json, Value};
 
 const CENTRAL_EUROPE: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
@@ -36,94 +38,6 @@ const DAYS: [(&str, &str, &str); 16] = [
     // A zone nothing can read counts days as UTC does.
     ("No/Such_Zone", "2026-12-20T23:30:00Z", "2026-12-20"),
 ];
-
-/// One store, and the zone and instant its next command runs at.
-struct At {
-    dir: PathBuf,
-    tz: String,
-    now: String,
-}
-
-impl At {
-    fn new(tag: &str, tz: &str, now: &str) -> At {
-        At {
-            dir: common::scratch(&format!("local-day-{tag}")),
-            tz: tz.to_string(),
-            now: now.to_string(),
-        }
-    }
-
-    fn command(&self) -> std::process::Command {
-        let mut c = common::bin(&self.dir, &self.dir.join("tasks.db"));
-        c.env("TZ", &self.tz)
-            .env("TASQX_NOW", &self.now)
-            .env("NO_COLOR", "1")
-            .env("COLUMNS", "120");
-        c
-    }
-
-    fn run(&self, args: &[&str]) -> String {
-        let out = self.command().args(args).output().expect("run tasqx");
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "{args:?} in {}: {err}", self.tz);
-        String::from_utf8(out.stdout).expect("UTF-8")
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        serde_json::from_str(&self.run(args)).expect("JSON")
-    }
-
-    /// The titles `filter` lists, in order of the name.
-    fn titles(&self, filter: &str) -> Vec<String> {
-        let mut titles: Vec<String> = self.json(&["list", filter, "--json"])["tasks"]
-            .as_array()
-            .expect("tasks")
-            .iter()
-            .map(|t| t["title"].as_str().unwrap_or_default().to_string())
-            .collect();
-        titles.sort();
-        titles
-    }
-
-    fn overdue(&self) -> i64 {
-        self.json(&["report", "--json"])["groups"]
-            .as_array()
-            .expect("groups")
-            .iter()
-            .filter_map(|g| g["overdue"].as_i64())
-            .sum()
-    }
-
-    /// The last line `args` answers `frames` with.
-    fn feed(&self, args: &[&str], frames: &[Value]) -> Value {
-        use std::io::Write;
-        let mut child = self
-            .command()
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("spawn tasqx");
-        let mut stdin = child.stdin.take().expect("stdin");
-        for frame in frames {
-            writeln!(stdin, "{frame}").expect("write");
-        }
-        drop(stdin);
-        let out = child.wait_with_output().expect("the output");
-        let last = String::from_utf8(out.stdout).expect("UTF-8");
-        serde_json::from_str(last.lines().last().expect("an answer")).expect("JSON")
-    }
-
-    fn mcp(&self, tool: &str, args: Value) -> Value {
-        let frames = [
-            json!({"jsonrpc":"2.0","id":0,"method":"initialize",
-                   "params":{"protocolVersion":"2025-06-18","capabilities":{}}}),
-            json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
-                   "params":{"name":tool,"arguments":args}}),
-        ];
-        self.feed(&["mcp", "serve", "--scope", "write"], &frames)
-    }
-}
 
 fn days_after(day: &str, n: i64) -> String {
     use jiff::ToSpan;
@@ -214,7 +128,7 @@ fn a_deadline_is_late_when_the_local_day_is_over() {
         let mut at = At::new(&format!("late-{}", &tz[..3]), tz, "2026-12-21T12:00:00Z");
         at.run(&["add", "date", "due:2026-12-21"]);
         at.run(&["add", "word", "due:today"]);
-        at.run(&["add", "clock", "due:2026-12-21T17:00"]);
+        at.run(&["add", "clock", "due:2026-12-21T17:00:00Z"]);
         assert_eq!(at.overdue(), 0, "{tz} at noon");
         at.now = "2026-12-21T17:00:01Z".into();
         assert_eq!(at.overdue(), 1, "{tz}: the clock has passed");
@@ -229,19 +143,23 @@ fn a_deadline_is_late_when_the_local_day_is_over() {
 }
 
 /// A task made in one zone and read in another keeps its date, and is late when
-/// the reader's own day is over. A typed clock is one instant for both.
+/// the reader's own day is over. A time is one instant for both, on the clock of each.
 #[test]
 fn a_date_is_the_same_date_on_another_computer() {
     let mut at = At::new("moved", "IST-5:30", "2026-12-21T06:00:00Z");
     at.run(&["add", "date", "due:today"]);
     at.run(&["add", "clock", "--due", "today 17:00"]);
-    // The day is over in India and not in New York.
+    assert!(at.run(&["list"]).contains("today 17:00"));
+    // The day is over in India and not in New York, where 17:00 was half past six
+    // in the morning.
     at.now = "2026-12-21T20:00:00Z".into();
     assert_eq!(at.overdue(), 2);
     at.tz = "EST5".into();
     assert_eq!(at.overdue(), 1);
     let list = at.run(&["list"]);
     assert!(list.contains("1 due today"), "{list}");
+    at.now = "2026-12-21T11:00:00Z".into();
+    assert!(at.run(&["list"]).contains("today 06:30"));
 }
 
 #[test]
@@ -299,20 +217,6 @@ fn an_agent_and_a_person_mean_the_same_day() {
     assert!(text.contains("agent") && text.contains("person"), "{text}");
 }
 
-/// A typed clock keeps to UTC (D132), on the local date the word names.
-#[test]
-fn a_typed_clock_is_still_utc() {
-    let at = At::new("clock", "EST5", "2026-12-21T01:00:00Z");
-    at.run(&["add", "word", "--due", "tomorrow 09:00"]);
-    at.run(&["add", "stamp", "due:2026-12-21T09:00"]);
-    let list = at.json(&["list", "--json"]);
-    for task in list["tasks"].as_array().expect("tasks") {
-        assert_eq!(task["due"], json!("2026-12-21T09:00:00Z"), "{task}");
-    }
-    let shown = at.run(&["list"]);
-    assert_eq!(shown.matches("tomorrow 09:00").count(), 2, "{shown}");
-}
-
 /// Chile, where the hour before midnight comes twice on the 4th of April 2026.
 const CHILE: &str = "<-04>4<-03>,M9.1.6/24,M4.1.6/24";
 
@@ -338,13 +242,15 @@ fn a_day_whose_last_hour_comes_twice_ends_after_the_second() {
 /// also beside a whole day that UTC's calendar puts before it.
 #[test]
 fn the_agenda_calls_late_what_the_list_calls_late() {
-    let mut at = At::new("agenda-late", "EST5", "2026-12-20T23:00:00Z");
+    // Made in UTC: in New York that start would be refused, after the deadline.
+    let mut at = At::new("agenda-late", "UTC0", "2026-12-20T23:00:00Z");
     let due = "due:2026-12-21T02:00:00Z";
     let early = "due:2026-12-20T23:30:00Z";
     at.run(&["add", "Both", due, "scheduled:2026-12-21"]);
     at.run(&["add", "Bare", due]);
     at.run(&["add", "Begun", early, "scheduled:2026-12-20"]);
     // Ten in the evening of the 20th.
+    at.tz = "EST5".into();
     at.now = "2026-12-21T03:00:00Z".into();
     assert_eq!(at.overdue(), 3);
     let agenda = at.run(&["agenda"]);
@@ -352,23 +258,32 @@ fn the_agenda_calls_late_what_the_list_calls_late() {
     for heading in ["Today", "Tomorrow", "tomorrow"] {
         assert!(!agenda.contains(heading), "{heading}:\n{agenda}");
     }
-    assert_eq!(agenda.matches("due today 02:00").count(), 2, "{agenda}");
-    assert!(agenda.contains("due today 23:30"), "{agenda}");
+    assert_eq!(agenda.matches("due today 21:00").count(), 2, "{agenda}");
+    assert!(agenda.contains("due today 18:30"), "{agenda}");
 }
 
 /// Within a day the rows go by the clock here, and each day has one heading.
 #[test]
 fn the_agenda_orders_a_time_and_a_day_by_the_clock() {
     let at = At::new("agenda-order", "IST-5:30", "2026-12-21T06:00:00Z");
-    // Half past midnight on the 22nd there; the 21st is over by then.
-    at.run(&["add", "Evening", "due:2026-12-21T19:00:00Z"]);
+    // Half past midnight on the 22nd there, still the 21st in UTC.
+    at.run(&["add", "Night", "due:2026-12-21T19:00:00Z"]);
+    at.run(&["add", "Evening", "--due", "today 23:00"]);
     at.run(&["add", "Allday", "due:today"]);
     at.run(&["add", "Next", "due:tomorrow"]);
     let agenda = at.run(&["agenda"]);
     let find = |word: &str| agenda.find(word).expect(word);
-    assert!(find("Allday") < find("Evening"), "{agenda}");
-    assert!(find("Evening") < find("Next"), "{agenda}");
-    assert_eq!(agenda.matches("Today ·").count(), 1, "{agenda}");
+    let order = [
+        "Today ·",
+        "Evening",
+        "Allday",
+        "Tomorrow ·",
+        "Next",
+        "Night",
+    ]
+    .map(find);
+    assert!(order.is_sorted(), "{agenda}");
+    assert_eq!(agenda.matches(" · ").count(), 2, "{agenda}");
 }
 
 /// For a stamp `today` begins where the date and `0d` do, and as an end it

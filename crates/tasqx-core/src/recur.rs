@@ -10,12 +10,12 @@
 //!
 //! A recurring task is a **template**: completing an instance spawns the next
 //! instance with its date advanced by the rule. Per D2, **missed occurrences
-//! collapse to a single catch-up** — [`next_after`] advances at least once and
+//! collapse to a single catch-up** — [`days_to_next`] advances at least once and
 //! then skips every slot at or before `now`, so a machine that was off for a
 //! week yields exactly one future instance, never a backfill storm.
 //!
 //! Parsing takes an explicit reference only where it needs one (it does not);
-//! [`next_after`] takes both the current anchor instant and `now` explicitly, so
+//! [`days_to_next`] takes both the current anchor instant and `now` explicitly, so
 //! it is deterministic and unit-testable.
 //!
 //! **Month-end semantics differ by rule kind, by design:**
@@ -26,12 +26,15 @@
 //!    (Jan31 → Feb28 → Mar28 → …). This matches "every month, same slot" interval
 //!    semantics; pick `monthly on day 31` when you want the month-end to stick.
 
-use jiff::civil::{Date, DateTime, Time, Weekday};
-use jiff::tz::TimeZone;
-use jiff::{Span, Timestamp};
+use jiff::civil::Weekday;
+use jiff::Span;
 
 use crate::datetime::{weekday, weekday_abbr, weekday_name};
 use crate::error::ApiError;
+
+mod step;
+
+pub(crate) use step::{days_to_next, moved};
 
 /// A parsed recurrence rule (the D2 subset).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,124 +216,6 @@ pub(crate) fn rule_to_string(r: &Recur) -> String {
             format!("monthly on the {nth} {}", weekday_name(*w))
         }
     }
-}
-
-/// The next occurrence strictly after the current anchor, collapsing any missed
-/// slots at or before `now` (D2). `anchor` is the current instance's date; `now`
-/// is the reference instant. Time-of-day of the anchor is preserved.
-pub(crate) fn next_after(
-    rule: &Recur,
-    anchor: Timestamp,
-    now: Timestamp,
-) -> Result<Timestamp, ApiError> {
-    let z = anchor.to_zoned(TimeZone::UTC);
-    let time = z.time();
-    let mut date = z.date();
-
-    // Advance at least once past the current anchor.
-    date = advance_once(rule, date)?;
-    let mut ts = to_ts(date, time)?;
-
-    // Collapse missed occurrences: skip any slot at or before `now`, a whole day by its start here (D377).
-    let mut guard = 0;
-    while crate::datetime::local_day::clock_instant(ts) <= now {
-        date = advance_once(rule, date)?;
-        ts = to_ts(date, time)?;
-        guard += 1;
-        if guard > 100_000 {
-            return Err(ApiError::internal("recurrence advance did not converge"));
-        }
-    }
-    Ok(ts)
-}
-
-/// One step of the rule: the next date strictly after `date`.
-///
-/// The **fallible** `try_days`/`try_weeks`/`try_months` builders are load-bearing
-/// here for the same reason they are in `datetime::add_units`: the plain
-/// `days`/`weeks`/`months` builders PANIC on an out-of-range count, and this
-/// function runs at *completion* time, so an absurd interval aborted the process
-/// on `tasqx done` — repeatedly, since the rule was already stored. `parse_rule`
-/// now bounds the count, but that is not enough on its own: `store.import`
-/// replays rules written by an older or foreign producer, and D17 is explicit
-/// that an absurd count is a `bad_request`, never a crash.
-fn advance_once(rule: &Recur, date: Date) -> Result<Date, ApiError> {
-    let next = match rule {
-        Recur::EveryDays(n) => Span::new().try_days(*n).and_then(|s| date.checked_add(s)),
-        Recur::EveryWeeks(n) => Span::new().try_weeks(*n).and_then(|s| date.checked_add(s)),
-        Recur::EveryMonths(n) => Span::new().try_months(*n).and_then(|s| date.checked_add(s)),
-        Recur::WeeklyOn(days) => Ok(next_in_weekdays(date, days)),
-        Recur::MonthlyOnDay(d) => Ok(next_month_day(date, *d)),
-        Recur::MonthlyNthWeekday(n, w) => next_month_nth_weekday(date, *n, *w),
-    };
-    next.map_err(|e| ApiError::bad_request(format!("recurrence date overflow: {e}")))
-}
-
-/// The soonest date strictly after `date` whose weekday is in `days`.
-fn next_in_weekdays(date: Date, days: &[Weekday]) -> Date {
-    let cur = date.weekday().to_monday_one_offset() as i64;
-    let mut best = 8i64;
-    for w in days {
-        let tgt = w.to_monday_one_offset() as i64;
-        let mut delta = (tgt - cur).rem_euclid(7);
-        if delta == 0 {
-            delta = 7; // strictly after
-        }
-        best = best.min(delta);
-    }
-    // `best` is 1..=7, so this could not panic — but the whole file sticks to
-    // the fallible `try_*` builders so that the panicking ones are simply not
-    // present to be copied onto a line where the count *is* user-supplied.
-    Span::new()
-        .try_days(best)
-        .and_then(|s| date.checked_add(s))
-        .unwrap_or(date)
-}
-
-/// Day `d` of the next month strictly after `date` (clamped to month length).
-fn next_month_day(date: Date, d: i8) -> Date {
-    let next_month = Span::new()
-        .try_months(1)
-        .and_then(|s| date.checked_add(s))
-        .unwrap_or(date);
-    clamp_day(next_month, d)
-}
-
-/// Set `date`'s day to `d`, clamped to the last day of its month.
-fn clamp_day(date: Date, d: i8) -> Date {
-    let last = date.last_of_month().day();
-    let day = d.min(last).max(1);
-    Date::new(date.year(), date.month(), day).unwrap_or(date)
-}
-
-/// The nth `weekday` of the first month strictly after `date` that has one.
-///
-/// `nth` is 1..=5, or -1 for "last". For `nth == 5` many months have no 5th
-/// occurrence of a given weekday (≈8 of 12 months); rather than erroring — which
-/// would abort the whole completion (D2 says advancement must always yield the
-/// next future slot) — we skip forward to the next month that *does* have a 5th
-/// occurrence. `nth` in 1..=4 and -1 exist in every month, so the loop returns
-/// on the first iteration for them.
-fn next_month_nth_weekday(date: Date, n: i8, w: Weekday) -> Result<Date, jiff::Error> {
-    let mut month = date.checked_add(Span::new().try_months(1)?)?;
-    // A 5th weekday recurs at least a few times a year, so a small bound covers
-    // every real case; the guard only prevents an unbounded loop on a surprise.
-    for _ in 0..60 {
-        if let Ok(d) = month.nth_weekday_of_month(n, w) {
-            return Ok(d);
-        }
-        month = month.checked_add(Span::new().try_months(1)?)?;
-    }
-    // Unreachable for valid n (checked at parse time); surface the real error.
-    month.nth_weekday_of_month(n, w)
-}
-
-/// Combine a civil date and time into a UTC timestamp.
-fn to_ts(date: Date, time: Time) -> Result<Timestamp, ApiError> {
-    Ok(DateTime::from_parts(date, time)
-        .to_zoned(TimeZone::UTC)
-        .map_err(|e| ApiError::internal(format!("recurrence datetime: {e}")))?
-        .timestamp())
 }
 
 /// Parse an ordinal: `1st`/`first`..`5th`/`fifth`, or `last`.

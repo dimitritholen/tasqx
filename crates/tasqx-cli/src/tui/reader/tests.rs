@@ -64,9 +64,9 @@ fn the_text_opens_as_the_approved_capture_does() {
     assert_eq!(
         lines[..5],
         [
-            "Pending  /  harbor  /  due 17:00 UTC",
+            "Pending  /  harbor  /  due 17:00",
             "",
-            "Latest annotation    10:00 UTC",
+            "Latest annotation    10:00",
             "Test in airplane mode after the 16:40 sailing. Keep the last update",
             "time visible.",
         ]

@@ -1,6 +1,7 @@
 //! The conflicts a task verb answers with.
 
 use super::*;
+use crate::datetime::local_day::clock::date_said;
 
 /// "a" or "an" for a status name in a transition-conflict message
 /// (`"cannot {verb} a {status} task"`). #229 item 15: `active` is the one
@@ -59,7 +60,7 @@ impl Engine {
         }
         let named = fields
             .iter()
-            .map(|(name, date)| format!("`{name}` ({date})"))
+            .map(|(name, date)| format!("`{name}` ({})", date_said(date)))
             .collect::<Vec<_>>()
             .join(" and ");
         let clears = fields

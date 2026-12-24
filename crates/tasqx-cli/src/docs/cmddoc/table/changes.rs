@@ -168,7 +168,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             ex_norun("tasqx history 1 --limit 200", "further back than the newest 50"),
         ],
         notes: &[
-            "One row per recorded event: when (UTC), the operation, what it changed, and who did it when the caller said. Nothing is ever removed from the log, so an undone change reads as the change and then the `undo` that took it back, and `adjust --reason` and `reopen` show here too.",
+            "One row per recorded event: when, the operation, what it changed, and who did it when the caller said. Nothing is ever removed from the log, so an undone change reads as the change and then the `undo` that took it back, and `adjust --reason` and `reopen` show here too.",
             "It shows the newest 50 events unless `--limit` says otherwise; a full page ends with a line saying so. `--json` prints the `event.list` result as it came.",
         ],
         see_also: &["undo", "show", "adjust"],

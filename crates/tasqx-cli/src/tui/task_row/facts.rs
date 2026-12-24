@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::clock::time_text;
 use tasqx_core::engine::task::SHELL_HOLDER;
 use tasqx_core::markdown::{dur_compact, silent_short, silent_words};
 
@@ -68,7 +69,7 @@ pub(crate) struct Facts {
     /// taken by something more urgent than its date.
     pub(super) due: Option<String>,
     pub(super) blocked: bool,
-    /// When this run started, in UTC, `11:48`.
+    /// When this run started, `11:48`.
     pub(super) since: Option<String>,
     /// When this run began, kept so a redraw can measure it again.
     started: Option<Timestamp>,
@@ -132,10 +133,7 @@ impl Facts {
             blocked,
             started: since,
             stalled,
-            since: since.map(|s| {
-                let t = s.to_zoned(jiff::tz::TimeZone::UTC).time();
-                format!("{:02}:{:02}", t.hour(), t.minute())
-            }),
+            since: since.map(time_text),
             edge,
         }
     }

@@ -1,6 +1,7 @@
 //! The rules `task.add` and `task.modify` hold a task's fields to.
 
 use super::*;
+use crate::datetime::local_day::{clock::date_said, clock_instant};
 
 /// #141: `wait`/`scheduled` set later than `due` hides a task past its own
 /// deadline — every default surface (`@working`, `next`, `pick`) excludes
@@ -17,16 +18,17 @@ pub(super) fn check_dates_not_inverted(
     scheduled: Option<&str>,
     wait: Option<&str>,
 ) -> Result<(), ApiError> {
-    let Some(due_ts) = due.and_then(parse_ts) else {
+    let Some(due_ts) = due.and_then(parse_ts).map(clock_instant) else {
         return Ok(());
     };
     for (field, val) in [("wait", wait), ("scheduled", scheduled)] {
         if let Some(v) = val {
-            if v.parse::<Timestamp>().is_ok_and(|ts| ts > due_ts) {
+            if parse_ts(v).is_some_and(|at| clock_instant(at) > due_ts) {
                 return Err(ApiError::bad_request(format!(
-                    "{field} ({v}) is after due ({}) — the task would be hidden \
+                    "{field} ({}) is after due ({}) — the task would be hidden \
                      until after its own deadline",
-                    due.expect("due_ts came from this same Option")
+                    date_said(v),
+                    date_said(due.expect("due_ts came from this same Option"))
                 )));
             }
         }

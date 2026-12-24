@@ -13,6 +13,15 @@ export function addDays(day: number, days: number): number {
 /** Where the last `count` local days start, today being the last of them. */
 export const firstDay = (now: number, count: number): number => addDays(startOfDay(now), 1 - count);
 
+const two = (part: number): string => String(part).padStart(2, '0');
+
+/** The date here of something that happened, `2026-12-21`; what is no instant is left as it is. */
+export function localDate(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
 /** Those days, oldest first: every "last N days" on every screen (D328). */
 export function lastDays(now: number, count: number): number[] {
   const first = firstDay(now, count);

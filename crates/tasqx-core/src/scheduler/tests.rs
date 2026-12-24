@@ -257,5 +257,5 @@ fn notification_carries_short_id_title_and_due() {
     let n = notification_for(&ripe[0]);
     assert_eq!(n.short_id, id);
     assert_eq!(n.title, "ship it");
-    assert_eq!(n.body, "due 2026-07-20T17:00:00Z");
+    assert_eq!(n.body, "due Mon 20 Jul 17:00");
 }

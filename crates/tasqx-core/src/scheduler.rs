@@ -8,7 +8,7 @@
 //!    it loads every *unfired* reminder regardless of when it ripens, so
 //!    "what is scheduled" and "what is ripe" stay separate concerns.
 //!  * [`ReminderScheduler::pop_ripe`] takes `now` **explicitly**, exactly like
-//!    `datetime::parse_when` / `recur::next_after`. No hidden clock read sits
+//!    `datetime::parse_when` / `recur::days_to_next`. No hidden clock read sits
 //!    anywhere in the ripeness decision, so tests drive time by argument and
 //!    never sleep.
 //!
@@ -31,6 +31,8 @@ use std::collections::BinaryHeap;
 use jiff::Timestamp;
 use serde_json::json;
 
+use crate::datetime::local_day::{clock::time_text, deadline_date, whole_day};
+use crate::datetime::parse_ts;
 use crate::engine::Engine;
 use crate::error::ApiError;
 use crate::notify::Notification;
@@ -195,10 +197,19 @@ pub(crate) fn notification_for(p: &Pending) -> Notification {
     Notification {
         short_id: p.short_id,
         title: p.title.clone(),
-        body: match &p.due {
-            Some(d) => format!("due {d}"),
-            None => String::new(),
-        },
+        body: p.due.as_deref().map_or_else(String::new, due_text),
+    }
+}
+
+/// `due Fri 18 Sep 09:00`, on the clock here (D382).
+fn due_text(due: &str) -> String {
+    let Some(at) = parse_ts(due) else {
+        return format!("due {due}");
+    };
+    let day = deadline_date(at).strftime("%a %-d %b");
+    match whole_day(at) {
+        Some(_) => format!("due {day}"),
+        None => format!("due {day} {}", time_text(at)),
     }
 }
 

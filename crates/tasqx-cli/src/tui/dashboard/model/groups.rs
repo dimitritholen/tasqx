@@ -1,6 +1,7 @@
 //! The TASKS list: how it is sorted and grouped.
 
 use jiff::Timestamp;
+use tasqx_core::datetime::local_day::clock_instant;
 
 use super::task::Task;
 
@@ -112,7 +113,7 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
             .due
             .is_none()
             .cmp(&b.due.is_none())
-            .then(a.due.cmp(&b.due))
+            .then_with(|| a.due.map(clock_instant).cmp(&b.due.map(clock_instant)))
             .then(a.short_id.cmp(&b.short_id)),
         Sort::Touched => b
             .modified

@@ -5,13 +5,11 @@
 //!
 //! [`parse_when`] never reads the wall clock: the caller passes `now` (the CLI
 //! passes the real [`now`], tests pass a fixed anchor). It reads the machine's
-//! zone for one thing, which date is *today* (D377), so that `tomorrow` typed
-//! just after midnight is the day after the one on the wall. What it stores does
-//! not depend on the zone: a DATE with no time is midnight UTC of that date
-//! (D53), and a CLOCK TIME with no offset of its own is that clock in UTC
-//! (D132). `due:17:00` is `17:00:00Z` on every machine. Every surface prints
-//! UTC, so a clock read in the machine's zone came back on screen shifted by the
-//! offset (#11: `due:2026-09-13T09:00` under BST listed as `today 08:00`). An
+//! zone for two things: which date is *today* (D377), so that `tomorrow` typed
+//! just after midnight is the day after the one on the wall, and which instant a
+//! CLOCK TIME with no offset of its own is (D382): `due:17:00` is five in the
+//! afternoon where it is typed, and every surface for a person shows it so. A
+//! DATE with no time is midnight UTC of that date on every machine (D53). An
 //! offset written out (`2026-07-20T17:00:00+02:00`, `…Z`) keeps its meaning.
 //! When a stored date begins and ends on the clock here is [`local_day`]'s.
 //!
@@ -26,7 +24,7 @@
 //! Accepted forms (all case-insensitive):
 //!  * absolute — `2026-07-20`, `2026-07-20T17:00`, `2026-07-20 17:00`, and any
 //!    full RFC3339 (`2026-07-20T17:00:00+02:00`). A bare date is UTC midnight; a
-//!    date **with** a time and no offset is that UTC clock (see above);
+//!    date **with** a time and no offset is on the clock here (see above);
 //!  * relative words — `today`, `tomorrow`, `yesterday` (days of the local
 //!    calendar, D377); `now`, which unlike the other three is a full INSTANT, not
 //!    a day — `due.before:now` is the filter DSL's only overdue query, and
@@ -42,8 +40,8 @@
 //!  * `eod` / `end of day`, `eom` / `end of month`, `eow` / `end of week` (ISO
 //!    week ends Sunday), `eoy` / `end of year` — see the period-end note above;
 //!  * an optional trailing time on any of the above — `friday 17:00`,
-//!    `tomorrow 9am`, `monday 5pm` — a UTC clock on the date the rest of the
-//!    expression names. A bare time is the next one on UTC's clock;
+//!    `tomorrow 9am`, `monday 5pm` — on the date the rest of the
+//!    expression names. A bare time is the next one on the clock here;
 //!  * an optional *leading* filler word — `at 6pm`, `on friday`, `by monday
 //!    5pm`. Only leading fillers are ignored, so `at fridya` stays an error
 //!    rather than quietly resolving to a date nobody asked for.

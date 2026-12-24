@@ -30,29 +30,32 @@ impl NextDates {
             .or(template.scheduled.as_deref())
             .and_then(parse_ts)
             .unwrap_or_else(|| date_marker(local_date(now_ts)));
-        let next = recur::next_after(&rule, anchor, now_ts)?;
-        let delta = next.as_second() - anchor.as_second();
+        let days = recur::days_to_next(&rule, anchor, now_ts)?;
 
-        // Shift every present date field by the same delta so their relative
-        // offsets are preserved; the anchor field lands exactly on `next`.
-        let mut due = shift_ts(template.due.as_deref(), delta);
-        let scheduled = shift_ts(template.scheduled.as_deref(), delta);
+        // Move every present date field by the same days, each at its own time on
+        // the clock here (D382).
+        let shift = |field: Option<&str>| match field.and_then(parse_ts) {
+            Some(at) => recur::moved(at, days).map(|at| Some(at.to_string())),
+            None => Ok(None),
+        };
+        let mut due = shift(template.due.as_deref())?;
+        let scheduled = shift(template.scheduled.as_deref())?;
         if due.is_none() && scheduled.is_none() {
-            due = Some(next.to_string());
+            due = Some(recur::moved(anchor, days)?.to_string());
         }
         // Carry the reminder onto the new instance (§9). A `due`-anchored offset
         // is symbolic, so it rides along unchanged and re-anchors on the new due
         // for free. An *absolute* remind is a date field like scheduled/wait, so
-        // it shifts by the same delta — carrying it verbatim would hand the fresh
+        // it moves by the same days — carrying it verbatim would hand the fresh
         // instance an already-past instant that fires the moment it spawns.
         let remind = match template.remind.as_deref().and_then(remind::parse_spec) {
-            Some(remind::Remind::At(_)) => shift_ts(template.remind.as_deref(), delta),
+            Some(remind::Remind::At(_)) => shift(template.remind.as_deref())?,
             _ => template.remind.clone(),
         };
         Ok(NextDates {
             due,
             scheduled,
-            wait: shift_ts(template.wait.as_deref(), delta),
+            wait: shift(template.wait.as_deref())?,
             remind,
         })
     }

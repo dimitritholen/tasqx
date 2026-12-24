@@ -148,9 +148,9 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
 
-    // Today is the local date (D377). A row's day is the date it was typed as,
-    // never the local day of the stored instant: `--due 2026-08-05` is midnight
-    // UTC, which is the 4th west of Greenwich.
+    // Today is the local date (D377). A row without a time is on the date it was
+    // typed as, never on the local day of the stored instant: `--due 2026-08-05`
+    // is midnight UTC, which is the 4th west of Greenwich.
     let today = local_date(now);
     // `--days` is bounded at parse time at `AGENDA_MAX_DAYS`, so this
     // addition cannot overflow. `Date::MAX` on failure anyway, because the
@@ -181,7 +181,7 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
             a.undated += 1;
             continue;
         };
-        let day = deadline_date(at, now);
+        let day = deadline_date(at);
         if day > through {
             a.beyond += 1;
             // The reach is REPORTED, not guessed: the footer will name the
@@ -239,7 +239,7 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
 /// here (D377), but never a start that hides a deadline which has passed.
 fn placed(t: &Value, now: Timestamp) -> Option<(Timestamp, When)> {
     let (due, sched) = (field_ts(t, "due"), field_ts(t, "scheduled"));
-    let place = |at| (deadline_date(at, now), clock_instant(at));
+    let place = |at| (deadline_date(at), clock_instant(at));
     match (due, sched) {
         (Some(d), Some(sc)) if overdue_at(d, now) && !overdue_at(sc, now) => Some((d, When::Due)),
         (Some(d), Some(sc)) if place(sc) < place(d) => Some((sc, When::Scheduled)),

@@ -4,6 +4,7 @@
 //! in `execute`, next to the dashboard's own decision.
 
 use serde_json::{json, Value};
+use tasqx_core::datetime::local_day;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
@@ -51,7 +52,7 @@ pub(crate) fn run_memory_screen(
                 // Whole: `yesterday` says when it was read, not when it was
                 // made.
                 at(d, "created").map_or_else(String::new, |t| {
-                    t.strftime("%-d %b %Y %H:%M UTC").to_string()
+                    local_day::clock::text(t, "%-d %b %Y %H:%M")
                 }),
                 d["body_preview"].as_str().unwrap_or(""),
             )

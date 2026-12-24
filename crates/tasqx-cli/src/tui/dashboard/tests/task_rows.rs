@@ -168,8 +168,8 @@ fn the_running_clock_is_this_runs_and_stays_with_its_task() {
     // four; a narrower one drops the start first (`task_row`'s own tests).
     let body = tasks_body_in(ferry_queue(true), vec![PanelId::Tasks], 2, 120, 36, &caps());
     assert!(
-        body.iter().any(|l| l.trim_start()
-            == "Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h"),
+        body.iter()
+            .any(|l| l.trim_start() == "Running 12m  ·  since 11:48  ·  due today 17:00  ·  2h"),
         "{}",
         body.join("\n")
     );

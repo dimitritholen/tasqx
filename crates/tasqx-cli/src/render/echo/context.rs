@@ -106,25 +106,12 @@ pub(super) fn project_fact(ctx: &Ctx, task: &Value, weight: Weight) -> Option<Fa
     })
 }
 
-/// [`due_cell`] for a write's echo: a clock it prints is tagged ` UTC`, because
-/// every stored instant is UTC and a reader in another zone would take
-/// `tomorrow 17:00` for their own clock (#1124). A day with no clock is
-/// unchanged. The stored value is not touched.
-pub(super) fn echo_cell(at: Timestamp, now: Timestamp) -> String {
-    let cell = due_cell(at, now);
-    if cell.contains(':') {
-        format!("{cell} UTC")
-    } else {
-        cell
-    }
-}
-
 /// `due Fri`, in `overdue` when an open task is past it, as its row in
 /// `list` is.
 pub(super) fn due_fact(ctx: &Ctx, task: &Value, now: Timestamp, weight: Weight) -> Option<Fact> {
     let changed = weight == Weight::Changed;
     let due = field_ts(task, "due")?;
-    let cell = echo_cell(due, now);
+    let cell = due_cell(due, now);
     let late = overdue_at(due, now) && status_is_open(&s(task, "status"));
     let plain = format!("due {cell}");
     // A changed fact is bold whole, label and all; an unchanged one keeps

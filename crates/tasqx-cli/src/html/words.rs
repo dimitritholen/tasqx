@@ -1,8 +1,8 @@
 //! How the page spells counts, ages and dates.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
+use tasqx_core::datetime::local_day::clock;
 
 /// Seconds from `b` to `a`, never negative.
 pub(super) fn secs(a: Timestamp, b: Timestamp) -> i64 {
@@ -62,8 +62,12 @@ pub(super) fn range(a: Date, b: Date) -> String {
     }
 }
 
+/// `24 Sep 2026 17:00 UTC+02:00`: the page is read on other computers too, so its
+/// one full stamp says which clock it is on (D382).
 pub(super) fn stamp(t: Timestamp) -> String {
-    t.to_zoned(TimeZone::UTC)
-        .strftime("%-d %b %Y %H:%M UTC")
-        .to_string()
+    format!(
+        "{} {}",
+        clock::text(t, "%-d %b %Y %H:%M"),
+        clock::offset_text(t)
+    )
 }

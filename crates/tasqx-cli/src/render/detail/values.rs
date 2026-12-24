@@ -43,9 +43,9 @@ impl InstantKind {
         }
     }
 
-    fn date(self, at: Timestamp, now: Timestamp) -> jiff::civil::Date {
+    fn date(self, at: Timestamp) -> jiff::civil::Date {
         match self {
-            InstantKind::Deadline => deadline_date(at, now),
+            InstantKind::Deadline => deadline_date(at),
             InstantKind::Stamp => local_date(at),
         }
     }
@@ -70,7 +70,7 @@ pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestam
         return v.to_string();
     }
     let clock = kind.clock(at);
-    let day = if clock >= now || kind.date(at, now) == local_date(now) {
+    let day = if clock >= now || kind.date(at) == local_date(now) {
         kind.cell(at, now)
     } else {
         kind.past(at, now)

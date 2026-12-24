@@ -27,7 +27,7 @@ filters.
 | `completed.after:<date>` | Were finished after this moment |
 
 `<date>` is anything `due:` takes: `tomorrow`, `friday`, `2026-07-25`, `eom`,
-`"in 3 days"` or `2026-07-20T17:00`. A day is one on your computer, a time is UTC. See
+`"in 3 days"` or `2026-07-20T17:00`. A day and a time are the ones on your computer. See
 [Dates and reminders](../wiki/Dates-Reminders-and-Recurrence.md#writing-a-date).
 
 `@working` leaves out one more group when you choose work with it: `next`, `pick` and

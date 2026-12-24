@@ -1,6 +1,7 @@
 //! The `sort` param of `task.list`: the keys, and the order they give.
 
 use super::*;
+use crate::datetime::local_day::clock_instant;
 
 /// The keys `task.list` can sort by. A `-` prefix on any of them sorts
 /// descending; the default when `sort` is omitted is `-urgency`.
@@ -81,6 +82,20 @@ pub(super) fn parse_sort(p: &Value) -> Result<Vec<SortKey>, ApiError> {
     Ok(keys)
 }
 
+/// Two deadlines by the clock here: a day begins, or ends, with the local one, so an
+/// evening in New York is before tomorrow (D382). Of two of a kind the text says it.
+fn cmp_due(a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
+    let (Some(a), Some(b)) = (a, b) else {
+        return opt_cmp_last(a, b, desc);
+    };
+    let is_day = |s: &str| s.ends_with("T00:00:00Z") || s.ends_with("T23:59:59Z");
+    if is_day(a) == is_day(b) {
+        return a.trim_end_matches('Z').cmp(b.trim_end_matches('Z'));
+    }
+    let at = |s: &str| parse_ts(s).map(clock_instant);
+    at(a).cmp(&at(b))
+}
+
 fn priority_rank(p: Option<Priority>) -> i32 {
     match p {
         Some(Priority::H) => 0,
@@ -109,7 +124,7 @@ pub(super) fn compare_by(
                 b.priority.map(|p| priority_rank(Some(p))),
                 k.desc,
             ),
-            "due" => opt_cmp_last(a.due.as_deref(), b.due.as_deref(), k.desc),
+            "due" => cmp_due(a.due.as_deref(), b.due.as_deref(), k.desc),
             // D144: `util::now` trims the fractional second at a whole
             // second, so under BINARY/`str::cmp` 'Z' outranks every digit and
             // '.' — `...10Z` would sort above `...10.9Z`. Strip the

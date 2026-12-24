@@ -65,7 +65,7 @@ calendar day, writes included (DESIGN.md D149).
 
 That last part makes it dangerous, so treat it as live ammunition: a pin left
 exported in your shell backdates real work. `tasqx about` states the pin
-whenever one is set, right under the `times UTC` row, and a value that is not an
+whenever one is set, right under the `times` row, and a value that is not an
 RFC 3339 instant is refused rather than quietly ignored — `tasqx` exits 2 (the
 `bad_request` code), and `scripts/demo-store.py` exits 2 with it, so one
 pipeline answers one mistake with one code.

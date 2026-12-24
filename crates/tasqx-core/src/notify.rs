@@ -72,11 +72,11 @@ mod tests {
         let n = Notification {
             short_id: 12,
             title: "Ship the thing".into(),
-            body: "due 2026-07-20T17:00:00Z".into(),
+            body: "due Mon 20 Jul 17:00".into(),
         };
         assert_eq!(
             n.log_line(),
-            "tasqx reminder: [#12] Ship the thing (due 2026-07-20T17:00:00Z)"
+            "tasqx reminder: [#12] Ship the thing (due Mon 20 Jul 17:00)"
         );
     }
 

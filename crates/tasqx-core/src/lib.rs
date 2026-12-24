@@ -140,7 +140,7 @@ pub use notify::{Notification, Notifier};
 /// Engine internals that only tasqx-core's own integration tests reach, behind
 /// the `test-support` feature: the modules they live in are `pub(crate)`, so a
 /// default build exports none of them. Each test binary that needs one is its
-/// own process for a reason (`tokens.rs` sets `HOME`, `utc_clock.rs` sets
+/// own process for a reason (`tokens.rs` sets `HOME`, `local_clock.rs` sets
 /// `TZ`), which is why these tests cannot move in-module.
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

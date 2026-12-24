@@ -1,6 +1,7 @@
 import Graph from 'graphology';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
 
+import { addDays, localDate } from './days';
 import type { GraphEdgeRow, GraphNodeRow, GraphNodeType, GraphQueryResult } from '../api/types';
 
 /**
@@ -230,7 +231,7 @@ function withinDates(modified: string | null, filters: GraphFilters): boolean {
   // A node with no date (a project) is outside the window's subject, not outside
   // the window — the server's rule for `modified_after`/`modified_before`.
   if (modified === null) return true;
-  const day = modified.slice(0, 10);
+  const day = localDate(modified);
   if (filters.modifiedAfter !== null && day < filters.modifiedAfter) return false;
   if (filters.modifiedBefore !== null && day > filters.modifiedBefore) return false;
   return true;
@@ -370,6 +371,5 @@ export const GRAPH_PRESETS: GraphPreset[] = [
 /** `@7d` in a preset means "seven days before today", resolved when it is applied. */
 export function resolvePresetFilters(filters: GraphFilters, today: Date): GraphFilters {
   if (filters.modifiedAfter !== '@7d') return filters;
-  const since = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
-  return { ...filters, modifiedAfter: since.toISOString().slice(0, 10) };
+  return { ...filters, modifiedAfter: localDate(new Date(addDays(today.getTime(), -7)).toISOString()) };
 }

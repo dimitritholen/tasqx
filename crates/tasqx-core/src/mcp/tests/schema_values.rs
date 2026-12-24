@@ -212,21 +212,13 @@ fn every_date_field_names_its_own_effect_beside_the_shared_grammar() {
     );
 }
 
-/// The date grammar offers a clock with no offset, and D132 reads that
-/// clock as UTC. An agent in Amsterdam sending `2026-07-20T17:00` from a
-/// description that never names the zone means 17:00 local and gets 19:00
-/// local — the one reader of this sentence who cannot see a `show` card's
-/// UTC marker is the one it must tell.
+/// The date grammar offers a clock with no offset, which is one on this machine
+/// (D382). An agent passes on what its user said, so it has to know that it need
+/// not work out UTC itself.
 #[test]
-fn the_date_grammar_says_an_offsetless_clock_is_utc() {
-    assert!(
-        WHEN_GRAMMAR.contains("UTC"),
-        "the date grammar offers \"2026-07-20T17:00\" and never says the clock is UTC \
-         (D132): {WHEN_GRAMMAR}"
-    );
-    assert!(
-        WHEN_GRAMMAR.contains("offset"),
-        "the date grammar says UTC without saying an explicit offset keeps its meaning: \
-         {WHEN_GRAMMAR}"
-    );
+fn the_date_grammar_says_whose_clock_an_offsetless_one_is() {
+    for wanted in ["bare clock", "this machine's", "offset"] {
+        assert!(WHEN_GRAMMAR.contains(wanted), "{wanted}: {WHEN_GRAMMAR}");
+    }
+    assert!(!WHEN_GRAMMAR.contains("UTC"), "{WHEN_GRAMMAR}");
 }

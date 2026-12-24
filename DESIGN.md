@@ -609,8 +609,8 @@ $ tasqx add "Ship the v1 JSON API freeze +release +api project:work.tasqx due:mo
 ▌ #42  Ship the v1 JSON API freeze
 ▌ added   H ▄▄▄▃ 11.8   work.tasqx   due Mon   +release +api   est 4h
 ```
-`due:monday 17:00` and `est:4h` are parsed by `jiff` into `2026-07-20T17:00:00Z` / `PT4H` before the
-`task.add` call — a clock typed without an offset is a UTC clock (D132).
+`due:monday 17:00` and `est:4h` are parsed by `jiff` into `2026-07-20T15:00:00Z` / `PT4H` before the
+`task.add` call, on a computer in Amsterdam: a clock typed without an offset is the local one (D382).
 
 **3 — The working set (`tasqx list`, and bare `tasqx` off a terminal)**
 
@@ -1617,7 +1617,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | **Core** | API v1 declared **stable**; the conformance suite (`crates/tasqx-core/tests/conformance.rs`) is the contract of record — the envelope, the error codes and every method's response shape, with its method floor derived from `dispatch::PARAMS` rather than listed. What it freezes is the **JSON API's shape**; what it does *not* freeze is the MCP **tool schema** — tool names, descriptions and input schemas stay free to move, and `tests/mcp.rs` covers them. The tool *results* are not exempt: `conformance.rs` drives the live `tools/list`, maps each tool to its method and asserts that same frozen result shape, so renaming a response field reddens the MCP half too. Read D56's "excludes MCP" as being about the schema, not the answers. Daemon + socket/named-pipe transport + `event` notification stream. Recurrence engine (RRULE-subset, incremental spawning), urgency model, optimistic concurrency (`expected_rev`), dependency-cycle detection. Single static binary for Windows/Linux/macOS. |
 | **CLI** | `pick`, `agenda`, `undo`, `next`, `why`, `tag`/`untag`, `archive`, native charts, shell completions, `brief`, the one read an agent makes before starting work (**D136**), and `report --outcomes`, the second method under the `report` verb (**D137**) — with completions switched on by adding the line `tasqx completions <shell>` prints, which tasqx never writes for you (**D223**, overruling D57's note and `--install`). Plus `dashboard` (`dash`), and with it the conditional meaning of a bare `tasqx`: the screen when a human is watching, the working-set table everywhere else (**D58**). And `tasqx about`, the credits screen: who made it, two links, the build this binary was made from and the store it would open — CLI-only, with no API method (**D127**). And `show --card`/`brief --card`, the fixed-width box-drawn document rendering of one task, Unicode borders regardless of terminal capability and `--ascii` for the fallback (**D146**). And `tasqx setup`, which registers the MCP server with Claude Code, Codex and Gemini CLI and installs the skills this binary carries, from a checklist screen or `--yes` (**D159**, extended by **D224**). |
 | **Distribution** | Prebuilt archives for five targets on a tag — `aarch64-linux` is **D259**'s, added on a reporter and built on a native arm64 runner — plus a `completions/` directory inside each one and a generated Homebrew formula that switches completion on at install time (**D57**, `docs/maintainers/homebrew-tap.md`). The tap and the Scoop bucket exist (`dimitritholen/homebrew-tasqx`, `dimitritholen/scoop-tasqx`), each filled per release by its generator (`scripts/brew-formula.sh`, `scripts/scoop-manifest.sh`) and merged only after that repo's own CI has installed the result for real; the README leads with them, and a package manager the reader already has outranks the script (**D77**). On top of those archives, `install.sh` and `install.ps1` are the **universal** install route (**D61**, narrowed by D77): a one-liner served raw from `raw.githubusercontent.com` that resolves one host triple, verifies the published `.sha256` and unpacks into a per-user directory, with re-running it as the update path — which is not the self-update D10 forbids, because the binary still never writes to itself. The archives are **not signed**: D10 required notarization and Authenticode, D61 narrows that to deferred, and the consequence ships with the route — on macOS it bypasses Gatekeeper rather than passing it, on Windows it is what SmartScreen is built to interrupt. Signing is scheduled work, not a decided absence. Each GitHub release leads with its version's `CHANGELOG.md` section, ahead of the generated commit list (**D130**). |
-| **Presentation** | Cascading theme system + built-ins; burndown/heatmap/throughput; self-contained HTML report, leading with a period's change and a standup, scoped per project on one inline script (**D116**, **D212**; D48 slices 4 and 6 — the theme-derived chart palette and the token API delta — remain open). The shared `list`/`agenda` table reads as one screen rather than a grid of equal weights (**D117**): a state rail at the left edge, priority folded into the urgency cell, calendar dates, one rule, and a summary line in place of a count. Its urgency gauge and ramp colour read one absolute scale in three bands, the same on `list`, `agenda` and the dashboard (**D119**). Every table is fitted to the terminal by the same `columns::fit` — `list`, `agenda`, `projects`, `config list`, `report`, `memory list`, `theme list`, `theme show`, and the head line of each `memory search` record — and a number never gives way to make a row fit (**D120**); after a drop the survivors get the freed cells back (**D125**). `memory list` on a terminal is a browser with a live preview and a search, and a one-line-per-doc table everywhere else (**D121**). `projects`, `report`, `theme list` and `theme show` read the same way (#346, under D117 and D120), and `memory search` prints one two-line record per hit whose handle opens it, the id for a doc and the task for an annotation (**D125**). `show`, `add`'s echo, `next` and `why` spell dates as calendar days, say each fact once, and explain themselves (**D122**). `tasqx about` credits its author and states this build, the store it would open and that its clock is UTC (**D132**), in labelled rows whose values — URLs, a path — are copied text and so may overflow rather than be cut (**D127**). Every write echo — `add` and the eighteen verbs after it — is one card in `add`'s voice: the task it named, then what happened and what changed in bold, then `list`'s facts, fitted to the terminal (**D126**). `tasqx manual` is a screen of that style too: a table of contents of two fitted tables with no index numbers, pages that wrap prose to a measure and never cut what a reader copies, and a name that is both a verb and a topic opening both of its pages (**D123**). `pick` is the task browser: the dashboard's task row, whose selection carries its whole title and context and whose running task carries this run's clock (**D312**), a `/` search, `show`'s card on Enter and `s` to start (**D124**); closing it without starting anything exits 0, because a browser you close is not a failed run (**D128**). The `tui` module (D26) carries the shared terminal lifecycle; `pick` and the dashboard (**D58**) are screens on it, not second foundations. The dashboard's panels use the semantic theme roles; `chart.ideal`, the one of D80's five new roles built so far (**D80**), defaults into an existing role, so every shipped `themes/*.toml` remains complete for it. `slate` is the default theme and `slate-light` its light sibling; every colour a screen paints is a role, backgrounds included, and every text role of a built-in that paints its own ground reads at 4.5:1 or better (**D301**). |
+| **Presentation** | Cascading theme system + built-ins; burndown/heatmap/throughput; self-contained HTML report, leading with a period's change and a standup, scoped per project on one inline script (**D116**, **D212**; D48 slices 4 and 6 — the theme-derived chart palette and the token API delta — remain open). The shared `list`/`agenda` table reads as one screen rather than a grid of equal weights (**D117**): a state rail at the left edge, priority folded into the urgency cell, calendar dates, one rule, and a summary line in place of a count. Its urgency gauge and ramp colour read one absolute scale in three bands, the same on `list`, `agenda` and the dashboard (**D119**). Every table is fitted to the terminal by the same `columns::fit` — `list`, `agenda`, `projects`, `config list`, `report`, `memory list`, `theme list`, `theme show`, and the head line of each `memory search` record — and a number never gives way to make a row fit (**D120**); after a drop the survivors get the freed cells back (**D125**). `memory list` on a terminal is a browser with a live preview and a search, and a one-line-per-doc table everywhere else (**D121**). `projects`, `report`, `theme list` and `theme show` read the same way (#346, under D117 and D120), and `memory search` prints one two-line record per hit whose handle opens it, the id for a doc and the task for an annotation (**D125**). `show`, `add`'s echo, `next` and `why` spell dates as calendar days, say each fact once, and explain themselves (**D122**). `tasqx about` credits its author and states this build, the store it would open and which time zone its times are in (**D382**), in labelled rows whose values — URLs, a path — are copied text and so may overflow rather than be cut (**D127**). Every write echo — `add` and the eighteen verbs after it — is one card in `add`'s voice: the task it named, then what happened and what changed in bold, then `list`'s facts, fitted to the terminal (**D126**). `tasqx manual` is a screen of that style too: a table of contents of two fitted tables with no index numbers, pages that wrap prose to a measure and never cut what a reader copies, and a name that is both a verb and a topic opening both of its pages (**D123**). `pick` is the task browser: the dashboard's task row, whose selection carries its whole title and context and whose running task carries this run's clock (**D312**), a `/` search, `show`'s card on Enter and `s` to start (**D124**); closing it without starting anything exits 0, because a browser you close is not a failed run (**D128**). The `tui` module (D26) carries the shared terminal lifecycle; `pick` and the dashboard (**D58**) are screens on it, not second foundations. The dashboard's panels use the semantic theme roles; `chart.ideal`, the one of D80's five new roles built so far (**D80**), defaults into an existing role, so every shipped `themes/*.toml` remains complete for it. `slate` is the default theme and `slate-light` its light sibling; every colour a screen paints is a role, backgrounds included, and every text role of a built-in that paints its own ground reads at 4.5:1 or better (**D301**). |
 | **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest, and since **D325** `project.list` is one of them. Since **D305** a re-cut page keeps every key it does not recompute, D186's `rulings` included, and `tasqx_get_memory` cuts a doc body to the budget and names the `next_body_offset` that reads on. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract, never the reasoning behind it, and since **D367** no decision number either, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. `tasqx mcp selftest` smoke-tests the listing and one worked task against the known rules of four clients, offline (**D331**). |
 | **Notifications** | ✅ Daemon-heap path (§9a), `Notifier` + log backend; no native OS notification (**D261**). ⏳ OS-scheduler (no-daemon) path across all three OSes — deferred, §9b. |
 
@@ -3459,8 +3459,8 @@ Four rules:
 Every instant in the store is UTC and a naive date resolves to midnight UTC (`datetime.rs`), so
 grouping by the local day of that instant would file `--due 2026-08-05` under the 4th for anyone west
 of Greenwich — one day before the date they typed.
-The same holds for a clock: a time typed without an offset is UTC too, so `17:00` prints back as
-`17:00` (**D132**).
+A time typed without an offset is one on the local clock, and is printed on it, so `17:00` prints
+back as `17:00` (**D382**; it was UTC in both places, **D132**).
 
 **One layout, not two.**
 The table is `list`'s: `render::TaskCols::fit` over `theme::detect_cols`, fitted
@@ -5293,7 +5293,7 @@ humanized first, governed by `detail.time_format`; D117 did `list`/`agenda`'s DU
 **D126** did the write echoes, `done` and `add` included — so "every surface at once" is done, and
 no surface prints a raw instant to a human any more.
 D126 also rules that a moment already past is spelled by `day_ago`, which prints no clock, rather
-than by `due_cell`, whose clock is UTC.
+than by `due_cell`, whose clock was UTC until **D382**.
 (3) No `ui.icons` or `card.enabled` setting shipped, superseding the `ui.icons` suggestion in #259's
 planning annotation: the caps gate already answers pipes, dumb terminals and legacy consoles, and a
 preference switch lands when someone asks for one — a setting nobody asked for is a registry row, a
@@ -5882,6 +5882,7 @@ zone with its abbreviation (`pretty_local_ts`), the raw UTC instant kept reachab
 attribute.
 Every other stamped date/time in the report — due dates, event timestamps — stays UTC via the
 existing `pretty_ts` and D53's "days are UTC days"; this ruling touches only the one footer instant.
+(**D377** and **D382** put the rest of the page on the clock of the computer that made it.)
 
 **Why:** D76's recorded edge (2) deferred humanizing *dates* project-wide, because doing it
 piecemeal is how surfaces come to disagree — reasoning that binds a *calendar day*, the exact
@@ -7806,7 +7807,7 @@ was walked.
 **Decision:** `tasqx about` prints five labelled rows under a `header` title: the author,
 his LinkedIn, the project's GitHub, the build this binary was made from, and the store it
 would open.
-(**D132** adds a sixth, `times  UTC`.)
+(**D132** adds a sixth, `times`, which names the local zone since **D382**.)
 There is **no API method**, and the verb joins D31(3)'s `--json` carve-out list
 as its sixth entry, with its reason written there: a credits screen carries nothing a
 machine reads, and a method would freeze its shape in the conformance suite (**D56**) for
@@ -8070,6 +8071,10 @@ D104's period-end keywords, which already resolve to 23:59:59, are unaffected.
 (`Task::is_overdue`, `Dashboard::now`) and `tui/dashboard/panels.rs`.
 
 ### D132 — Everything is UTC: a clock time typed without an offset is a UTC clock, and the screens that show one say so (amends #138's local-zone reading, D53, D104)
+
+**Overruled by D377 for days and by D382 for times.** What stands: an explicit offset keeps
+its meaning, and `--json` and the store are in UTC. The hole it names, a date that rolls a
+day back, is closed by D377's whole day, which no conversion touches.
 
 **Decision:** a clock time with no offset of its own — `due:2026-09-13T09:00`,
 `--due "friday 17:00"`, `remind:9am`, a `due` param on the JSON API or MCP, a `due.before:` bound —
@@ -9154,7 +9159,7 @@ The engine falls back instead of exiting, because a library cannot exit a proces
 and every process that reaches it — the one-shot CLI, `api`, `mcp serve`, `daemon`, `watch` — comes
 through that door first.
 Second, the pin is stated: `tasqx about` grows one row, `clock  pinned by TASQX_NOW · <instant>`,
-directly under the `times UTC` row D132 put there, and only when a pin is set — the screen that
+directly under the `times` row D132 put there, and only when a pin is set — the screen that
 answers which store and which build now answers which clock.
 Third, it is documented only as what it is: both `clock.rs` modules, `CONTRIBUTING.md` and this
 entry describe a capture and testing hook, and it is deliberately absent from `tasqx docs`, the
@@ -9685,7 +9690,7 @@ names `undo`; `tasqx_untag_task` still names `not_found` and all-or-nothing (D52
 brief's `include_rank` still name `include_json`; `tasqx_create_project` still says the project is
 not the default; `tasqx_add_task` still warns that a date can park a task in `backlog`; `due` still
 names `urgency`; the three date fields still read differently from one another (D33's shared grammar
-plus a per-field effect); and the grammar still says a bare clock is UTC (D132).
+plus a per-field effect); and the grammar still says whose clock a bare one is (D132; the machine's since D382).
 MCP tool descriptions and schemas were always free to change (D56 freezes results, not schema),
 which is what makes this a rewrite rather than a break.
 
@@ -13355,7 +13360,7 @@ Sunday ends it).
 Taskwarrior has no `next` prefix; its `sonw` (start of next week) is the model for `next week`.
 A user who means seven days from now still has `in 1 week`/`7d`.
 The UTC tag follows D132: every clock on screen is UTC, and an echo is where a user in another zone
-first reads one back.
+first reads one back. (**D382** took the tag away with the reason for it.)
 
 ### D215 — `undo` reaches `done`, `cancel`, `tag` and `modify`, `project.unarchive` exists, and an archived project's tasks leave the working set (task #1129; extends D54, D22 and D89)
 
@@ -16005,7 +16010,7 @@ removed.
 `tasqx history <ref> [--limit N]` is a CLI verb over `event.list {ref, limit}`.
 It adds no API method, no MCP tool and no param.
 The screen opens with the task as `#N  Title`, then one row per event, newest first by time (see
-Order): WHEN (the day as `list` names it, plus the UTC clock), OP (the stored op name), CHANGE (what
+Order): WHEN (the day as `list` names it, plus the time, both local since D382), OP (the stored op name), CHANGE (what
 the payload says changed) and ACTOR (drawn only when a row carries one).
 CHANGE has its own words for the ops a task meets every day (`add` the title, `tag.add` `+t`,
 `tag.remove` `-t`, `dependency.*` `on #N`, `annotation.add`/`update` the first line, `stop` the
@@ -17923,7 +17928,7 @@ draw one task row, `tui::task_row`.
   than the column breaks on a grapheme boundary. One context line follows on
   `surface.context`: urgency, estimate and tags, plus the date when the edge
   says something else (its priority too, until D317). For a running task it is
-  `Running 12m · since 11:48 UTC · due today 17:00 · 2h`. The line first
+  `Running 12m · since 11:48 · due today 17:00 · 2h`. The line first
   shortens units (`2h estimate` to `2h`, `due today 17:00` to `due 17:00`),
   then drops whole ones, and is cut only after that. In `pick`, whose rows
   carry no project headings, the context also names the project once the
@@ -21876,8 +21881,7 @@ holds one of two things:
 - **A moment:** anything else. It is the same instant everywhere.
 
 A deadline is shown on the date it was typed as, and a stamp on the local day it fell on.
-A typed UTC clock can be on another side of the local midnight than its date, so one that
-is still to come is never shown on a day that is over, nor a passed one on a day to come.
+A time is shown on the local clock and the local day (**D382**).
 
 **Why.** At UTC+1, `due:tomorrow` typed at 00:12 gave the day that had just begun. In New
 York every evening from seven was tomorrow. Nobody plans in UTC days.
@@ -21896,7 +21900,8 @@ honoured on every platform.
 **Changed,** each through `local_day`:
 
 - the parser's day words, and the bounds `due.*`. A bound that is a day compares dates, so
-  `due.before:tomorrow` is the same list everywhere; against a clock a whole day counts
+  `due.before:2026-12-22` is the same list everywhere, of the deadlines without a time;
+  one with a time falls on the reader's own day. Against a clock a whole day counts
   from its local edge, which keeps D328's overdue filter equal to `overdue_at`.
 - `completed.*`, `since` and `until` of the reports, and `from` of `event.list`: they are
   compared with stamps, so a day is taken from its local midnight. `today` begins there too,
@@ -21918,19 +21923,15 @@ honoured on every platform.
 
 **Left alone:**
 
-- typed clocks and printed clocks: UTC (D132). The owner was not asked about them. A bare
-  `09:00` is the next one on UTC's clock, and `tomorrow 09:00` is the local tomorrow at
-  09:00Z.
-- `history` beside a written-out date: that date is the one of its UTC clock, so that the
-  two name one instant. Its `today` and `yesterday` are the local ones.
+- typed clocks and printed clocks, `history` with them: UTC (D132). The owner was not asked
+  about them. **D382** made them local too, on the same day.
 - windows that are durations and not days: `done_week` (168 hours), untouched for 14 days,
   ages, leases, `tasks.stalled_after`.
 - storage, the export and `--json`.
 
-**Known limit.** A deadline typed as exactly `00:00` or `23:59:59` cannot be told from a
-date. D131 had this for midnight already. In the same way `due.before:` and `due.after:` read
-an explicit midnight UTC as the day, and `now` in the one second that is midnight UTC. In the
-desktop app, when more than 200 deadlines without a time come before the next one with a
+**Known limit.** `due.before:` and `due.after:` read an explicit `T00:00:00Z` as the day,
+since that is how a date is stored. (A typed `00:00` or `23:59:59` could not be told from a
+date either; D382 ended that.) In the desktop app, when more than 200 deadlines without a time come before the next one with a
 time, the count of late tasks waits for the next change or for midnight.
 
 **The terminal shows no clock on a whole day.** `due today 23:59 UTC` named an hour that is
@@ -22081,6 +22082,82 @@ config set`.** The app starts no `tasqx`, and does not know where it is.
 **Where:** `sync/hosted.rs` (`set_automatic`), `config/turn.rs`,
 `crates/tasqx-core/src/dispatch/envelope.rs` (`ask_host`); tests in
 `crates/tasqx-cli/tests/sync/switched.rs`.
+
+### D382 — A time is the reader's own too: a clock without an offset is the one of this computer, typed and shown, and a stored moment does not change (task #538; overrules D132, amends D53, D104, D131, D214 and D377)
+
+**Decision** (the owner, 2026-12-24). `17:00`, `tomorrow 09:00` and `2026-01-02 09:00` mean
+that time on the user's own computer, wherever they can be typed: the CLI, the TUI, the
+desktop app, the board, MCP, the JSON API, filters, `--since` and `--until`. Every surface for
+a person shows times on that clock. Nothing in a store changes: a deadline that was stored as
+`17:00:00Z` is that moment still, and reads as 18:00 in Amsterdam in winter. A time with `Z` or
+an offset keeps its meaning. `--json`, the export and storage stay in UTC, with `Z`.
+
+**Why.** D377 made the day local and left the time at UTC, so `tomorrow 09:00` was a local
+day at somebody else's nine o'clock. Nobody plans in UTC hours either.
+
+`datetime::local_day` stays the one place that reads the zone; its `clock` module has the
+times.
+
+**A typed time is never a whole day.** The first and the last second of a UTC day stand for a
+date without a time (D53, D104), and a local time can fall on them: 01:00 at UTC+1, 19:00 in
+New York, 05:30 in India, `00:00` and `23:59:59` at UTC. Such a time is stored a millisecond
+later (`T00:00:00.001Z`). A thousandth of a second is what a browser can still read. `now`
+gets the same mark, and so does a time with an offset other than UTC's. Written out as
+`…T00:00:00Z` it is the store's own spelling, which an export and every client send back, so
+that stays the date. A bound on stamps (`--since`) is the exact instant, as no stamp is a day.
+
+**The two days the clock changes.**
+
+- **A time that does not exist** is taken as long after the change as it would have been: 02:30
+  becomes 03:30. It is what calendars do (RFC 5545), and what a clock would say that nobody
+  had moved. A bare `02:30` typed after the change is tomorrow's.
+- **A time that comes twice** is the first: a deadline that is too early warns, one too late
+  does not. A bare time is the next one, so after the first it is the second.
+
+**Agents.** An agent runs on the same machine and passes on what its user said, so a bare
+clock is the user's there too, and the tool descriptions say so. In the text of an MCP answer a
+moment has the local time and its offset, `2026-12-21T17:00:00+01:00 (in 5 hours)`: the agent
+can say it to a person as it stands, and sent back it is the same instant. In UTC that ends
+in `Z`. The JSON beside it, and `detail.time_format = iso`, stay with `Z`.
+
+**Repeating tasks keep their local time.** 09:00 stays 09:00 when the clock changes. The step
+is counted on the local calendar, and each date of the task moves by that number of days at
+its own local time. Storage did not have to change for it, as only the next occurrence exists.
+The weekday of a rule is the local one.
+
+**Reminders.** The key that a sent one is remembered by is the stored instant, as before. No
+stored instant moved, so an upgrade sends nothing twice and skips nothing.
+
+**Which clock it is.** No zone stands behind a time in the terminal: it is the clock on the
+wall. On a server in UTC, or with `TZ` set, `tasqx about` says which it is, with a `times` row
+such as `Europe/Amsterdam (UTC+01:00)`. It also says when the computer does not name its zone,
+which makes it UTC. The served board and the desktop app read the zone of the browser, on the
+same machine. The desktop's edit form has a date as one types it, `2026-12-21 17:00`; it had
+the stored text.
+
+**The HTML report** is read on other computers, and is on the clock of the one that made it.
+It says so in the line under its figures, and each full stamp in it has the offset, `UTC+01:00`.
+It has the offset and not the name of the zone, as the name tells where its maker is.
+
+**Known limits.**
+
+- A daily 02:30 that the change moved to 03:30 stays at 03:30. To go back, the store would
+  have to hold the time that was typed.
+- Two computers in zones that change their clocks on different days can each make the next
+  occurrence at another instant when both finish the same task without a sync between. D191
+  then sees two occurrences. The same holds for an older tasqx beside this one, around a change.
+- An older tasqx on the same store shows no time behind a deadline on such a second.
+
+**Tests.** `crates/tasqx-cli/tests/local_clock.rs` types and reads a time on each surface at
+UTC, UTC+1, UTC-5 and UTC+5:30, on both sides of midnight and on both days of the change;
+`datetime/tests/local_clocks.rs` has the parser and `engine/task/spawn_tests.rs` the
+recurrence. The desktop app and the script of the board run the same cases
+(`state/localClock.test.ts`, `state/boardDays.test.ts`).
+
+**Rejected:** a column that says whether a value is a day or a moment. It is the cleaner
+answer, but a migration for every store and every sync, for two seconds a day. Also
+rejected: a setting for the zone (D377), and `UTC+1` behind each time in the terminal, which
+tells nearly everybody what they know.
 
 ### D383 — On Windows a client looks who owns the daemon's pipe before it sends anything, and the daemon names its user as the owner (task #531; extends D5, D160 and D303)
 

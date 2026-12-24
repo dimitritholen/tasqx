@@ -104,7 +104,7 @@ fn the_running_clock_is_this_runs_and_stays_with_its_task() {
     assert!(
         text.iter().any(|l| l
             .trim_start()
-            .starts_with("Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h")),
+            .starts_with("Running 12m  ·  since 11:48  ·  due today 17:00  ·  2h")),
         "{}",
         text.join("\n")
     );

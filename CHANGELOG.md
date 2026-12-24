@@ -18,7 +18,23 @@ where the binaries, checksums and installers are.
   and in New York five hours later. A `wait`, a scheduled day and a reminder on a day
   move in the same way. Charts and reports can count a task that was finished near
   midnight on another day. In `completed.after:`, `--since` and `--until` a date
-  starts at your own midnight. Times you type, such as `17:00`, are still UTC.
+  starts at your own midnight.
+- **Times are on your own clock too** (D382). `due:17:00` is 17:00 where you are, and every
+  screen shows it so. It was UTC in both places, and the terminal put `UTC` behind it. That is
+  gone; `tasqx about` says which time zone you are in.
+
+  When you upgrade: no deadline or reminder moves, but it reads as another hour. What you
+  typed as `17:00` was stored as 17:00 UTC, so in Amsterdam it now says 18:00 in winter and
+  19:00 in summer, and in New York 12:00 or 13:00. If you meant 17:00 on your own clock, set it
+  again. A script or an agent that types a time without a zone now gets local time: put `Z`
+  behind it for UTC. `--json` and `tasqx export` still write UTC, with a `Z`.
+- A repeating task keeps its time when the clock changes for summer or winter: 09:00 stays
+  09:00.
+- A deadline at `00:00` or `23:59:59` is that time now. It was taken for the whole day.
+- An MCP answer has times on your clock with the difference from UTC, such as
+  `2026-12-21T17:00:00+01:00`. The HTML report says whose clock it is on.
+- The board shows the time of a deadline that has one, and the edit form of the desktop app
+  shows `2026-12-21 17:00` where it had `2026-12-21T16:00:00Z`.
 - `today` in `--since`, `completed.after:` and `from` of the JSON API is the start of today.
   It was the end, so `tasqx report --html --since today` was refused and
   `completed.after:today` found nothing. `--until today` counts today whole.
