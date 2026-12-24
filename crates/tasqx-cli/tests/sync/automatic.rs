@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::common;
+use crate::tree::Tree;
 use crate::world::{as_set_up_by, Machine, Older, World};
 
 /// Far more than any of it takes, on a machine that does ten things at once.
@@ -338,9 +339,11 @@ fn a_daemon_that_is_killed_leaves_no_sync_behind() {
     let daemon = Daemon::start(&a);
     until("a sync waits to push", || blobs(&world) == 1);
     assert!(!nothing_syncs(&a));
+    let below = Tree::under(&daemon.child);
     drop(daemon);
     let began = Instant::now();
     until("it is gone", || nothing_syncs(&a));
+    below.wait_until_gone();
     assert!(began.elapsed() < Duration::from_secs(20), "it timed out");
     std::fs::remove_file(&lock).unwrap();
     assert_eq!(head(&world), "", "it did not go on");

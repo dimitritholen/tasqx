@@ -36,6 +36,8 @@ mod renumbered;
 mod setup;
 #[path = "sync/status.rs"]
 mod status;
+#[path = "sync/tree.rs"]
+mod tree;
 #[path = "sync/two_passphrases.rs"]
 mod two_passphrases;
 #[path = "sync/undone.rs"]
