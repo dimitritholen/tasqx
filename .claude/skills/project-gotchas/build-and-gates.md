@@ -24,6 +24,12 @@
 - Fix: run the binary in a child process with its own `TZ` and `TASQX_NOW`, as `crates/tasqx-cli/tests/local_day.rs` does. Use POSIX zones (`CET-1CEST,M3.5.0,M10.5.0/3`), which need no zone database.
 - Source: tasqx task #151, 2026-12-24.
 
+## Tests that print a clock fail in a shell that exports `TZ`
+- Symptom: some thirty unit tests of `tasqx-cli` that show a time (`render`, `tui`, `serve`) fail, each a few hours off.
+- Cause: an exported `TZ` wins over the one in `.cargo/config.toml`. `force = true` needs the table form, and cargo refuses to merge a table with the string in the `config.toml` of a folder above: "expected table, but found string". Each worktree under `.orca/worktrees` lies inside the main checkout, so changing the form in one place breaks cargo in every nested worktree that still has the other.
+- Fix: `unset TZ` before the gates, and leave the string form alone.
+- Source: tasqx tasks #525 and #538, 2026-12-25.
+
 ## A sync test that kills a daemon leaves `remote/lock` behind, now and then
 - Symptom: a test in `crates/tasqx-cli/tests/sync/` that kills a daemon, deletes the lock of `tasqx-remote-dir` and syncs again fails with a busy place, only on a loaded machine.
 - Cause: on Windows the connector of the killed sync lives a moment longer than its tasqx. It can take the lock again after the test deleted it and then die, and a left lock blocks pushes for 150 s.

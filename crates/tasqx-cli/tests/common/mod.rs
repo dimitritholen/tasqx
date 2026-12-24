@@ -43,7 +43,10 @@ pub fn scratch_store(tag: &str) -> (PathBuf, PathBuf) {
 
 pub fn raw_bin(cfg: &Path, db: &Path) -> Command {
     let mut c = Command::new(tasqx_exe());
-    c.env("TASQX_CONFIG_DIR", cfg).env("TASQX_DB", db);
+    // In UTC whatever the shell has; a test of another zone sets its own.
+    c.env("TASQX_CONFIG_DIR", cfg)
+        .env("TASQX_DB", db)
+        .env("TZ", "UTC0");
     c
 }
 

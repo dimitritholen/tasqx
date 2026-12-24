@@ -23,10 +23,10 @@ fn zone() -> TimeZone {
 }
 
 fn known_zone() -> Option<TimeZone> {
+    // A unit test pins its zone or is in UTC, whatever `TZ` the shell has.
     #[cfg(test)]
-    if let Some(tz) = pinned::zone() {
-        return Some(tz);
-    }
+    return Some(pinned::zone().unwrap_or(TimeZone::UTC));
+    #[cfg(not(test))]
     TimeZone::try_system().ok().filter(|tz| !tz.is_unknown())
 }
 

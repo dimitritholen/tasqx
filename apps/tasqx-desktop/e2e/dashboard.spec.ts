@@ -12,7 +12,7 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Wait for the brief'); // #4 blocked by #1
   seed.cli('dep', '4', '1');
   seed.cli('add', 'Maybe add dark mode', '--triage'); // #5 triage
-  seed.cli('add', 'Tidy the inbox', `due:${new Date().toISOString().slice(0, 10)}`); // #6 done
+  seed.cli('add', 'Tidy the inbox', 'due:today'); // #6 done
   // A proposal that waits for a task is blocked in no list, tile or badge (D238).
   seed.cli('add', 'Maybe automate it', '--triage'); // #7
   seed.cli('dep', '7', '1');
@@ -131,7 +131,7 @@ test('no activity sentence prints over its neighbour at any size', async ({ page
 
 // From here on the tests change the store the others share.
 test('a date due today is late nowhere, and a time that passes is late everywhere without an event', async ({ page }) => {
-  world.app.cli('add', 'Due today, no time', `due:${new Date().toISOString().slice(0, 10)}`, 'project:alpha');
+  world.app.cli('add', 'Due today, no time', 'due:today', 'project:alpha');
   const soon = new Date(Date.now() + 6000).toISOString();
   world.app.cli('add', 'Due in a moment', `due:${soon}`, 'project:alpha');
   await world.app.open(page);

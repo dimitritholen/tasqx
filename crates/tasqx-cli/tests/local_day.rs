@@ -355,6 +355,36 @@ fn the_standup_ages_a_day_from_its_end() {
     assert!(!html.contains("overdue by 1d"), "the date");
 }
 
+/// A stamp is a moment also here: a task made on midnight UTC is as old as it is.
+#[test]
+fn a_task_made_on_midnight_utc_is_not_younger_for_it() {
+    let mut at = At::new("age", "EST5", "2026-12-21T00:00:00Z");
+    at.run(&["add", "edge"]);
+    at.now = "2026-12-31T00:00:00Z".into();
+    let why = at.json(&["why", "1", "--json"]);
+    let age = why["urgency_breakdown"]["age"].as_f64();
+    assert_eq!(age, Some(0.1), "ten days: {why}");
+}
+
+/// The overlay of a task counts its days from the first one of the store, and a
+/// deadline can be before that.
+#[test]
+fn a_deadline_before_the_store_began_is_in_the_report() {
+    let at = At::new("before", "UTC0", "2026-12-21T12:00:00Z");
+    at.run(&["add", "Old", "--due", "2026-12-20"]);
+    at.run(&["add", "None"]);
+    let page = at.run(&["report", "--html"]);
+    let from = page.find("<div id=\"ix\" hidden>").expect("the index") + 20;
+    let index = &page[from..from + page[from..].find("</div>").expect("its end")];
+    let index: Value = serde_json::from_str(index).expect("JSON");
+    let due = |row: usize| index["t"][row][7].clone();
+    assert_eq!((due(0), due(1)), (json!(-1), Value::Null), "{index}");
+    assert!(
+        page.contains("n === null"),
+        "and the page tells the two apart"
+    );
+}
+
 /// A daemon that ends with the test, also when an assertion fails.
 struct Daemon(std::process::Child);
 
@@ -370,11 +400,13 @@ impl Drop for Daemon {
 /// is read by the daemon, on the day of the daemon's machine.
 #[test]
 fn a_daemon_counts_days_in_its_own_zone() {
-    let utc = tasqx_core::clock::now().to_zoned(jiff::tz::TimeZone::UTC);
-    let (tz, ahead) = match utc.hour() {
-        0..=11 => ("WEST12", -1),
-        _ => ("EAST-12", 1),
+    use jiff::ToSpan;
+    let now = || tasqx_core::clock::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let (tz, ahead) = match now().hour() {
+        0..=11 => ("WEST12", -12),
+        _ => ("EAST-12", 12),
     };
+    let day_there = || (&now() + ahead.hours()).date().to_string();
     let w = world::world("local-day");
     let db = w.daemon_db.to_string_lossy().into_owned();
     let mut c = common::raw_bin(&w.config_dir, &w.env_db);
@@ -396,13 +428,13 @@ fn a_daemon_counts_days_in_its_own_zone() {
         assert!(out.status.success(), "{args:?}: {err}");
         String::from_utf8(out.stdout).expect("UTF-8")
     };
-    let today = days_after(&utc.date().to_string(), ahead);
+    let today = day_there();
     ask(&["add", "today", &format!("due:{today}")]);
     ask(&["add", "tomorrow", &format!("due:{}", days_after(&today, 1))]);
     let list = ask(&["list", "due.before:tomorrow", "--json"]);
     let tasks: Value = serde_json::from_str(&list).expect("JSON");
-    let after = days_after(&tasqx_core::clock::now().to_string()[..10], ahead);
-    if after == today {
+    // Midnight there can pass in between; then the day it was says nothing.
+    if day_there() == today {
         assert_eq!(tasks["count"], json!(1), "{tz}: {list}");
         assert_eq!(tasks["tasks"][0]["title"], json!("today"), "{tz}");
     }
