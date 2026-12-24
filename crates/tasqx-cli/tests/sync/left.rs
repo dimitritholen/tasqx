@@ -121,12 +121,22 @@ fn an_older_store_that_is_moved_in_does_not_get_the_settings_that_another_left()
 /// Finding 2: a sync stopped, and the setup that it asked for could not remove
 /// its record, which another program held open. It is put back with the time of
 /// now, which is later than that of the settings.
+///
+/// A busy machine can let a setup finish before the scanner looks. That one says
+/// nothing, so it is done over.
 #[cfg(windows)]
 #[test]
 fn a_setup_that_fails_at_its_last_step_does_not_make_the_settings_its_own() {
-    use std::os::windows::fs::OpenOptionsExt;
-    const READ_AND_WRITE: u32 = 3;
-    let world = World::new("left-last-step");
+    assert!(
+        (1..=20).any(fails_at_its_last_step),
+        "no setup had its record held"
+    );
+}
+
+/// Whether the scanner held the record of the setup, and then all else is right.
+#[cfg(windows)]
+fn fails_at_its_last_step(attempt: u32) -> bool {
+    let world = World::new(&format!("left-last-step-{attempt}"));
     let m = world.machine("m");
     let (place_a, place_b) = (world.root.join("place-a"), world.root.join("place-b"));
     let (a, b) = (Store::new(&m, "a"), Store::new(&m, "b"));
@@ -138,25 +148,54 @@ fn a_setup_that_fails_at_its_last_step_does_not_make_the_settings_its_own() {
     std::fs::remove_file(b.file(".sync.key")).unwrap();
     a.stops(&m, &place_b);
 
-    let record = a.file(".sync.setup");
-    let (done, is_done) = std::sync::mpsc::channel::<()>();
-    let scanner = std::thread::spawn(move || loop {
-        let mut open = std::fs::File::options();
-        if let Ok(file) = open.read(true).share_mode(READ_AND_WRITE).open(&record) {
-            let _ = is_done.recv();
-            drop(file);
-            return true;
-        }
-        if is_done.try_recv().is_ok() {
-            return false;
-        }
-    });
+    let scanner = Scanner::of(a.file(".sync.setup"));
     let (code, out, err) = a.set_up(&m, "dir", &place_a);
-    done.send(()).unwrap();
-    assert!(scanner.join().unwrap(), "it never held the record");
+    if !scanner.held_it() {
+        return false;
+    }
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("tries again"), "{err}");
     a.stops(&m, &place_b);
+    true
+}
+
+/// Another program that opens a file once it is there, and keeps it from being
+/// removed.
+#[cfg(windows)]
+struct Scanner {
+    done: std::sync::mpsc::Sender<()>,
+    held: std::thread::JoinHandle<bool>,
+}
+
+#[cfg(windows)]
+impl Scanner {
+    /// It looks already when this returns.
+    fn of(path: PathBuf) -> Scanner {
+        use std::os::windows::fs::OpenOptionsExt;
+        const READ_AND_WRITE: u32 = 3;
+        let (done, is_done) = std::sync::mpsc::channel();
+        let (looks, it_looks) = std::sync::mpsc::channel();
+        let held = std::thread::spawn(move || {
+            let mut open = std::fs::File::options();
+            open.read(true).share_mode(READ_AND_WRITE);
+            looks.send(()).unwrap();
+            while is_done.try_recv().is_err() {
+                if let Ok(_file) = open.open(&path) {
+                    let _ = is_done.recv();
+                    return true;
+                }
+            }
+            false
+        });
+        it_looks.recv().unwrap();
+        Scanner { done, held }
+    }
+
+    /// The setup is over: let go of the file, if it ever had it.
+    fn held_it(self) -> bool {
+        self.done.send(()).unwrap();
+        self.held.join().unwrap()
+    }
 }
 
 /// A setup that fails takes nothing from a store that was always alone.
