@@ -18,7 +18,7 @@ EXAMPLES
   tasqx history 1
   tasqx history 1 --limit 200    # further back than the newest 50
 
-NOTE  One row per recorded event: when (UTC), the operation, what it changed, and who did it when the caller said. Nothing is ever removed from the log, so an undone change reads as the change and then the `undo` that took it back, and `adjust --reason` and `reopen` show here too.
+NOTE  One row per recorded event: when, the operation, what it changed, and who did it when the caller said. Nothing is ever removed from the log, so an undone change reads as the change and then the `undo` that took it back, and `adjust --reason` and `reopen` show here too.
       It shows the newest 50 events unless `--limit` says otherwise; a full page ends with a line saying so. `--json` prints the `event.list` result as it came.
 
 See also: undo · show · adjust        Full manual: tasqx manual

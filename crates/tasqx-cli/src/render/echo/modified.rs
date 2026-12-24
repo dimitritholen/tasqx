@@ -3,9 +3,10 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use crate::render::due_cell;
 use crate::render::echo::card::{blocked_glyph, draw, moved, on_terminal, outcome, released, Card};
 use crate::render::echo::context::{
-    due_fact, echo_cell, est_fact, project_fact, recur_fact, urgency_fact, Weight,
+    due_fact, est_fact, project_fact, recur_fact, urgency_fact, Weight,
 };
 use crate::render::echo::fact::{exact_duration, plus, tag_list, Fact};
 use crate::render::echo::links::tag_set;
@@ -105,7 +106,7 @@ pub fn modified(
     }
     for (k, what) in [("scheduled", "sched"), ("wait", "wait")] {
         if let Some(at) = has(k).then(|| field_ts(task, k)).flatten() {
-            let text = format!("{what} {}", echo_cell(at, now));
+            let text = format!("{what} {}", due_cell(at, now));
             change.push((vec![Fact::changed(ctx, "card.strong", &text)], text));
         }
     }
@@ -120,7 +121,7 @@ pub fn modified(
         let r = s(task, "remind");
         let when = r
             .parse::<Timestamp>()
-            .map_or(r.clone(), |at| echo_cell(at, now));
+            .map_or(r.clone(), |at| due_cell(at, now));
         let text = format!("remind {when}");
         change.push((vec![Fact::changed(ctx, "card.strong", &text)], text));
     }

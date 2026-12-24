@@ -23,7 +23,7 @@ describe('newDraft', () => {
     const draft = newDraft(TASK);
     expect(draft).toMatchObject({ shortId: 4, baseRev: 7, known: 7, conflict: false, gone: false });
     expect(draft.values).toEqual(draft.base);
-    expect(draft.base).toMatchObject({ title: 'Ship it', project: 'tasqx', priority: 'M', due: '2026-10-09T00:00:00Z', wait: '' });
+    expect(draft.base).toMatchObject({ title: 'Ship it', project: 'tasqx', priority: 'M', due: '2026-10-09', wait: '' });
   });
 });
 

@@ -1,5 +1,12 @@
 use super::*;
+use jiff::Timestamp;
+
 use crate::error::ErrorCode;
+
+/// The next occurrence itself.
+fn next_after(rule: &Recur, anchor: Timestamp, now: Timestamp) -> Result<Timestamp, ApiError> {
+    moved(anchor, days_to_next(rule, anchor, now)?)
+}
 
 fn ts(s: &str) -> Timestamp {
     s.parse().unwrap()
@@ -153,7 +160,7 @@ fn monthly_5th_weekday_skips_months_without_one() {
     let next = next_after(&r, ts("2027-01-29T09:00:00Z"), ts("2027-01-29T09:00:00Z")).unwrap();
     assert_eq!(next.to_string(), "2027-04-30T09:00:00Z");
     // And it is genuinely a Friday.
-    let wd = next.to_zoned(TimeZone::UTC).date().weekday();
+    let wd = next.to_zoned(jiff::tz::TimeZone::UTC).date().weekday();
     assert_eq!(wd, Weekday::Friday);
 }
 

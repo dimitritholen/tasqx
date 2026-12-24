@@ -88,7 +88,7 @@ Every command that changes a task prints the task, and what changed in bold:
 ```console
 $ tasqx start 49
 ▌ #49  Fix token refresh race on Android
-▶ started   H ▄▄▄▄ 17.0   mobile   due tomorrow 17:00 UTC   +bug   est 4h
+▶ started   H ▄▄▄▄ 17.0   mobile   due tomorrow 17:00   +bug   est 4h
 ```
 
 The mark at the left is the state of the task: `▶` is running, `⊘` is blocked, and

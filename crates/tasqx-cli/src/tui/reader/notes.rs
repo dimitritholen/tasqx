@@ -2,7 +2,6 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
-use tasqx_core::markdown::TimeFormat;
 
 use super::body::Body;
 use super::facts::short_instant;
@@ -35,16 +34,10 @@ pub(super) fn of<'a>(
         .collect()
 }
 
-/// When a note was written, its clock marked as UTC (D132): it stands apart
-/// from the deadline, so neither can lend the other its mark.
+/// When a note was written.
 fn written(ctx: &Ctx, at: &str, now: Timestamp) -> String {
     let value = instant_value(ctx, InstantKind::Stamp, at, now);
-    let short = short_instant(&value);
-    if short.contains(':') && ctx.time_format != TimeFormat::Iso {
-        format!("{short} UTC")
-    } else {
-        short.to_string()
-    }
+    short_instant(&value).to_string()
 }
 
 /// What was written last.

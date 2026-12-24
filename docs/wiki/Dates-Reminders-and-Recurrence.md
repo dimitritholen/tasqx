@@ -19,7 +19,7 @@ same words work for `due`, `scheduled`, `wait` and `remind`, and in
 | A week or month | `next week`: Monday of next week. `eow` or `end of week`: Sunday. `eom` or `end of month` |
 | From today | `in 3 days`, `in 2 weeks`, `in 1 month`, `in 1 year` |
 | The same, short | `3d`, `2w`, `1mo`, `1y`. `-1d` is yesterday |
-| A time | `17:00`, `5pm`: the next time it is 17:00 UTC |
+| A time | `17:00`, `5pm`: the next time it is 17:00 |
 | A day and a time | `friday 9am`, `tomorrow 17:00`, `2026-07-20T17:00` |
 | This moment | `now` |
 
@@ -33,25 +33,34 @@ $ tasqx add "Overdue ping" --due -2h
 error [bad_request]: could not parse date: "-2h" (try e.g. tomorrow, friday, 2026-07-20, "in 3 days" (day/week/month/year offsets only, no hours/minutes), eom, or 2026-07-20T17:00)
 ```
 
-### Days are yours, times are UTC
+### Days and times are your own
 
 `today` is the day on your computer, and so are `tomorrow`, the weekdays and the days
-in a filter. If you change the time zone of your computer, tasqx follows. A running
-daemon does so within five minutes.
+in a filter. `due:17:00` is 17:00 on your computer, and tasqx shows it as 17:00 there.
+`tomorrow 09:00` is nine in the morning, tomorrow.
 
-`due:17:00` is 17:00 UTC, wherever you are. tasqx also shows it as 17:00 UTC. To
-use your own time, add the difference with UTC:
+`tasqx about` says which time zone your computer is in. It is UTC on many servers. Set
+`TZ` for another one, for example `TZ=Europe/Amsterdam`. If you change the time zone of
+your computer, tasqx follows. A running daemon does so within five minutes.
+
+You can also write the time zone behind the time. This is 17:00 in summer in Amsterdam,
+wherever you type it:
 
 ```console
 tasqx add "Call the bank" --due 2026-07-20T17:00:00+02:00
 ```
 
-`tomorrow 09:00` is tomorrow on your computer, at 09:00 UTC.
+`Z` behind a time means UTC. `--json` and `tasqx export` always write times in UTC, with
+that `Z`.
+
+When the clock goes forward, an hour does not exist. A time in that hour is taken as long
+after the change: 02:30 becomes 03:30. When the clock goes back, an hour comes twice, and
+a time in it is the first one.
 
 A date without a time means the whole day. The task is late when that day is over on
 your computer. If you sync with a computer in another time zone, the date is the same
 there, and the task is late when the day is over there. A date with a time is the same
-moment on both.
+moment on both, and each shows it on its own clock.
 
 ## The four date fields
 
@@ -100,7 +109,7 @@ no reminders.
 The daemon prints one line in the terminal where it runs:
 
 ```text
-tasqx reminder: [#1] Call the bank (due 2026-09-18T09:00:00Z)
+tasqx reminder: [#1] Call the bank (due Fri 18 Sep 09:00)
 ```
 
 That line is all. tasqx shows no pop-up on your desktop.
@@ -139,6 +148,9 @@ tasqx add "Water the plants" --due today --repeat "every 3 days"
 tasqx add "Standup" --due monday --repeat "weekly on mon,wed,fri"
 tasqx add "Pay the rent" --due 2026-09-01 --repeat "monthly on day 1"
 ```
+
+A task that is due at 09:00 comes back at 09:00, also after the clock has changed for
+summer or winter.
 
 tasqx keeps one form of each rule: write `every monday`, and it shows `weekly on mon`.
 

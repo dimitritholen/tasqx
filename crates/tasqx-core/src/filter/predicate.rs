@@ -177,7 +177,7 @@ fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp
 /// may look like, which is the whole point: the bound accepts exactly what
 /// `due:` accepts because it is the same parser, so the two cannot drift and
 /// the tool cannot advertise a spelling its own filter rejects. That includes
-/// the zone: a clock time in a bound is UTC, as it is in `due:` (D132).
+/// the zone: a clock time in a bound is on the clock here, as it is in `due:` (D382).
 ///
 /// The refusal is D27's rule applied to a value: a bound nobody can read is a
 /// caller error, and a read path loses nothing by refusing it — the user

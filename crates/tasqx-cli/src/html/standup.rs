@@ -20,7 +20,7 @@ fn due_reason(due: Timestamp, now: Timestamp) -> Option<String> {
     if overdue_at(due, now) {
         Some(format!("overdue by {}", age_text(secs(now, ends_at(due)))))
     } else if secs(clock_instant(due), now) < 4 * 86_400 {
-        Some(format!("due {}", day_name(deadline_date(due, now))))
+        Some(format!("due {}", day_name(deadline_date(due))))
     } else {
         None
     }

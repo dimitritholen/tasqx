@@ -70,6 +70,8 @@ as the first or the last second of its day in UTC, shows none (D377).
 The day is the reader's own: `today` is the local date, a deadline is on the date
 it was typed as, and a stamp on the local day it fell on. All of it comes from
 `tasqx_core::datetime::local_day`; no screen asks a clock or a zone itself.
+A time is on that same clock (D382), so no zone stands behind it; `tasqx about`
+names the zone.
 
 Calendar days rather than elapsed hours is the point: a deadline at 09:00
 tomorrow is "tomorrow" to the person reading it, and `markdown::fmt_instant`'s
@@ -77,10 +79,8 @@ tomorrow is "tomorrow" to the person reading it, and `markdown::fmt_instant`'s
 
 A clock is for what is still **ahead**. A moment that has already happened —
 a completion, a note, an event — is a day and no clock: the reader who just
-ran the command knows what time it is, and the clock a deadline carries is
-UTC, so on a past moment it reads as the wall clock and is wrong by the
-offset for everyone who is not on it (`done today 16:22`, rendered at 18:22
-CEST). Where the interesting quantity is a span rather than an instant, print
+ran the command knows what time it is. Where the time is the point, as in
+`history` and `show`, it is there. Where the interesting quantity is a span rather than an instant, print
 the span (`for 12m`), which has no timezone to be wrong about.
 
 `render::due_cell` is the implementation for what is ahead and `render::day_ago`
@@ -467,8 +467,8 @@ underneath it.
           the harbor connection drops
           13.5  ·  2h estimate  ·  +mobile +offline
 
-          Pending  /  harbor  /  due 17:00 UTC
-          Latest annotation    10:00 UTC
+          Pending  /  harbor  /  due 17:00
+          Latest annotation    10:00
           Test in airplane mode after the 16:40 sailing. Keep the last update
           time visible.
 ```

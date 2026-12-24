@@ -50,26 +50,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     // `Thu 10 Sep` / `in 2 days` identically on both surfaces. Only the
     // *values* converge here; the layout stays each renderer's own (D78's rail
     // card is untouched by this).
-    // D132: every clock on this screen is UTC, and the first one that shows a
-    // clock says so — once, after the clock, not on every cell. `iso` prints
-    // the stored `…Z`, which already says it, and a card with no clock on it
-    // has nothing to mark.
-    let marked = std::cell::Cell::new(false);
-    let clocked = |kind: InstantKind, v: &str| {
-        let out = instant_value(ctx, kind, v, now);
-        if marked.get()
-            || ctx.time_format == tasqx_core::markdown::TimeFormat::Iso
-            || v.parse::<Timestamp>().is_err()
-        {
-            return out;
-        }
-        let (day, rest) = out.split_at(out.find(" (").unwrap_or(out.len()));
-        if !day.contains(':') {
-            return out;
-        }
-        marked.set(true);
-        format!("{day} UTC{rest}")
-    };
+    let clocked = |kind: InstantKind, v: &str| instant_value(ctx, kind, v, now);
     let fmt_i = |v: &str| clocked(InstantKind::Stamp, v);
 
     let mut rows = Vec::new();

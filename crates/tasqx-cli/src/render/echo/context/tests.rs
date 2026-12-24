@@ -208,11 +208,10 @@ fn a_zero_urgency_is_not_a_fact() {
     }
 }
 
-/// #1124: the store and every screen speak UTC, so a clock in an echo says so;
-/// a CEST user reading `tomorrow 17:00` would otherwise take it for local time.
-/// A day with no clock needs no tag.
+/// The clock in an echo is the reader's own (D382), as on every other screen, and
+/// a day without a time has none.
 #[test]
-fn a_clock_in_a_date_echo_carries_its_zone() {
+fn a_clock_in_a_date_echo_carries_no_zone() {
     let mut t = task();
     t["remind"] = json!("2026-09-12T09:00:00Z");
     t["scheduled"] = json!("2026-09-12T00:00:00Z");
@@ -223,9 +222,10 @@ fn a_clock_in_a_date_echo_carries_its_zone() {
     ]);
     for ctx in [unicode(120), plain(120)] {
         let out = modified(&ctx, &t, &all, &[], now());
-        assert!(out.contains("due tomorrow 17:00 UTC"), "{out}");
-        assert!(out.contains("remind tomorrow 09:00 UTC"), "{out}");
+        assert!(out.contains("due tomorrow 17:00"), "{out}");
+        assert!(out.contains("remind tomorrow 09:00"), "{out}");
         assert!(out.contains("sched tomorrow"), "{out}");
-        assert!(!out.contains("sched tomorrow UTC"), "{out}");
+        assert!(!out.contains("sched tomorrow 0"), "{out}");
+        assert!(!out.contains("UTC"), "{out}");
     }
 }

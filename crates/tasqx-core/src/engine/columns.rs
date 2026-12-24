@@ -2,15 +2,6 @@
 
 use super::*;
 
-/// Shift an optional RFC3339 instant by `delta` whole seconds, preserving
-/// `None`. Used to advance a recurring instance's secondary date fields
-/// (scheduled/wait) by the same amount the anchor moved.
-pub(super) fn shift_ts(opt: Option<&str>, delta: i64) -> Option<String> {
-    opt.and_then(parse_ts)
-        .and_then(|t| jiff::Timestamp::from_second(t.as_second() + delta).ok())
-        .map(|t| t.to_string())
-}
-
 /// Coerce a JSON value to a SQL string-or-null, rejecting non-string/non-null.
 pub(super) fn nullable_string(v: &Value, field: &str) -> Result<Value, ApiError> {
     if v.is_null() {

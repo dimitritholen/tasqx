@@ -5,8 +5,7 @@
 # After a split or a move: TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 apps/tasqx-desktop/src-tauri/src/connection/tests/fixtures.rs	lines	43	impl ScratchDaemon::start
-crates/tasqx-cli/src/about.rs	file	404
-crates/tasqx-cli/src/about.rs	lines	46	tests::the_title_and_the_labels_are_told_apart_in_every_theme
+crates/tasqx-cli/src/about/tests.rs	lines	46	the_title_and_the_labels_are_told_apart_in_every_theme
 crates/tasqx-cli/src/argv.rs	file	896
 crates/tasqx-cli/src/argv.rs	lines	46	escape_check_body
 crates/tasqx-cli/src/argv.rs	lines	53	prepass_built
@@ -73,7 +72,7 @@ crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
 crates/tasqx-cli/src/entry.rs	lines	48	run
 crates/tasqx-cli/src/html/band.rs	lines	61	impl<'a> Page<'a>::band
 crates/tasqx-cli/src/html/band.rs	lines	66	impl<'a> Page<'a>::lede
-crates/tasqx-cli/src/html/board.rs	file	819
+crates/tasqx-cli/src/html/board.rs	file	818
 crates/tasqx-cli/src/html/board.rs	nesting	4	tests::every_text_pair_the_board_uses_clears_aa_in_both_schemes
 crates/tasqx-cli/src/html/guard.rs	lines	62	parse_tag
 crates/tasqx-cli/src/html/guard.rs	lines	62	violations
@@ -83,7 +82,7 @@ crates/tasqx-cli/src/html/model.rs	lines	126	impl<'a> Model<'a>::new
 crates/tasqx-cli/src/html/model.rs	args	6	impl<'a> Model<'a>::new
 crates/tasqx-cli/src/html/net_flow.rs	lines	161	net_flow
 crates/tasqx-cli/src/html/outcomes.rs	lines	118	impl<'a> Page<'a>::outcomes
-crates/tasqx-cli/src/html/page.rs	lines	71	impl<'a> Page<'a>::render
+crates/tasqx-cli/src/html/page.rs	lines	70	impl<'a> Page<'a>::render
 crates/tasqx-cli/src/html/palette.rs	lines	42	palette
 crates/tasqx-cli/src/html/projects.rs	lines	62	impl<'a> Page<'a>::grid
 crates/tasqx-cli/src/html/search.rs	lines	94	impl<'a> Page<'a>::index
@@ -104,7 +103,7 @@ crates/tasqx-cli/src/render/detail/card.rs	lines	197	task_detail_card
 crates/tasqx-cli/src/render/detail/card.rs	nesting	4	task_detail_card
 crates/tasqx-cli/src/render/detail/card/tests.rs	lines	46	the_card_prints_checks_and_notes_below_the_facts_one_per_line
 crates/tasqx-cli/src/render/detail/plain.rs	lines	45	task_detail
-crates/tasqx-cli/src/render/detail/rows.rs	lines	173	detail_rows
+crates/tasqx-cli/src/render/detail/rows.rs	lines	158	detail_rows
 crates/tasqx-cli/src/render/detail/test_support.rs	lines	44	detail_matrix
 crates/tasqx-cli/src/render/echo/card.rs	lines	86	draw
 crates/tasqx-cli/src/render/echo/fit/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
@@ -141,7 +140,7 @@ crates/tasqx-cli/src/render/reports/tests.rs	lines	53	tokens_recompute_lists_cha
 crates/tasqx-cli/src/render/table/cols.rs	lines	46	impl TaskCols::fit
 crates/tasqx-cli/src/render/table/list.rs	lines	60	task_table_filtered
 crates/tasqx-cli/src/render/table/row.rs	lines	48	row_line
-crates/tasqx-cli/src/render/table/summary.rs	lines	48	table_summary
+crates/tasqx-cli/src/render/table/summary.rs	lines	46	table_summary
 crates/tasqx-cli/src/render/table/tests.rs	lines	85	the_house_style_doc_still_describes_the_screens
 crates/tasqx-cli/src/render/table/triage.rs	lines	49	triage_inbox
 crates/tasqx-cli/src/render/why.rs	file	380
@@ -152,10 +151,10 @@ crates/tasqx-cli/src/selftest/screen.rs	nesting	4	render
 crates/tasqx-cli/src/serve/board.rs	lines	58	run_board
 crates/tasqx-cli/src/serve/board.rs	args	6	run_board
 crates/tasqx-cli/src/serve/mcp_stdio.rs	args	7	mcp_stdio_loop
-crates/tasqx-cli/src/serve/watch.rs	file	471
+crates/tasqx-cli/src/serve/watch.rs	file	465
 crates/tasqx-cli/src/serve/watch.rs	lines	58	follow
 crates/tasqx-cli/src/serve/watch.rs	lines	55	header_line
-crates/tasqx-cli/src/serve/watch.rs	lines	113	rows
+crates/tasqx-cli/src/serve/watch.rs	lines	106	rows
 crates/tasqx-cli/src/serve/watch.rs	args	6	follow
 crates/tasqx-cli/src/serve/watch.rs	args	6	header_line
 crates/tasqx-cli/src/serve/watch.rs	nesting	4	follow
@@ -410,7 +409,6 @@ crates/tasqx-cli/tests/regressions/clock_pin.rs	lines	45	a_write_under_a_pin_is_
 crates/tasqx-cli/tests/regressions/clock_pin.rs	lines	54	an_event_written_under_a_future_pin_is_inside_its_own_window
 crates/tasqx-cli/tests/regressions/dates.rs	lines	55	a_completed_bound_selects_by_when_a_task_was_finished
 crates/tasqx-cli/tests/regressions/dates.rs	lines	67	a_due_bound_takes_the_dates_the_tool_advertises_and_refuses_the_rest
-crates/tasqx-cli/tests/regressions/dates.rs	lines	45	a_typed_clock_time_is_stored_as_that_utc_clock_whatever_tz_says
 crates/tasqx-cli/tests/regressions/dates.rs	lines	49	a_wait_that_has_passed_brings_the_task_back_into_list
 crates/tasqx-cli/tests/regressions/dates.rs	lines	41	an_out_of_range_date_is_refused_in_this_tools_words
 crates/tasqx-cli/tests/regressions/filters.rs	lines	161	one_filter_selects_one_set_of_rows_in_every_spelling
@@ -560,7 +558,6 @@ crates/tasqx-core/src/daemon/token_attribution/tests/rebuild_and_retry.rs	lines	
 crates/tasqx-core/src/daemon/token_attribution/tests/rebuild_and_retry.rs	lines	61	a_write_that_appends_no_done_does_not_rebuild_the_pending_set
 crates/tasqx-core/src/daemon/watchdog/tests.rs	lines	68	both_platform_teardown_paths_consult_the_shared_policy
 crates/tasqx-core/src/datetime/duration.rs	lines	104	duration_if_positive
-crates/tasqx-core/src/datetime/when.rs	lines	63	parse_when
 crates/tasqx-core/src/dispatch.rs	lines	58	dispatch
 crates/tasqx-core/src/dispatch/params.rs	lines	44	check_params
 crates/tasqx-core/src/dispatch/tests.rs	lines	51	keys_read_per_fn_in
@@ -642,7 +639,7 @@ crates/tasqx-core/src/engine/task/add_params.rs	lines	74	parse_add_params
 crates/tasqx-core/src/engine/task/adjust_tracked.rs	lines	45	impl Engine::task_adjust_tracked
 crates/tasqx-core/src/engine/task/brief_memory.rs	lines	66	impl Engine::derived_memory
 crates/tasqx-core/src/engine/task/cancel.rs	lines	51	impl Engine::task_cancel
-crates/tasqx-core/src/engine/task/claim.rs	lines	50	impl Engine::task_release
+crates/tasqx-core/src/engine/task/claim.rs	lines	45	impl Engine::task_release
 crates/tasqx-core/src/engine/task/claim_state.rs	args	6	write_claim
 crates/tasqx-core/src/engine/task/done.rs	lines	94	impl Engine::task_done_inner
 crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
@@ -817,7 +814,6 @@ crates/tasqx-core/src/otlp/receiver.rs	nesting	4	accept_loop
 crates/tasqx-core/src/otlp/receiver/tests.rs	lines	75	a_posted_export_is_parsed_and_buffered_then_answered_200
 crates/tasqx-core/src/otlp/request.rs	lines	46	dispatch
 crates/tasqx-core/src/params.rs	file	451
-crates/tasqx-core/src/recur.rs	file	362
 crates/tasqx-core/src/remote.rs	file	834
 crates/tasqx-core/src/remote.rs	lines	48	impl Connector::call
 crates/tasqx-core/src/remote.rs	lines	57	impl std::fmt::Display for Error::fmt

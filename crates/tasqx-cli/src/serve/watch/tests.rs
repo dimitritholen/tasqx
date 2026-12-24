@@ -780,7 +780,7 @@ fn a_view_that_is_not_live_says_so_and_from_when_it_is() {
     assert!(lines[0].ends_with(" reconnecting…"), "{}", lines[0]);
     assert_eq!(
         lines[22],
-        " 1–19 of 44   connection lost; tasks as of 09:00 UTC"
+        " 1–19 of 44   connection lost; tasks as of 09:00"
     );
     let mut v = view(queue(3));
     v.dropped = 3;

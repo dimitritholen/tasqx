@@ -56,7 +56,7 @@ fn plain_modify_names_what_it_set() {
     );
     let l = out.lines().nth(1).unwrap();
     assert!(
-        l.starts_with("modified   set priority H, due tomorrow 17:00 UTC, tags +bug +urgent"),
+        l.starts_with("modified   set priority H, due tomorrow 17:00, tags +bug +urgent"),
         "{out}"
     );
 }

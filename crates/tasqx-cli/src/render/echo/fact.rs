@@ -108,11 +108,8 @@ pub(super) fn exact_duration(ctx: &Ctx, iso: &str) -> String {
 
 /// How long a timer has been running, `for 12m`, exact to the minute.
 ///
-/// The echo used to answer "since when" with `due_cell`, which spells a
-/// deadline's clock in UTC: at 18:22 CEST a timer started a minute earlier
-/// read `since today 18:21` only by luck of the offset, and `16:21` in fact.
-/// Elapsed time has no timezone to be wrong about, and it is the answer to the
-/// question a re-run `start` raises (D126 l).
+/// Elapsed time and not `since today 18:21`: it is the answer to the question a
+/// re-run `start` raises (D126 l).
 pub(super) fn running_for(ctx: &Ctx, since: Timestamp, now: Timestamp) -> Option<Fact> {
     let secs = (now.as_second() - since.as_second()).max(0);
     // A zero prints as nothing (D126 c): inside the first second `for 0s` is

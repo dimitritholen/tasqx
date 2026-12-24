@@ -193,28 +193,22 @@ fn the_theme_page_says_what_the_star_marks() {
     assert!(marked, "the page never says what `*` marks:\n{page}");
 }
 
-/// The dates topic states the rule the parser follows (D132): a clock
-/// time with no offset is UTC, and a day is the computer's own (D377). It said a
-/// clock time was read in the machine's own zone, which was true until
-/// D132 and would now be a page describing a parser that no longer exists.
+/// The dates topic states the rule the parser follows: a day and a clock time are
+/// the computer's own (D377, D382).
 #[test]
 fn the_dates_topic_states_the_zone_rule_the_parser_follows() {
     let page = render(&plain(), Some("dates")).unwrap();
     let lower = page.to_lowercase();
-    for stale in ["own zone", "amsterdam", "over in\nutc", "over in utc"] {
-        assert!(
-            !lower.contains(stale),
-            "the page still says a clock time is local ({stale:?}):\n{page}"
-        );
+    for stale in ["17:00 utc", "09:00 utc", "times are utc"] {
+        assert!(!lower.contains(stale), "{stale:?} is still there:\n{page}");
     }
-    assert!(
-        page.contains("`due:17:00` is 17:00 UTC"),
-        "the page must say a clock time is UTC:\n{page}"
-    );
-    assert!(
-        lower.contains("`today` is the day on your computer"),
-        "the page must say whose day it is:\n{page}"
-    );
+    for said in [
+        "`today` is the day on your computer",
+        "`due:17:00` is 17:00 on your computer",
+        "`tasqx about` says which time zone",
+    ] {
+        assert!(lower.contains(said), "{said:?} is not there:\n{page}");
+    }
 }
 
 /// Markdown becomes the four shapes `body` reads: a heading in capitals,
@@ -322,8 +316,7 @@ fn reports_daemon_and_json_api_topics_document_token_accounting() {
 /// fields and recurrence, but omits most of the vocabulary its own parser
 /// accepts — every relative day word, every weekday name, and every time
 /// form — so the one manual page dedicated to dates never mentions that
-/// you can give a time at all, which is exactly where the biggest
-/// surprise lives (`17:00` means 17:00 UTC).
+/// you can give a time at all.
 #[test]
 fn dates_topic_documents_relative_days_weekdays_and_times() {
     let s = topic_body(Topic::Dates);
@@ -334,7 +327,6 @@ fn dates_topic_documents_relative_days_weekdays_and_times() {
         "monday",
         "in 3 days",
         "17:00",
-        "UTC",
     ] {
         assert!(
             s.to_lowercase().contains(&word.to_lowercase()),

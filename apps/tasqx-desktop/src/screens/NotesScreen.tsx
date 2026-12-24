@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { Note } from '../api/types';
+import { localDate } from '../state/days';
 import { DEFAULT_NOTE_FILTERS, noteHeadline } from '../state/notes';
 import type { NoteFilters } from '../state/notes';
 import { useStore } from '../state/store';
@@ -131,7 +132,7 @@ function NoteRows({ notes, onRetry }: { notes: Note[]; onRetry: () => void }) {
                 )}
               </span>
               <span className="memory-cell mono" role="gridcell">
-                {note.created.slice(0, 10)}
+                {localDate(note.created)}
               </span>
             </div>
           ))}

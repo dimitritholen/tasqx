@@ -61,7 +61,7 @@ impl<'a> Page<'a> {
                 t.priority,
                 day(Some(day_of(t.created))),
                 day(t.completed.map(day_of)),
-                day(t.due.map(|d| deadline_date(d, m.now))),
+                day(t.due.map(deadline_date)),
                 t.est.map_or_else(|| "—".to_string(), dur_compact),
                 if t.tracked > 0 {
                     dur_compact(t.tracked)

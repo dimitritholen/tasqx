@@ -67,6 +67,8 @@ mod next_tests;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
+mod spawn_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod test_fixtures;

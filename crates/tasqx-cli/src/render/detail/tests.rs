@@ -64,11 +64,10 @@ fn task_detail_honours_configured_time_format() {
     );
 }
 
-/// D132: every clock `show` prints is UTC, and the screen says so once —
-/// on the first time value that carries a clock, not on every cell. Before
-/// it, `today 17:00` read as the wall clock to anyone not on UTC.
+/// A clock is the reader's own, so it carries no zone (D382); `iso` prints the
+/// stored `…Z`.
 #[test]
-fn show_says_utc_once_on_its_first_clock() {
+fn show_prints_a_clock_without_a_zone() {
     let now: Timestamp = "2026-09-13T12:00:00Z".parse().unwrap();
     let t = json!({
         "short_id": 55, "title": "C", "status": "pending",
@@ -82,30 +81,14 @@ fn show_says_utc_once_on_its_first_clock() {
         ("card", Ctx::new(theme::default_theme(), card_caps())),
     ] {
         let out = task_detail(&ctx, &t, now);
-        assert_eq!(
-            out.matches("UTC").count(),
-            1,
-            "{layout}: UTC must be said exactly once:\n{out}"
-        );
-        assert!(
-            out.contains("today 17:00 UTC"),
-            "{layout}: the marker is not on the first clock:\n{out}"
-        );
+        assert!(out.contains("today 17:00"), "{layout}:\n{out}");
+        assert!(out.contains("tomorrow 09:00"), "{layout}:\n{out}");
+        assert!(!out.contains("UTC"), "{layout}:\n{out}");
     }
-    // No clock on the screen, nothing to mark: a date is a date.
-    let mut dated = t.clone();
-    dated["due"] = json!("2026-09-20T00:00:00Z");
-    dated["scheduled"] = json!("");
-    dated["modified"] = json!("2026-09-10T11:00:00Z");
-    let out = task_detail(&Ctx::new(theme::default_theme(), Caps::PLAIN), &dated, now);
-    assert!(
-        !out.contains("UTC"),
-        "a clockless card grew a marker:\n{out}"
-    );
-    // `iso` prints the stored `…Z`, which already says it.
     let iso = Ctx::new(theme::default_theme(), Caps::PLAIN).with_time_format(TimeFormat::Iso);
     let out = task_detail(&iso, &t, now);
-    assert!(!out.contains("UTC"), "iso mode doubled its Z:\n{out}");
+    assert!(out.contains("2026-09-13T17:00:00Z"), "{out}");
+    assert!(!out.contains("UTC"), "{out}");
 }
 
 /// D76's gate: the card belongs to VT terminals only. The plain path is

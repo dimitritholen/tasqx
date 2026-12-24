@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use super::calendar::resolve_date;
 use super::clock_time::{end_of_day, is_time_token, midnight, parse_clock, to_the_second};
 use super::local_day::{
-    clock_instant, date_marker, ends_at, local_date, local_midnight, typed_date, whole_day,
+    clock, clock_instant, date_marker, ends_at, local_date, local_midnight, whole_day,
 };
 use crate::error::ApiError;
 
@@ -16,53 +16,79 @@ use crate::error::ApiError;
 /// `--due "on friday"` mean exactly what `6pm` and `friday` mean.
 const FILLERS: &[&str] = &["at", "on", "by", "@", "due"];
 
+/// What an expression names, before the store's spelling of it.
+enum When {
+    /// A date without a time, as the store spells it: its first second, or its
+    /// last for the end of a period (D53, D104).
+    Day(Timestamp),
+    /// A time that somebody typed, or `now`.
+    Moment(Timestamp),
+    /// An instant in UTC that was written out whole. It is how the store spells
+    /// everything, so the first and the last second of a day are that day.
+    Stored(Timestamp),
+}
+
 /// Parse `input` relative to `now`, returning an RFC3339 (UTC, `…Z`) string.
 ///
 /// `now` is explicit so the function is unit-testable; it is never read from the
-/// system clock here. The machine's zone decides one thing, which date `today`
-/// is (D377). A clock time with no offset of its own is UTC (D132).
+/// system clock here. The machine's zone decides which date `today` is (D377) and
+/// what a clock time with no offset of its own means (D382).
 pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
+    let at = match read(input, now)? {
+        When::Day(at) | When::Stored(at) => at,
+        When::Moment(at) => clock::as_moment(at),
+    };
+    Ok(at.to_string())
+}
+
+fn read(input: &str, now: Timestamp) -> Result<When, ApiError> {
     let raw = input.trim();
     if raw.is_empty() {
         return Err(ApiError::bad_request("empty date expression"));
     }
-
-    // 1. A full RFC3339 with offset/Z: the instant is unambiguous — normalize.
-    if let Ok(ts) = raw.parse::<Timestamp>() {
-        return Ok(ts.to_string());
+    // 1. A full RFC3339 with offset/Z: the instant is unambiguous.
+    if let Ok(at) = raw.parse::<Timestamp>() {
+        let in_utc = raw.ends_with(['Z', 'z']) || raw.ends_with("+00:00");
+        return Ok(if in_utc {
+            When::Stored(at)
+        } else {
+            When::Moment(at)
+        });
     }
-
-    // 2. A naive datetime (`2026-07-20T17:00[:SS]`, or with a space) — a
-    //    clock time with no offset of its own, which is a UTC clock (D132).
-    //    Gated on a literal `:` in `raw`: `jiff`'s `DateTime` parser also
-    //    accepts a bare date (defaulting the time to midnight), and a date is
-    //    branch 3's to answer.
-    if raw.contains(':') {
-        let norm = raw.replacen(' ', "T", 1);
-        for cand in [norm.clone(), format!("{norm}:00")] {
-            if let Ok(dt) = cand.parse::<DateTime>() {
-                return finish(dt, raw);
-            }
-        }
+    // 2. A naive datetime, which is one on the clock here.
+    if let Some(dt) = naive_datetime(raw) {
+        return moment(clock::typed(dt), raw);
     }
-    // 3. A bare ISO date → that day at 00:00 UTC (D53).
+    // 3. A bare ISO date → that day (D53).
     if let Ok(d) = raw.parse::<Date>() {
-        return finish(DateTime::from_parts(d, midnight()), raw);
+        return day(d, midnight(), raw);
     }
+    // 4. Keyword / relative grammar.
+    words(raw, now)
+}
 
-    // 4. Keyword / relative grammar. Work lowercased and tokenized.
+/// `2026-07-20T17:00[:SS]`, or with a space. Gated on a literal `:`: `jiff`'s
+/// `DateTime` parser also accepts a bare date (defaulting the time to midnight),
+/// and that is a day.
+fn naive_datetime(raw: &str) -> Option<DateTime> {
+    if !raw.contains(':') {
+        return None;
+    }
+    let norm = raw.replacen(' ', "T", 1);
+    let with_seconds = format!("{norm}:00");
+    norm.parse().or_else(|_| with_seconds.parse()).ok()
+}
+
+/// The keyword and relative forms, with or without a time behind them.
+fn words(raw: &str, now: Timestamp) -> Result<When, ApiError> {
     let lower = raw.to_ascii_lowercase();
     let mut tokens: Vec<&str> = lower.split_whitespace().collect();
 
     // Peel off a trailing time token (`… 17:00`, `… 9am`).
-    let mut time: Option<Time> = None;
-    if let Some(last) = tokens.last() {
-        if is_time_token(last) {
-            if let Some(t) = parse_clock(last) {
-                time = Some(t);
-                tokens.pop();
-            }
-        }
+    let last = tokens.last().filter(|t| is_time_token(t));
+    let time = last.and_then(|t| parse_clock(t));
+    if time.is_some() {
+        tokens.pop();
     }
 
     // Peel leading filler words (`at 6pm`, `on friday`, `by monday 5pm`). These
@@ -70,66 +96,37 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     // trip over them — but the forgiveness is LEADING-only and deliberately so:
     // `at fridya` still has to fail rather than silently resolve to something
     // the user never typed.
-    while let Some(first) = tokens.first() {
-        if FILLERS.contains(first) {
-            tokens.remove(0);
-        } else {
-            break;
+    let named = tokens.iter().position(|t| !FILLERS.contains(t));
+    let tokens = &tokens[named.unwrap_or(tokens.len())..];
+
+    match (tokens, time) {
+        // The one keyword that answers with the exact instant rather than a
+        // calendar day (#144). No trailing time combines with it.
+        (["now"], None) => Ok(When::Moment(now)),
+        // Filler and nothing else (`at`) names no date.
+        ([], None) => Err(unparseable(raw)),
+        ([], Some(time)) => moment(clock::next(time, now), raw),
+        (_, time) => {
+            let date = resolve_date(tokens, local_date(now)).ok_or_else(|| unparseable(raw))?;
+            match time {
+                Some(time) => moment(clock::typed(date.to_datetime(time)), raw),
+                // `due:today` typed at noon must not already be overdue: the end
+                // of a period lasts until its last second (D104).
+                None if is_period_end(tokens) => day(date, end_of_day(), raw),
+                None => day(date, midnight(), raw),
+            }
         }
     }
+}
 
-    // `now` is the one keyword that answers with the exact instant rather than
-    // a calendar day, so it is handled before `today`/`resolve_date` ever
-    // reduce anything to a `Date` — there is no `Date` that would represent it
-    // (#144). No trailing time combines with it: `now 17:00` is not a spelling
-    // this grammar models, so it falls through to the ordinary keyword path
-    // below and is refused like any other unmodelled token.
-    if tokens == ["now"] && time.is_none() {
-        return Ok(now.to_string());
-    }
+fn moment(at: Option<Timestamp>, raw: &str) -> Result<When, ApiError> {
+    at.map(When::Moment).ok_or_else(|| out_of_range(raw))
+}
 
-    // Empty tokens now has two causes: a clock was peeled (`6pm` — a real bare
-    // time), or the input was filler and nothing else (`at`). Only the first is
-    // a date; the second is a bad request, not "today at midnight".
-    let bare_time = tokens.is_empty();
-    if bare_time && time.is_none() {
-        return Err(unparseable(raw));
-    }
-
-    // A day is one of the local calendar (D377). A bare clock names no day: it is
-    // the next such time on UTC's clock, so it counts from UTC's date (D132).
-    let date = if bare_time {
-        typed_date(now)
-    } else {
-        resolve_date(&tokens, local_date(now)).ok_or_else(|| unparseable(raw))?
-    };
-
-    // Period-end keywords (`today`, `eod`, `eow`, `eom`, `eoy`) name a deadline
-    // that lasts the whole period, not the instant it starts: `due:today` typed
-    // at noon must not already be overdue. Absent an explicit trailing time,
-    // they resolve to the last second of the period rather than midnight; an
-    // absolute date (`2026-07-20`) or a relative day (`tomorrow`) still resolves
-    // to midnight, the store's spelling of a date without a time (D53).
-    let t = if !bare_time && time.is_none() && is_period_end(&tokens) {
-        end_of_day()
-    } else {
-        time.unwrap_or_else(midnight)
-    };
-    let out = finish(DateTime::from_parts(date, t), raw)?;
-
-    // A bare time already past today rolls forward to tomorrow.
-    if bare_time {
-        let dt = DateTime::from_parts(date, t);
-        // The same conversion `finish` makes, through the same helper, so the
-        // same failure cannot acquire a second wording here.
-        let ts = to_instant(dt, raw)?;
-        if ts <= now {
-            let tomorrow = date.tomorrow().map_err(|_| out_of_range(raw))?;
-            return finish(DateTime::from_parts(tomorrow, t), raw);
-        }
-    }
-
-    Ok(out)
+/// A date without a time, on the second of its day in UTC that stands for it.
+fn day(date: Date, edge: Time, raw: &str) -> Result<When, ApiError> {
+    let at = TimeZone::UTC.to_timestamp(date.to_datetime(edge));
+    at.map(When::Day).map_err(|_| out_of_range(raw))
 }
 
 /// Which side of a window a bound closes.
@@ -148,25 +145,15 @@ pub enum Side {
 /// `eom` and the like. An instant or a clock is taken as typed, also one that
 /// falls on midnight UTC.
 pub fn parse_moment(input: &str, now: Timestamp, side: Side) -> Result<Timestamp, ApiError> {
-    let when = to_timestamp(&parse_when(input, now)?)?;
-    let last = input.split_whitespace().last().unwrap_or_default();
-    let clock = input.contains(':') || is_time_token(last) || last.eq_ignore_ascii_case("now");
-    let Some(day) = whole_day(when).filter(|_| !clock) else {
-        return Ok(when);
+    let when = match read(input, now)? {
+        When::Moment(at) | When::Stored(at) => return Ok(at),
+        When::Day(when) => when,
     };
-    Ok(match side {
-        Side::Start if last.eq_ignore_ascii_case("today") => local_midnight(day),
-        Side::End if when != date_marker(day) => ends_at(when),
+    let last = input.split_whitespace().last().unwrap_or_default();
+    Ok(match (side, whole_day(when)) {
+        (Side::Start, Some(day)) if last.eq_ignore_ascii_case("today") => local_midnight(day),
+        (Side::End, Some(day)) if when != date_marker(day) => ends_at(when),
         _ => clock_instant(when),
-    })
-}
-
-/// [`parse_when`] answers in RFC 3339, so this fails only when that changes.
-fn to_timestamp(when: &str) -> Result<Timestamp, ApiError> {
-    when.parse().map_err(|_| {
-        ApiError::internal(format!(
-            "a date resolved to an unreadable instant: {when:?}"
-        ))
     })
 }
 
@@ -213,29 +200,11 @@ fn out_of_range(raw: &str) -> ApiError {
     ))
 }
 
-/// The one civil-to-instant conversion, so its one failure has one message.
-///
-/// UTC has no gaps and no folds, so the only way this fails is "outside the
-/// representable instant range" — which is what makes the error worth trusting
-/// without inspecting it. Reading the library's error text to find that out
-/// would be the same leak this function exists to close, pointed the other way.
-fn to_instant(dt: DateTime, raw: &str) -> Result<Timestamp, ApiError> {
-    Ok(dt
-        .to_zoned(TimeZone::UTC)
-        .map_err(|_| out_of_range(raw))?
-        .timestamp())
-}
-
-/// Convert a naive civil datetime, read as UTC, to an RFC3339 (UTC) string.
-fn finish(dt: DateTime, raw: &str) -> Result<String, ApiError> {
-    Ok(to_instant(dt, raw)?.to_string())
-}
-
 /// Whether `tokens` spells one of the period-end keywords (`today`, `eod`,
 /// `eow`, `eom`, `eoy`, and their `end of <period>` long forms). These name a
-/// whole day/week/month/year, not the instant it begins, so [`parse_when`]
-/// anchors them to the period's last second rather than midnight — unlike a
-/// literal day reference (`tomorrow`, an absolute date), which keeps midnight.
+/// whole day/week/month/year, not the instant it begins, so they are the last
+/// second of the period — unlike a literal day reference (`tomorrow`, an absolute
+/// date), which keeps midnight.
 fn is_period_end(tokens: &[&str]) -> bool {
     matches!(
         tokens,

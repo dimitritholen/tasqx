@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { GraphEdgeRow, GraphNodeRow } from '../api/types';
+import { localDate } from '../state/days';
 import { formatConfidence } from '../state/graph';
 import { Pill } from '../ui/primitives';
 import { Dash } from './TaskTable';
@@ -82,7 +83,7 @@ export function GraphList({
       node.summary ?? <Dash />,
       node.project ?? <Dash />,
       node.status ?? <Dash />,
-      node.modified === null ? <Dash /> : <span className="mono">{node.modified.slice(0, 10)}</span>,
+      node.modified === null ? <Dash /> : <span className="mono">{localDate(node.modified)}</span>,
       pinned.has(node.id) ? 'pinned' : <Dash />,
     ],
   }));

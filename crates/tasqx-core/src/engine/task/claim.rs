@@ -5,6 +5,7 @@ use super::holder::claim_holder;
 use super::lease::{lease_end, lease_is_live, parse_lease, DEFAULT_LEASE_SECS};
 use super::refusal::{article_for_status, guard_rev};
 use super::*;
+use crate::datetime::local_day::clock::stamp_said;
 
 impl Engine {
     /// `task.claim` — take, renew or take over a lease on a task (D236).
@@ -111,12 +112,7 @@ impl Engine {
         // live one is the holder's, or `force_claim`'s.
         let live = lease_is_live(&until, crate::clock::now());
         if live && by != holder && !force_claim {
-            return Err(ApiError::conflict(format!(
-                "#{} is claimed by {by} until {until}, not by {holder}; only the holder \
-                 releases a claim, or force_claim:true (--force-claim) takes it from a holder \
-                 that is gone",
-                task.short_id
-            )));
+            return Err(held_by_another(task.short_id, &by, &until, &holder));
         }
         let forced = live && by != holder;
         let mut payload = json!({ "holder": by });
@@ -147,4 +143,14 @@ impl Engine {
             "_rev": task.rev + 1,
         }))
     }
+}
+
+/// The `conflict` of a release by who does not hold the claim.
+fn held_by_another(short_id: i64, by: &str, until: &str, holder: &str) -> ApiError {
+    ApiError::conflict(format!(
+        "#{short_id} is claimed by {by} until {}, not by {holder}; only the holder \
+         releases a claim, or force_claim:true (--force-claim) takes it from a holder \
+         that is gone",
+        stamp_said(until)
+    ))
 }

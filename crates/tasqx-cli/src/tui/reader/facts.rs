@@ -70,7 +70,7 @@ fn marked(value: &str, with: &str, body: &Body) -> String {
     }
 }
 
-/// `Pending  /  harbor  /  due 17:00 UTC  /  2h estimate`, and what blocks the
+/// `Pending  /  harbor  /  due 17:00  /  2h estimate`, and what blocks the
 /// task under it.
 pub(super) fn summary(body: &mut Body, task: &Value, rows: &[DetailRow]) {
     let style = |role: &str| body.paper.style(role);

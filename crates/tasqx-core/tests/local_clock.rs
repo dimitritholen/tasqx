@@ -1,5 +1,5 @@
-//! A clock time typed with no offset of its own is UTC, whatever zone the
-//! machine is in (D132), and a day is the machine's own (D377).
+//! A clock time typed with no offset of its own is one on this machine's clock
+//! (D382), and a day is the machine's own (D377).
 //!
 //! This is its own test binary because it sets `TZ` for the whole process: the
 //! zone is process state, and the only honest way to prove what is read in it is
@@ -28,29 +28,43 @@ fn now() -> Timestamp {
     "2026-07-15T12:00:00Z".parse().unwrap()
 }
 
-/// Every spelling that carries a clock and no offset reads that clock as UTC.
-/// Before D132 each of these came back nine hours early under this zone
-/// (`2026-07-20T08:00:00Z` for `2026-07-20T17:00`).
+/// Every spelling that carries a clock and no offset reads it on the clock here.
 #[test]
-fn a_clock_time_with_no_offset_is_utc_under_a_non_utc_zone() {
+fn a_clock_time_with_no_offset_is_on_the_clock_here() {
     in_tokyo();
     for (typed, want) in [
-        ("2026-07-20T17:00", "2026-07-20T17:00:00Z"),
-        ("2026-07-20 17:00", "2026-07-20T17:00:00Z"),
-        ("2026-07-20T17:00:30", "2026-07-20T17:00:30Z"),
-        ("monday 17:00", "2026-07-20T17:00:00Z"),
-        ("tomorrow 9am", "2026-07-16T09:00:00Z"),
-        ("today 23:00", "2026-07-15T23:00:00Z"),
-        // A bare time is today's UTC day, and rolls on UTC's clock: 13:00 UTC
-        // is still ahead of 12:00 UTC, though 13:00 in Tokyo has passed.
-        ("13:00", "2026-07-15T13:00:00Z"),
-        ("at 11am", "2026-07-16T11:00:00Z"),
+        ("2026-07-20T17:00", "2026-07-20T08:00:00Z"),
+        ("2026-07-20 17:00", "2026-07-20T08:00:00Z"),
+        ("2026-07-20T17:00:30", "2026-07-20T08:00:30Z"),
+        ("monday 17:00", "2026-07-20T08:00:00Z"),
+        ("tomorrow 9:30am", "2026-07-16T00:30:00Z"),
+        ("today 23:00", "2026-07-15T14:00:00Z"),
+        // It is 21:00 here: 22:00 is still to come and 13:00 has passed.
+        ("22:00", "2026-07-15T13:00:00Z"),
+        ("at 1pm", "2026-07-16T04:00:00Z"),
     ] {
-        assert_eq!(
-            parse_when(typed, now()).unwrap(),
-            want,
-            "{typed:?} was read in the machine's zone"
-        );
+        assert_eq!(parse_when(typed, now()).unwrap(), want, "{typed:?}");
+    }
+}
+
+/// 09:00 here is midnight UTC, the instant that stands for a date without a time.
+/// A typed time is never taken for one, in whatever way it was written.
+#[test]
+fn a_typed_time_on_the_second_of_a_whole_day_is_still_a_time() {
+    in_tokyo();
+    for typed in [
+        "2026-07-20 09:00",
+        "monday 9am",
+        "2026-07-20T09:00:00+09:00",
+    ] {
+        let at = parse_when(typed, now()).unwrap();
+        assert_eq!(at, "2026-07-20T00:00:00.001Z", "{typed:?}");
+        assert_eq!(parse_when(&at, now()).unwrap(), at, "read back");
+    }
+    // The store's own spelling of a date, which an export and a client send.
+    for typed in ["2026-07-20", "2026-07-20T00:00:00Z"] {
+        let at = parse_when(typed, now()).unwrap();
+        assert_eq!(at, "2026-07-20T00:00:00Z", "{typed:?}");
     }
 }
 
@@ -76,27 +90,27 @@ fn an_explicit_offset_a_bare_date_and_now_keep_their_meaning() {
 
 /// `remind:` is a second entry point into the same grammar.
 #[test]
-fn an_absolute_reminder_clock_is_utc_under_a_non_utc_zone() {
+fn an_absolute_reminder_clock_is_on_the_clock_here() {
     in_tokyo();
     assert_eq!(
         parse_remind("2026-07-20T17:00", now()).unwrap(),
-        Remind::At("2026-07-20T17:00:00Z".into())
+        Remind::At("2026-07-20T08:00:00Z".into())
     );
     assert_eq!(
-        parse_remind("friday 9am", now()).unwrap(),
-        Remind::At("2026-07-17T09:00:00Z".into())
+        parse_remind("friday 10am", now()).unwrap(),
+        Remind::At("2026-07-17T01:00:00Z".into())
     );
 }
 
 /// The JSON API path — what MCP and every client send — resolves the same way.
 #[test]
-fn the_json_api_stores_a_naive_clock_as_utc_under_a_non_utc_zone() {
+fn the_json_api_reads_a_naive_clock_on_the_clock_here() {
     in_tokyo();
     let e = Engine::open_in_memory().expect("open in-memory store");
     let added = e
         .task_add(&json!({
             "title": "C",
-            "due": "2026-09-13T09:00",
+            "due": "2026-09-13T10:00",
             "scheduled": "2026-09-12 08:30",
             "wait": "2026-09-11T07:00",
             "remind": "2026-09-13T08:00",
@@ -105,10 +119,10 @@ fn the_json_api_stores_a_naive_clock_as_utc_under_a_non_utc_zone() {
     let got = e
         .task_get(&json!({ "ref": added["short_id"].clone() }))
         .unwrap();
-    assert_eq!(got["due"], "2026-09-13T09:00:00Z", "{got}");
-    assert_eq!(got["scheduled"], "2026-09-12T08:30:00Z", "{got}");
-    assert_eq!(got["wait"], "2026-09-11T07:00:00Z", "{got}");
-    assert_eq!(got["remind"], "2026-09-13T08:00:00Z", "{got}");
+    assert_eq!(got["due"], "2026-09-13T01:00:00Z", "{got}");
+    assert_eq!(got["scheduled"], "2026-09-11T23:30:00Z", "{got}");
+    assert_eq!(got["wait"], "2026-09-10T22:00:00Z", "{got}");
+    assert_eq!(got["remind"], "2026-09-12T23:00:00Z", "{got}");
 
     let modified = e
         .task_modify(
@@ -118,7 +132,7 @@ fn the_json_api_stores_a_naive_clock_as_utc_under_a_non_utc_zone() {
     let got = e
         .task_get(&json!({ "ref": added["short_id"].clone() }))
         .unwrap();
-    assert_eq!(got["due"], "2026-09-14T10:15:00Z", "{modified}");
+    assert_eq!(got["due"], "2026-09-14T01:15:00Z", "{modified}");
 }
 
 /// 00:30 on the 16th in Tokyo, while UTC still has the 15th.
@@ -131,8 +145,8 @@ fn a_day_word_counts_from_the_local_date() {
         ("tomorrow", "2026-07-17T00:00:00Z"),
         ("thursday", "2026-07-23T00:00:00Z"),
         ("in 3 days", "2026-07-19T00:00:00Z"),
-        ("tomorrow 09:00", "2026-07-17T09:00:00Z"),
-        ("09:00", "2026-07-16T09:00:00Z"),
+        ("tomorrow 10:00", "2026-07-17T01:00:00Z"),
+        ("10:00", "2026-07-16T01:00:00Z"),
     ] {
         assert_eq!(parse_when(typed, now).unwrap(), want, "{typed:?}");
     }
@@ -157,8 +171,8 @@ fn a_reminder_on_a_day_ripens_locally_and_keeps_its_key() {
         (
             "2099-09-13T09:00",
             "-1h",
-            "2099-09-13T08:00:00Z",
-            "2099-09-13T08:00:00Z",
+            "2099-09-12T23:00:00Z",
+            "2099-09-12T23:00:00Z",
         ),
         (
             "2099-09-20",
@@ -197,9 +211,14 @@ fn a_bound_on_stamps_begins_at_the_local_midnight() {
             "2026-07-15T00:00:00Z",
         ),
         (
+            "2026-07-15 09:00",
+            "2026-07-15T00:00:00Z",
+            "2026-07-15T00:00:00Z",
+        ),
+        (
             "2026-07-15T17:00",
-            "2026-07-15T17:00:00Z",
-            "2026-07-15T17:00:00Z",
+            "2026-07-15T08:00:00Z",
+            "2026-07-15T08:00:00Z",
         ),
     ] {
         let got = [Side::Start, Side::End].map(|side| parse_moment(typed, now(), side));

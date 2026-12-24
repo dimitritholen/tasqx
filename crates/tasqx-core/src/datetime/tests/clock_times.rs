@@ -29,11 +29,9 @@ fn now_resolves_to_the_exact_instant() {
     assert_ne!(p("now"), p("today"));
 }
 
-/// D132: a bare time anchors on UTC's day and rolls on UTC's clock. At
-/// 23:00 UTC a 17:00 has passed, so it is 17:00 UTC tomorrow — the answer
-/// on every machine, including one already into the next day locally.
+/// At 23:00 a 17:00 has passed, so it is tomorrow's.
 #[test]
-fn bare_time_anchors_and_rolls_on_utc() {
+fn bare_time_rolls_from_the_evening() {
     let anchor: Timestamp = "2026-07-15T23:00:00Z".parse().unwrap();
     assert_eq!(parse_when("17:00", anchor).unwrap(), "2026-07-16T17:00:00Z");
 }
@@ -62,7 +60,7 @@ fn a_bound_on_a_stamp_reads_a_day_from_the_calendar_and_a_clock_as_typed() {
 /// `if pm { h += 12 }` makes 12am noon and 12pm unparseable (#75).
 #[test]
 fn twelve_hour_clock_boundaries() {
-    assert_eq!(p("tomorrow 12am"), "2026-07-16T00:00:00Z");
+    assert_eq!(p("tomorrow 12am"), "2026-07-16T00:00:00.001Z");
     assert_eq!(p("tomorrow 12pm"), "2026-07-16T12:00:00Z");
     assert_eq!(p("tomorrow 12:30am"), "2026-07-16T00:30:00Z");
     assert_eq!(p("tomorrow 12:30pm"), "2026-07-16T12:30:00Z");

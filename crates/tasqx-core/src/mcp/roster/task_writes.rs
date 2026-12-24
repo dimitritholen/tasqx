@@ -50,7 +50,7 @@ pub(super) const ADD_TASK: Facade = Facade {
         (
             "due",
             "Deadline; drives urgency, never hides the task. Dates: \"friday\", \
-             \"2026-07-20\", \"in 3 days\"; a day is local, a bare clock is UTC.",
+             \"2026-07-20\", \"in 3 days\"; a day and a bare clock are this machine's.",
         ),
         ("title", "Stored verbatim; CLI sugar is not parsed."),
         // D213

@@ -3,7 +3,7 @@
  * house style: calendar days, not "in 4h"). Pure, so the clock is passed in.
  */
 
-import { addDays, startOfDay } from './days';
+import { addDays, localDate, startOfDay } from './days';
 import { isOpen } from './open';
 import { relativeTime } from './relative';
 import { stalledOf } from './stalled';
@@ -41,16 +41,17 @@ function dayWords(date: Date, now: number, time = ''): string {
   return date.getFullYear() === new Date(now).getFullYear() ? day : `${day} ${String(date.getFullYear()).slice(2)}`;
 }
 
-/** A deadline without a time is stored as midnight UTC (D53). */
-const isDateOnly = (ms: number): boolean => ms % DAY === 0;
-
-/** `due:today` and the other ends of a period are stored as the last second of their UTC day (D104). */
-const isEndOfDay = (ms: number): boolean => ms % DAY === DAY - 1000;
+/**
+ * How the store spells a date without a time: the first second of its day in UTC
+ * (D53), or the last for `due:today` and the other ends of a period (D104). Read
+ * from the text: a time that somebody typed can differ from it by a fraction (D382).
+ */
+const WHOLE_DAY = /T(?:00:00:00|23:59:59)(?:\.0+)?Z$/;
+const PERIOD_END = /T23:59:59(?:\.0+)?Z$/;
 
 /** The date of a deadline that is a whole day, `2026-12-21`; null for one with a time. */
 export function dueDate(due: string): string | null {
-  const at = Date.parse(due);
-  return isDateOnly(at) || isEndOfDay(at) ? new Date(at).toISOString().slice(0, 10) : null;
+  return WHOLE_DAY.test(due) ? due.slice(0, 10) : null;
 }
 
 /** Where the day of a whole-day date begins here; null for a time. */
@@ -68,7 +69,22 @@ function dayHere(iso: string): number | null {
 function instantHere(iso: string): number {
   const day = dayHere(iso);
   if (day === null) return Date.parse(iso);
-  return isEndOfDay(Date.parse(iso)) ? addDays(day, 1) - 1000 : day;
+  return PERIOD_END.test(iso) ? addDays(day, 1) - 1000 : day;
+}
+
+/**
+ * A stored date the way one types it, for a form: `2026-12-21`, or with a time
+ * `2026-12-21 17:00` on the clock here (D382). Typing that again is the same
+ * moment; for the second of a time that comes twice it would be the first, so that
+ * one is left as it is stored.
+ */
+export function typedDate(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const seconds = at.getSeconds();
+  const again = new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours(), at.getMinutes(), seconds, at.getMilliseconds());
+  if (again.getTime() !== at.getTime()) return iso;
+  return dueDate(iso) ?? `${localDate(iso)} ${clock(at)}${seconds === 0 ? '' : `:${String(seconds).padStart(2, '0')}`}`;
 }
 
 /** How far off a stored date is, from the day it is here. */
@@ -96,10 +112,12 @@ export function isOverdue(row: { due: string | null; status: string }, now: numb
   return isOpen(row) && overdueAt(row.due, now);
 }
 
-/** A deadline as a calendar day; one that is a whole day is that date wherever the window is, without a time. */
+/** A deadline as a calendar day; one that is a whole day is that date wherever the window is, and any other has its time. */
 export function dueDay(due: string, now: number): string {
   const day = dayHere(due);
-  return day === null ? calendarDay(Date.parse(due), now) : dayWords(new Date(day), now);
+  if (day !== null) return dayWords(new Date(day), now);
+  const at = new Date(due);
+  return dayWords(at, now, ` ${clock(at)}`);
 }
 
 /** `12m`, `1h 4m`, `1d 2h`: two units at most. */

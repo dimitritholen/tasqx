@@ -46,7 +46,7 @@ fn a_change_of_zone_with_the_same_midnight_moves_the_reminder() {
     use crate::datetime::local_day::{local_date, local_midnight, pinned};
 
     let sh = shared(Engine::open_in_memory().unwrap());
-    let id = add(&sh, "in advance", "2026-03-09 23:59:59", "-2d");
+    let id = add(&sh, "in advance", "2026-03-09T23:59:59Z", "-2d");
     let notifier = Collecting::default();
     let mut sched = ReminderScheduler::new();
     let (mut zone, mut seen) = (None, -1);

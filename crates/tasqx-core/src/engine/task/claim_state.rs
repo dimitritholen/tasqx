@@ -3,6 +3,7 @@
 use super::holder::identity;
 use super::lease::{lease_end, lease_is_live, DEFAULT_LEASE_SECS};
 use super::*;
+use crate::datetime::local_day::clock::stamp_said;
 
 /// The holder's own fresh start renews its live lease to at least
 /// [`DEFAULT_LEASE_SECS`] from `now`, never shortening it (D236), inside the
@@ -67,10 +68,11 @@ pub(super) fn claim_close_guard(
         Some((by, _)) if by == &caller => None,
         Some((by, until)) if !force_claim => {
             let message = format!(
-                "#{} is claimed by {by} until {until}; act as that holder (`actor`, or --holder \
+                "#{} is claimed by {by} until {}; act as that holder (`actor`, or --holder \
                  on the CLI), or force_claim:true (--force-claim) to override it — the event \
                  records whose claim it overrode",
-                task.short_id
+                task.short_id,
+                stamp_said(until)
             );
             return Err(claim_conflict(message, by, until));
         }
@@ -139,8 +141,9 @@ pub(super) fn write_claim(
 /// The `conflict` a live lease held by someone else answers, naming both.
 pub(super) fn claimed_elsewhere(short_id: i64, holder: &str, expires: &str) -> ApiError {
     let message = format!(
-        "#{short_id} is claimed by {holder} until {expires}; wait for the lease to expire or \
-         ask its holder to release it"
+        "#{short_id} is claimed by {holder} until {}; wait for the lease to expire or \
+         ask its holder to release it",
+        stamp_said(expires)
     );
     claim_conflict(message, holder, expires)
 }
