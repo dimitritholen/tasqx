@@ -14,7 +14,7 @@ var D0 = Date.UTC(IX.d0[0], IX.d0[1] - 1, IX.d0[2]);
 var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 var scope = "*", notes = false, cur = 0;
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-function day(n) { if (n < 0) return "—"; var d = new Date(D0 + n * 864e5); return d.getUTCDate() + " " + MON[d.getUTCMonth()] + " " + d.getUTCFullYear(); }
+function day(n) { if (n === null) return "—"; var d = new Date(D0 + n * 864e5); return d.getUTCDate() + " " + MON[d.getUTCMonth()] + " " + d.getUTCFullYear(); }
 /* Scope: every block is rendered per project already; this only picks one. */
 function setScope(s) {
   scope = s;
@@ -51,7 +51,7 @@ function render(id) {
   cur = id;
   var rows = [["Project", esc(P[t[2]])], ["Priority", t[4] || "none"], ["Created", day(t[5])], ["Started", day(t[10])], ["Closed", day(t[6])],
     ["Due", day(t[7]) + (t[18] ? ' · <b class="od">overdue</b>' : "")], ["Estimate / tracked", t[8] + " / " + t[9]],
-    ["Checks", t[15] ? t[16] + " of " + t[15] + " passed" : "none"], ["Reopened", t[11] < 0 ? "no" : day(t[11])]];
+    ["Checks", t[15] ? t[16] + " of " + t[15] + " passed" : "none"], ["Reopened", t[11] === null ? "no" : day(t[11])]];
   var out = t[13] ? '<li><span class="t redact">a task outside this report</span></li>' : "";
   var s = '<div class="dhead"><h2 id="dd-title"><span class="mono dz">#' + id + "</span> " + esc(t[1]) + '</h2><span class="st ' + t[3] + '">' + t[3] +
     '</span><button type="button" class="x" id="dd-x" aria-label="Close">×</button></div><dl class="facts">' +

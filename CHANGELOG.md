@@ -33,6 +33,7 @@ where the binaries, checksums and installers are.
 - A deadline at `00:00` or `23:59:59` is that time now. It was taken for the whole day.
 - An MCP answer has times on your clock with the difference from UTC, such as
   `2026-12-21T17:00:00+01:00`. The HTML report says whose clock it is on.
+- The HTML report shows the due date of a task that was due before your first task was made.
 - The board shows the time of a deadline that has one, and the edit form of the desktop app
   shows `2026-12-21 17:00` where it had `2026-12-21T16:00:00Z`.
 - `today` in `--since`, `completed.after:` and `from` of the JSON API is the start of today.

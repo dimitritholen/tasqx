@@ -15,7 +15,7 @@
 
 use jiff::Timestamp;
 
-use crate::datetime::parse_ts;
+use crate::datetime::{local_day::clock_instant, parse_ts};
 use crate::types::Priority;
 
 /// What the due term contributes once the deadline has passed, and the most it
@@ -47,16 +47,15 @@ pub const AGE_PER_DAY: f64 = 0.01;
 /// The age term's ceiling.
 pub const AGE_CAP: f64 = 1.0;
 
-/// Days from `now` until `target`, or None if `target` is unparseable. A whole day counts by the local clock (D377).
+/// Days from `now` until `t`: a due date by the local clock (D377), a creation as it is.
 ///
 /// Seconds-to-f64 is exact for any instant this tool will ever see (f64
 /// carries integers to 2^53; the i64 second range that survives `parse_ts` is
 /// far inside it), so the lint's precision warning names a loss that cannot
 /// occur here.
 #[allow(clippy::cast_precision_loss)]
-fn days_until(target: &str, now: Timestamp) -> Option<f64> {
-    let t = crate::datetime::local_day::clock_instant(parse_ts(target)?);
-    Some((t.as_second() - now.as_second()) as f64 / 86_400.0)
+fn days_until(t: Timestamp, now: Timestamp) -> f64 {
+    (t.as_second() - now.as_second()) as f64 / 86_400.0
 }
 
 /// The named contributions to a task's urgency (DESIGN §12-D1: `tasqx why`
@@ -79,7 +78,8 @@ pub fn breakdown_at(
 
     let mut due_term = 0.0;
     if let Some(due) = due {
-        if let Some(d) = days_until(due, now) {
+        if let Some(due) = parse_ts(due) {
+            let d = days_until(clock_instant(due), now);
             due_term = if d <= 0.0 {
                 DUE_WEIGHT
             } else {
@@ -90,8 +90,8 @@ pub fn breakdown_at(
     parts.push(("due_proximity", due_term));
 
     let mut age_term = 0.0;
-    if let Some(age) = days_until(created, now) {
-        let age_days = (-age).max(0.0); // created is in the past => negative
+    if let Some(created) = parse_ts(created) {
+        let age_days = (-days_until(created, now)).max(0.0); // created is in the past => negative
         age_term = (age_days * AGE_PER_DAY).min(AGE_CAP);
     }
     parts.push(("age", age_term));

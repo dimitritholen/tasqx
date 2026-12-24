@@ -18,7 +18,7 @@ impl<'a> Page<'a> {
     /// The compact index the search and the overlay read: one array per task,
     /// as text inside a hidden element (the guard's one-script rule, and no
     /// title is ever parsed as markup or code). Days count from the store's
-    /// start, `-1` being "none", and durations come spelled by `dur_compact`,
+    /// start, `null` being "none", and durations come spelled by `dur_compact`,
     /// `—` being "none".
     fn index(&self) -> String {
         let m = self.m;
@@ -26,7 +26,7 @@ impl<'a> Page<'a> {
         let pidx: HashMap<&str, usize> =
             projects.iter().enumerate().map(|(i, p)| (*p, i)).collect();
         let d0 = m.store_start;
-        let day = |d: Option<Date>| d.map_or(json!(-1), |d| json!(days_between(d0, d)));
+        let day = |d: Option<Date>| d.map(|d| days_between(d0, d));
         let shown = |i: usize| self.opts.all || !m.is(i, "cancelled");
         let today = day_of(m.now);
         let mut rows = Vec::new();
