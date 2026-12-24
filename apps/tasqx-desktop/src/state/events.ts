@@ -3,6 +3,7 @@ import { staleAfter } from '../api/changes';
 import type { Stale } from '../api/changes';
 import type { ConnectionController } from '../api/connection';
 import { isTaskChangedEvent, type EventFrame } from '../api/envelope';
+import { isSyncChangedEvent } from '../api/sync';
 import { debounced } from './debounce';
 import { isBehind } from './isBehind';
 import type { DashboardStore } from './store';
@@ -17,7 +18,7 @@ import { watchTurn } from './turn';
  */
 
 /** What only a screen that is up reads. */
-const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph', 'triage'] as const;
+const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph', 'triage', 'sync'] as const;
 
 /** What re-reads each thing an event can make out of date; the open task has its own rule. */
 function refreshers(controller: ConnectionController, store: DashboardStore): Record<Exclude<Stale, 'open' | 'detail'>, () => void> {
@@ -47,6 +48,7 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
   function handle(event: EventFrame): void {
     // A gap, a frame it cannot read or an op it does not know never reaches
     // here: the controller turns those into a resync.
+    if (isSyncChangedEvent(event)) store.reads.stale('sync');
     if (!isTaskChangedEvent(event)) return;
     for (const what of staleAfter(event.data) ?? []) {
       if (what === 'open' || (what === 'detail' && isBehind(store.getState(), event))) {

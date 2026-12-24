@@ -24,8 +24,9 @@ import type { TaskChangedData } from './envelope';
  *   modified, or an edge
  * - `triage`: the inbox: which tasks are proposals, their titles, and the task
  *   each was found on, which is a link
+ * - `sync`: how sync stands (D379), which no task says: `sync.changed` does
  */
-export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes' | 'charts' | 'activity' | 'reports' | 'memory' | 'graph' | 'triage';
+export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes' | 'charts' | 'activity' | 'reports' | 'memory' | 'graph' | 'triage' | 'sync';
 
 /** What is counted on a task itself: its `modified` stays. */
 const COUNTED: readonly Stale[] = ['page', 'detail', 'activity'];

@@ -42,14 +42,15 @@ import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
+import { SyncPanel } from './screens/SyncPanel';
 import { CARDS, openFilter } from './screens/cards';
 import { routeStateOf } from './screens/route';
 import { useCopiedAt } from './screens/screenCopy';
 import { filterOf } from './screens/views';
 import { ScreenBoundary } from './ui/primitives';
 
-/** Only Settings reads `connection`; the rest ignore the prop. */
-const SCREEN_VIEWS: Record<Screen, ComponentType<{ connection?: ReactNode }>> = {
+/** Only Settings reads `connection` and `sync`; the rest ignore them. */
+const SCREEN_VIEWS: Record<Screen, ComponentType<{ connection?: ReactNode; sync?: ReactNode }>> = {
   dashboard: DashboardScreen,
   tasks: TasksScreen,
   triage: TriageScreen,
@@ -189,7 +190,7 @@ function ConnectedApp() {
             read, a screen would only show zeros: the cold notice stands alone. */}
         {!cold && (
           <ScreenBoundary key={`${route.screen} ${dashboard.switches}`}>
-            <View connection={<ConnectionPanel />} />
+            <View connection={<ConnectionPanel />} sync={<SyncPanel />} />
           </ScreenBoundary>
         )}
       </AppShell>

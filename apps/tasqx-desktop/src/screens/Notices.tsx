@@ -6,6 +6,7 @@ import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { ClaimAsk } from './ClaimAsk';
 import { LeftText } from './LeftText';
+import { SyncNotice } from './SyncNotice';
 import { wentTo } from '../state/draftOwner';
 import { ClaimedError } from '../state/guard';
 import { ACTIONS } from '../state/openTask';
@@ -111,6 +112,7 @@ export function Notices() {
       <UnansweredElsewhere />
       <PressRefused />
       <TypedElsewhere />
+      <SyncNotice />
       <UpdateNotice />
     </>
   );

@@ -254,7 +254,7 @@ fn the_build_job_runs_the_host_crate_tests_after_the_cli_build() {
             .position(|l| l.trim() == needle)
             .unwrap_or_else(|| panic!("the build job has no `{needle}` line"))
     };
-    let cli = at("run: cargo build -p tasqx-cli");
+    let cli = at("run: cargo build -p tasqx-cli -p tasqx-remote-dir");
     let test = at("run: cargo test --no-fail-fast");
     assert!(
         cli < test,
@@ -290,7 +290,7 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
             .position(|l| l.trim() == needle)
             .unwrap_or_else(|| panic!("the build job has no `{needle}` line"))
     };
-    let cli = at("run: cargo build -p tasqx-cli");
+    let cli = at("run: cargo build -p tasqx-cli -p tasqx-remote-dir");
     let e2e = at("run: npm run e2e");
     let bundle = at("run: bash scripts/desktop-bundle.sh");
     let linux = at(

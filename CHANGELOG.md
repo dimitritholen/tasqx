@@ -23,10 +23,12 @@ where the binaries, checksums and installers are.
   It was the end, so `tasqx report --html --since today` was refused and
   `completed.after:today` found nothing. `--until today` counts today whole.
 - `due today` no longer shows `23:59 UTC` behind it in the terminal.
+- **Desktop: sync has a place in Settings.** It shows where the shared copy is and when you
+  last synced, syncs at a press, and turns automatic sync on or off. When you have to act,
+  every screen says so. You still set sync up in a terminal.
 - **A program can ask the daemon how sync stands and start one** (D379): `sync.status`
-  and `sync.start` in the JSON API. The desktop app will use them for a sync screen.
-  `tasqx sync --status --json` also names the `place` of the shared copy, and the
-  `problem` when you have to act.
+  and `sync.start` in the JSON API. `tasqx sync --status --json` also names the `place`
+  of the shared copy, and the `problem` when you have to act.
 - When the daemon syncs through a connector that is not `dir` or `r2` and that fails, the
   status no longer quotes the connector, which could name a secret. Run `tasqx sync` to
   see what it said.

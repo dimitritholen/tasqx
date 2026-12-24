@@ -28,7 +28,7 @@ The bar on the left has the screens:
 | Graph | Tasks, documents and projects, and the links between them |
 | Charts | Four charts of your work |
 | Reports | Counts, estimates and tracked time, by project, status or priority |
-| Settings | The theme, the update check, and the connection to the daemon |
+| Settings | The theme, the update check, the connection to the daemon, and [sync](#sync) |
 
 A task with `▷` and `stalled 3d` is active but had
 [no progress](Finding-Tasks.md#tasks-without-progress) for three days. The dashboard
@@ -156,6 +156,23 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 
 In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
 `d` marks it done. A letter does nothing while you type in a text field.
+
+## Sync
+
+**Settings**, Sync, shows where the shared copy is, when this computer last synced, and
+if the copy is encrypted. Press **Sync now** to sync. The app then says what came in and
+if it sent anything. When a task got another number because two computers used the same
+one, it lists the old and the new number. You can go on working while a sync runs.
+
+**Sync by itself** turns [automatic sync](Syncing-Between-Machines.md#sync-by-itself) on
+or off. It is the setting `sync.automatic`.
+
+When a sync fails and is tried again, only Settings says so. When you have to do
+something first, every other screen shows a line that leads to what to do.
+
+You set sync up in a terminal, with
+[`tasqx sync setup`](Syncing-Between-Machines.md).
+The app cannot do that yet.
 
 ## When the daemon stops
 

@@ -24,6 +24,7 @@ import './styles/screens/reports.css';
 import './styles/screens/chart-views.css';
 import './styles/screens/notes.css';
 import './styles/screens/triage.css';
+import './styles/screens/sync.css';
 import './styles/pane.css';
 import './styles/pane-lists.css';
 import './styles/pane-controls.css';

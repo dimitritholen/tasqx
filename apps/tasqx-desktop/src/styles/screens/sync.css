@@ -1,0 +1,86 @@
+/* Settings › Sync. */
+.sync {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sync-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.sync-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: var(--row-secondary);
+}
+
+.sync-row dt {
+  flex: none;
+  width: 96px;
+  color: var(--text-muted);
+  font-size: var(--text-secondary);
+}
+
+/* A path has no spaces to break at. */
+.sync-row dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sync-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Room for two lines, so that a sync that ends moves nothing on a small window. */
+.sync-now p {
+  display: flex;
+  align-items: center;
+  min-height: 2lh;
+  min-width: 0;
+}
+
+.sync-note,
+.sync-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sync-said {
+  color: var(--text-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sync-numbers h3 {
+  font-size: var(--fs-body);
+}
+
+.sync-numbers ul {
+  max-height: 200px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  list-style: none;
+}
+
+/* A checkbox in Settings stands under its label, not in the middle of a box as wide as a field. */
+.screen-section .field input[type='checkbox'] {
+  align-self: start;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+.sync-numbers li .mono {
+  margin-right: var(--space-1);
+}

@@ -94,6 +94,11 @@ export class ScriptedTransport extends FakeTransport {
     this.pushLine(JSON.stringify({ event: 'task.changed', data }));
   }
 
+  /** Deliver a `sync.changed` push (D379). */
+  pushSync(data: Record<string, unknown>): void {
+    this.pushLine(JSON.stringify({ event: 'sync.changed', data }));
+  }
+
   private async answer(id: unknown, method: string, params: Record<string, unknown>): Promise<void> {
     const entry = this.script[method];
     const value = typeof entry === 'function' ? await (entry as Handler)(params) : entry;

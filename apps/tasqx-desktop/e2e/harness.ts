@@ -56,6 +56,10 @@ export class ScratchApp {
     return this.daemon.cli(args);
   }
 
+  syncThrough(folder: string): void {
+    this.daemon.syncThrough(folder);
+  }
+
   /** The same, as the JSON API result. */
   json<T = unknown>(...args: string[]): T {
     return JSON.parse(this.daemon.cli(['--json', ...args])) as T;
@@ -122,6 +126,10 @@ export class Seeder {
 
   cli(...args: string[]): string {
     return this.daemon.cli(args);
+  }
+
+  syncThrough(folder: string): void {
+    this.daemon.syncThrough(folder);
   }
 
   /** A write stamped `daysAgo` days back (TASQX_NOW), for anything that reads history. */

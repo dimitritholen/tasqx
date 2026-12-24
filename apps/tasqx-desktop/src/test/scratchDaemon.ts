@@ -35,11 +35,14 @@ export async function until(what: string, ready: () => boolean, budgetMs: number
   }
 }
 
+/** The connector for a folder, which `tasqx` finds beside itself. */
+const FOLDER_BIN = BIN.replace(/tasqx(?=(\.exe)?$)/, 'tasqx-remote-dir');
+
 export function ensureBinary(): void {
-  if (!existsSync(BIN)) {
-    execFileSync('cargo', ['build', '-p', 'tasqx-cli'], { cwd: REPO_ROOT, stdio: 'inherit' });
+  if (!existsSync(BIN) || !existsSync(FOLDER_BIN)) {
+    execFileSync('cargo', ['build', '-p', 'tasqx-cli', '-p', 'tasqx-remote-dir'], { cwd: REPO_ROOT, stdio: 'inherit' });
   }
-  if (!existsSync(BIN)) throw new Error(`no tasqx binary at ${BIN} — build tasqx-cli first`);
+  for (const bin of [BIN, FOLDER_BIN]) if (!existsSync(bin)) throw new Error(`nothing at ${bin}: build tasqx-cli and tasqx-remote-dir first`);
 }
 
 export class ScratchDaemon {
@@ -77,6 +80,18 @@ export class ScratchDaemon {
   cli(args: string[], options: { db?: string; input?: string; env?: Record<string, string> } = {}): string {
     const env = { ...this.env, ...options.env, ...(options.db === undefined ? {} : { TASQX_DB: options.db }) };
     return execFileSync(BIN, ['--no-daemon', ...args], { env, encoding: 'utf8', input: options.input });
+  }
+
+  /** The same, not waited for: it resolves once the call has ended well. */
+  async spawn(args: string[]): Promise<void> {
+    const child = spawn(BIN, ['--no-daemon', ...args], { env: this.env, stdio: 'ignore' });
+    const [code] = (await once(child, 'exit')) as [number | null];
+    if (code !== 0) throw new Error(`tasqx ${args.join(' ')} exited with ${code}`);
+  }
+
+  /** Set this store up to sync through `folder`, with the passphrase that every scratch store has. */
+  syncThrough(folder: string): void {
+    this.cli(['sync', 'setup', 'dir', '--set', `path=${folder}`], { env: { TASQX_SYNC_PASSPHRASE: 'a scratch passphrase' } });
   }
 
   get running(): boolean {
