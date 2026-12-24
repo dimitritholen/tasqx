@@ -12,7 +12,6 @@
 //! the glyph rendering so they can be unit-tested against a seeded event set.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 
 mod burndown;
 mod burndown_draw;
@@ -35,9 +34,9 @@ pub use members::{members_of, Member};
 pub use throughput::{throughput, velocity_4wk};
 pub use throughput_draw::render_throughput;
 
-/// Today's UTC date — the anchor for every "last N" window.
+/// Today's date on this machine (D377) — the anchor for every "last N" window.
 pub fn today() -> Date {
-    crate::clock::now().to_zoned(TimeZone::UTC).date()
+    tasqx_core::datetime::local_day::local_date(crate::clock::now())
 }
 
 /// "day" for 1, "days" otherwise (#234 item 9) — shared by the heatmap streak

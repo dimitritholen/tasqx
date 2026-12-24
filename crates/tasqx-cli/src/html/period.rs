@@ -1,12 +1,13 @@
 //! The period the page counts, and the days in it.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
+use tasqx_core::datetime::local_day::{local_date, local_midnight};
 use tasqx_core::ApiError;
 
-/// The days the page counts, inclusive, in UTC. `until` is exclusive, so
+/// The days the page counts, inclusive, on this machine's
+/// calendar (D377). `until` is exclusive, so
 /// `--until 2026-10-01` ends the period on 30 Sep.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Period {
@@ -37,7 +38,7 @@ impl Period {
         let (since_p, until_p) = (read("since")?, read("until")?);
         let until = until_p.unwrap_or(now);
         let last = day_of(until.checked_sub(1.nanosecond()).unwrap_or(until));
-        let since = since_p.unwrap_or_else(|| midnight(last.saturating_sub(6.days())));
+        let since = since_p.unwrap_or_else(|| local_midnight(last.saturating_sub(6.days())));
         if until <= since {
             return Err(ApiError::bad_request(format!(
                 "`until` ({until}) must be after `since` ({since})"
@@ -72,18 +73,13 @@ impl Period {
     /// The instant a day's state is read at: its end, or `until` when the
     /// period stops inside it (today, by default).
     pub(super) fn read_at(&self, d: Date) -> Timestamp {
-        midnight(d.saturating_add(1.day())).min(self.until)
+        local_midnight(d.saturating_add(1.day())).min(self.until)
     }
 }
 
+/// The local day a stamp falls on. A deadline's is `deadline_date`.
 pub(super) fn day_of(t: Timestamp) -> Date {
-    t.to_zoned(TimeZone::UTC).date()
-}
-
-fn midnight(d: Date) -> Timestamp {
-    d.to_zoned(TimeZone::UTC)
-        .map(|z| z.timestamp())
-        .unwrap_or(Timestamp::UNIX_EPOCH)
+    local_date(t)
 }
 
 pub(super) fn days_between(a: Date, b: Date) -> i64 {

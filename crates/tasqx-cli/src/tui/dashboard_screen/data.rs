@@ -1,6 +1,7 @@
 //! The reads behind a frame, and the mark that says whether to read again.
 
 use serde_json::{json, Value};
+use tasqx_core::datetime::local_day::{local_date, local_midnight};
 use tasqx_core::{dispatch, ApiError, Engine};
 
 use crate::backend::Backend;
@@ -49,7 +50,7 @@ pub(crate) fn dashboard_data(
     let from = today.saturating_sub((days as i64 + 1).days());
     let events = be.call(
         "event.list",
-        &json!({ "limit": EVENT_LIMIT, "from": format!("{from}T00:00:00Z"),
+        &json!({ "limit": EVENT_LIMIT, "from": local_midnight(from).to_string(),
                  "ops": chart::LIFECYCLE_OPS }),
     )?;
 
@@ -94,10 +95,10 @@ pub(super) fn marked_data(
     let mark = data_mark(be)?;
     // One instant per data fetch, `today` DERIVED from it — never a second
     // clock read beside it, and never captured once for the process: a session
-    // left open across UTC midnight kept bucketing DUE against yesterday
+    // left open across midnight kept bucketing DUE against yesterday
     // (OVERDUE/TODAY wrong until restart) while `now` moved on without it.
     let now = crate::clock::now();
-    let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
+    let today = local_date(now);
     Ok((dashboard_data(be, days, now, today)?, mark))
 }
 

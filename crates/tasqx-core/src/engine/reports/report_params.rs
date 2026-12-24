@@ -17,24 +17,8 @@ pub(super) fn report_window(
     p: &Value,
     now_ts: Timestamp,
 ) -> Result<(Option<Timestamp>, Option<Timestamp>), ApiError> {
-    let since = opt_when(p, "since", now_ts)?
-        .map(|when| {
-            parse_ts(&when).ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "`since` resolved to an unreadable instant {when:?}"
-                ))
-            })
-        })
-        .transpose()?;
-    let until = opt_when(p, "until", now_ts)?
-        .map(|when| {
-            parse_ts(&when).ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "`until` resolved to an unreadable instant {when:?}"
-                ))
-            })
-        })
-        .transpose()?;
+    let since = opt_moment(p, "since", now_ts)?;
+    let until = opt_moment(p, "until", now_ts)?;
     if let (Some(s), Some(u)) = (since, until) {
         if u <= s {
             return Err(ApiError::bad_request(format!(

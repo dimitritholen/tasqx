@@ -1,4 +1,4 @@
-import { dueCell, dueDate, dueDay, isOverdue } from './due';
+import { dueCell, dueDate, dueDay, isOverdue, overdueAt } from './due';
 
 /** A deadline that is a whole day reads as that day in every zone (#151). The clock and the zone are both set here. */
 
@@ -49,6 +49,46 @@ describe.each([
   });
 });
 
+/** The same cases as core's `datetime/local_day.rs`: the day of the 21st ends here (D377). */
+describe.each([
+  ['UTC', '2026-12-22T00:00:00Z'],
+  ['Europe/Amsterdam', '2026-12-21T23:00:00Z'],
+  ['America/New_York', '2026-12-22T05:00:00Z'],
+  ['Asia/Kolkata', '2026-12-21T18:30:00Z'],
+])('a date is late when its day is over in %s', (tz, end) => {
+  it.each([END_OF_21, MIDNIGHT_21])('%s', (due) => {
+    process.env['TZ'] = tz;
+    const over = Date.parse(end);
+    expect(overdueAt(due, over - 1)).toBe(false);
+    expect(cell(due, over - 1).text).toBe('today');
+    expect(overdueAt(due, over)).toBe(true);
+    expect(cell(due, over + 3_600_000).text).toBe('! 1h ago');
+  });
+
+  it('and a time at its instant', () => {
+    process.env['TZ'] = tz;
+    const at = Date.parse('2026-12-21T17:00:00Z');
+    expect([at, at + 1].map((now) => overdueAt('2026-12-21T17:00:00Z', now))).toEqual([false, true]);
+  });
+});
+
+it.each([
+  ['the day of 23 hours', '2026-03-29', '2026-03-29T22:00:00Z'],
+  ['the day of 25 hours', '2026-10-25', '2026-10-25T23:00:00Z'],
+])('%s ends at its own midnight', (_, day, end) => {
+  process.env['TZ'] = 'Europe/Amsterdam';
+  for (const due of [`${day}T00:00:00Z`, `${day}T23:59:59Z`]) {
+    expect([-1, 0].map((ms) => overdueAt(due, Date.parse(end) + ms))).toEqual([false, true]);
+  }
+});
+
+it('a wait without a time ends when that day begins here', () => {
+  process.env['TZ'] = 'America/New_York';
+  const row = { status: 'pending', due: null, wait: '2026-12-22T00:00:00Z', active_since: null, blocked: false };
+  expect(dueCell(row, Date.parse('2026-12-22T04:59:59Z')).text).toBe('waits tomorrow');
+  expect(dueCell(row, Date.parse('2026-12-22T05:00:00Z')).text).toBe('');
+});
+
 it('just after midnight an hour east of UTC, the last second of the new day is today', () => {
   process.env['TZ'] = 'Europe/Amsterdam';
   const now = Date.parse('2026-12-20T23:12:00Z');
@@ -65,7 +105,8 @@ it('a day that has no midnight, because the clock changes then, has no time eith
 });
 
 it('how it reads does not move when it is late: the last second still is', () => {
+  process.env['TZ'] = 'UTC';
   const row = { status: 'pending', due: END_OF_21 };
-  expect(isOverdue(row, Date.parse(END_OF_21))).toBe(false);
-  expect(isOverdue(row, Date.parse(END_OF_21) + 1)).toBe(true);
+  expect(isOverdue(row, Date.parse(END_OF_21) + 999)).toBe(false);
+  expect(isOverdue(row, Date.parse(END_OF_21) + 1000)).toBe(true);
 });

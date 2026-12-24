@@ -1,6 +1,7 @@
 //! The next instance of a recurring task.
 
 use super::*;
+use crate::datetime::local_day::{date_marker, local_date};
 
 /// When the next instance of a recurring task is, field by field.
 pub(in crate::engine) struct NextDates {
@@ -18,8 +19,8 @@ impl NextDates {
         now_ts: Timestamp,
     ) -> Result<NextDates, ApiError> {
         let rule = recur::parse_rule(rule)?;
-        // Anchor on the current due, else the scheduled, else midnight UTC of
-        // the completion day. NOT the raw `now_ts`: every other date this tool
+        // Anchor on the current due, else the scheduled, else the date of the
+        // completion here, spelled as a date without a time (D377). NOT the raw `now_ts`: every other date this tool
         // stores is a clean midnight or clock minute, and anchoring on the
         // unrounded completion instant carried its nanoseconds into the spawned
         // due forever, drifting a little further each cycle (audit #231.2).
@@ -28,7 +29,7 @@ impl NextDates {
             .as_deref()
             .or(template.scheduled.as_deref())
             .and_then(parse_ts)
-            .unwrap_or_else(|| datetime::day_start_utc(now_ts));
+            .unwrap_or_else(|| date_marker(local_date(now_ts)));
         let next = recur::next_after(&rule, anchor, now_ts)?;
         let delta = next.as_second() - anchor.as_second();
 

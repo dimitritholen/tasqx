@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use jiff::Timestamp;
+use jiff::civil::Date;
 use serde_json::{json, Value};
+use tasqx_core::datetime::local_day::deadline_date;
 use tasqx_core::engine::turns_text;
 use tasqx_core::markdown::dur_compact;
 
@@ -25,10 +26,7 @@ impl<'a> Page<'a> {
         let pidx: HashMap<&str, usize> =
             projects.iter().enumerate().map(|(i, p)| (*p, i)).collect();
         let d0 = m.store_start;
-        let day = |t: Option<Timestamp>| match t {
-            Some(t) => json!(days_between(d0, day_of(t))),
-            None => json!(-1),
-        };
+        let day = |d: Option<Date>| d.map_or(json!(-1), |d| json!(days_between(d0, d)));
         let shown = |i: usize| self.opts.all || !m.is(i, "cancelled");
         let today = day_of(m.now);
         let mut rows = Vec::new();
@@ -61,17 +59,17 @@ impl<'a> Page<'a> {
                 pidx.get(t.project).copied().unwrap_or(0),
                 status,
                 t.priority,
-                day(Some(t.created)),
-                day(t.completed),
-                day(t.due),
+                day(Some(day_of(t.created))),
+                day(t.completed.map(day_of)),
+                day(t.due.map(|d| deadline_date(d, m.now))),
                 t.est.map_or_else(|| "—".to_string(), dur_compact),
                 if t.tracked > 0 {
                     dur_compact(t.tracked)
                 } else {
                     "—".to_string()
                 },
-                day(t.started),
-                day(t.reopened),
+                day(t.started.map(day_of)),
+                day(t.reopened.map(day_of)),
                 deps,
                 usize::from(t.blocked_outside),
                 blocks,

@@ -84,7 +84,7 @@ pub use vocabulary::{STANDING_SOFT_CAP, STANDING_TITLE_MAX, SUMMARY_GROUP_BY, SU
 
 use annotation_row::write_note;
 use columns::{
-    column_json, nullable_duration, nullable_string, nullable_when, opt_when, shift_ts,
+    column_json, nullable_duration, nullable_string, nullable_when, opt_moment, opt_when, shift_ts,
     update_column,
 };
 use dependency_path::reaches;

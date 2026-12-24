@@ -2,6 +2,7 @@
 
 use super::tree::Expr;
 use super::*;
+use crate::datetime::local_day::{clock_instant, whole_day};
 
 /// The fields a predicate is evaluated against.
 pub struct MatchCtx<'a> {
@@ -93,13 +94,25 @@ fn eval_pred(p: &Pred, ctx: &MatchCtx) -> bool {
         Pred::Working => matches!(ctx.status, Status::Pending | Status::Active) && !ctx.blocked,
         // D238: a proposal waits in triage, never under @blocked.
         Pred::Blocked => ctx.blocked && ctx.status != Status::Triage,
-        Pred::DueBefore(bound) => instant_cmp(ctx.due, *bound, true),
-        Pred::DueAfter(bound) => instant_cmp(ctx.due, *bound, false),
-        // The same comparator on a different column — deliberately not a second
-        // one, so the two date fields cannot answer a boundary differently.
+        Pred::DueBefore(bound) => due_cmp(ctx.due, *bound, true),
+        Pred::DueAfter(bound) => due_cmp(ctx.due, *bound, false),
         Pred::CompletedBefore(bound) => instant_cmp(ctx.completed, *bound, true),
         Pred::CompletedAfter(bound) => instant_cmp(ctx.completed, *bound, false),
     }
+}
+
+/// [`instant_cmp`] for a deadline, which may be a date without a time. Against a
+/// day it is compared as dates, so `due.before:tomorrow` is the same list in
+/// every zone; against a clock it begins, or ends, with the local day (D377).
+fn due_cmp(due: Option<&str>, bound: Timestamp, before: bool) -> bool {
+    let Some(due) = due.and_then(parse_ts) else {
+        return false;
+    };
+    let due = match whole_day(bound) {
+        Some(_) => due,
+        None => clock_instant(due),
+    };
+    is_past(due, bound, before)
 }
 
 /// Compare one of a task's date fields against an already-resolved bound as
@@ -120,9 +133,13 @@ fn instant_cmp(field: Option<&str>, bound: Timestamp, before: bool) -> bool {
     let Some(d) = field.and_then(parse_ts) else {
         return false;
     };
+    is_past(d, bound, before)
+}
+
+fn is_past(at: Timestamp, bound: Timestamp, before: bool) -> bool {
     if before {
-        d < bound
+        at < bound
     } else {
-        d > bound
+        at > bound
     }
 }

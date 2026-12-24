@@ -1,14 +1,14 @@
 //! The fields a chart reads from one `event.list` row.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::local_date;
 
-/// The UTC civil date of an RFC3339 timestamp string (events store UTC).
+/// The date an event happened on, on this machine's calendar (D377).
 pub(super) fn ev_date(ts: &str) -> Option<Date> {
     let t: Timestamp = ts.parse().ok()?;
-    Some(t.to_zoned(TimeZone::UTC).date())
+    Some(local_date(t))
 }
 
 /// Pull the events array out of an `event.list` result.

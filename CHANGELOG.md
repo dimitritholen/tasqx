@@ -6,6 +6,20 @@ where the binaries, checksums and installers are.
 
 ## Unreleased
 
+- "Today" is now the day on your own computer, and so are "tomorrow", the weekdays
+  and "late". It was the day in UTC: `due:tomorrow` typed just after midnight at
+  UTC+1 gave today, and typed in the evening in New York it gave the day after
+  tomorrow. This holds for adding, filters, `list`, `agenda`, `next`, reminders,
+  repeating tasks, the dashboard, the charts, the report, the MCP tools and the
+  desktop app.
+
+  When you upgrade: no date in your store changes. A task without a time becomes
+  late when the day is over where you are, so at UTC+1 an hour earlier than before
+  and in New York five hours later. A `wait`, a scheduled day and a reminder on a day
+  move in the same way. Charts and reports can count a task that was finished near
+  midnight on another day. In `completed.after:`, `--since` and `--until` a date
+  starts at your own midnight. Times you type, such as `17:00`, are still UTC.
+- `due today` no longer shows `23:59 UTC` behind it in the terminal.
 - Desktop app: a task that is due today, or at the end of a week, month or year,
   shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
   deadline with a time you typed still shows its time.

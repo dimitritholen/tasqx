@@ -83,10 +83,10 @@ pub(crate) fn report_params(
         params["all"] = Value::Bool(true);
     }
     if let Some(s) = since {
-        params["since"] = Value::String(datetime::parse_when(&s, now)?);
+        params["since"] = Value::String(datetime::parse_moment(&s, now)?.to_string());
     }
     if let Some(u) = until {
-        params["until"] = Value::String(datetime::parse_when(&u, now)?);
+        params["until"] = Value::String(datetime::parse_moment(&u, now)?.to_string());
     }
     Ok(params)
 }

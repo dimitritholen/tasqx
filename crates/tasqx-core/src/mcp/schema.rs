@@ -26,7 +26,7 @@ pub(super) fn enum_of(values: impl IntoIterator<Item = &'static str>) -> Value {
 /// that, claiming RFC3339 only, which is the narrowest of the spellings the tool
 /// prints in its own parse error.
 pub(super) const WHEN_GRAMMAR: &str = "Date grammar: \"tomorrow\", \"friday\", \"2026-07-20\", \
-    \"in 3 days\", \"eom\", \"2026-07-20T17:00\" (bare clock = UTC; an offset is honoured).";
+    \"in 3 days\", \"eom\", \"2026-07-20T17:00\" (days are this machine's; bare clock = UTC; an offset is honoured).";
 
 /// A date field's schema: what *this* field does, then the grammar every date
 /// field shares.

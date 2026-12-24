@@ -16,7 +16,9 @@ mod triage;
 
 pub(crate) use cells::{cell, num_line, num_widths, tail_fit, truncate};
 pub(crate) use cols::{TaskCols, TaskRow};
-pub(crate) use dates::{calendar_date, day_ago, due_cell, field_ts, weekday_abbrev};
+pub(crate) use dates::{
+    calendar_date, day_ago, due_ago, due_cell, field_ts, stamp_cell, typed_clock, weekday_abbrev,
+};
 pub(crate) use empty::{onboarding_hint, store_is_empty};
 #[cfg(test)]
 pub(crate) use health::gauges_disagreeing;

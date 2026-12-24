@@ -1,24 +1,8 @@
 //! The current instant, reading a stored one, and comparing the two.
 
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
-/// The start (00:00:00 UTC) of the UTC day containing `ts`.
-///
-/// Every date this tool stores is either a clean midnight or a clock minute a
-/// human typed — except a recurrence spawned with no `due`/`scheduled` to
-/// advance, which used to anchor on the raw completion `Timestamp` and carry
-/// its nanoseconds forward forever (audit #231.2: `2026-09-12T10:43:05.798…Z`,
-/// truncated unreadably in the DUE column, drifting a little further each
-/// cycle). Anchoring such a spawn on this function's return value instead
-/// gives it the same clean boundary as every other date.
-pub(crate) fn day_start_utc(ts: Timestamp) -> Timestamp {
-    ts.to_zoned(TimeZone::UTC)
-        .date()
-        .to_zoned(TimeZone::UTC)
-        .expect("UTC has no gaps or ambiguous times")
-        .timestamp()
-}
+use super::local_day::clock_instant;
 
 /// Current instant as an RFC3339 (UTC) string, e.g. `2026-07-15T11:06:10Z`.
 pub fn now() -> String {
@@ -30,7 +14,8 @@ pub fn parse_ts(s: &str) -> Option<Timestamp> {
     s.parse::<Timestamp>().ok()
 }
 
-/// True when `s` parses to a timestamp strictly after `now`.
+/// True when `s` parses to a timestamp strictly after `now`. A date without a
+/// time is ahead until that day begins here (D377).
 ///
 /// `now` is a parameter, not `Timestamp::now()`, because its first reader —
 /// [`crate::types::effective_status`] — is a time-driven state transition and
@@ -41,7 +26,7 @@ pub fn parse_ts(s: &str) -> Option<Timestamp> {
 /// fresh clock read.
 pub(crate) fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
     match s.and_then(parse_ts) {
-        Some(t) => t > now,
+        Some(t) => clock_instant(t) > now,
         None => false,
     }
 }

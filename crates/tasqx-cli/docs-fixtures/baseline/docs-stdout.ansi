@@ -1723,10 +1723,10 @@ new date.</p>
 rules.</p>
 <p><code>tasqx done</code> shows the next task it made:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx done 1</span></code></pre></div><pre class="out line"><code><span class="wide wrap" style="--w:41ch"><span class="tm">▌</span> <span class="tm">#1</span>  <span class="b">Water the plants</span>
-<span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> today 23:59 UTC
+<span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> today
   <span class="tm">#2</span>  <span class="ta">next, due Sat</span>
 </span><span class="slim wrap" style="--w:41ch"><span class="tm">▌</span> <span class="tm">#1</span>  <span class="b">Water the plants</span>
-<span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> today 23:59 UTC
+<span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> today
   <span class="tm">#2</span>  <span class="ta">next, due Sat</span>
 </span></code></pre></div>
 <p>The new task gets the first note of the old one, and its checks, all open again.

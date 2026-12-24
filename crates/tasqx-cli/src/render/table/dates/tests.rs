@@ -40,6 +40,7 @@ fn the_due_cell_dates_a_deadline_the_way_a_reader_would() {
     let now: Timestamp = "2026-09-10T15:00:00Z".parse().unwrap();
     for (iso, want) in [
         ("2026-09-10T23:59:00Z", "today 23:59"),
+        ("2026-09-10T23:59:59Z", "today"),
         ("2026-09-10T09:00:00Z", "today 09:00"),
         ("2026-09-10T00:00:00Z", "today"),
         ("2026-09-11T00:00:00Z", "tomorrow"),

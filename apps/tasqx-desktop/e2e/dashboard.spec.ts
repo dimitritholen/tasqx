@@ -8,7 +8,7 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Ship the build'); // #2 active
   seed.cli('start', '2');
   seed.cli('add', 'Renew the cert', 'due:yesterday'); // #3 overdue
-  // A date with no time is not late on that day (UTC), by the daemon's rule.
+  // A date with no time is not late on that day, by the daemon's rule.
   seed.cli('add', 'Wait for the brief'); // #4 blocked by #1
   seed.cli('dep', '4', '1');
   seed.cli('add', 'Maybe add dark mode', '--triage'); // #5 triage

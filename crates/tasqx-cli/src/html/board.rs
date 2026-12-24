@@ -167,7 +167,7 @@ async function load(){
  }catch(e){showErr("Could not read the store: "+e.message)}
 }
 function later(){clearTimeout(timer);timer=setTimeout(load,150)}
-function day(s){return new Date(s).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
+function here(s){return new Date(/T(00:00:00|23:59:59)Z$/.test(s)?s.slice(0,19):s)} function day(s){return here(s).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
 function band(u){return u>=12?"danger":u>=6?"warn":""}
 function hit(t){
  const q=state.q;if(!q)return true;
@@ -185,7 +185,7 @@ function card(t,col){
  const m=el("div","meta");
  if(t.project)m.append(el("span","",t.project));
  if(col==="done"&&t.completed)m.append(el("span","","done "+day(t.completed)));
- else if(t.due){const late=new Date(t.due)<new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+day(t.due)))}
+ else if(t.due){const late=here(t.due.replace("T00:00:00Z","T23:59:59Z"))<new Date();m.append(el("span",late?"late":"",(late?"overdue ":"due ")+day(t.due)))}
  (t.tags||[]).forEach(g=>m.append(el("span","","+"+g)));
  if(t.claimed_by&&t.claimed_by!==SHELL)m.append(el("span","held","claimed by "+t.claimed_by+(t.claim_expires?" until "+new Date(t.claim_expires).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"")));
  li.append(m);

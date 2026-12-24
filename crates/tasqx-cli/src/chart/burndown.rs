@@ -1,9 +1,9 @@
 //! Burndown: the open tasks at the end of each day.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
+use tasqx_core::datetime::local_day::local_date;
 
 use crate::chart::members::{lifecycle_moves, open_on, Lifecycle, Member};
 
@@ -82,7 +82,7 @@ pub fn burndown_with_scope(
     let days_n = days_n.max(1);
     let moves = lifecycle_moves(result, members);
     let start = anchor.saturating_sub(((days_n - 1) as i64).days());
-    let day_of = |at: &Timestamp| at.to_zoned(TimeZone::UTC).date();
+    let day_of = |at: &Timestamp| local_date(*at);
     let mut open = Vec::with_capacity(days_n);
     let mut scope = Vec::with_capacity(days_n);
     let mut d = start;

@@ -3455,11 +3455,10 @@ Four rules:
    caller's words (D45).
    Blocked tasks are shown — the date arrives whether or not the dependency cleared.
 
-**Days are UTC days.**
+**A date is the date that was typed** (which day is today is **D377**'s, the local one).
 Every instant in the store is UTC and a naive date resolves to midnight UTC (`datetime.rs`), so
-grouping by the local day would file `--due 2026-08-05` under the 4th for anyone west of Greenwich —
-one day before the date they typed.
-Matching the parser's zone is the only arrangement in which a date round-trips.
+grouping by the local day of that instant would file `--due 2026-08-05` under the 4th for anyone west
+of Greenwich — one day before the date they typed.
 The same holds for a clock: a time typed without an offset is UTC too, so `17:00` prints back as
 `17:00` (**D132**).
 
@@ -8041,7 +8040,8 @@ commit.
 
 **Decision:** `tasqx_core::filter::overdue_at(due, now)` is the only test for "overdue".
 A `due` at exactly 00:00:00 UTC — the store's spelling of a date typed without a time (D53) — is
-overdue once `now`'s UTC date is past that date; any other `due` is overdue once `now` passes it.
+overdue once the local date is past that date (**D377**; it was the UTC date), and so is one at
+23:59:59 (D104); any other `due` is overdue once `now` passes it.
 `report.summary`, `project.archive`'s `open_overdue`, `list`, `agenda`, `show`, `next`, `why`, the
 write echoes, the HTML report and the dashboard all call it, through `filter::is_overdue` or the
 dashboard's `Task::is_overdue`.
@@ -8074,7 +8074,7 @@ D104's period-end keywords, which already resolve to 23:59:59, are unaffected.
 **Decision:** a clock time with no offset of its own — `due:2026-09-13T09:00`,
 `--due "friday 17:00"`, `remind:9am`, a `due` param on the JSON API or MCP, a `due.before:` bound —
 resolves to that clock **in UTC**, whatever the machine's zone or `$TZ`.
-`datetime::parse_when` reads no zone at all; the `parse_when_zoned`/`parse_remind_zoned` seams #138
+`datetime::parse_when` reads no zone for a clock (the date of a day word is the local one, **D377**); the `parse_when_zoned`/`parse_remind_zoned` seams #138
 added are gone.
 An explicit offset (`2026-07-20T17:00:00+02:00`, a trailing `Z`) keeps its meaning, `now` and
 relative forms are instants and are unaffected, a bare date stays midnight UTC (D53), and period-end
@@ -16005,7 +16005,7 @@ removed.
 `tasqx history <ref> [--limit N]` is a CLI verb over `event.list {ref, limit}`.
 It adds no API method, no MCP tool and no param.
 The screen opens with the task as `#N  Title`, then one row per event, newest first by time (see
-Order): WHEN (the UTC day as `list` names it, plus the clock), OP (the stored op name), CHANGE (what
+Order): WHEN (the day as `list` names it, plus the UTC clock), OP (the stored op name), CHANGE (what
 the payload says changed) and ACTOR (drawn only when a row carries one).
 CHANGE has its own words for the ops a task meets every day (`add` the title, `tag.add` `+t`,
 `tag.remove` `-t`, `dependency.*` `on #N`, `annotation.add`/`update` the first line, `stop` the
@@ -18350,7 +18350,7 @@ for the terminal dashboard only.
   Each has the figure, how it moved, and one row of eighth blocks, always from
   zero, so a backlog that grew a little is a nearly level block and the delta
   beside it tells the change. A tile's bars count what its number counts: the
-  seven UTC days, today among them, for done, and the fourteen in pairs for
+  seven local days (**D377**), today among them, for done, and the fourteen in pairs for
   the cycle time; a tile too narrow for all of them draws none. OPEN covers the
   window `w` picks. The header's `done/week` is the same seven days; the
   JSON's `done_week` stays the last 168 hours. The cycle time is compared with
@@ -19300,12 +19300,12 @@ with an average line, sparklines that run to the tile's edge, project bars split
 unblocked and blocked with late work marked, calendar squares and linear meters.
 
 **One rule for overdue, the daemon's.** A date-only deadline is stored as midnight UTC
-and is late once that UTC day has ended; a deadline with a time is late when it passes.
+and is late once that day has ended here (**D377**); a deadline with a time is late when it passes.
 `src/state/due.ts` holds that rule for tiles, bars and rows. The list a tile opens asks
 `due.before:now (due.before:0d or due.after:0d)`, which says the same in the filter
-language: `0d` is today's midnight, and only a deadline exactly there is not late yet.
+language: `0d` is today as a date is stored, and only a deadline exactly there is not late yet.
 Time makes a task late without an event, so the app sets one timer for the next
-deadline, the next completion dated ahead, the UTC day's end or the local day's end,
+deadline, the next completion dated ahead or the local day's end,
 whichever is first, and reads the counts again. `task.list` has no sort by completion and
 answers a page, so the app asks again for what comes before the earliest on the page until
 there is no more; it is one request unless a clock ran ahead a hundred times. A late
@@ -19356,8 +19356,8 @@ running-task limit (task #171); those tiles show the worst task instead of a tre
 `src/state/days.ts` makes the days. Finished work counts up to now, not up to tonight, so
 a completion dated ahead is in no tile, plot or list until its time has come; the last
 day of the burn-up stays the status now. The list the tile opens is the view "Done, last 7 days" and not two
-fixed dates, so it moves with the day. The TUI's `DONE 7d` has the same length but counts
-UTC days, so the two can differ around midnight. The average on done per day leaves today
+fixed dates, so it moves with the day. The TUI's `DONE 7d` counts the same local days
+(**D377**). The average on done per day leaves today
 out, since today is not over.
 
 **Figures that belong together change together.** The dashboard's queue, tiles, project
@@ -21245,8 +21245,8 @@ it was cancelled. Now it is not open on those days, as in the CLI.
 **Why opt-in.** An event is also a row of the export and of every other read of
 the log. Those do not change.
 
-**Not decided here: the walk over the days.** The CLI counts UTC days and only
-open or closed; the app counts local days, and active apart from not running, in
+**Not decided here: the walk over the days.** The CLI counts only
+open or closed; the app counts active apart from not running, in
 the scope on screen. One walk for both needs a method that answers daily counts
 for a filter and the ends of the days, which is a ruling of its own.
 
@@ -21853,6 +21853,79 @@ with the reason.** It leaves the dead end.
 **Where:** `engine/task/claim_state.rs` (`claim_start_guard`, `claim_conflict`),
 `apps/tasqx-desktop/src/state/guard.ts` (`ClaimedError`, `guardOnClaim`),
 `src/state/openTask.ts` (`goAhead`), `src/screens/{ClaimAsk,TaskCancel,Notices}.tsx`.
+
+### D377 — A day is the reader's own: "today" follows the clock of the machine, and a date without a time is late when that day is over there (task #151; amends D132, and D53, D104, D131, D328 and D329 where they say UTC day)
+
+**Decision** (the owner, 2026-12-24). Day words, in entry and in filters, count from the
+local calendar date. Storage stays as D53 has it, and no stored date changes.
+
+`tasqx_core::datetime::local_day` is the one place that reads the zone. A date field
+holds one of two things:
+
+- **A whole day:** exactly 00:00:00Z or 23:59:59Z, which is how a date without a time is
+  stored (D53, D104). It names a date, the same one on every machine. Compared with the
+  clock, it begins or ends with the local day.
+- **A moment:** anything else. It is the same instant everywhere.
+
+A deadline is shown on the date it was typed as, and a stamp on the local day it fell on.
+A typed UTC clock can be on another side of the local midnight than its date, so one that
+is still to come is never shown on a day that is over, nor a passed one on a day to come.
+
+**Why.** At UTC+1, `due:tomorrow` typed at 00:12 gave the day that had just begun. In New
+York every evening from seven was tomorrow. Nobody plans in UTC days.
+
+**Two machines in different zones.** A date that was synced is the same date on both, and
+is late on each when its own day is over. So one machine can call a task late while the
+other does not. A typed time is one instant on both. Through a daemon it is the zone of the
+daemon's machine, which is also the client's: the socket is local.
+
+**A change of zone.** `jiff` reads the system zone again after five minutes, so a daemon
+follows it without a restart; summer time is in the zone's own rules. The reminder loop
+builds its heap again when local midnight moves. A zone that cannot be read is UTC. `TZ` is
+honoured on every platform.
+
+**Changed,** each through `local_day`:
+
+- the parser's day words, and the bounds `due.*`. A bound that is a day compares dates, so
+  `due.before:tomorrow` is the same list everywhere; against a clock a whole day counts
+  from its local edge, which keeps D328's overdue filter equal to `overdue_at`.
+- `completed.*`, `since` and `until` of the reports, and `from` of `event.list`: they are
+  compared with stamps, so a day is taken from its local midnight.
+- `overdue_at`, urgency's `due_proximity`, `scheduled` and `wait`.
+- reminders. The key a sent one is remembered by stays the stored instant, so an upgrade or
+  a journey sends nothing twice.
+- recurrence: missed occurrences are skipped up to the local day, and a rule without a date
+  starts from the local date. The steps are between dates, so they need no zone.
+- `list`, `agenda`, `next`, `why`, `show`, `history`, the dashboard, burndown, throughput,
+  the heatmap, and the report with its standup, which had its own test for overdue (against
+  D131) and now has the common one.
+- the served board and the desktop app. Their pages run in a browser, which has the zone of
+  the same machine; they apply the same rule to it and are tested on the same cases.
+
+**Left alone:**
+
+- typed clocks and printed clocks: UTC (D132). The owner was not asked about them. A bare
+  `09:00` is the next one on UTC's clock, and `tomorrow 09:00` is the local tomorrow at
+  09:00Z.
+- `history` beside a written-out date: that date is the one of its UTC clock, so that the
+  two name one instant. Its `today` and `yesterday` are the local ones.
+- windows that are durations and not days: `done_week` (168 hours), untouched for 14 days,
+  ages, leases, `tasks.stalled_after`.
+- storage, the export and `--json`.
+
+**Known limit.** A deadline typed as exactly `00:00` or `23:59:59` cannot be told from a
+date. D131 had this for midnight already.
+
+**The terminal shows no clock on a whole day.** `due today 23:59 UTC` named an hour that is
+no longer the one that counts.
+
+**Tests.** `crates/tasqx-cli/tests/local_day.rs` runs each surface at UTC, UTC+1, UTC-5 and
+UTC+5:30, on both sides of midnight, and on both days the clock changes. `.cargo/config.toml`
+runs all other tests in UTC.
+
+**Rejected:** storing the zone with each date, which needs a migration and answers a question
+nobody has: a date typed in one zone is the same date in another. Also rejected: a setting for
+the zone, as the machine has one.
 
 ### D378 — A test binary runs in a temp folder of its own, which a second process removes (task #340)
 

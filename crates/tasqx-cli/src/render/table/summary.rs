@@ -1,8 +1,8 @@
 //! The line above the table that says what its rows add up to.
 
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::{deadline_date, local_date};
 use tasqx_core::filter::overdue_at;
 
 use crate::render::table::cols::TaskRow;
@@ -85,13 +85,13 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
     // is late rather than upcoming and is counted once, above. `due_cell`
     // spells both of them `today …`, which is the point: the cell says which
     // day, and this line says which side of now.
-    let today = now.to_zoned(TimeZone::UTC).date();
+    let today = local_date(now);
     let due_today = tasks
         .iter()
         .filter(|t| {
             field_ts(t, "due").is_some_and(|d| {
                 !overdue_at(d, now)
-                    && d.to_zoned(TimeZone::UTC).date() == today
+                    && deadline_date(d, now) == today
                     && status_is_open(&s(t, "status"))
             })
         })

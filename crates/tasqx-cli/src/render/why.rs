@@ -2,8 +2,8 @@
 //! `render.rs`).
 
 use crate::render::{
-    day_ago, due_cell, field_ts, keep_ranked, onboarding_hint, pad, s, san, store_is_empty,
-    truncate, urgency_meter, urgency_scale, width,
+    due_ago, due_cell, field_ts, keep_ranked, onboarding_hint, pad, s, san, stamp_cell,
+    store_is_empty, truncate, urgency_meter, urgency_scale, width,
 };
 use jiff::Timestamp;
 use serde_json::Value;
@@ -107,7 +107,7 @@ pub fn next_task(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         facts.push((1, cell, painted));
     }
     if s(t, "status") == "active" {
-        let since = field_ts(t, "active_since").map(|at| due_cell(at, now));
+        let since = field_ts(t, "active_since").map(|at| stamp_cell(at, now));
         let text = match since {
             Some(when) => format!("already running, since {when}"),
             None => "already running".to_string(),
@@ -235,7 +235,7 @@ pub fn why_terms(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
                 "deadline",
                 match field_ts(result, "due") {
                     None => "none".to_string(),
-                    Some(due) if overdue_at(due, now) => format!("overdue, {}", day_ago(due, now)),
+                    Some(due) if overdue_at(due, now) => format!("overdue, {}", due_ago(due, now)),
                     Some(due) => format!("due {}", due_cell(due, now)),
                 },
                 *v,

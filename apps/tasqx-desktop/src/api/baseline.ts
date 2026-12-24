@@ -2,6 +2,7 @@ import type { ApiClient } from './client';
 import { ApiError } from './envelope';
 import type { Project, ProjectListResult, Summary, TaskListResult } from './types';
 import { doneFilter } from '../state/days';
+import { dueDate } from '../state/due';
 import { OPEN_STATUSES } from '../state/open';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
 import { groupCount } from '../state/summaryCards';
@@ -34,8 +35,8 @@ export const OPEN_FILTER = OPEN_STATUSES.map((status) => `status:${status}`).joi
 
 /**
  * What `report.summary` counts as overdue, as a list: a time that has passed,
- * or a date whose UTC day has ended. `0d` is this UTC day's midnight, which is
- * how a date due today is stored, so the two bounds leave out exactly that.
+ * or a date whose day has ended on the daemon's machine (D377). `0d` is today as
+ * a date is stored, so the two bounds leave out exactly a date due today.
  */
 export const OVERDUE_FILTER = `due.before:now (due.before:0d or due.after:0d) (${OPEN_FILTER})`;
 
@@ -182,6 +183,17 @@ async function nextCompletion(client: ApiClient): Promise<string | undefined> {
   }
 }
 
+/**
+ * The next open deadline with a time. A date is late when the day ends, which is
+ * a turn of its own, so the read takes more than one row to look past the dates;
+ * a time behind 200 of them is found on a later day, or at the next change.
+ */
+async function nextDeadline(client: ApiClient): Promise<string | null | undefined> {
+  const params = { filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 200, fields: ['due'] };
+  const { tasks } = await client.request<TaskListResult>('task.list', params);
+  return tasks.find((row) => typeof row.due === 'string' && dueDate(row.due) === null)?.due;
+}
+
 const first = (moments: (string | null | undefined)[]): string | undefined =>
   moments.filter((at) => typeof at === 'string').sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 
@@ -193,7 +205,7 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
   try {
     // What is still ahead first: a moment that passes while the rest are read is counted already.
     const [due, dated] = await Promise.all([
-      client.request<TaskListResult>('task.list', { filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] }),
+      nextDeadline(client),
       nextCompletion(client),
     ]);
     const triage = store.triageReads.begin();
@@ -204,7 +216,7 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
       total(WORKING_FILTER),
       client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
     ]);
-    const nextMoment = first([due.tasks[0]?.due, dated]) ?? null;
+    const nextMoment = first([due, dated]) ?? null;
     if (!store.isLatestRead('summary', seq)) return;
     store.setSummary({ report, blocked, completed, working, nextMoment });
     store.countTriage(triage, groupCount(report, 'triage'));

@@ -18,7 +18,7 @@ afterEach(() => {
   else process.env['TZ'] = zone;
 });
 
-it('Wait and Scheduled are moments, shown on the day they fall on here; only Due is a date', async () => {
+it('a date without a time is that date in Due, Scheduled and Wait alike (D377)', async () => {
   expect(new Date().getHours()).toBe(12);
   const midnight = '2027-01-15T00:00:00Z';
   const { script, server } = daemon();
@@ -26,7 +26,7 @@ it('Wait and Scheduled are moments, shown on the day they fall on here; only Due
   await open(script);
   const fact = (label: string) => within(pane()).getByText(label, { selector: 'dt' }).nextElementSibling;
   expect(fact('Due')).toHaveTextContent(/^tomorrow · /);
-  expect(fact('Scheduled')).toHaveTextContent(/^today 16:00 · in 4h$/);
-  expect(fact('Wait')).toHaveTextContent(/^today 16:00 · in 4h$/);
+  expect(fact('Scheduled')).toHaveTextContent(/^tomorrow · in 12h$/);
+  expect(fact('Wait')).toHaveTextContent(/^tomorrow · in 12h$/);
   expect(screen.queryByRole('alert')).toBeNull();
 });

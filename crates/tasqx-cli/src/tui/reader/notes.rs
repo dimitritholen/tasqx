@@ -6,7 +6,7 @@ use tasqx_core::markdown::TimeFormat;
 
 use super::body::Body;
 use super::facts::short_instant;
-use crate::render::{instant_value, DetailField, DetailRow};
+use crate::render::{instant_value, DetailField, DetailRow, InstantKind};
 use crate::theme::Ctx;
 use crate::tui::memory;
 
@@ -38,7 +38,7 @@ pub(super) fn of<'a>(
 /// When a note was written, its clock marked as UTC (D132): it stands apart
 /// from the deadline, so neither can lend the other its mark.
 fn written(ctx: &Ctx, at: &str, now: Timestamp) -> String {
-    let value = instant_value(ctx, at, now);
+    let value = instant_value(ctx, InstantKind::Stamp, at, now);
     let short = short_instant(&value);
     if short.contains(':') && ctx.time_format != TimeFormat::Iso {
         format!("{short} UTC")

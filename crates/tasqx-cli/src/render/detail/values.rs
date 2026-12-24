@@ -1,13 +1,47 @@
 //! An instant, a duration, and the number of a check or a note, as a detail view
 //! spells them.
 
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::{clock_instant, deadline_date, local_date};
 
 use crate::render::detail::rows::{DetailField, DetailRow};
-use crate::render::{day_ago, due_cell};
+use crate::render::{day_ago, due_ago, due_cell, stamp_cell};
 use crate::theme::Ctx;
+
+/// What an instant in a task says, which decides the day it is shown on (D377).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstantKind {
+    /// A date someone set: due, scheduled, wait, remind.
+    Deadline,
+    /// When something happened, or a lease runs out.
+    Stamp,
+}
+
+impl InstantKind {
+    /// The day `at` is on, and the clock where the day is near.
+    fn cell(self, at: Timestamp, now: Timestamp) -> String {
+        match self {
+            InstantKind::Deadline => due_cell(at, now),
+            InstantKind::Stamp => stamp_cell(at, now),
+        }
+    }
+
+    /// The same for a day that is over, without a clock.
+    fn past(self, at: Timestamp, now: Timestamp) -> String {
+        match self {
+            InstantKind::Deadline => due_ago(at, now),
+            InstantKind::Stamp => day_ago(at, now),
+        }
+    }
+
+    fn date(self, at: Timestamp, now: Timestamp) -> jiff::civil::Date {
+        match self {
+            InstantKind::Deadline => deadline_date(at, now),
+            InstantKind::Stamp => local_date(at),
+        }
+    }
+}
 
 /// An instant as a detail view spells it (D122): the stored text under
 /// `detail.time_format = iso`, and otherwise the calendar day `list` would
@@ -19,7 +53,7 @@ use crate::theme::Ctx;
 /// `both`. That is rule 3 broken on the one screen that exists to read a
 /// task's dates, and the width it cost is what made `show` wrap at 60
 /// columns. The MCP text view keeps core's spelling; this is the terminal's.
-pub(crate) fn instant_value(ctx: &Ctx, v: &str, now: Timestamp) -> String {
+pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestamp) -> String {
     use tasqx_core::markdown::{fmt_instant, DetailOpts, TimeFormat};
     let Ok(at) = v.parse::<Timestamp>() else {
         return v.to_string();
@@ -27,23 +61,19 @@ pub(crate) fn instant_value(ctx: &Ctx, v: &str, now: Timestamp) -> String {
     if ctx.time_format == TimeFormat::Iso {
         return v.to_string();
     }
-    let day = if at >= now {
-        due_cell(at, now)
+    let clock = clock_instant(at);
+    let day = if clock >= now || kind.date(at, now) == local_date(now) {
+        kind.cell(at, now)
     } else {
-        let today = now.to_zoned(TimeZone::UTC).date() == at.to_zoned(TimeZone::UTC).date();
-        if today {
-            due_cell(at, now)
-        } else {
-            day_ago(at, now)
-        }
+        kind.past(at, now)
     };
     if ctx.time_format == TimeFormat::Relative {
         return day;
     }
     // `both`: the elapsed words, unless the day already is elapsed words
     // (`yesterday`, `3d ago`), where they would say it twice.
-    let days = (at.as_second() - now.as_second()).abs() / 86_400;
-    if at < now && days < 7 && !day.starts_with("today") {
+    let days = (clock.as_second() - now.as_second()).abs() / 86_400;
+    if clock < now && days < 7 && !day.starts_with("today") {
         return day;
     }
     let rel = fmt_instant(

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
-import { calendarDay, dueDate, dueDay, elapsed, isOverdue } from '../state/due';
+import { calendarDay, dueDate, dueDay, elapsed, isOverdue, relativeHere } from '../state/due';
 import { paneKey } from '../state/paneFields';
 import { durationMs, formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
@@ -40,28 +40,25 @@ function DateFact({
   label,
   iso,
   now,
-  deadline = false,
   danger = false,
   past = false,
 }: {
   label: string;
   iso: string | null;
   now: number;
-  /** Without a time it is that date everywhere; any other date is a moment, on the day it falls on here. */
-  deadline?: boolean;
   danger?: boolean;
-  /** A date that is only looked up: how long ago it was says nothing. */
+  /** When something happened: a moment, and how long ago it was says nothing. Any other date without a time is a whole day (D377). */
   past?: boolean;
 }) {
   if (iso === null) return null;
   const at = Date.parse(iso);
-  const { relative, absolute } = relativeTime(iso, now);
+  const { absolute } = relativeTime(iso, now);
   return (
     <Fact label={label}>
-      <span className={cx('mono', danger && 'cell-danger')} title={(deadline ? dueDate(iso) : null) ?? absolute}>
-        {Number.isNaN(at) ? iso : deadline ? dueDay(iso, now) : calendarDay(at, now)}
+      <span className={cx('mono', danger && 'cell-danger')} title={(past ? null : dueDate(iso)) ?? absolute}>
+        {Number.isNaN(at) ? iso : past ? calendarDay(at, now) : dueDay(iso, now)}
       </span>
-      {!past && !Number.isNaN(at) && <span className="muted"> · {relative}</span>}
+      {!past && !Number.isNaN(at) && <span className="muted"> · {relativeHere(iso, now)}</span>}
     </Fact>
   );
 }
@@ -98,7 +95,7 @@ export function TaskFacts({ task }: { task: TaskDetail }) {
           </Fact>
         )}
         {task.project !== null && <Fact label="Project">{task.project}</Fact>}
-        <DateFact label="Due" iso={task.due} now={now} deadline danger={isOverdue(task, now)} />
+        <DateFact label="Due" iso={task.due} now={now} danger={isOverdue(task, now)} />
         <DateFact label="Scheduled" iso={task.scheduled} now={now} />
         <DateFact label="Wait" iso={task.wait} now={now} />
         {task.estimate !== null && (

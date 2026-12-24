@@ -4,3 +4,7 @@
 # TASQX_DB set explicitly still wins.
 [env]
 TASQX_DB = { value = "target/cargo-env-store/tasks.db", relative = true }
+
+# D377: a day word follows the machine's zone, so what cargo launches runs in UTC and
+# a test says the same on every machine. The tests of the zone set TZ themselves.
+TZ = "UTC0"

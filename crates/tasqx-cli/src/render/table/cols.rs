@@ -56,7 +56,7 @@ impl TaskCols {
     const MIN_PROJECT: usize = 8;
     const MIN_TAGS: usize = 8;
     /// A cut date must still read as a date. `due_cell` spells the longest
-    /// one `tomorrow 23:59`; `tomorrow` alone is the shortest prefix of that
+    /// one `tomorrow 17:00`; `tomorrow` alone is the shortest prefix of that
     /// which is still an answer.
     const MIN_DUE: usize = 8;
     /// The rail's own width: one glyph and one space. Not a column that

@@ -1,9 +1,9 @@
 //! The tasks a chart counts, and the replay that says when each was open.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::local_date;
 
 use crate::chart::events::{entity_id_of, events_of, op_of, ts_of};
 use tasqx_core::engine::replay::status_after;
@@ -56,15 +56,14 @@ impl Member {
         completed: Option<Timestamp>,
         today: Date,
     ) -> Member {
-        let utc_day = |at: Timestamp| at.to_zoned(TimeZone::UTC).date();
         Member {
             id: id.to_string(),
-            created: utc_day(created),
+            created: local_date(created),
             open_now: crate::render::status_is_open(status),
             status: status.to_string(),
             done_on: completed
                 .filter(|_| status == "done")
-                .map(|at| utc_day(at).min(today)),
+                .map(|at| local_date(at).min(today)),
         }
     }
 }
@@ -167,7 +166,7 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
     // gives the same answer.
     let next = moves.and_then(|v| {
         v.iter()
-            .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d)
+            .find(|(at, _)| local_date(*at) > d)
             .map(|(_, state)| *state)
     });
     match next {

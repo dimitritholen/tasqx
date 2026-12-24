@@ -32,7 +32,7 @@ impl StatusBar {
 /// no call was added for it, which is what the spec checked before naming it.
 #[derive(Clone, Debug, Default)]
 pub struct Pulse {
-    /// Completions in the last 7, 14 and 30 days: UTC days, today among them,
+    /// Completions in the last 7, 14 and 30 days: local days, today among them,
     /// the same days `done_days` and the heatmap count, so a tile's bars add
     /// up to its number (D318). The header says the first one too; the
     /// JSON's `done_week` stays 168 hours.
