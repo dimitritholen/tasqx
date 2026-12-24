@@ -156,11 +156,11 @@ nothing and guesses nothing. It stops and waits for you when:
 - the folder holds copies with different passphrases;
 - a setting is wrong, or the connector is not there;
 - your task file was replaced, or put back from an older copy;
-- the settings lead to another folder or bucket than at the last sync. Task files in one
-  folder share these settings, so the setup of another one can change them. For R2 the
-  address in `TASQX_R2_ENDPOINT` counts too. With a connector of your own, tasqx cannot
-  see where the settings lead, so each `sync setup` of another task file asks this. Run
-  `tasqx sync` if this task file belongs there too;
+- the settings lead to another folder or bucket than at the last sync. For R2 the address in
+  `TASQX_R2_ENDPOINT` counts too. Run `tasqx sync` if this task file belongs there;
+- sync was set up by tasqx 0.19.0 or older, and the setup of another task file in the same
+  folder may have changed the settings. Those versions kept them for all task files in a
+  folder together. Run `tasqx sync setup` and choose the same place again;
 - sync was set up by tasqx 0.18.0 or older. Run `tasqx sync` once. If automatic sync still
   cannot go on after it, `tasqx sync` says why.
 
@@ -358,8 +358,9 @@ to it for good, remove that file and run `tasqx sync setup` with the older one.
    - `tasks.db.sync.key`: the passphrase;
    - `tasks.db.sync.remotes`: the folder with the settings of the connector.
 
-6. **Give the new path** to all that you closed, and to `TASQX_DB` if you set it. Then run
-   `tasqx sync`.
+6. **Give the new path** to all that you closed. Set `TASQX_DB` to it too, also if you did
+   not set it before. Without that, tasqx can make a new, empty task file at the default place
+   and work on that one. Then run `tasqx sync`.
 
 If the folder is not there after the move, or if it is from another task file, `tasqx sync`
 stops, sends nothing and exits with 2. Put the right folder there, or run `tasqx sync setup`
