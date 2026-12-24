@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::sync_host::SyncHost;
 use crate::log::{Logger, StderrLogger};
 use crate::notify::{LogNotifier, Notifier};
 
@@ -61,6 +62,9 @@ pub struct DaemonOptions {
     /// the **idle branch alone**: a Ctrl-C is the operator's own act and
     /// leaves no note.
     pub retired_marker: Option<std::path::PathBuf>,
+    /// Who answers `sync.status` and `sync.start` (D379). `None`, the default,
+    /// refuses both with where they are answered.
+    pub sync: Option<Arc<dyn SyncHost>>,
 }
 
 impl Default for DaemonOptions {
@@ -72,6 +76,7 @@ impl Default for DaemonOptions {
             otlp_port: None,
             idle_timeout: None,
             retired_marker: None,
+            sync: None,
         }
     }
 }

@@ -51,3 +51,18 @@ pub(super) fn say_busy(locks: &[PathBuf]) -> Vec<File> {
     let files = locks.iter().filter_map(|lock| open(&busy_of(lock)));
     files.filter(|file| file.lock().is_ok()).collect()
 }
+
+fn runs_of(lock: &Path) -> PathBuf {
+    lock.with_extension("running")
+}
+
+/// Say that a sync runs under `lock`, which the caller holds, until the answer is
+/// dropped. A setup and a disconnect hold that lock too, and are no sync (D379).
+pub(super) fn say_it_runs(lock: &Path) -> Option<File> {
+    open(&runs_of(lock)).filter(|file| file.lock().is_ok())
+}
+
+/// Whether a sync runs under `lock`. It takes nothing that a sync waits for.
+pub(super) fn is_running(lock: &Path) -> bool {
+    is_held(&runs_of(lock), File::try_lock_shared)
+}

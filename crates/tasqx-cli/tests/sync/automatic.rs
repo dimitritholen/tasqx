@@ -2,100 +2,20 @@
 //! scratch folder. Every wait of the daemon's is some hundred times shorter
 //! here, so each test polls for what has to happen and none sleeps for it.
 
-use std::ffi::OsStr;
+#[cfg(unix)]
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Command;
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::common;
+#[cfg(unix)]
+use crate::rig::hangs;
+use crate::rig::{assert_no_secret, blobs, has, head, looks_again, nothing_syncs, until, Daemon};
 use crate::tree::Tree;
 use crate::world::{as_set_up_by, Machine, Older, World};
-
-/// Far more than any of it takes, on a machine that does ten things at once.
-const AT_MOST: Duration = Duration::from_secs(60);
-
-/// Wait until `is_so`; `what` is what did not come.
-fn until(what: &str, mut is_so: impl FnMut() -> bool) {
-    let began = Instant::now();
-    while !is_so() {
-        assert!(began.elapsed() < AT_MOST, "never: {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// A daemon of one machine, gone with every process it started when dropped.
-struct Daemon {
-    child: Child,
-    socket: String,
-}
-
-impl Daemon {
-    /// Without the connector's folder, as at a sign-in: it is found beside
-    /// `tasqx`.
-    fn start(m: &Machine) -> Daemon {
-        Daemon::start_with(m, &[])
-    }
-
-    fn start_with(m: &Machine, env: &[(&str, &OsStr)]) -> Daemon {
-        let socket = match cfg!(windows) {
-            true => format!(
-                "tasqx-auto-{}",
-                m.dir.to_string_lossy().replace(['\\', ':'], "-")
-            ),
-            false => m.dir.join("d.sock").to_string_lossy().into_owned(),
-        };
-        let mut command = common::raw_bin(&m.config_dir, &m.dir.join("tasks.db"));
-        command
-            .env_remove("TASQX_NOW")
-            .envs(env.iter().copied())
-            .args(["daemon", "--socket", &socket, "--sync-faster", "300"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(std::fs::File::create(m.dir.join("daemon.log")).unwrap());
-        let child = command.spawn().expect("spawn tasqx daemon");
-        let daemon = Daemon { child, socket };
-        until("the daemon answers", || {
-            daemon.run(m, &["config", "store"]).2.is_empty()
-        });
-        daemon
-    }
-
-    /// Run a command through this daemon.
-    fn run(&self, m: &Machine, args: &[&str]) -> (i32, String, String) {
-        let mut command: Command = common::raw_bin(&m.config_dir, &m.dir.join("tasks.db"));
-        command.env("NO_COLOR", "1").env("PATH", &m.world.path_var);
-        command.args(["--socket", &self.socket]).args(args);
-        let out = command.output().expect("run tasqx");
-        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        (
-            out.status.code().unwrap_or(-1),
-            text(&out.stdout),
-            text(&out.stderr),
-        )
-    }
-}
-
-/// Killed and not asked: each sync under way ends by itself, which is what
-/// `a_daemon_that_is_killed_leaves_no_sync_behind` proves.
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// Wait until the daemon of `m` has looked again, `times` over: what was due
-/// before the last of them has been done.
-fn looks_again(m: &Machine, times: usize) {
-    let looks = || {
-        let log = std::fs::read_to_string(m.dir.join("daemon.log")).unwrap();
-        log.matches("automatic sync has looked").count()
-    };
-    let before = looks();
-    until("the daemon looks again", || looks() >= before + times);
-}
 
 fn set_up_and_on(m: &Machine) {
     m.set_up();
@@ -104,31 +24,6 @@ fn set_up_and_on(m: &Machine) {
 
 fn automatic(m: &Machine) -> Value {
     m.json(&["sync", "--status"])["automatic"].clone()
-}
-
-fn has(m: &Machine, title: &str) -> bool {
-    let tasks = m.export()["tasks"].clone();
-    tasks
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|t| t["title"] == title)
-}
-
-fn head(world: &World) -> String {
-    std::fs::read_to_string(world.remote().join("HEAD")).unwrap_or_default()
-}
-
-fn blobs(world: &World) -> usize {
-    std::fs::read_dir(world.remote().join("snapshots")).map_or(0, Iterator::count)
-}
-
-/// No sync of `m` runs, which is when its lock is free.
-fn nothing_syncs(m: &Machine) -> bool {
-    let lock = std::fs::File::options()
-        .write(true)
-        .open(m.dir.join("tasks.db.sync.lock"));
-    lock.is_ok_and(|lock| lock.try_lock().is_ok())
 }
 
 #[test]
@@ -436,18 +331,6 @@ fn a_setup_with_a_wrong_passphrase_is_noticed_without_a_change() {
     assert_eq!(automatic(&a)["failed"]["for_a_person"], true);
 }
 
-/// Only the key file holds the passphrase.
-fn assert_no_secret(dir: &Path, passphrase: &str) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_file() && !path.to_string_lossy().ends_with(".sync.key") {
-            let bytes = std::fs::read(&path).unwrap_or_default();
-            let text = String::from_utf8_lossy(&bytes);
-            assert!(!text.contains(passphrase), "in {}", path.display());
-        }
-    }
-}
-
 /// The remote is away for a while, as a network or a drive is.
 #[test]
 fn a_remote_that_comes_back_is_synced_again() {
@@ -548,17 +431,4 @@ fn a_sync_that_gives_way_says_so_and_takes_its_connector_along() {
     // SAFETY: `kill` takes two numbers; signal 0 only asks whether the group has
     // a process.
     until("its group is gone", || unsafe { libc::kill(group, 0) } != 0);
-}
-
-/// Make `connector` one that says in `pulls` that it was started, and stays. What
-/// it waits for has no tie to its `tasqx` but the group. Another process writes
-/// it: a file that this one has open for writing cannot be run.
-#[cfg(unix)]
-fn hangs(connector: &Path, pulls: &Path) {
-    std::fs::remove_file(connector).unwrap();
-    let text = format!("#!/bin/sh\nsleep 300 &\n: > '{}'\nwait\n", pulls.display());
-    let mut write = Command::new("sh");
-    write.args(["-c", "printf %s \"$1\" > \"$0\" && chmod +x \"$0\""]);
-    let written = write.arg(connector).arg(text).status().unwrap();
-    assert!(written.success());
 }

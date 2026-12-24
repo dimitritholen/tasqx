@@ -22,12 +22,10 @@ use super::envelopes::{
 use super::events::pump;
 use super::frame::{read_frame_capped, MAX_FRAME_BYTES};
 use super::hub::OUT_QUEUE_CAP;
-use super::lock_recover;
 use super::shared::{report_fatal, Shared};
 use super::watchdog::recv_teardown_due;
 #[cfg(windows)]
 use super::watchdog::start_connection_watchdog;
-use crate::dispatch::handle_envelope_taking;
 
 #[cfg(unix)]
 const CLIENT_IO_POLL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -130,8 +128,7 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                 // A line the engine logs while it holds the lock (the Codex
                 // parser, say) is delivered once the guard is gone (D281).
                 let resp = crate::log::deferred(|| {
-                    let call = || handle_envelope_taking(trimmed, || lock_recover(&sh.engine));
-                    match panic::catch_unwind(AssertUnwindSafe(call)) {
+                    match panic::catch_unwind(AssertUnwindSafe(|| sh.answer(trimmed))) {
                         Ok(v) => v,
                         Err(_) => internal_error_envelope(trimmed),
                     }
@@ -206,8 +203,9 @@ pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
 }
 
 /// If `line` is a `subscribe` request, register the connection and return an
-/// ack envelope line; otherwise `None`.
-fn try_subscribe(
+/// ack envelope line; otherwise `None`. With `sync` it is told of each sync too
+/// (D379), which the ack repeats: an older daemon does not.
+pub(super) fn try_subscribe(
     line: &str,
     sh: &Shared,
     out_tx: &mpsc::SyncSender<String>,
@@ -217,8 +215,11 @@ fn try_subscribe(
     if v.get("method").and_then(Value::as_str) != Some("subscribe") {
         return None;
     }
-    if sub_id.is_none() {
-        *sub_id = Some(sh.hub.register(out_tx.clone()));
+    let registered = *sub_id.get_or_insert_with(|| sh.hub.register(out_tx.clone()));
+    let mut result = json!({ "subscribed": true });
+    if v.pointer("/params/sync") == Some(&Value::Bool(true)) {
+        sh.hub.tell_of_syncs(registered);
+        result["sync"] = json!(true);
     }
     let id = v.get("id").cloned().unwrap_or(Value::Null);
     let mut m = Map::new();
@@ -227,7 +228,7 @@ fn try_subscribe(
         m.insert("id".into(), id);
     }
     m.insert("ok".into(), json!(true));
-    m.insert("result".into(), json!({ "subscribed": true }));
+    m.insert("result".into(), result);
     Some(format!("{}\n", Value::Object(m)))
 }
 

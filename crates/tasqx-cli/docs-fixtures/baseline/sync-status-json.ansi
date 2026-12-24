@@ -5,6 +5,8 @@
   },
   "connector": null,
   "encrypted": false,
+  "place": null,
+  "problem": null,
   "set_up": false,
   "synced_at": null,
   "version": null

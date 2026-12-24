@@ -9,16 +9,12 @@ use std::time::SystemTime;
 use serde_json::Value;
 use tasqx_core::{ApiError, ErrorCode};
 
-use super::ending::GAVE_WAY;
 use super::plan::Ended;
 use super::report;
+use crate::sync::child::{Exit, GAVE_WAY};
 use crate::sync::lock::SyncLock;
 use crate::sync::setup_id::setup_id;
 use crate::sync::state::{read_state, state_path};
-
-/// How its process ended, `None` when it was stopped with the daemon, or why it
-/// was made to end.
-pub(super) type Exit = Result<Option<ExitStatus>, String>;
 
 /// The store before a sync.
 pub(super) struct Before {
@@ -83,10 +79,10 @@ impl Before {
 /// failed does not: the connector, its last setup and the last sync. `None` when
 /// there is no connection, and an error when it cannot be read.
 #[derive(PartialEq)]
-struct Connection(Result<Option<[Option<String>; 3]>, String>);
+pub(in crate::sync) struct Connection(Result<Option<[Option<String>; 3]>, String>);
 
 impl Connection {
-    fn of(store: &Path) -> Connection {
+    pub(in crate::sync) fn of(store: &Path) -> Connection {
         let read = || {
             let Some(state) = read_state(&state_path(store))? else {
                 return Ok(None);

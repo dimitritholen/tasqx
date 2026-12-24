@@ -32,10 +32,14 @@ mod left;
 mod renamed;
 #[path = "sync/renumbered.rs"]
 mod renumbered;
+#[path = "sync/rig.rs"]
+mod rig;
 #[path = "sync/setup.rs"]
 mod setup;
 #[path = "sync/status.rs"]
 mod status;
+#[path = "sync/through_daemon.rs"]
+mod through_daemon;
 #[path = "sync/tree.rs"]
 mod tree;
 #[path = "sync/two_passphrases.rs"]

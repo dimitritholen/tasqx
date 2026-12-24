@@ -24,13 +24,35 @@ use super::refused::{limit_reached, RefusedClients};
 use super::reminders::reminder_loop;
 use super::shared::Shared;
 use super::socket::bind;
+use super::sync_host;
 use super::token_attribution::attribution_loop;
 use crate::engine::Engine;
 use crate::log::Logger;
+use crate::notify::Notifier;
 use crate::otlp;
 
 fn accept_failure(error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("listener accept failed: {error}"))
+}
+
+/// The threads that work beside the clients until the daemon stops.
+fn start_background(shared: &Shared, notifier: Arc<dyn Notifier>, tokens_enabled: bool) {
+    let start = |work: Box<dyn FnOnce(Shared, Arc<AtomicBool>) + Send>| {
+        let (sh, sd) = (shared.clone(), shared.shutdown.clone());
+        crate::log::spawn(move || work(sh, sd));
+    };
+    // Surfaces external one-shot writes on the same DB.
+    start(Box::new(poll_loop));
+    // Reminder scheduler (§9): its own thread, so a slow notification transport
+    // can never stall the accept loop or a client's dispatch.
+    start(Box::new(move |sh, sd| reminder_loop(sh, notifier, sd)));
+    // Token attribution (#17): a third supervised thread, spawned only when the
+    // user opted in. It keeps its OWN event-rowid cursor — never `Shared.watermark`,
+    // which is the broadcast-dedupe cursor — and does all transcript parsing off
+    // the engine lock.
+    if tokens_enabled {
+        start(Box::new(attribution_loop));
+    }
 }
 
 /// `serve_with_options` behind its deferring sink, with that sink in scope
@@ -48,6 +70,7 @@ pub(super) fn serve_scoped(
         otlp_port,
         idle_timeout,
         retired_marker,
+        sync,
     } = options;
     // Captured before the engine moves into `Shared`, for the retirement
     // marker: the store path is a fact about this daemon, not about whichever
@@ -75,34 +98,14 @@ pub(super) fn serve_scoped(
         watermark: Arc::new(Mutex::new(start)),
         next_reminder: Arc::new(Mutex::new(None)),
         fatal: Some(fatal_tx),
+        sync,
     };
+    if let Some(host) = shared.sync.as_deref() {
+        sync_host::connect(host, &shared.hub);
+    }
     let admission = Arc::new(Admission::new(MAX_CONCURRENT_CLIENTS));
 
-    // Background poller: surfaces external one-shot writes on the same DB.
-    {
-        let sh = shared.clone();
-        let sd = shutdown.clone();
-        crate::log::spawn(move || poll_loop(sh, sd));
-    }
-
-    // Reminder scheduler (§9): its own thread, so a slow notification transport
-    // can never stall the accept loop or a client's dispatch.
-    {
-        let sh = shared.clone();
-        let sd = shutdown.clone();
-        crate::log::spawn(move || reminder_loop(sh, notifier, sd));
-    }
-
-    // Token attribution (#17): a third supervised thread, spawned only when the
-    // user opted in. It keeps its OWN event-rowid cursor — never `Shared.watermark`,
-    // which is the broadcast-dedupe cursor — and does all transcript parsing off
-    // the engine lock.
-    if tokens_enabled {
-        let sh = shared.clone();
-        let sd = shutdown.clone();
-        crate::log::spawn(move || attribution_loop(sh, sd));
-    }
-
+    start_background(&shared, notifier, tokens_enabled);
     let telemetry_seen = start_telemetry(&shared, otlp_port);
 
     // The server-level idle clock (D5). `None` means "not idle" — either

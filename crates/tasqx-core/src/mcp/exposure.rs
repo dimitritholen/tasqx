@@ -115,6 +115,15 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "store.import",
         "It can replace many tasks at once, and nobody would see beforehand which.",
     ),
+    // D201, D379
+    (
+        "sync.start",
+        "Sending your tasks to another place is for you to decide.",
+    ),
+    (
+        "sync.status",
+        "It is about the copy that your computers share, which you set up and look after.",
+    ),
     // D99, D375
     (
         "token.remove",

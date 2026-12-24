@@ -6,6 +6,7 @@ use std::ops::Deref;
 use serde_json::{json, Map, Value};
 
 use super::{check_params, dispatch, API_VERSION};
+use crate::daemon::SyncHost;
 use crate::engine::{import_looking_between, import_request, Engine};
 use crate::error::{ApiError, ErrorBody};
 use crate::types::ApiRequest;
@@ -18,16 +19,18 @@ mod tests;
 /// out. Never returns Err — transport/validation failures become error
 /// envelopes so the caller always has a well-formed response to emit.
 pub fn handle_envelope(engine: &Engine, input: &str) -> Value {
-    handle_envelope_taking(input, || engine)
+    handle_envelope_taking(input, None, || engine)
 }
 
 /// [`handle_envelope`] for an engine that is shared (D357): `engine` is called
 /// only when the call needs the store, and what it answers is let go of as soon
 /// as it does not. What a daemon passes takes its engine lock, so no file that
 /// `memory.import` or `memory.refresh` looks at is waited for under it: not the
-/// ones an import names, and not the ones the stored docs came from (D370).
+/// ones an import names, and not the ones the stored docs came from (D370). `sync`
+/// answers [`DAEMON_METHODS`](super::DAEMON_METHODS), without the engine (D379).
 pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
     input: &str,
+    sync: Option<&dyn SyncHost>,
     engine: impl Fn() -> E,
 ) -> Value {
     let Envelope { req, actor } = match serde_json::from_str(input) {
@@ -64,7 +67,7 @@ pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
         }
     };
     let params = req.params.unwrap_or_else(|| json!({}));
-    match crate::storage::as_actor(actor, || run(&req.method, &params, engine)) {
+    match crate::storage::as_actor(actor, || run(&req.method, &params, sync, engine)) {
         Ok(result) => success_envelope(id, result),
         Err(e) => error_envelope(id, &e),
     }
@@ -75,15 +78,24 @@ pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
 fn run<E: Deref<Target = Engine>>(
     method: &str,
     params: &Value,
+    sync: Option<&dyn SyncHost>,
     engine: impl Fn() -> E,
 ) -> Result<Value, ApiError> {
-    match method {
-        "memory.import" => {
+    match (method, sync) {
+        ("sync.status", Some(host)) => {
+            check_params(method, params)?;
+            host.status()
+        }
+        ("sync.start", Some(host)) => {
+            check_params(method, params)?;
+            host.start()
+        }
+        ("memory.import", _) => {
             check_params(method, params)?;
             let request = import_request(params)?;
             import_looking_between(|looked| engine().import_batch(&request, looked))
         }
-        "memory.refresh" => {
+        ("memory.refresh", _) => {
             check_params(method, params)?;
             // Its own statement: the engine is let go of at the end of it.
             let docs = engine().refresh_docs(params)?;

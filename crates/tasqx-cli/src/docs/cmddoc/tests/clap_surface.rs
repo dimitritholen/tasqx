@@ -37,9 +37,14 @@ fn usage_flags(usage: &str) -> Vec<&str> {
 }
 
 /// Flags for tasqx's own use, hidden from help: the daemon starts its child
-/// with the one, and the tests shorten the waits with the other (D366). Named
+/// with the first two, by itself (D366) and because a client asked (D379), and
+/// the tests shorten the waits with the other. Named
 /// here, so another one is a decision somebody has to write down.
-const INTERNAL_FLAGS: [(&str, &str); 2] = [("sync", "automatic"), ("daemon", "sync-faster")];
+const INTERNAL_FLAGS: [(&str, &str); 3] = [
+    ("sync", "automatic"),
+    ("sync", "asked"),
+    ("daemon", "sync-faster"),
+];
 
 #[test]
 fn every_internal_flag_is_hidden_from_help() {

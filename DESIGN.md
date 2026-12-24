@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of thirteen ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept`, `token.correct` (D54, D165, D166, D211, D215, D238, D375); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock`, each store with connector settings of its own (D374), and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). |
+| `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock`, each store with connector settings of its own (D374), and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). A daemon answers the same as `sync.status`, and starts one with `sync.start` (D379). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -12763,7 +12763,7 @@ Handing a daemon a path is safe for the reason its socket is: the daemon runs as
 socket private to that user (§2), so it reads and writes nothing its caller could not already; the
 files sit in `sync`'s own 0700 working directory.
 
-**No new API method and no MCP tool.**
+**No new API method and no MCP tool.** (D379 adds two methods that only a daemon answers. No tool still.)
 The loop needs no engine support beyond `store.import` and `store.export`, so a `sync.*` method
 would be one more surface over the same two.
 And sync is not offered over MCP: it writes the whole store, reaches the network, and runs a program
@@ -21967,3 +21967,61 @@ needs a program that is built first.
 ended. It does not keep the folder from being removed either.
 
 **Where:** `crates/tasqx-scratch`, `apps/tasqx-desktop/src/test/scratchFolder.ts`.
+
+### D379 — A daemon answers how sync stands and starts one: `sync.status` and `sync.start`; how it ended comes over the subscription, to who asks for it (task #121; amends D201 and D366)
+
+**Decision.** Two methods, both without params, so that the desktop app can show sync and
+offer "Sync now".
+
+- `sync.status` answers what `tasqx sync --status --json` answers, from the same function
+  (`sync/standing.rs`), with two fields more: `running` and `last`. It reads the files
+  beside the store. It asks no connector, waits for no lock and does not take the engine,
+  so it answers while a sync hangs.
+- `sync.start` starts `tasqx sync --asked` as a child of the daemon and answers at once.
+  It is the child of D366 (`sync/child.rs`, which the keeper uses too) and a sync by a
+  person: it waits for another one as D337 and D366 say, and says why it stops. While one
+  that was asked for runs, a second request starts nothing and answers `started: false`.
+  The child ends with the daemon, and after 30 minutes.
+- Both the status and the command name the `place` of the copy (the folder, or the bucket
+  and the object, not the account), and `problem`: why each sync would stop before it asks
+  the connector anything, such as D374's refusal, in the words of that sync.
+- `running.by` is `request`, `automatic` or `elsewhere`. The last is a sync in another
+  process, which holds a lock on `<store>.sync.running` as long as it runs. The lock of
+  the store itself says less: a setup and a disconnect hold it too.
+- `last` is how the last sync of this daemon ended: the result with the numbers that
+  changed, or the error with its code. It is in memory, and only shown while the
+  connection is as that sync left it. After a sync in a terminal `synced_at` says more.
+
+**How it ended is an event on the subscription** that a client has already, not a
+connection that waits. `subscribe` takes `sync: true`, and only who sends it gets
+`sync.changed` with `{running, last}` when a sync of the daemon begins or ends; the
+acknowledgement repeats `sync: true`. A desktop app from before this reads everything
+again at any event that it does not know, and `tasqx watch` prints each as a changed
+task, so neither may get it unasked. One that is dropped counts in `task.changed.gap`:
+the client then asks `sync.status`.
+
+**Only a daemon answers them.** In process there is no sync to know of, and both are a
+`bad_request` that names `tasqx sync`. The core knows the connectors but not how a store
+syncs, so `DaemonOptions::sync` takes a `SyncHost`, which the `tasqx` program brings. A
+daemon from before this answers `unknown method`, and `core.capabilities` does not list
+them.
+
+**Who may call them** is as for every method on the local socket: who can open it can
+write every task already. The board's list of methods does not have them, and no MCP tool
+does (D201).
+
+**Secrets.** What the child ends in goes to clients, so the passphrase and the secret of
+R2 are taken out of its text, as D366 does for the report. Which setting of a connector
+that tasqx does not know is a secret, nobody can tell. So of such a connector every
+setting in its folder is taken out, and the longer words in it, such as a token in an
+address. That now goes for the report of an automatic sync too. What a connector keeps
+elsewhere, in a keyring for one, tasqx cannot know: that connector must not say it.
+
+**Rejected: `sync.start` answers when the sync has ended.** A connector can take minutes,
+and a client waits 30 seconds for an answer (D296). **Rejected: the client asks
+`sync.status` again and again.** It has a subscription.
+
+**Where:** `crates/tasqx-core/src/daemon/sync_host.rs`,
+`crates/tasqx-cli/src/sync/{hosted,child,standing,told}.rs`, `sync/hosted/runs.rs`; tests in
+`crates/tasqx-cli/tests/sync/through_daemon.rs`, which also holds both answers to the API
+reference.

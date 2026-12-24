@@ -4,7 +4,12 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, Mutex};
 
+use serde_json::Value;
+
 use super::hub::Hub;
+use super::lock_recover;
+use super::sync_host::SyncHost;
+use crate::dispatch::handle_envelope_taking;
 use crate::engine::Engine;
 use crate::error::ApiError;
 use crate::log::Logger;
@@ -33,6 +38,16 @@ pub(super) struct Shared {
     /// Fatal component failures are supervised by the serve loop. Tests that
     /// exercise scheduler logic without a server leave this unset.
     pub(super) fatal: Option<mpsc::Sender<BackgroundFailure>>,
+    pub(super) sync: Option<Arc<dyn SyncHost>>,
+}
+
+impl Shared {
+    /// Answer one request. The engine is locked only for as long as it is used:
+    /// not while a file of a memory doc is waited for (D357, D370), and not at
+    /// all for what the host of the syncs answers (D379).
+    pub(super) fn answer(&self, line: &str) -> Value {
+        handle_envelope_taking(line, self.sync.as_deref(), || lock_recover(&self.engine))
+    }
 }
 
 #[derive(Debug)]

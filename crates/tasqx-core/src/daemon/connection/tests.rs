@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::*;
 use crate::daemon::admission::Admission;
 use crate::daemon::client::{try_connect, Frame};
+use crate::daemon::lock_recover;
 use crate::daemon::socket::bind;
 use crate::daemon::tests::{client_test_socket, shared, with_deadline};
 use crate::engine::Engine;

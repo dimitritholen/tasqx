@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use tasqx_core::{ApiError, ErrorCode};
 
-use crate::render::san;
-use crate::sync::connector::{without_secrets, R2_SECRET_ENV};
-use crate::sync::state::{beside, key_path, read_key};
+use crate::sync::state::beside;
+use crate::sync::told::told;
 
 fn path(store: &Path) -> PathBuf {
     beside(store, ".sync.auto.json")
@@ -66,25 +65,6 @@ pub(super) fn failed(store: &Path, error: &ApiError) {
     write(store, &report);
 }
 
-/// `message` without the secrets that this process knows, line by line: the way
-/// out of two passphrases is a list.
-fn told(store: &Path, message: &str) -> String {
-    let secret = std::env::var(R2_SECRET_ENV).ok();
-    let passphrase = read_key(&key_path(store)).ok().flatten();
-    let secrets = [secret, passphrase].into_iter().flatten();
-    let secrets: Vec<String> = secrets.filter(|s| !s.trim().is_empty()).collect();
-    let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
-    let lines = message.lines().map(|line| {
-        let indent = line.len() - line.trim_start().len();
-        format!(
-            "{}{}",
-            &line[..indent],
-            without_secrets(line.trim(), &secrets)
-        )
-    });
-    lines.map(|line| san(&line)).collect::<Vec<_>>().join("\n")
-}
-
 /// A person synced, so what failed before is over.
 pub(super) fn forget_failure(store: &Path) {
     let mut report = read(store);
@@ -102,7 +82,7 @@ pub(crate) fn forget(store: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sync::state::write_key;
+    use crate::sync::state::{key_path, write_key};
     use crate::sync::tests::scratch;
 
     #[test]

@@ -71,4 +71,7 @@ pub(super) const ROWS: &[Row] = &[
     // #222: read-only visibility into the opt-in OTLP receiver's buffer — no
     // params, like `event.revert` and `core.capabilities` above.
     ("otlp.status", &[], false),
+    // D379: about the one connection of the store, so there is nothing to choose.
+    ("sync.status", &[], false),
+    ("sync.start", &[], false),
 ];

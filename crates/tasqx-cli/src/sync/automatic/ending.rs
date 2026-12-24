@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::gate::Gate;
+use crate::sync::child::GAVE_WAY;
 use crate::sync::run_loop::sweep;
 
 /// What a merge or a push that has begun gets when the daemon is gone. The
@@ -20,9 +21,6 @@ use crate::sync::run_loop::sweep;
 const GRACE: Duration = Duration::from_secs(2);
 
 const LOOK: Duration = Duration::from_millis(100);
-
-/// The exit code of one that gave way, where there is one (`EX_TEMPFAIL`).
-pub(super) const GAVE_WAY: i32 = 75;
 
 /// End when stdin does. The daemon holds its other end, and no process that is
 /// gone holds anything, however it went.

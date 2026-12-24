@@ -14,13 +14,28 @@ use crate::backend::Backend;
 use crate::sync::lock::By;
 use crate::sync::run_loop::Tally;
 use crate::sync::state::store_path;
+use crate::sync::told::error_told;
 use crate::theme::Ctx;
 
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let gate = Arc::new(Gate::new(|| !is_on()));
     ending::with_the_daemon(Arc::clone(&gate));
     let store = store_path(be)?;
-    let did = crate::sync::sync_once(be, &store, By::Itself, &gate)?;
+    ended(be, ctx, &store, By::Itself, &gate)
+}
+
+/// `tasqx sync --asked`: the daemon starts it because a client asked (D379). It
+/// is a sync by a person, who hears of it from the daemon.
+pub(crate) fn run_asked(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
+    let gate = Arc::new(Gate::open());
+    ending::with_the_daemon(Arc::clone(&gate));
+    let store = store_path(be)?;
+    ended(be, ctx, &store, By::Person, &gate)
+}
+
+/// Sync, and answer the daemon, which passes it on.
+fn ended(be: &mut Backend, ctx: &Ctx, store: &Path, by: By, gate: &Arc<Gate>) -> crate::CmdOutcome {
+    let did = crate::sync::sync_once(be, store, by, gate).map_err(|e| error_told(store, e))?;
     let text = crate::render::synced(ctx, &did);
     Ok((did, text))
 }

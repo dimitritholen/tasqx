@@ -30,6 +30,15 @@ impl Engine {
         Ok(v)
     }
 
+    /// [`DAEMON_METHODS`](crate::dispatch::DAEMON_METHODS) where no daemon
+    /// answers them (D379).
+    pub(crate) fn sync_needs_the_daemon(&self) -> Result<Value, ApiError> {
+        Err(ApiError::bad_request(
+            "a running `tasqx daemon` answers this method. Without one, `tasqx sync` syncs and \
+             `tasqx sync --status` says how it stands",
+        ))
+    }
+
     /// The path of the store this engine writes to, or `None` for an
     /// in-memory one. The same answer `capabilities` publishes as `store`,
     /// exposed for callers that need it before any dispatch — the daemon's

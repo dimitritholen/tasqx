@@ -63,6 +63,7 @@ pub(super) fn shared_logging_to(engine: Engine, logger: Arc<dyn Logger>) -> Shar
         watermark: Arc::new(Mutex::new(0)),
         next_reminder: Arc::new(Mutex::new(None)),
         fatal: None,
+        sync: None,
     }
 }
 

@@ -2,58 +2,47 @@
 //! `tasqx sync --automatic` when [`Plan`] says so. It never takes the daemon's
 //! engine: it reads the log through a connection of its own.
 
-use std::ffi::OsString;
-use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-use serde_json::json;
-use tasqx_core::Engine;
+use serde_json::{json, Value};
+use tasqx_core::{Engine, ErrorCode};
 
 use super::is_on;
-use super::outcome::{written, Before, Exit};
+use super::outcome::{written, Before};
 use super::plan::{Ended, Plan, Seen, Times};
-use crate::sync::run_loop::sweep;
+use crate::sync::child::Starter;
+use crate::sync::hosted::{Runs, Who};
 use crate::sync::state::{read_state, state_path};
-
-/// How long a sync that is told to end may take before it is killed.
-const ENDS_WITHIN: Duration = Duration::from_secs(3);
 
 const POLL: Duration = Duration::from_millis(50);
 
-/// The store that is kept in sync, and how to start a sync of it.
 struct Keeper {
-    /// This program. It is found once: what is at its path after an update is
-    /// another one, or nothing.
-    program: PathBuf,
-    socket: String,
-    store: PathBuf,
+    starter: Starter,
+    runs: Arc<Runs>,
     times: Times,
     shutdown: Arc<AtomicBool>,
     log: Option<Engine>,
 }
 
-/// Keep the store of `engine` in sync until `shutdown`, for as long as the
-/// setting is on. `None` for a store in memory, which has nothing to sync.
-/// Joined once the daemon has stopped, it leaves no sync behind.
-pub(crate) fn keep(
-    engine: &Engine,
-    socket: &str,
+/// Keep the store of `starter` in sync until `shutdown`, for as long as the
+/// setting is on. Joined once the daemon has stopped, it leaves no sync behind.
+pub(in crate::sync) fn keep(
+    starter: Starter,
+    runs: Arc<Runs>,
     times: Times,
     shutdown: &Arc<AtomicBool>,
-) -> Option<JoinHandle<()>> {
+) -> JoinHandle<()> {
     let keeper = Keeper {
-        program: std::env::current_exe().ok()?,
-        socket: socket.to_string(),
-        store: engine.store_path()?.into(),
+        starter,
+        runs,
         times,
         shutdown: Arc::clone(shutdown),
         log: None,
     };
-    Some(std::thread::spawn(move || keeper.run()))
+    std::thread::spawn(move || keeper.run())
 }
 
 impl Keeper {
@@ -101,8 +90,8 @@ impl Keeper {
         if !is_on() {
             return None;
         }
-        let written = written(&self.store);
-        let state = match read_state(&state_path(&self.store)) {
+        let written = written(&self.starter.store);
+        let state = match read_state(&state_path(&self.starter.store)) {
             Ok(state) => state?,
             // For the sync to say: it reads the same file.
             Err(_) => {
@@ -122,7 +111,7 @@ impl Keeper {
 
     fn last_event(&mut self) -> Option<String> {
         if self.log.is_none() {
-            self.log = Engine::open(self.store.to_str()?).ok();
+            self.log = Engine::open(self.starter.store.to_str()?).ok();
         }
         let last = json!({ "order": "append", "limit": 1 });
         let last = self.log.as_ref()?.event_list(&last).ok()?;
@@ -132,89 +121,15 @@ impl Keeper {
 
     /// Run one, and see it end: how, and what it left the connection at.
     fn sync(&self) -> (Ended, Option<SystemTime>) {
-        let before = Before::of(&self.store);
-        before.ended(match self.start() {
-            Ok(child) => self.see_it_end(child),
-            Err(e) => Err(format!("cannot start {}: {e}", self.program.display())),
-        })
+        let before = Before::of(&self.starter.store);
+        self.runs.begins(Who::Automatic);
+        let is_over = || self.is_over();
+        let ran = self
+            .starter
+            .run("--automatic", self.times.longest, &is_over);
+        let gave_way = |e: &Value| e["code"] == json!(ErrorCode::Conflict);
+        let outcome = ran.outcome().filter(|o| !o.as_ref().is_err_and(gave_way));
+        self.runs.ended(Who::Automatic, outcome);
+        before.ended(ran.exit)
     }
-
-    /// `tasqx sync --automatic` through this daemon. It gets no secret: it reads
-    /// them where `tasqx sync` does, and none is in its arguments.
-    fn start(&self) -> std::io::Result<Child> {
-        let mut command = Command::new(&self.program);
-        command
-            .args(["--json", "--socket", &self.socket, "sync", "--automatic"])
-            // Should the daemon be gone by then, it is still this store.
-            .env("TASQX_DB", &self.store)
-            .envs(self.path().map(|path| ("PATH", path)))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        // A group of its own, to end it with its connector (`ending`), and
-        // without the Ctrl-C that is for the daemon.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        // No window for it, nor for its connector, when the daemon has none.
-        #[cfg(windows)]
-        {
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
-        }
-        command.spawn()
-    }
-
-    /// The `PATH` of this process and behind it the folder of this program: a
-    /// daemon that starts when somebody signs in has no more than the `PATH` of
-    /// the system, and the connectors are installed beside `tasqx`.
-    fn path(&self) -> Option<OsString> {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let own = self.program.parent()?.to_path_buf();
-        std::env::join_paths(std::env::split_paths(&path).chain([own])).ok()
-    }
-
-    /// How `child` ended, or why it was made to.
-    fn see_it_end(&self, mut child: Child) -> Exit {
-        let began = Instant::now();
-        let process = child.id();
-        let ended = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Ok(Some(status)),
-                Ok(None) if self.is_over() => break Ok(stop(&mut child)),
-                Ok(None) if began.elapsed() >= self.times.longest => {
-                    stop(&mut child);
-                    let minutes = self.times.longest.as_secs() / 60;
-                    break Err(format!("took over {minutes} minutes and was stopped"));
-                }
-                Ok(None) => std::thread::sleep(POLL),
-                Err(e) => {
-                    stop(&mut child);
-                    break Err(format!("was lost: {e}"));
-                }
-            }
-        };
-        sweep(process);
-        ended
-    }
-}
-
-/// End `child` and its connector. It ends itself when its stdin does.
-fn stop(child: &mut Child) -> Option<ExitStatus> {
-    drop(child.stdin.take());
-    let began = Instant::now();
-    while began.elapsed() < ENDS_WITHIN {
-        if let Ok(Some(_)) = child.try_wait() {
-            return None;
-        }
-        std::thread::sleep(POLL);
-    }
-    #[cfg(unix)]
-    if let Ok(process) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: `kill` takes two numbers. The group is the child's own, and
-        // it has not been waited for, so its number is not another's.
-        unsafe { libc::kill(-process, libc::SIGKILL) };
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    None
 }

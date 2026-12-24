@@ -248,4 +248,18 @@ pub(super) const OTHERS: &[Example] = &[
         response: "",
         why: "",
     },
+    Example {
+        method: "sync.status",
+        request: r#"{"tasqx":"1","id":"sy1","method":"sync.status"}"#,
+        fixture: "",
+        response: r#"{"id":"sy1","ok":true,"result":{"automatic":{"daemon":true,"on":false},"connector":"dir","encrypted":true,"last":{"at":"2026-09-16T08:55:02.114Z","by":"request","ok":true,"result":{"attempts":1,"connector":"dir","pushed":true,"renumbered":[{"from":14,"id":"019f7c0a-3d51-7c42-9a08-1f0c4e5b62d7","title":"Order the badges","to":15}],"snapshots_merged":1,"synced_at":"2026-09-16T08:55:02.101Z","tasks_new":3,"tasks_updated":1,"version":"890299d6b56986024e9da57a51261e46a93d17a2dfb4040ccf0e654310be83f1"}},"place":{"kind":"folder","path":"/home/sam/Dropbox/tasqx"},"problem":null,"renumbered":[{"from":14,"id":"019f7c0a-3d51-7c42-9a08-1f0c4e5b62d7","title":"Order the badges","to":15}],"renumbered_at":"2026-09-16T08:55:01.870Z","running":null,"set_up":true,"synced_at":"2026-09-16T08:55:02.101Z","version":"890299d6b56986024e9da57a51261e46a93d17a2dfb4040ccf0e654310be83f1"},"tasqx":"1"}"#,
+        why: "only a running daemon answers it, about the folder or bucket of its own store, and no capture has one.",
+    },
+    Example {
+        method: "sync.start",
+        request: r#"{"tasqx":"1","id":"sy2","method":"sync.start"}"#,
+        fixture: "",
+        response: r#"{"id":"sy2","ok":true,"result":{"running":{"by":"request","since":"2026-09-16T08:55:00.312Z"},"started":true},"tasqx":"1"}"#,
+        why: "only a running daemon answers it, and it starts a sync with the folder or bucket of its own store, which no capture has.",
+    },
 ];
