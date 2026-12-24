@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use self::bounded::Bounded;
 use self::request::REPLY_DEADLINE;
-use super::socket::connect_stream;
+use super::reach::{reach, Unreachable};
 
 mod bounded;
 #[cfg(windows)]
@@ -46,9 +46,15 @@ pub struct Conn {
 /// hang) if nothing is listening — the CLI uses this to fall back to the
 /// in-process path.
 pub fn try_connect(socket: &str) -> Option<Conn> {
-    let stream = connect_stream(socket).ok()?;
+    connect(socket).ok()
+}
+
+/// [`try_connect`], saying why there is no connection. A pipe of another user is
+/// refused here, before anything is sent, so for every client (D383).
+pub fn connect(socket: &str) -> Result<Conn, Unreachable> {
+    let stream = reach(socket)?;
     let (recv, send) = stream.split();
-    Some(Conn {
+    Ok(Conn {
         reader: BufReader::new(Bounded::new(recv)),
         writer: Bounded::new(send),
         id: 0,

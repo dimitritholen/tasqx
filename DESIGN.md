@@ -22074,3 +22074,51 @@ config set`.** The app starts no `tasqx`, and does not know where it is.
 **Where:** `sync/hosted.rs` (`set_automatic`), `config/turn.rs`,
 `crates/tasqx-core/src/dispatch/envelope.rs` (`ask_host`); tests in
 `crates/tasqx-cli/tests/sync/switched.rs`.
+
+### D383 — On Windows a client looks who owns the daemon's pipe before it sends anything, and the daemon names its user as the owner (task #531; extends D5, D160 and D303)
+
+**Decision.** Every user of a Windows computer has the same pipe name, `tasqx-default`. Who
+makes it first gets what the clients send. So a client opens the pipe, reads who owns it, and
+hangs up without a byte when that is not the user it runs as.
+
+- **One check for all clients:** `daemon/pipe_owner.rs` in the core. The CLI goes through it
+  in `daemon::connect`, and so does all else that uses a connection of the core. The desktop
+  host is a workspace of its own and compiles the same file. `tasqx mcp serve` opens the task
+  file itself (D73).
+- **The owner cannot be forged.** Windows lets only an administrator name another user as the
+  owner, and an administrator can read the task file already.
+- **The daemon names its user.** What an elevated program makes belongs to the group
+  Administrators, and that does not say which user. A program may always name its own user, so
+  the daemon does. The user is the same with and without elevation.
+- **A pipe of the group Administrators is refused.** It can be of another administrator, or of
+  the user's own elevated daemon from before this ruling. The refusal says to start that one
+  again.
+- **The rest of the rights is the system's default** for what this user makes. Before, everybody
+  on the computer could open the pipe for reading and so keep it busy.
+
+**An elevated daemon and an ordinary client.** Windows does not let the client open that pipe.
+That was so before this ruling, and stays so. A command works on the task file itself then, and
+says so when the address was named. The desktop app, `watch` and `board` say that the daemon
+runs as administrator, and to start it in an ordinary terminal. An elevated client uses either
+daemon. The owner of a pipe may change its rights, so a program of the same user could give itself
+access to that user's elevated daemon. That is accepted: such a program can already change the
+settings and the `PATH` that this daemon uses.
+
+**What a command says.** On the default address, a pipe of another user gets a warning at each
+command, which then works on the task file itself. A pipe that Windows does not open gets none
+there: it can be another user's own daemon, on any day, and nothing was sent.
+
+**A daemon that cannot have its name** says that another program has it. Windows says only
+"Access is denied".
+
+**On Unix nothing changed.** The socket is 0600, in a folder that only its user can write in:
+`$XDG_RUNTIME_DIR`, or the data folder. Who names a socket in a folder that others can write in,
+such as `/tmp`, does not have that.
+
+**Rejected: ask which process serves the pipe, and whose that is.** Windows need not let an
+ordinary program look into an elevated one, and a process number can be given out again.
+**Rejected: the user's name in the pipe name.** Another user can make that pipe first just as
+well, and an app and a daemon of different versions would no longer find each other.
+
+**Where:** `crates/tasqx-core/src/daemon/{pipe_owner,reach,socket}.rs`,
+`crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/stream.rs`.

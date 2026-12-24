@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tasqx_core::{daemon, dispatch, ApiError, Engine, ErrorCode};
 
 use crate::config;
+use crate::unreached::{note_in_process, Named};
 
 /// Where a one-shot command's dispatch runs: in-process against a local
 /// [`Engine`] (default / no daemon), or over the socket against a running
@@ -142,76 +143,53 @@ pub(crate) fn open_backend(
     socket_flag: Option<&str>,
     no_daemon: bool,
 ) -> Result<Backend, ApiError> {
-    let no_daemon = no_daemon || crate::clock::pin().is_some();
-    if !no_daemon {
-        // Explicit, not resolved: a note about "no daemon at <addr>" is only
-        // worth printing when the operator named that address themselves —
-        // the default address silently having no daemon is the common case
-        // (`tasqx` with nothing configured), not a transition to flag.
-        let explicit =
-            socket_flag.is_some() || std::env::var("TASQX_SOCK").is_ok_and(|v| !v.is_empty());
-        let target = resolve_socket(socket_flag);
-        if let Some(mut conn) = daemon::try_connect(&target) {
-            let elsewhere = tasqx_db_elsewhere(&mut conn)
-                .map_err(|e| ApiError::internal(format!("daemon transport error: {e}")))?;
-            let Some((db, daemon_store)) = elsewhere else {
-                return Ok(Backend::Remote {
-                    conn,
-                    socket: target,
-                });
-            };
-            if explicit {
-                let named = if socket_flag.is_some() {
-                    "--socket"
-                } else {
-                    "$TASQX_SOCK"
-                };
-                let serves = daemon_store.as_deref().map_or(
-                    "a store it cannot name (it is an older tasqx)".to_string(),
-                    |s| s.to_string(),
-                );
-                return Err(ApiError::bad_request(format!(
-                    "$TASQX_DB names {db}, but the daemon at {target} ({named}) serves {serves}; \
-                     refusing to guess which store you meant. Unset $TASQX_DB to use the \
-                     daemon's store, or pass --no-daemon (or drop {named}) to use {db} \
-                     in-process"
-                )));
-            }
+    if no_daemon || crate::clock::pin().is_some() {
+        return Ok(Backend::Local(open_engine()?));
+    }
+    // Named or not: a note about "no daemon at <addr>" is only worth printing
+    // when the operator named that address themselves. The default address
+    // silently having no daemon is the common case, not a transition to flag.
+    let named = Named::by(socket_flag);
+    let target = resolve_socket(socket_flag);
+    match daemon::connect(&target) {
+        Ok(conn) => route(conn, target, named),
+        Err(why) => {
+            note_in_process(&why, &target, named);
+            Ok(Backend::Local(open_engine()?))
+        }
+    }
+}
+
+/// Through the daemon that answered, or past it when `$TASQX_DB` names another
+/// store than it serves (D204).
+fn route(mut conn: daemon::Conn, target: String, named: Named) -> Result<Backend, ApiError> {
+    let elsewhere = tasqx_db_elsewhere(&mut conn)
+        .map_err(|e| ApiError::internal(format!("daemon transport error: {e}")))?;
+    let Some((db, daemon_store)) = elsewhere else {
+        return Ok(Backend::Remote {
+            conn,
+            socket: target,
+        });
+    };
+    let named = match named {
+        Named::Flag => "--socket",
+        Named::Env => "$TASQX_SOCK",
+        Named::No => {
             let _ = BYPASSED.set(Bypassed {
                 socket: target,
                 store: daemon_store,
             });
             return Ok(Backend::Local(open_engine()?));
         }
-        // Finding #14 (audit-2026-09): an explicitly named `--socket` that
-        // turns out unreachable used to fall back to in-process silently, exit
-        // 0 — but `--socket`'s own `--help` promises single-writer routing
-        // "when a daemon is reachable", and a caller who passed the flag
-        // stated an intention the fallback then quietly broke. The env-var and
-        // default-discovery paths stay silent on purpose (D74 already covers
-        // them via `report_daemon_retirement`, and neither is a stated
-        // intention the way an explicit flag is).
-        if socket_flag.is_some() {
-            eprintln!(
-                "tasqx: warning: no daemon at {target}; this command ran in-process instead \
-                 (single-writer routing did not happen)"
-            );
-        }
-        // The connect failed and this command is about to address a different
-        // store than the last one did, if a daemon recently retired here. Say
-        // so once (D74). Deliberately not on the `--no-daemon` path: there the
-        // operator chose the in-process store themselves.
-        let reported_retirement = report_daemon_retirement(&target);
-        // #236.4: a daemon killed outright (SIGKILL, a crash) leaves no
-        // retirement marker, so `reported_retirement` is false and — before
-        // this — nothing was said at all. A live daemon announces itself on
-        // every command (the note above); a dead one must not fall back in
-        // silence and look the same.
-        if !reported_retirement && explicit {
-            eprintln!("tasqx: note: no daemon at {target}; running in-process against $TASQX_DB");
-        }
-    }
-    Ok(Backend::Local(open_engine()?))
+    };
+    let serves =
+        daemon_store.unwrap_or_else(|| "a store it cannot name (it is an older tasqx)".to_string());
+    Err(ApiError::bad_request(format!(
+        "$TASQX_DB names {db}, but the daemon at {target} ({named}) serves {serves}; \
+         refusing to guess which store you meant. Unset $TASQX_DB to use the \
+         daemon's store, or pass --no-daemon (or drop {named}) to use {db} \
+         in-process"
+    )))
 }
 
 /// A daemon on the default socket this process did not route through, because
