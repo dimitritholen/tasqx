@@ -17,3 +17,9 @@
 - Cause: the terminal backend honours `NO_COLOR` and writes the frame without colour. A script that exports it for readable Playwright or Vitest output passes it on to cargo.
 - Fix: set `NO_COLOR=1` on the one command that needs it, never with `export` in a script that also runs the Rust gates.
 - Source: tasqx task #107, 2026-12-21, `crates/tasqx-cli/src/tui.rs`.
+
+## A test of a day or a zone passes in cargo and says nothing about other zones
+- Symptom: `due:today` is right in every test, and wrong for a user just after midnight.
+- Cause: `.cargo/config.toml` sets `TZ=UTC0` for everything cargo launches (D377), so a test never sees the machine's zone. `jiff` honours `TZ` on Windows too, and caches the zone for five minutes in one process.
+- Fix: run the binary in a child process with its own `TZ` and `TASQX_NOW`, as `crates/tasqx-cli/tests/local_day.rs` does. Use POSIX zones (`CET-1CEST,M3.5.0,M10.5.0/3`), which need no zone database.
+- Source: tasqx task #151, 2026-12-24.

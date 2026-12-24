@@ -4,18 +4,17 @@ import { addDays, startOfDay } from './days';
 import type { DashboardStore } from './store';
 import { tickClocks } from './useNow';
 
-const DAY = 86_400_000;
 /** Just past the moment, so the daemon's clock has passed it too. */
 const TURN_SLACK_MS = 100;
 
 /**
  * The next moment that changes a figure without any event (D328): an open
- * deadline passes, a completion dated ahead comes, the UTC day ends and its
- * dates are late, or the day here ends and "the last 7 days" are seven others.
+ * deadline with a time passes, a completion dated ahead comes, or the day here
+ * ends: its dates are late then, and "the last 7 days" are seven others (D377).
  */
 export function nextTurn(now: number, nextMoment: string | null): number {
   const ahead = nextMoment === null ? Number.POSITIVE_INFINITY : Date.parse(nextMoment);
-  return Math.min(ahead > now ? ahead : Number.POSITIVE_INFINITY, (Math.floor(now / DAY) + 1) * DAY, addDays(startOfDay(now), 1));
+  return Math.min(ahead > now ? ahead : Number.POSITIVE_INFINITY, addDays(startOfDay(now), 1));
 }
 
 /**

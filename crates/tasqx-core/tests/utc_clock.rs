@@ -1,9 +1,9 @@
 //! A clock time typed with no offset of its own is UTC, whatever zone the
-//! machine is in (D132).
+//! machine is in (D132), and a day is the machine's own (D377).
 //!
 //! This is its own test binary because it sets `TZ` for the whole process: the
-//! zone a parser could read is process state, and the only honest way to prove
-//! it is NOT read is to run under a zone that is not UTC. `JST-9` is a POSIX
+//! zone is process state, and the only honest way to prove what is read in it is
+//! to run under a zone that is not UTC. `JST-9` is a POSIX
 //! zone string (UTC+9), so it needs no tz database on any CI platform. Every
 //! test here sets the same value before touching a date, so parallel tests in
 //! this binary cannot disagree about it.
@@ -13,7 +13,7 @@ use tasqx_scratch as _;
 use jiff::Timestamp;
 use serde_json::json;
 use tasqx_core::datetime::parse_when;
-use tasqx_core::test_support::{parse_remind, Remind};
+use tasqx_core::test_support::{parse_remind, Remind, ReminderScheduler};
 use tasqx_core::Engine;
 
 fn in_tokyo() {
@@ -119,4 +119,77 @@ fn the_json_api_stores_a_naive_clock_as_utc_under_a_non_utc_zone() {
         .task_get(&json!({ "ref": added["short_id"].clone() }))
         .unwrap();
     assert_eq!(got["due"], "2026-09-14T10:15:00Z", "{modified}");
+}
+
+/// 00:30 on the 16th in Tokyo, while UTC still has the 15th.
+#[test]
+fn a_day_word_counts_from_the_local_date() {
+    in_tokyo();
+    let now: Timestamp = "2026-07-15T15:30:00Z".parse().unwrap();
+    for (typed, want) in [
+        ("today", "2026-07-16T23:59:59Z"),
+        ("tomorrow", "2026-07-17T00:00:00Z"),
+        ("thursday", "2026-07-23T00:00:00Z"),
+        ("in 3 days", "2026-07-19T00:00:00Z"),
+        ("tomorrow 09:00", "2026-07-17T09:00:00Z"),
+        ("09:00", "2026-07-16T09:00:00Z"),
+    ] {
+        assert_eq!(parse_when(typed, now).unwrap(), want, "{typed:?}");
+    }
+}
+
+/// A reminder on a day goes off with the local day, and is remembered by the
+/// instant in the store: a computer that moves to another zone, or an upgrade
+/// from the UTC day, does not send it again.
+#[test]
+fn a_reminder_on_a_day_ripens_locally_and_keeps_its_key() {
+    in_tokyo();
+    let e = Engine::open_in_memory().expect("open in-memory store");
+    let next = |e: &Engine| ReminderScheduler::rebuild(e).unwrap().peek_at();
+    let at = |s: &str| Some(s.parse::<Timestamp>().unwrap());
+    for (due, remind, ripe, key) in [
+        (
+            "2099-09-13",
+            "-1h",
+            "2099-09-12T14:00:00Z",
+            "2099-09-12T23:00:00Z",
+        ),
+        (
+            "2099-09-13T09:00",
+            "-1h",
+            "2099-09-13T08:00:00Z",
+            "2099-09-13T08:00:00Z",
+        ),
+        (
+            "2099-09-20",
+            "2099-09-14",
+            "2099-09-13T15:00:00Z",
+            "2099-09-14T00:00:00Z",
+        ),
+    ] {
+        let task = e
+            .task_add(&json!({ "title": "R", "due": due, "remind": remind }))
+            .unwrap();
+        assert_eq!(next(&e), at(ripe), "{due} {remind}");
+        let fire = json!({ "ref": task["short_id"].clone(), "at": key });
+        let fired = tasqx_core::dispatch(&e, "reminder.fire", &fire).unwrap();
+        assert_eq!(fired["fired"], true, "{fired}");
+        assert_eq!(next(&e), None, "{due} {remind} goes off once");
+    }
+}
+
+/// `since`, `until` and `from` are compared with stamps, so a day begins at the
+/// local midnight, and an instant stays the instant.
+#[test]
+fn a_bound_on_stamps_begins_at_the_local_midnight() {
+    in_tokyo();
+    for (typed, want) in [
+        ("2026-07-15", "2026-07-14T15:00:00Z"),
+        ("today", "2026-07-15T14:59:59Z"),
+        ("2026-07-15T00:00:00Z", "2026-07-15T00:00:00Z"),
+        ("2026-07-15T17:00", "2026-07-15T17:00:00Z"),
+    ] {
+        let got = tasqx_core::datetime::parse_moment(typed, now()).unwrap();
+        assert_eq!(got.to_string(), want, "{typed:?}");
+    }
 }

@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::render::detail::facts::{blocker_names, budget_value, tokens_value, tracked_value};
 use crate::render::detail::status::{status_cell, status_is_unrecognized};
-use crate::render::detail::values::{duration_value, instant_value};
+use crate::render::detail::values::{duration_value, instant_value, InstantKind};
 use crate::render::{s, san, san_multiline};
 use crate::theme::Ctx;
 
@@ -55,8 +55,8 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     // the stored `…Z`, which already says it, and a card with no clock on it
     // has nothing to mark.
     let marked = std::cell::Cell::new(false);
-    let fmt_i = |v: &str| {
-        let out = instant_value(ctx, v, now);
+    let clocked = |kind: InstantKind, v: &str| {
+        let out = instant_value(ctx, kind, v, now);
         if marked.get()
             || ctx.time_format == tasqx_core::markdown::TimeFormat::Iso
             || v.parse::<Timestamp>().is_err()
@@ -70,7 +70,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         marked.set(true);
         format!("{day} UTC{rest}")
     };
-    let fmt_d = |v: &str| duration_value(ctx, v, now);
+    let fmt_i = |v: &str| clocked(InstantKind::Stamp, v);
 
     let mut rows = Vec::new();
     let mut row = |label: &'static str, field: DetailField, value: String| {
@@ -132,7 +132,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         ("wait", DetailField::Plain),
     ] {
         if !s(result, key).is_empty() {
-            row(key, field, fmt_i(&s(result, key)));
+            row(key, field, clocked(InstantKind::Deadline, &s(result, key)));
         }
     }
     if !s(result, "recurrence").is_empty() {
@@ -147,7 +147,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         row(
             "estimate",
             DetailField::Plain,
-            fmt_d(&s(result, "estimate")),
+            duration_value(ctx, &s(result, "estimate"), now),
         );
     }
     // Conditional for the reason `tracked` is: only a closed task HAS a

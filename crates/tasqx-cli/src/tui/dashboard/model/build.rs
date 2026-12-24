@@ -1,9 +1,9 @@
 //! The mappers: the JSON answers in, a [`Dashboard`] out.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::local_date;
 
 use super::groups::{group_tasks, Sort};
 use super::project_rows::build_projects_and_tokens;
@@ -111,20 +111,19 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         .map(|t| (t.short_id, (now.as_second() - t.created.as_second()) / day));
     // The first day the store knows anything about: a day before it draws as
     // missing on every chart, never as a zero nobody recorded.
-    let utc = |t: Timestamp| t.to_zoned(TimeZone::UTC).date();
     let age = |d: Date| Activity::age(today, d);
     let since_day = all
         .iter()
         .map(|t| t.completed.map_or(t.created, |c| c.min(t.created)))
         .min()
-        .map(utc);
+        .map(local_date);
     // Every completion's age in days and cycle time, read once for the tiles
     // and the heatmap, so no two of them disagree about which day it was.
     let mut done = vec![0u32; ACTIVITY_DAYS];
     let mut cycles: Vec<(usize, f64)> = Vec::new();
     for t in &all {
         let Some(c) = t.completed else { continue };
-        let Ok(at) = usize::try_from(age(utc(c))) else {
+        let Ok(at) = usize::try_from(age(local_date(c))) else {
             continue;
         };
         if let Some(n) = done.get_mut(at) {

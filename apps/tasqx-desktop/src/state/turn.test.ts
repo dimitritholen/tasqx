@@ -23,10 +23,12 @@ describe('time passes without an event (D328)', () => {
     return taskList(PAGE, { total: 2 });
   };
   const start = new Date(2026, 11, 21, 12, 0).getTime();
+  const DATES = ['2026-12-21T23:59:59Z', '2026-12-22T00:00:00Z'];
   const inMinutes = (n: number) => new Date(start + n * 60_000).toISOString();
 
   it.each([
     ['deadline passes', ahead([inMinutes(10)], [inMinutes(30)])],
+    ['deadline behind two dates passes', ahead([...DATES, inMinutes(10)])],
     ['completion dated ahead comes', ahead([inMinutes(20)], [inMinutes(30), inMinutes(10)])],
     ['completion of many comes, on whatever page it is', ahead([], [40, 30, 20, 25, 10, 15].map(inMinutes))],
   ])('re-reads the counts, the page and the charts as the next %s, and not before', async (_, list) => {
@@ -43,7 +45,7 @@ describe('time passes without an event (D328)', () => {
     detach();
   });
 
-  // The two ends are one moment in UTC, where CI runs, so the zones are set here: only elsewhere is each seen alone.
+  // CI runs in UTC, so the zones are set here: a date is late when the day ends here, not in UTC (D377).
   describe.each(['UTC', 'America/Los_Angeles', 'Asia/Kolkata'])('in %s', (zone) => {
     const own = process.env['TZ'];
     beforeEach(() => {
@@ -54,11 +56,8 @@ describe('time passes without an event (D328)', () => {
       else process.env['TZ'] = own;
     });
 
-    it.each([
-      ['here', (noon: number) => addDays(startOfDay(noon), 1)],
-      ['in UTC', (noon: number) => new Date(noon).setUTCHours(24, 0, 0, 0)],
-    ])('re-reads when the day ends %s: then a date is late and the seven days move', async (_, endOfDay) => {
-      const end = endOfDay(new Date(2026, 11, 21, 12, 0).getTime());
+    it('re-reads when the day ends here: then a date is late and the seven days move', async () => {
+      const end = addDays(startOfDay(new Date(2026, 11, 21, 12, 0).getTime()), 1);
       vi.setSystemTime(end - 2000);
       const { transport, detach } = await live({ 'task.list': ahead([]) }, { heartbeatMs: 0 });
       await vi.advanceTimersByTimeAsync(1999);

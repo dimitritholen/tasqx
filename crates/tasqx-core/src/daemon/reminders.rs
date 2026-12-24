@@ -9,6 +9,7 @@ use super::error_transition::ErrorTransition;
 use super::events::{max_event_rowid, pump};
 use super::lock_recover;
 use super::shared::{report_fatal, Shared};
+use crate::datetime::local_day::{local_date, local_midnight};
 use crate::engine::Engine;
 use crate::error::ApiError;
 use crate::notify::Notifier;
@@ -40,13 +41,21 @@ pub(super) fn reminder_loop(sh: Shared, notifier: Arc<dyn Notifier>, shutdown: A
     let mut seen_rowid: i64 = -1;
     let mut sched = ReminderScheduler::new();
     let mut fire_errors = ErrorTransition::default();
+    // Where today begins: it moves with the zone, and a date without a time with
+    // it (D377), so the heap is built again. Once a day it moves by itself.
+    let mut day_start = None;
 
     while !shutdown.load(Ordering::Relaxed) {
+        let now = crate::clock::now();
+        let today = Some(local_midnight(local_date(now)));
+        if std::mem::replace(&mut day_start, today) != today {
+            seen_rowid = -1;
+        }
         match reminder_tick(
             &sh,
             &mut sched,
             seen_rowid,
-            crate::clock::now(),
+            now,
             &*notifier,
             &scheduler::fire_one,
             &mut fire_errors,

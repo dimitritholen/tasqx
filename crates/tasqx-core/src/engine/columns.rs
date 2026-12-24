@@ -50,6 +50,18 @@ pub(super) fn opt_when(p: &Value, field: &str, now: Timestamp) -> Result<Option<
     }
 }
 
+/// [`opt_when`] for a bound that is compared with stamps: a day is where that
+/// day begins, or ends, on this machine (D377).
+pub(super) fn opt_moment(
+    p: &Value,
+    field: &str,
+    now: Timestamp,
+) -> Result<Option<Timestamp>, ApiError> {
+    opt_str_nonempty(p, field)?
+        .map(|s| datetime::parse_moment(&s, now))
+        .transpose()
+}
+
 /// [`opt_when`] for a `set` entry: `null` still clears the column (`--clear`,
 /// D13) and only a present string is parsed.
 pub(super) fn nullable_when(v: &Value, field: &str, now: Timestamp) -> Result<Value, ApiError> {

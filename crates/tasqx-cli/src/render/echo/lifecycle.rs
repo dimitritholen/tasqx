@@ -7,7 +7,7 @@ use crate::render::echo::card::{draw, moved, outcome, released, Card};
 use crate::render::echo::context::Weight;
 use crate::render::echo::fact::{exact_duration, running_for, secs, sid, Fact};
 use crate::render::echo::Titles;
-use crate::render::{day_ago, due_cell, field_ts, s, san};
+use crate::render::{day_ago, due_cell, field_ts, s, san, InstantKind};
 use crate::theme::Ctx;
 
 /// `tasqx add`. `task` is the task as `task.get` reads it back; the write's own
@@ -130,7 +130,8 @@ pub fn claimed(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Strin
         "takeover" => "taken over",
         _ => "claimed",
     };
-    let mut until = crate::render::instant_value(ctx, &s(result, "claim_expires"), now);
+    let expires = s(result, "claim_expires");
+    let mut until = crate::render::instant_value(ctx, InstantKind::Stamp, &expires, now);
     // D132: a clock on screen is UTC and says so, after the clock.
     let (day, rest) = until.split_at(until.find(" (").unwrap_or(until.len()));
     if day.contains(':') && !day.ends_with('Z') {

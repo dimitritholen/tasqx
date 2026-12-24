@@ -19,7 +19,7 @@ same words work for `due`, `scheduled`, `wait` and `remind`, and in
 | A week or month | `next week`: Monday of next week. `eow` or `end of week`: Sunday. `eom` or `end of month` |
 | From today | `in 3 days`, `in 2 weeks`, `in 1 month`, `in 1 year` |
 | The same, short | `3d`, `2w`, `1mo`, `1y`. `-1d` is yesterday |
-| A time | `17:00`, `5pm`: today, or tomorrow if that time has passed |
+| A time | `17:00`, `5pm`: the next time it is 17:00 UTC |
 | A day and a time | `friday 9am`, `tomorrow 17:00`, `2026-07-20T17:00` |
 | This moment | `now` |
 
@@ -33,7 +33,11 @@ $ tasqx add "Overdue ping" --due -2h
 error [bad_request]: could not parse date: "-2h" (try e.g. tomorrow, friday, 2026-07-20, "in 3 days" (day/week/month/year offsets only, no hours/minutes), eom, or 2026-07-20T17:00)
 ```
 
-### All times are UTC
+### Days are yours, times are UTC
+
+`today` is the day on your computer, and so are `tomorrow`, the weekdays and the days
+in a filter. If you change the time zone of your computer, tasqx follows. A running
+daemon does so within five minutes.
 
 `due:17:00` is 17:00 UTC, wherever you are. tasqx also shows it as 17:00 UTC. To
 use your own time, add the difference with UTC:
@@ -42,8 +46,12 @@ use your own time, add the difference with UTC:
 tasqx add "Call the bank" --due 2026-07-20T17:00:00+02:00
 ```
 
-A date without a time means the whole day. The task is late when that day is over in
-UTC.
+`tomorrow 09:00` is tomorrow on your computer, at 09:00 UTC.
+
+A date without a time means the whole day. The task is late when that day is over on
+your computer. If you sync with a computer in another time zone, the date is the same
+there, and the task is late when the day is over there. A date with a time is the same
+moment on both.
 
 ## The four date fields
 
@@ -73,6 +81,7 @@ A task has a reminder only if you ask for one:
 | `remind:-1h` | One hour before the due time |
 | `remind:-2d` | Two days before |
 | `remind:"friday 9am"` | At that moment |
+| `remind:friday` | When Friday begins on your computer |
 
 ```console
 tasqx add "Call the bank" --due "friday 9am" --remind -30m
@@ -142,7 +151,7 @@ rules.
 ```console
 $ tasqx done 1
 ▌ #1  Water the plants
-▌ done today   work   due today 23:59 UTC
+▌ done today   work   due today
   #2  next, due Sat
 ```
 

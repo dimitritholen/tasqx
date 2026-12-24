@@ -107,13 +107,13 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
         return Ok(Pred::DueAfter(bound(v, "due.after", now)?));
     }
     // The completion pair, tested AFTER `due.` so neither prefix can shadow the
-    // other. Same `bound` parser, same D33 refusal on an unreadable value: this
-    // is the `due.` shape one field over, not a second date grammar.
+    // other. The same date grammar and the same D33 refusal of an unreadable
+    // value; a day is where it begins or ends here, for a completion is a stamp.
     if let Some(v) = tok.strip_prefix("completed.before:") {
-        return Ok(Pred::CompletedBefore(bound(v, "completed.before", now)?));
+        return Ok(Pred::CompletedBefore(moment(v, "completed.before", now)?));
     }
     if let Some(v) = tok.strip_prefix("completed.after:") {
-        return Ok(Pred::CompletedAfter(bound(v, "completed.after", now)?));
+        return Ok(Pred::CompletedAfter(moment(v, "completed.after", now)?));
     }
     Err(FilterError::UnknownToken(tok.to_string()))
 }
@@ -157,6 +157,14 @@ pub(super) fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, Filt
         }
         Err(e) => Err(e),
     }
+}
+
+/// [`bound`] for a stamp: a day is taken from the local calendar (D377).
+fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
+    datetime::parse_moment(value, now).map_err(|e| FilterError::BadDate {
+        prefix,
+        message: e.message,
+    })
 }
 
 /// Resolve a date bound against `now`, or say why it is not a date.

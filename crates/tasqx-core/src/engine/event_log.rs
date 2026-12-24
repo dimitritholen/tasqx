@@ -73,18 +73,11 @@ impl Engine {
         // `from`, filtered on the time-ordered `id` rather than on `ts` — see
         // `storage::event_id_floor` for why the obvious column is the wrong one.
         //
-        // Read as literally `opt_when(p, "from", ...)`: the D33 drift guard in
+        // Read as literally `opt_moment(p, "from", ...)`: the D33 drift guard in
         // `dispatch/tests.rs` finds the keys an engine method reads by scanning this
         // source for `(p,"` and `p.get("`, so spelling it any other way makes
         // the key invisible to the guard and reddens it blaming PARAMS.
-        if let Some(when) = opt_when(p, "from", crate::clock::now())? {
-            // `parse_when` returns the canonical RFC3339 form, so this cannot
-            // fail — but an `unwrap` here would turn a future grammar change
-            // into a panic in a read path, and the store is the wrong place to
-            // learn that.
-            let ts = parse_ts(&when).ok_or_else(|| {
-                ApiError::bad_request(format!("`from` resolved to an unreadable instant {when:?}"))
-            })?;
+        if let Some(ts) = opt_moment(p, "from", crate::clock::now())? {
             preds.push(format!("id >= ?{}", binds.len() + 1));
             binds.push(SqlValue::Text(storage::event_id_floor(ts)));
         }

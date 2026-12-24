@@ -3,8 +3,9 @@
  * house style: calendar days, not "in 4h"). Pure, so the clock is passed in.
  */
 
-import { startOfDay } from './days';
+import { addDays, startOfDay } from './days';
 import { isOpen } from './open';
+import { relativeTime } from './relative';
 import { stalledOf } from './stalled';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -52,20 +53,42 @@ export function dueDate(due: string): string | null {
   return isDateOnly(at) || isEndOfDay(at) ? new Date(at).toISOString().slice(0, 10) : null;
 }
 
+/** Where the day of a whole-day date begins here; null for a time. */
+function dayHere(iso: string): number | null {
+  if (dueDate(iso) === null) return null;
+  const day = new Date(iso);
+  return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime();
+}
+
+/**
+ * When a stored date is on the clock here, by the daemon's own rule
+ * (`clock_instant` in core's datetime/local_day.rs, D377): a whole day begins,
+ * or ends, with the local day, and a time is itself.
+ */
+function instantHere(iso: string): number {
+  const day = dayHere(iso);
+  if (day === null) return Date.parse(iso);
+  return isEndOfDay(Date.parse(iso)) ? addDays(day, 1) - 1000 : day;
+}
+
+/** How far off a stored date is, from the day it is here. */
+export const relativeHere = (iso: string, now: number): string => relativeTime(new Date(instantHere(iso)).toISOString(), now).relative;
+
 /**
  * Whether a deadline has been missed, by the daemon's own rule (`overdue_at`
- * in core's filter/overdue.rs): a date is missed once its UTC day has ended, a time
- * once it has passed. The one test every screen uses (D328).
+ * in core's filter/overdue.rs): a date is missed once its day has ended here, a
+ * time once it has passed. The one test every screen uses (D328, D377).
  */
 export function overdueAt(due: string | null, now: number): boolean {
-  const at = due === null ? Number.NaN : Date.parse(due);
-  return isDateOnly(at) ? deadline(due) <= now : at < now;
+  const at = deadline(due);
+  return due !== null && dayHere(due) !== null ? at <= now : at < now;
 }
 
 /** The moment a due date is missed, which is what "late by" counts from; NaN for none. */
 export function deadline(due: string | null): number {
-  const at = due === null ? Number.NaN : Date.parse(due);
-  return isDateOnly(at) ? at + DAY : at;
+  if (due === null) return Number.NaN;
+  const day = dayHere(due);
+  return day === null ? Date.parse(due) : addDays(day, 1);
 }
 
 /** Overdue is said of open work only, never of a proposal or a closed task. */
@@ -75,9 +98,8 @@ export function isOverdue(row: { due: string | null; status: string }, now: numb
 
 /** A deadline as a calendar day; one that is a whole day is that date wherever the window is, without a time. */
 export function dueDay(due: string, now: number): string {
-  if (dueDate(due) === null) return calendarDay(Date.parse(due), now);
-  const day = new Date(due);
-  return dayWords(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()), now);
+  const day = dayHere(due);
+  return day === null ? calendarDay(Date.parse(due), now) : dayWords(new Date(day), now);
 }
 
 /** `12m`, `1h 4m`, `1d 2h`: two units at most. */
@@ -128,8 +150,8 @@ export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone
   }
   if (row.blocked) return { text: '⊘ blocked', tone: 'blocked' };
   if (row.wait !== null) {
-    const until = Date.parse(row.wait);
-    if (!Number.isNaN(until) && until > now) return { text: `waits ${calendarDay(until, now).replace(/ \d\d:\d\d$/, '')}`, tone: 'wait' };
+    const until = instantHere(row.wait);
+    if (!Number.isNaN(until) && until > now) return { text: `waits ${dueDay(row.wait, now).replace(/ \d\d:\d\d$/, '')}`, tone: 'wait' };
   }
   if (row.due === null || Number.isNaN(Date.parse(row.due))) return { text: '', tone: 'plain' };
   const text = dueDay(row.due, now);

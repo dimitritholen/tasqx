@@ -2,8 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jiff::ToSpan;
+use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
+use tasqx_core::datetime::local_day::{clock_instant, deadline_date};
+use tasqx_core::filter::overdue_at;
 use tasqx_core::markdown::dur_compact;
 
 use crate::html::model::Task;
@@ -12,6 +14,18 @@ use crate::html::period::day_of;
 use crate::html::values::esc;
 use crate::html::words::{age_text, count, day_name, secs};
 use crate::html::STANDUP_ROWS;
+
+/// Why a deadline puts a task under Next: it is late, or less than four days off.
+fn due_reason(due: Timestamp, now: Timestamp) -> Option<String> {
+    let at = clock_instant(due);
+    if overdue_at(due, now) {
+        Some(format!("overdue by {}", age_text(secs(now, at))))
+    } else if secs(at, now) < 4 * 86_400 {
+        Some(format!("due {}", day_name(deadline_date(due, now))))
+    } else {
+        None
+    }
+}
 
 impl<'a> Page<'a> {
     pub(super) fn standup(&self, s: &Scope) -> String {
@@ -121,13 +135,7 @@ impl<'a> Page<'a> {
                 .map(|i| {
                     let x = t(i);
                     let mut why: Vec<String> = Vec::new();
-                    if let Some(due) = x.due {
-                        if due < now {
-                            why.push(format!("overdue by {}", age_text(secs(now, due))));
-                        } else if secs(due, now) < 4 * 86_400 {
-                            why.push(format!("due {}", day_name(day_of(due))));
-                        }
-                    }
+                    why.extend(x.due.and_then(|due| due_reason(due, now)));
                     if x.priority == "H" {
                         why.push("high priority".to_string());
                     }
@@ -155,7 +163,7 @@ impl<'a> Page<'a> {
         let next_ids: Vec<usize> = next.iter().map(|n| n.0).collect();
         let next_rows = list(&next_ids, "Nothing ready.", |i| {
             let x = t(i);
-            let over = x.due.is_some_and(|d| d < now);
+            let over = x.due.is_some_and(|d| overdue_at(d, now));
             // D236: whose it is, when someone else holds a live claim on it.
             // The export carries the claim as stored; liveness is the one rule.
             let held = match (

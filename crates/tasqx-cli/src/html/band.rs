@@ -1,6 +1,7 @@
 //! The band of five numbers, and the sentence that leads the page.
 
 use jiff::ToSpan;
+use tasqx_core::datetime::local_day::clock_instant;
 
 use crate::html::model::Model;
 use crate::html::net_flow::sparkline;
@@ -52,7 +53,7 @@ impl<'a> Page<'a> {
             s.ix.iter()
                 .filter(|&&i| {
                     m.open_on(i, m.p.last)
-                        && m.tasks[i].due.is_some_and(|d| {
+                        && m.tasks[i].due.map(clock_instant).is_some_and(|d| {
                             d > at && d <= at.checked_add(72.hours()).unwrap_or(at)
                         })
                 })

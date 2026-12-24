@@ -65,7 +65,7 @@ Makes one web page of a period:
 tasqx report --html --out review.html
 ```
 
-The period is the last 7 days, today included. Choose another with `--since` and
+The period is the last 7 days on your computer, today included. Choose another with `--since` and
 `--until`:
 
 ```console

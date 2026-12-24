@@ -2,6 +2,8 @@
 
 use jiff::Timestamp;
 
+use crate::datetime::local_day::clock_instant;
+
 /// How instants and durations are written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimeFormat {
@@ -41,7 +43,7 @@ pub fn fmt_instant(iso: &str, opts: &DetailOpts) -> String {
     let Ok(then) = iso.parse::<Timestamp>() else {
         return iso.to_string();
     };
-    let rel = humanize_ago(then, opts.now);
+    let rel = relative(then, opts.now);
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => rel,
@@ -74,6 +76,12 @@ pub fn fmt_duration(iso: &str, opts: &DetailOpts) -> String {
         TimeFormat::Relative => human,
         TimeFormat::Both => format!("{iso} ({human})"),
     }
+}
+
+/// How far `then` is from `now`; a date without a time is as far as the local
+/// day it begins or ends (D377).
+fn relative(then: Timestamp, now: Timestamp) -> String {
+    humanize_ago(clock_instant(then), now)
 }
 
 /// "2 hours ago" / "in 1 day". Coarse on purpose: a detail view answers "roughly
@@ -228,7 +236,7 @@ pub(super) fn card_instant(iso: &str, opts: &DetailOpts) -> String {
     let Ok(then) = iso.parse::<Timestamp>() else {
         return iso.to_string();
     };
-    let rel = humanize_ago(then, opts.now);
+    let rel = relative(then, opts.now);
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => rel,

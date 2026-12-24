@@ -16,12 +16,13 @@
 //! the reference instant explicitly (it needs one only for the absolute branch)
 //! and [`parse_spec`] / [`resolve`] need **no clock at all** — the stored form is
 //! already canonical, so the scheduler's hot path can never read a hidden clock.
-//! Like `datetime::parse_when`, the absolute branch reads no zone either: a
-//! clock time with no offset is UTC (D132).
+//! Like `datetime::parse_when`, the absolute branch counts days on the local
+//! calendar (D377), and a clock time with no offset is UTC (D132).
 
 use jiff::Timestamp;
 
 use crate::datetime;
+use crate::datetime::local_day::clock_instant;
 use crate::error::ApiError;
 
 /// A parsed reminder spec.
@@ -97,12 +98,30 @@ pub(crate) fn spec_to_string(r: &Remind) -> String {
 /// no `due` has no computable fire time and is simply never scheduled (rather
 /// than being an error — clearing `due` must not retroactively break the task).
 /// Pure: no clock read, so the scheduler's ripeness check stays deterministic.
+///
+/// This is the reminder's identity as well, the key a fired one is remembered
+/// by, so it is spelled as the store spells it and does not depend on the zone.
+/// When it goes off on the clock here is `fires_at`.
 pub fn resolve(stored: &str, due: Option<&str>) -> Option<Timestamp> {
     match parse_spec(stored)? {
         Remind::At(ts) => ts.parse::<Timestamp>().ok(),
         Remind::Offset(secs) => {
             let d = due?.parse::<Timestamp>().ok()?;
             Timestamp::from_second(d.as_second().checked_add(secs)?).ok()
+        }
+    }
+}
+
+/// When the reminder [`resolve`] names goes off here. A date without a time, in
+/// the reminder or in the deadline it hangs off, begins or ends with the local
+/// day (D377).
+pub(crate) fn fires_at(stored: &str, due: Option<&str>) -> Option<Timestamp> {
+    let at = resolve(stored, due)?;
+    match parse_spec(stored)? {
+        Remind::At(_) => Some(clock_instant(at)),
+        Remind::Offset(secs) => {
+            let due = clock_instant(due?.parse::<Timestamp>().ok()?);
+            Timestamp::from_second(due.as_second().checked_add(secs)?).ok()
         }
     }
 }

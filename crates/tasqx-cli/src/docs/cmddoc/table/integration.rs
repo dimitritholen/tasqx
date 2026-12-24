@@ -114,7 +114,7 @@ pub(super) const INTEGRATION: &[CmdDoc] = &[
             exn("tasqx about --notices", "the third-party licence texts"),
         ],
         notes: &[
-            "Six lines: the author, two links, the build this binary was made from, the store it would open, and `times UTC` — every clock tasqx reads and prints is UTC, including one typed without an offset. The build is the string `tasqx --version` prints — the crate version plus the commit — and reads `unknown` on a build from a source tarball, which has no git to ask.",
+            "Six lines: the author, two links, the build this binary was made from, the store it would open, and `times UTC` — every clock tasqx reads and prints is UTC, including one typed without an offset. Days, such as `today`, follow your computer. The build is the string `tasqx --version` prints — the crate version plus the commit — and reads `unknown` on a build from a source tarball, which has no git to ask.",
             "It opens no store and no network. The store line is the path a command WOULD open, resolved without creating anything, so asking where things live never authors a data directory.",
             "A credits screen is not data, so there is no API method and `--json` is declined with a note.",
             "`--notices` prints the third-party notices instead: the attribution and licence texts of the embedding model memory search uses, which is compiled into the binary. It is the `NOTICE` file the release archives carry, so an install that kept only the binary still has it.",

@@ -194,14 +194,14 @@ fn the_theme_page_says_what_the_star_marks() {
 }
 
 /// The dates topic states the rule the parser follows (D132): a clock
-/// time with no offset is UTC, and a bare date is midnight UTC. It said a
+/// time with no offset is UTC, and a day is the computer's own (D377). It said a
 /// clock time was read in the machine's own zone, which was true until
 /// D132 and would now be a page describing a parser that no longer exists.
 #[test]
 fn the_dates_topic_states_the_zone_rule_the_parser_follows() {
     let page = render(&plain(), Some("dates")).unwrap();
     let lower = page.to_lowercase();
-    for stale in ["your machine", "own zone", "amsterdam"] {
+    for stale in ["own zone", "amsterdam", "over in\nutc", "over in utc"] {
         assert!(
             !lower.contains(stale),
             "the page still says a clock time is local ({stale:?}):\n{page}"
@@ -212,8 +212,8 @@ fn the_dates_topic_states_the_zone_rule_the_parser_follows() {
         "the page must say a clock time is UTC:\n{page}"
     );
     assert!(
-        lower.contains("midnight utc"),
-        "the page must keep the rule for a bare date:\n{page}"
+        lower.contains("`today` is the day on your computer"),
+        "the page must say whose day it is:\n{page}"
     );
 }
 

@@ -90,7 +90,7 @@ describe('loadBaseline', () => {
 
     const [, , page, next, dated, blocked, completed, working, report] = transport.calls;
     expect(page?.params).toEqual({ filter: '@working', sort: ['-urgency'], limit: PAGE_SIZE, offset: 0 });
-    expect(next?.params).toEqual({ filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] });
+    expect(next?.params).toEqual({ filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 200, fields: ['due'] });
     expect(dated?.params).toEqual({ filter: 'completed.after:now', fields: ['completed'] });
     expect(working?.params).toEqual({ filter: '@working', limit: 1, fields: ['short_id'] });
     expect(report?.params).toEqual({ group_by: 'status', metrics: ['count', 'overdue'] });

@@ -47,7 +47,7 @@ pub const AGE_PER_DAY: f64 = 0.01;
 /// The age term's ceiling.
 pub const AGE_CAP: f64 = 1.0;
 
-/// Days from `now` until `target`, or None if `target` is unparseable.
+/// Days from `now` until `target`, or None if `target` is unparseable. A whole day counts by the local clock (D377).
 ///
 /// Seconds-to-f64 is exact for any instant this tool will ever see (f64
 /// carries integers to 2^53; the i64 second range that survives `parse_ts` is
@@ -55,7 +55,7 @@ pub const AGE_CAP: f64 = 1.0;
 /// occur here.
 #[allow(clippy::cast_precision_loss)]
 fn days_until(target: &str, now: Timestamp) -> Option<f64> {
-    let t = parse_ts(target)?;
+    let t = crate::datetime::local_day::clock_instant(parse_ts(target)?);
     Some((t.as_second() - now.as_second()) as f64 / 86_400.0)
 }
 

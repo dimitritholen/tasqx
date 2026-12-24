@@ -7,6 +7,7 @@ use jiff::Timestamp;
 
 use super::calendar::resolve_date;
 use super::clock_time::{end_of_day, is_time_token, midnight, parse_clock, to_the_second};
+use super::local_day::{clock_instant, local_date, typed_date};
 use crate::error::ApiError;
 
 /// Leading words a human types that carry no date meaning: `--due "at 6pm"` and
@@ -15,10 +16,9 @@ const FILLERS: &[&str] = &["at", "on", "by", "@", "due"];
 
 /// Parse `input` relative to `now`, returning an RFC3339 (UTC, `…Z`) string.
 ///
-/// `now` is explicit so the function is deterministic and unit-testable; it is
-/// never read from the system clock here. Nothing is read from the environment
-/// at all: a clock time with no offset of its own is UTC (D132), so the result
-/// is the same on every machine.
+/// `now` is explicit so the function is unit-testable; it is never read from the
+/// system clock here. The machine's zone decides one thing, which date `today`
+/// is (D377). A clock time with no offset of its own is UTC (D132).
 pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     let raw = input.trim();
     if raw.is_empty() {
@@ -86,9 +86,6 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         return Ok(now.to_string());
     }
 
-    // Every day and every clock here is UTC's (D53, D132), with or without a
-    // trailing time.
-    let today = now.to_zoned(TimeZone::UTC).date();
     // Empty tokens now has two causes: a clock was peeled (`6pm` — a real bare
     // time), or the input was filler and nothing else (`at`). Only the first is
     // a date; the second is a bad request, not "today at midnight".
@@ -97,10 +94,12 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         return Err(unparseable(raw));
     }
 
+    // A day is one of the local calendar (D377). A bare clock names no day: it is
+    // the next such time on UTC's clock, so it counts from UTC's date (D132).
     let date = if bare_time {
-        today
+        typed_date(now)
     } else {
-        resolve_date(&tokens, today).ok_or_else(|| unparseable(raw))?
+        resolve_date(&tokens, local_date(now)).ok_or_else(|| unparseable(raw))?
     };
 
     // Period-end keywords (`today`, `eod`, `eow`, `eom`, `eoy`) name a deadline
@@ -108,7 +107,7 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     // at noon must not already be overdue. Absent an explicit trailing time,
     // they resolve to the last second of the period rather than midnight; an
     // absolute date (`2026-07-20`) or a relative day (`tomorrow`) still resolves
-    // to midnight, matching D53's "days are UTC days" grouping rule.
+    // to midnight, the store's spelling of a date without a time (D53).
     let t = if !bare_time && time.is_none() && is_period_end(&tokens) {
         end_of_day()
     } else {
@@ -129,6 +128,25 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     }
 
     Ok(out)
+}
+
+/// [`parse_when`] for a bound that is compared with stamps, such as when a task
+/// was completed: a day is where that day begins, or ends, here (D377). An
+/// instant or a clock is taken as typed, also one that falls on midnight UTC.
+pub fn parse_moment(input: &str, now: Timestamp) -> Result<Timestamp, ApiError> {
+    let when = to_timestamp(&parse_when(input, now)?)?;
+    let last = input.split_whitespace().last().unwrap_or_default();
+    let clock = input.contains(':') || is_time_token(last) || last.eq_ignore_ascii_case("now");
+    Ok(if clock { when } else { clock_instant(when) })
+}
+
+/// [`parse_when`] answers in RFC 3339, so this fails only when that changes.
+fn to_timestamp(when: &str) -> Result<Timestamp, ApiError> {
+    when.parse().map_err(|_| {
+        ApiError::internal(format!(
+            "a date resolved to an unreadable instant: {when:?}"
+        ))
+    })
 }
 
 /// The one refusal for a date expression this grammar cannot read. It is a

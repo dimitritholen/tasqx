@@ -4,12 +4,12 @@
 use crate::render::{
     calendar_date, due_cell, field_ts, header_line, onboarding_hint, plural_tasks, prose, row_line,
     s, status_is_open, store_health_notes, store_is_empty, table_summary, task_row, truncate,
-    weekday_abbrev, Summary, TaskCols, TaskRow,
+    typed_clock, weekday_abbrev, Summary, TaskCols, TaskRow,
 };
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Unit};
 use serde_json::Value;
+use tasqx_core::datetime::local_day::{deadline_date, local_date, local_midnight};
 use tasqx_core::filter::overdue_at;
 
 use crate::theme::Ctx;
@@ -146,13 +146,10 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
 
-    // Everything the store holds is UTC (`datetime.rs`: a naive date resolves to
-    // 00:00 UTC), so the day boundaries are UTC too. Grouping by the LOCAL day
-    // was considered and rejected: `--due 2026-08-05` is stored as midnight UTC,
-    // and west of Greenwich that instant is the 4th, so a local-day agenda would
-    // file the task one day before the date the user typed. Matching the
-    // parser's zone is the only arrangement in which a date round-trips.
-    let today = now.to_zoned(TimeZone::UTC).date();
+    // Today is the local date (D377). A row's day is the date it was typed as,
+    // never the local day of the stored instant: `--due 2026-08-05` is midnight
+    // UTC, which is the 4th west of Greenwich.
+    let today = local_date(now);
     // `--days` is bounded at parse time at `AGENDA_MAX_DAYS`, so this
     // addition cannot overflow. `Date::MAX` on failure anyway, because the
     // failure direction that matters is "show it" — a horizon that cannot be
@@ -186,7 +183,7 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
                 continue;
             }
         };
-        let day = at.to_zoned(TimeZone::UTC).date();
+        let day = deadline_date(at, now);
         if day > through {
             a.beyond += 1;
             // The reach is REPORTED, not guessed: the footer will name the
@@ -278,10 +275,8 @@ pub(crate) fn day_heading(day: Date, today: Date) -> String {
 /// its heading does not already carry.
 ///
 /// Inside a day group the heading names the date, so the cell shows the time —
-/// and only when there is one to show. A date typed without a time resolves to
-/// 00:00 UTC (`datetime.rs`), so midnight is precisely the store's spelling of
-/// "no time given"; printing `due 00:00` on every row would fill the column with
-/// a time nobody typed. A caller who genuinely meant midnight loses nothing the
+/// and only when there is one to show ([`typed_clock`]); printing `due 00:00` on
+/// every row would fill the column with a time nobody typed. A caller who genuinely meant midnight loses nothing the
 /// store itself distinguishes.
 ///
 /// The overdue group spans many days and so has no date in its heading. Its
@@ -293,13 +288,7 @@ pub(crate) fn when_cell(kind: When, at: Timestamp, overdue_now: Option<Timestamp
     if let Some(now) = overdue_now {
         return format!("{} {}", kind.label(), due_cell(at, now));
     }
-    let t = at.to_zoned(TimeZone::UTC).time();
-    let stamp = if t.hour() == 0 && t.minute() == 0 {
-        String::new()
-    } else {
-        format!("{:02}:{:02}", t.hour(), t.minute())
-    };
-    match (stamp.is_empty(), kind) {
+    match (typed_clock(at), kind) {
         // A deadline on the day its own heading names, with no time in the
         // store: the heading is the whole answer, and a column of rows reading
         // `due` `due` `due` beneath `Tomorrow · Fri 11 Sep` spends cells
@@ -307,12 +296,12 @@ pub(crate) fn when_cell(kind: When, at: Timestamp, overdue_now: Option<Timestamp
         // row on the agenda is one of these, `TaskCols::fit` drops the column
         // outright, which is the correct answer to a view whose day headings
         // carry all of the time information there is (D51, D117).
-        (true, When::Due) => String::new(),
+        (None, When::Due) => String::new(),
         // `sched` is not the default reading, so it says so even bare: this row
         // is on this day because you meant to START it, not because anything is
         // owed. (The overdue group never reaches here: it returned above.)
-        (true, When::Scheduled) => kind.label().to_string(),
-        (false, _) => format!("{} {stamp}", kind.label()),
+        (None, When::Scheduled) => kind.label().to_string(),
+        (Some(stamp), _) => format!("{} {stamp}", kind.label()),
     }
 }
 
@@ -451,10 +440,7 @@ impl Agenda<'_> {
     /// rather than the wall clock — and taking it from `today` keeps the whole
     /// render a pure function of the `now` that was passed in.
     pub(crate) fn at_start_of_today(&self) -> Timestamp {
-        self.today
-            .to_zoned(TimeZone::UTC)
-            .map(|z| z.timestamp())
-            .unwrap_or_else(|_| crate::clock::now())
+        local_midnight(self.today)
     }
 
     /// One line per reason this view is holding something back, each naming the

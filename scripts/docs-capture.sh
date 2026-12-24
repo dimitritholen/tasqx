@@ -178,7 +178,7 @@ trap cleanup EXIT
 # screens are designed in, so it is stated here rather than inherited.
 clean_env() {
     env -u NO_COLOR -u CLICOLOR -u CLICOLOR_FORCE -u TASQX_THEME -u TASQX_SOCK \
-        COLORTERM=truecolor "$@"
+        TZ=UTC COLORTERM=truecolor "$@"
 }
 
 if [ "$check" -eq 1 ]; then
@@ -193,7 +193,7 @@ fi
 # to be reproducible from the repository alone, and a store left over from an
 # earlier run has whatever the mutating rows of that run did to it.
 echo "docs-capture: rebuilding the demo store at $PIN" >&2
-TASQX="$TASQX" TASQX_NOW="$PIN" "$python" "$root/scripts/demo-store.py" >/dev/null
+TZ=UTC TASQX="$TASQX" TASQX_NOW="$PIN" "$python" "$root/scripts/demo-store.py" >/dev/null
 
 # A copy of the store for one mutating row. `add`, `done`, `start` and
 # `annotate` write, and a row that wrote into the shared store would change
@@ -306,6 +306,7 @@ capture_tui() {
         -e "TASQX_DB=$db" \
         -e "TASQX_CONFIG_DIR=$config" \
         -e "TASQX_NOW=$PIN" \
+        -e "TZ=UTC" \
         -e "TASQX_FORCE_COLOR=1" \
         -e "COLORTERM=truecolor" \
         -e "COLUMNS=$cols" \

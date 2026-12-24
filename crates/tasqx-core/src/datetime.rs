@@ -3,15 +3,17 @@
 //! date expression plus an explicit reference instant into an RFC3339 timestamp,
 //! or a `bad_request`.
 //!
-//! Determinism is a hard requirement: [`parse_when`] never reads the wall clock
-//! — the caller passes `now` (the CLI passes the real [`now`], tests pass a
-//! fixed anchor) — and it reads **no zone** either. Everything is UTC (D132): a
-//! DATE with no time is midnight UTC (D53's "days are UTC days"), and a CLOCK
-//! TIME with no offset of its own is that clock in UTC — `due:17:00` is
-//! `17:00:00Z` on every machine, whatever `$TZ` says. Every surface prints UTC,
-//! so a clock read in the machine's zone came back on screen shifted by the
+//! [`parse_when`] never reads the wall clock: the caller passes `now` (the CLI
+//! passes the real [`now`], tests pass a fixed anchor). It reads the machine's
+//! zone for one thing, which date is *today* (D377), so that `tomorrow` typed
+//! just after midnight is the day after the one on the wall. What it stores does
+//! not depend on the zone: a DATE with no time is midnight UTC of that date
+//! (D53), and a CLOCK TIME with no offset of its own is that clock in UTC
+//! (D132). `due:17:00` is `17:00:00Z` on every machine. Every surface prints
+//! UTC, so a clock read in the machine's zone came back on screen shifted by the
 //! offset (#11: `due:2026-09-13T09:00` under BST listed as `today 08:00`). An
 //! offset written out (`2026-07-20T17:00:00+02:00`, `…Z`) keeps its meaning.
+//! When a stored date begins and ends on the clock here is [`local_day`]'s.
 //!
 //! **Period-end keywords are the exception:** `today`, `eod` / `end of day`,
 //! `eow` / `end of week`, `eom` / `end of month` and `eoy` / `end of year` name
@@ -19,14 +21,14 @@
 //! they resolve to that period's **last second** (`23:59:59`), not midnight —
 //! `due:today` typed at noon must not already be overdue. A literal day
 //! reference (`tomorrow`, `friday`, an absolute date) still resolves to
-//! midnight, per D53's "days are UTC days" grouping rule.
+//! midnight, the store's spelling of a date without a time (D53).
 //!
 //! Accepted forms (all case-insensitive):
 //!  * absolute — `2026-07-20`, `2026-07-20T17:00`, `2026-07-20 17:00`, and any
 //!    full RFC3339 (`2026-07-20T17:00:00+02:00`). A bare date is UTC midnight; a
 //!    date **with** a time and no offset is that UTC clock (see above);
-//!  * relative words — `today`, `tomorrow`, `yesterday` (calendar days, always
-//!    UTC-anchored); `now`, which unlike the other three is a full INSTANT, not
+//!  * relative words — `today`, `tomorrow`, `yesterday` (days of the local
+//!    calendar, D377); `now`, which unlike the other three is a full INSTANT, not
 //!    a day — `due.before:now` is the filter DSL's only overdue query, and
 //!    aliasing it to midnight (as it used to) meant it could never see a task
 //!    due earlier the same day (#144);
@@ -40,9 +42,8 @@
 //!  * `eod` / `end of day`, `eom` / `end of month`, `eow` / `end of week` (ISO
 //!    week ends Sunday), `eoy` / `end of year` — see the period-end note above;
 //!  * an optional trailing time on any of the above — `friday 17:00`,
-//!    `tomorrow 9am`, `monday 5pm` — a UTC clock on the UTC day the rest of the
-//!    expression names, and a bare time that has passed on UTC's clock rolls
-//!    to tomorrow;
+//!    `tomorrow 9am`, `monday 5pm` — a UTC clock on the date the rest of the
+//!    expression names. A bare time is the next one on UTC's clock;
 //!  * an optional *leading* filler word — `at 6pm`, `on friday`, `by monday
 //!    5pm`. Only leading fillers are ignored, so `at fridya` stays an error
 //!    rather than quietly resolving to a date nobody asked for.
@@ -52,6 +53,7 @@ mod clock_time;
 mod duration;
 mod duration_text;
 mod instant;
+pub mod local_day;
 mod names;
 mod when;
 
@@ -62,8 +64,8 @@ pub(crate) use duration::{duration_if_positive, parse_signed_duration};
 pub use duration::{duration_secs, parse_duration};
 pub use duration_text::iso_duration;
 pub(crate) use duration_text::{human_duration, signed_iso_duration};
-pub(crate) use instant::{day_start_utc, is_future_at, seconds_between};
+pub(crate) use instant::{is_future_at, seconds_between};
 pub use instant::{now, parse_ts};
 pub use names::month_abbrev;
 pub(crate) use names::{weekday, weekday_abbr, weekday_name};
-pub use when::parse_when;
+pub use when::{parse_moment, parse_when};

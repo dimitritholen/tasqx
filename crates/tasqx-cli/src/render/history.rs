@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::datetime::local_day::local_date;
 use tasqx_core::markdown::TimeFormat;
 
 use crate::columns::{self, Column};
@@ -123,12 +124,14 @@ pub fn history(
 
 /// `today 16:19`, `yesterday 09:02`, `12 Dec 16:19`, in UTC like every other
 /// clock the terminal prints: the day [`day_ago`] would name, and the time,
-/// because two events of one day are told apart by it.
+/// because two events of one day are told apart by it. The words are the local
+/// days (D377); a written-out date is the clock's own, so the two name one
+/// instant.
 fn clock_day(at: Timestamp, now: Timestamp) -> String {
     let z = at.to_zoned(TimeZone::UTC);
     let day = match day_ago(at, now).as_str() {
         d @ ("today" | "yesterday") => d.to_string(),
-        _ => calendar_date(z.date(), now.to_zoned(TimeZone::UTC).date()),
+        _ => calendar_date(z.date(), local_date(now)),
     };
     format!("{day} {:02}:{:02}", z.hour(), z.minute())
 }

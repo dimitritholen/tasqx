@@ -231,9 +231,9 @@ pub(crate) fn next_after(
     date = advance_once(rule, date)?;
     let mut ts = to_ts(date, time)?;
 
-    // Collapse missed occurrences: skip any slot at or before `now`.
+    // Collapse missed occurrences: skip any slot at or before `now`, a whole day by its start here (D377).
     let mut guard = 0;
-    while ts <= now {
+    while crate::datetime::local_day::clock_instant(ts) <= now {
         date = advance_once(rule, date)?;
         ts = to_ts(date, time)?;
         guard += 1;

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { TaskDetail } from '../api/types';
-import { clock, dueDate, dueDay, elapsed, isOverdue } from '../state/due';
+import { clock, dueDate, dueDay, elapsed, isOverdue, relativeHere } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { ClaimedError } from '../state/guard';
 import { ACTIONS } from '../state/openTask';
@@ -73,7 +73,7 @@ function StateChips({ task }: { task: TaskDetail }) {
       {task.blocked && !isClosed(task) && <Chip tone="blocked">blocked</Chip>}
       {!isClosed(task) && task.due !== null && (
         <Chip tone={late ? 'warn' : undefined} icon="calendar" title={dueDate(task.due) ?? relativeTime(task.due).absolute}>
-          due {late ? relativeTime(task.due, now).relative : dueDay(task.due, now)}
+          due {late ? relativeHere(task.due, now) : dueDay(task.due, now)}
         </Chip>
       )}
       <span className="chip">

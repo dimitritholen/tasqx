@@ -101,7 +101,7 @@ Shows what is coming, day by day.
 - Late tasks are always at the top.
 - Tasks without a date, or after the last day shown, are counted below the table.
   That line gives the command to see them.
-- A day runs from midnight to midnight UTC.
+- A day runs from midnight to midnight on your computer.
 
 ## tasqx show
 

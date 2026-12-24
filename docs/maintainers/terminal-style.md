@@ -59,14 +59,17 @@ below twelve cells, so every other column goes before the title gives way.
 
 ## 3. Dates are calendar days — not instants, not elapsed hours
 
-`today 23:59`, `tomorrow`, `yesterday`, `2d ago`, `Sun`, `17 Sep`, `4 Jan 27`.
+`today 17:00`, `tomorrow`, `yesterday`, `2d ago`, `Sun`, `17 Sep`, `4 Jan 27`.
 
 Weekday alone inside the coming week (there is exactly one Sunday in any
 six-day window); the date once the weekday stops being unambiguous; the year
 only when it changes. A clock only where "when today" is still a live question
-— today and tomorrow — and only when the store holds one, since a date typed
-without a time resolves to 00:00 UTC and midnight is the store's spelling of
-"no time given".
+— today and tomorrow — and only when one was typed. A date without a time, stored
+as the first or the last second of its day in UTC, shows none (D377).
+
+The day is the reader's own: `today` is the local date, a deadline is on the date
+it was typed as, and a stamp on the local day it fell on. All of it comes from
+`tasqx_core::datetime::local_day`; no screen asks a clock or a zone itself.
 
 Calendar days rather than elapsed hours is the point: a deadline at 09:00
 tomorrow is "tomorrow" to the person reading it, and `markdown::fmt_instant`'s

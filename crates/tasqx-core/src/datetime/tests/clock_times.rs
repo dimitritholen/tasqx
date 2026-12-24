@@ -38,13 +38,24 @@ fn bare_time_anchors_and_rolls_on_utc() {
     assert_eq!(parse_when("17:00", anchor).unwrap(), "2026-07-16T17:00:00Z");
 }
 
+/// A day in a bound on a stamp is where it begins or ends; what was typed with a
+/// clock, or is an instant, is taken as it stands.
 #[test]
-fn day_start_utc_truncates_to_midnight() {
-    let ts: Timestamp = "2026-07-15T10:43:05.798165338Z".parse().unwrap();
-    assert_eq!(day_start_utc(ts).to_string(), "2026-07-15T00:00:00Z");
-    // Already at midnight: no change.
-    let midnight_ts: Timestamp = "2026-07-15T00:00:00Z".parse().unwrap();
-    assert_eq!(day_start_utc(midnight_ts), midnight_ts);
+fn a_bound_on_a_stamp_reads_a_day_from_the_calendar_and_a_clock_as_typed() {
+    for (typed, want) in [
+        ("yesterday", "2026-07-14T00:00:00Z"),
+        ("today", "2026-07-15T23:59:59Z"),
+        ("tomorrow 9am", "2026-07-16T09:00:00Z"),
+        ("2026-07-16T00:00:00+02:00", "2026-07-15T22:00:00Z"),
+        ("now", "2026-07-15T12:00:00Z"),
+    ] {
+        assert_eq!(
+            parse_moment(typed, now()).unwrap().to_string(),
+            want,
+            "{typed}"
+        );
+    }
+    assert!(parse_moment("fridya", now()).is_err());
 }
 
 /// 12am is midnight and 12pm is noon; collapsing the 12-hour arms to
