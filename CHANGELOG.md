@@ -4,99 +4,130 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
-## Unreleased
+## 0.20.0
 
-- "Today" is now the day on your own computer, and so are "tomorrow", the weekdays
-  and "late". It was the day in UTC: `due:tomorrow` typed just after midnight at
-  UTC+1 gave today, and typed in the evening in New York it gave the day after
-  tomorrow. This holds for adding, filters, `list`, `agenda`, `next`, reminders,
-  repeating tasks, the dashboard, the charts, the report, the MCP tools and the
-  desktop app.
+Days and times are now those of your own clock: `due:17:00` is 17:00 where you are,
+and `today` is your day. The desktop app shows how sync stands and syncs at a press.
+Task files that lie in one folder each have sync settings of their own. And a wrong
+token count can be corrected. Your store needs no migration.
 
-  When you upgrade: no date in your store changes. A task without a time becomes
-  late when the day is over where you are, so at UTC+1 an hour earlier than before
-  and in New York five hours later. A `wait`, a scheduled day and a reminder on a day
-  move in the same way. Charts and reports can count a task that was finished near
-  midnight on another day. In `completed.after:`, `--since` and `--until` a date
-  starts at your own midnight.
-- **Times are on your own clock too** (D382). `due:17:00` is 17:00 where you are, and every
-  screen shows it so. It was UTC in both places, and the terminal put `UTC` behind it. That is
-  gone; `tasqx about` says which time zone you are in.
+### Upgrading
 
-  When you upgrade: no deadline or reminder moves, but it reads as another hour. What you
-  typed as `17:00` was stored as 17:00 UTC, so in Amsterdam it now says 18:00 in winter and
-  19:00 in summer, and in New York 12:00 or 13:00. If you meant 17:00 on your own clock, set it
-  again. A script or an agent that types a time without a zone now gets local time: put `Z`
-  behind it for UTC. `--json` and `tasqx export` still write UTC, with a `Z`.
-- A repeating task keeps its time when the clock changes for summer or winter: 09:00 stays
-  09:00.
-- A deadline at `00:00` or `23:59:59` is that time now. It was taken for the whole day.
-- An MCP answer has times on your clock with the difference from UTC, such as
-  `2026-12-21T17:00:00+01:00`. The HTML report says whose clock it is on.
-- The HTML report shows the due date of a task that was due before your first task was made.
-- The board shows the time of a deadline that has one, and the edit form of the desktop app
-  shows `2026-12-21 17:00` where it had `2026-12-21T16:00:00Z`.
-- `today` in `--since`, `completed.after:` and `from` of the JSON API is the start of today.
-  It was the end, so `tasqx report --html --since today` was refused and
-  `completed.after:today` found nothing. `--until today` counts today whole.
-- `due today` no longer shows `23:59 UTC` behind it in the terminal.
-- **Desktop: sync has a place in Settings.** It shows where the shared copy is and when you
-  last synced, syncs at a press, and turns automatic sync on or off. When you have to act,
-  every screen says so. You still set sync up in a terminal.
-- Desktop: while a sync runs, Settings and the notice no longer say that an older failure
-  waits for you. When the status cannot be read or an answer gets lost, they say that it is
-  not known.
-- Desktop: a screen reader no longer reads the line beside "Sync now" again each time that
-  only its time changes.
-- **A program can ask the daemon how sync stands and start one** (D379): `sync.status`
-  and `sync.start` in the JSON API. `tasqx sync --status --json` also names the `place`
-  of the shared copy, and the `problem` when you have to act.
-- When the daemon syncs through a connector that is not `dir` or `r2` and that fails, the
-  status no longer quotes the connector, which could name a secret. Run `tasqx sync` to
-  see what it said.
-- When automatic sync is on and cannot go on after a `tasqx sync` by hand, that command now
-  says why. It was silent, and automatic sync asked for the same sync again.
-- `sync.automatic` in the JSON API turns automatic sync on or off through the daemon (D380).
-- **Windows: tasqx sends nothing to a daemon address that another user of the computer has
-  taken** (D383). It says whose the address is and what to do. A daemon that cannot start
-  because its address is taken says so, where it said "Access is denied". If you run the daemon
-  as administrator, start it again after you upgrade.
-- Two programs that write `config.toml` at the same moment no longer lose the change of one.
-- Desktop app: a task that is due today, or at the end of a week, month or year,
-  shows that day without a clock time. At UTC+1 it read `tomorrow 00:59`. A
-  deadline with a time you typed still shows its time.
+- **Times read as another hour** (D382). Nothing in your store moves, but a deadline
+  or reminder that you typed as `17:00` was stored as 17:00 UTC. In Amsterdam it now
+  says 18:00 in winter and 19:00 in summer, and in New York 12:00 or 13:00. If you meant
+  17:00 on your own clock, set it again.
+- **Scripts and agents that type a time need a `Z` for UTC,** such as
+  `2026-12-21T17:00Z`, with the date in front. Without it, the time is now local (D382).
+  `--json` and `tasqx export` still write UTC, with a `Z`. The time zone is that of the
+  computer; many servers are in UTC. `tasqx about` shows it, and `TZ` sets another one.
+- **A day begins and ends at your own midnight** (D377), no longer at midnight UTC. No
+  date in your store changes. But a task without a time is late when the day is over
+  where you are: at UTC+1 an hour earlier than before, and in New York five hours later.
+  A `wait`, a scheduled day and a reminder on a day move in the same way. Charts and
+  reports can count a task that was finished near midnight on another day.
+- **Restart `tasqx daemon` and your agent's session** after the upgrade, and update the
+  desktop app and `tasqx` together. While a daemon of 0.19.0 runs, it still takes a time
+  that you type as UTC, and nothing says so.
+- **Windows: do you run the daemon as administrator?** Then stop the old one, and start
+  it again in an ordinary terminal (D383). The new version sends nothing to an old
+  daemon that runs as administrator.
+- **Sync goes on without a new setup** (D374). There is one exception: when more than
+  one task file in a folder was set up through the same connector, `tasqx sync` can stop,
+  because it cannot tell whose settings are there. It sends nothing then. Run `tasqx sync
+  setup` for that task file, and choose its place again.
+- **Put 0.20.0 on every computer that syncs.** 0.19.0 and 0.20.0 can share one folder
+  until then, with two differences. A token count that you corrected or removed still
+  counts on the older one, and each `tasqx sync` by hand sends the file again. And when
+  both finish the same repeating task around the day the clock changes, you can get
+  the next one twice, an hour apart.
+- **Going back to 0.19.0 works, but not for sync after a new setup.** 0.19.0 opens the
+  store and reads what 0.20.0 wrote. It shows and takes times in UTC again. It also syncs,
+  until you run `tasqx sync setup` or `sync join` with 0.20.0. After that it stops with
+  "is not a valid sync state" and sends nothing. To go on with 0.19.0, remove
+  `tasks.db.sync.json`, which lies next to your task file, and run `tasqx sync setup`
+  with 0.19.0. Your tasks and the shared copy stay.
+
+### Added
+
+- **Desktop: sync has a place in Settings** (D379, D380). It shows where the shared copy
+  is and when you last synced, syncs at a press, and turns automatic sync on or off. When
+  you have to do something, every screen says so. You still set sync up in a terminal. See
+  [Desktop app](https://github.com/dimitritholen/tasqx/blob/v0.20.0/docs/wiki/Desktop-App.md#sync).
+- **A wrong token count can be corrected** (D375). Counts add up, so a second one only
+  made it worse. `tasqx tokens add <task> --total N --correct` replaces all your own
+  counts on it, and an agent does the same with `correct: true` on `tasqx_work`, action
+  `add_tokens`. Measured counts and those of others stay. `tasqx history` shows the old
+  and the new number, and `tasqx undo` takes the correction back. It cannot replace a
+  count that 0.19.0 or older recorded, because nothing says whose that is.
+- **A program can ask the daemon how sync stands, start one, and turn automatic sync on
+  or off** (D379, D380): `sync.status`, `sync.start` and `sync.automatic` in the JSON API.
+  `tasqx sync --status --json` also names the `place` of the shared copy, and the
+  `problem` when you have to act. With `--json`, a refusal of `tasqx sync setup` or `sync
+  join` has a `reason` in `data`, such as `wrong_passphrase` or `copy_gone` (D381).
 - **Desktop: a task that someone else has claimed is no dead end any more** (D376).
   Done, Start, Stop and Cancel ask by name first: "builder-2 is working on this task.
-  Mark it done anyway?" In the API `task.start` takes `force_claim`, and a refusal over
-  a claim has the holder in `data.claimed_by`.
-- Windows: `tasqx setup` and `tasqx work` refuse a client that is only a `.cmd` in a folder with a
-  percent sign or a caret in its name, and say to install it in another folder.
+  Mark it done anyway?" In the JSON API `task.start` takes `force_claim`, and a refusal
+  over a claim has the holder in `data.claimed_by`.
+
+### Changed
+
+- **Times are on your own clock, wherever you type or read one** (D382): the terminal, the
+  desktop app, the board, the MCP tools, the JSON API and filters. `UTC` behind a time is
+  gone. An MCP answer has the difference from UTC with it, such as
+  `2026-12-21T17:00:00+01:00`, and the HTML report says whose clock it is on. The edit form
+  of the desktop app shows `2026-12-21 17:00` where it had `2026-12-21T16:00:00Z`. See
+  [Days and times are your own](https://github.com/dimitritholen/tasqx/blob/v0.20.0/docs/wiki/Dates-Reminders-and-Recurrence.md#days-and-times-are-your-own).
+- **"Today" is the day on your own computer,** and so are "tomorrow", the weekdays and
+  "late" (D377). At UTC+1, `due:tomorrow` typed just after midnight gave today. In New
+  York it gave the day after tomorrow in the evening. This holds everywhere, also for
+  repeating tasks, charts and reports. In `completed.after:`, `--since` and `--until` a
+  date starts at your own midnight.
+- **A repeating task keeps its time when the clock changes** for summer or winter: 09:00
+  stays 09:00 (D382).
+- **A deadline that you type as `00:00` or `23:59:59` is that time** (D382). It was taken
+  for the whole day. One that is in your store already stays a whole day.
+
+### Fixed
+
+- **Two task files in one folder no longer share the settings of a connector** (D374).
+  When you set up sync for one, the other could go on to sync with the place of the first,
+  and mix the tasks of both. Now each setup writes settings of its own. If you wrote a
+  connector, its settings folder is now another one for each task file. See
+  [Several task files in one folder](https://github.com/dimitritholen/tasqx/blob/v0.20.0/docs/wiki/Syncing-Between-Machines.md#several-task-files-in-one-folder).
+- **Windows: tasqx sends nothing to a daemon address that another user of the computer has
+  taken** (D383). It says whose the address is and what to do. A daemon that cannot start
+  because its address is taken says so, where it said "Access is denied".
+- **`tasqx sync setup` in a script tries the passphrase on the copy that is there.** A
+  wrong one changes nothing and exits with 2. It was taken, and only the next sync refused.
+  For a copy that is still arriving, setup waits up to a minute, and then exits with 2 as
+  well: run it again when the copy is there.
+- **A token count that you removed stays gone after a sync** (D375). It came back from the
+  other computer.
+- **`today` in `--since`, `completed.after:` and `from` of the JSON API is the start of
+  today** (D377). It was the end, so `tasqx report --html --since today` was refused and
+  `completed.after:today` found nothing. `--until today` counts today whole.
+- **Desktop: a task that is due today, or at the end of a week, month or year, shows
+  that day without a time.** At UTC+1 it read `tomorrow 00:59`. In the terminal, `due
+  today` no longer has `23:59 UTC` behind it.
+- **The board shows the time of a deadline that has one.**
+- **The HTML report shows the due date of a task that was due before your first task was
+  made.**
+- **When automatic sync cannot go on after a `tasqx sync` by hand, that command says why.**
+  It was silent, and automatic sync asked for the same sync again.
+- **When automatic sync fails through a connector that is not `dir` or `r2`, the status no
+  longer quotes the connector,** which could name a secret (D379). Run `tasqx sync` to see
+  what it said.
+- **Two programs that write `config.toml` at the same moment no longer lose the change of
+  one** (D380).
+- **Two tasqx commands that make a new store at the same moment both work.** One of them
+  could fail at once with "the store is busy", and a daemon that was that one stopped.
+- **Windows: `tasqx setup` and `tasqx work` refuse a client that is only a `.cmd` in a
+  folder with a percent sign or a caret in its name,** before anything is claimed. They say
+  to install it in another folder.
 - **Desktop: the drawing of the Graph fits its box again** right after the task pane opens
   or closes.
-- **Two task files in one folder no longer share the settings of a connector** (D374).
-  When you set up sync for one, the other could go on to sync with the place of the
-  first, and mix the tasks of both. Now each has settings of its own. A task file that
-  0.19.0 or older set up goes on without a new setup. It keeps the shared settings until you
-  run `tasqx sync setup` for it. Only if tasqx cannot tell whose the old
-  settings are does `tasqx sync` stop. It sends nothing then, and asks you to run `tasqx
-  sync setup` for that task file. Restart `tasqx daemon` after the upgrade: once you run
-  a setup with this version, 0.19.0 and older refuse to sync that task file.
-- **A wrong token count can be corrected.** Counts add up, so a second one only made it
-  worse. `tasqx tokens add <task> --total N --correct` replaces all your own counts on it,
-  and an agent does the same with `correct: true` on `tasqx_work`, action `add_tokens`.
-  Measured counts and those of others stay, `tasqx history` shows the old and the new
-  number, and `tasqx undo` takes the correction back (D375).
-- **A token count that you corrected or removed stays gone after a sync.** For that,
-  both computers need this version: until then the older one still counts the old number
-  too, and each `tasqx sync` by hand sends the file again.
-- `tasqx sync setup` in a script tries the passphrase on the copy that is there. A wrong
-  one changes nothing and exits with 2. It was taken, and only the next sync refused.
-  For a copy that is still arriving it now waits up to a minute, and then exits with 2 as
-  well: run it again when the copy is there.
-- With `--json`, a refusal of `tasqx sync setup` or `sync join` has a `reason` in `data`
-  that a program can act on, such as `wrong_passphrase` or `copy_gone` (D381).
-- Two tasqx commands that make a new store at the same moment both work. One of them could
-  fail at once with "the store is busy", and a daemon that was that one stopped.
+- **Desktop, on Windows: the app no longer offers what you typed in a field before.**
 
 ## 0.19.0
 
