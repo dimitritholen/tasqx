@@ -276,6 +276,9 @@ fn kill_a_setup_at(m: &Machine, folder: &Path) {
         if record.exists() {
             return;
         }
+        // It may have finished, and the next one would then rightly be put back
+        // to `folder`.
+        m.set_up();
     }
     panic!("every setup ended before it could be killed");
 }
