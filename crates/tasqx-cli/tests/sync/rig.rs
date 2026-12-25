@@ -2,7 +2,7 @@
 //! what it did. Every wait of the daemon's own sync is some hundred times shorter.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -15,17 +15,24 @@ pub(crate) const AT_MOST: Duration = Duration::from_secs(60);
 
 /// Wait until `is_so`; `what` is what did not come.
 pub(crate) fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    until_ok(what, || is_so().then_some(()).ok_or_else(String::new));
+}
+
+/// The same for what can say why it is not so yet.
+fn until_ok(what: &str, mut is_so: impl FnMut() -> Result<(), String>) {
     let began = Instant::now();
-    while !is_so() {
-        assert!(began.elapsed() < AT_MOST, "never: {what}");
+    while let Err(why) = is_so() {
+        assert!(began.elapsed() < AT_MOST, "never: {what} {why}");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
-/// A daemon of one machine, gone with every process it started when dropped.
+/// A daemon of one machine, gone with every process it started when dropped. A
+/// test that failed then prints what it wrote.
 pub(crate) struct Daemon {
     pub(crate) child: Child,
     pub(crate) socket: String,
+    log: PathBuf,
 }
 
 impl Daemon {
@@ -43,6 +50,7 @@ impl Daemon {
             ),
             false => m.dir.join("d.sock").to_string_lossy().into_owned(),
         };
+        let log = m.dir.join("daemon.log");
         let inherited = std::env::var_os("PATH").unwrap_or_default();
         let mut command = common::raw_bin(&m.config_dir, &m.dir.join("tasks.db"));
         command
@@ -52,11 +60,14 @@ impl Daemon {
             .args(["daemon", "--socket", &socket, "--sync-faster", "300"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(std::fs::File::create(m.dir.join("daemon.log")).unwrap());
+            .stderr(std::fs::File::create(&log).unwrap());
         let child = command.spawn().expect("spawn tasqx daemon");
-        let daemon = Daemon { child, socket };
-        until("the daemon answers", || {
-            daemon.run(m, &["config", "store"]).2.is_empty()
+        let mut daemon = Daemon { child, socket, log };
+        until_ok("the daemon answers", || {
+            let ended = daemon.child.try_wait().unwrap();
+            assert!(ended.is_none(), "the daemon ended: {ended:?}");
+            let (_, _, err) = daemon.run(m, &["config", "store"]);
+            err.is_empty().then_some(()).ok_or(err)
         });
         daemon
     }
@@ -107,6 +118,12 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if std::thread::panicking() {
+            let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+            let looks = |line: &&str| !line.ends_with("automatic sync has looked");
+            let said: Vec<_> = log.lines().filter(looks).collect();
+            eprintln!("{}:\n{}", self.log.display(), said.join("\n"));
+        }
     }
 }
 

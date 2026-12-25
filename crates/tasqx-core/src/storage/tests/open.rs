@@ -121,21 +121,8 @@ fn an_open_that_waited_for_another_migration_writes_nothing() {
     let opener = {
         let path = path.clone();
         std::thread::spawn(move || {
-            let once = std::sync::Mutex::new(Some(read_stamp));
             let mut conn = Connection::open(&path).unwrap();
-            conn.trace_v2(
-                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
-                Some(move |e: rusqlite::trace::TraceEvent<'_>| {
-                    if let rusqlite::trace::TraceEvent::Profile(stmt, _) = e {
-                        if stmt.sql().to_ascii_lowercase().contains("user_version") {
-                            if let Some(tx) = once.lock().unwrap().take() {
-                                let _ = tx.send(());
-                            }
-                        }
-                    }
-                }),
-            )
-            .unwrap();
+            tell_when_run(&mut conn, "user_version", read_stamp);
             prepare(&conn)
         })
     };
@@ -155,4 +142,69 @@ fn an_open_that_waited_for_another_migration_writes_nothing() {
     assert_eq!(before, after, "the waiting open committed a write");
     drop(migrator);
     let _ = std::fs::remove_file(&path);
+}
+
+/// Send once when `conn` has run its first statement with `words` in it.
+fn tell_when_run(conn: &mut Connection, words: &'static str, tell: std::sync::mpsc::Sender<()>) {
+    let once = std::sync::Mutex::new(Some(tell));
+    conn.trace_v2(
+        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
+        Some(move |e: rusqlite::trace::TraceEvent<'_>| {
+            let rusqlite::trace::TraceEvent::Profile(stmt, _) = e else {
+                return;
+            };
+            if stmt.sql().to_ascii_lowercase().contains(words) {
+                if let Some(tell) = once.lock().unwrap().take() {
+                    let _ = tell.send(());
+                }
+            }
+        }),
+    )
+    .unwrap();
+}
+
+/// Task #552: two processes that open a new store at one moment both make it a
+/// WAL one, and SQLite refuses the second at once, whatever its busy timeout is.
+/// A daemon that lost this ended before it had served anybody. The other one lets
+/// go only once this one has tried.
+#[test]
+fn an_open_of_a_new_store_waits_for_another_that_writes() {
+    let dir = tasqx_scratch::dir("new-held");
+    let path = dir.join("tasks.db");
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let (tell, tried) = std::sync::mpsc::channel();
+    let opener = std::thread::spawn(move || {
+        let mut conn = Connection::open(&path).unwrap();
+        tell_when_run(&mut conn, "wal", tell);
+        prepare(&conn)
+    });
+    tried
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the opener tried");
+    holder.execute_batch("COMMIT").unwrap();
+    opener.join().unwrap().expect("the open waits");
+}
+
+/// The wait has an end, and what is said then is true. With a reader in the way
+/// SQLite does wait by itself, for the 5 seconds that rusqlite gives each new
+/// connection: that is not to come on top.
+#[test]
+fn an_open_of_a_new_store_gives_up_at_the_busy_timeout() {
+    for holds in ["BEGIN IMMEDIATE", "BEGIN; SELECT * FROM sqlite_master"] {
+        let dir = tasqx_scratch::dir("new-kept");
+        let path = dir.join("tasks.db");
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch(holds).unwrap();
+        let began = std::time::Instant::now();
+        let refused = open(path.to_str().unwrap()).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(refused.code, crate::error::ErrorCode::Conflict);
+        let least = std::time::Duration::from_millis(BUSY_TIMEOUT_MS.into());
+        assert!(took >= least, "{holds}: {took:?}");
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "{holds}: {took:?}"
+        );
+    }
 }

@@ -826,8 +826,6 @@ crates/tasqx-core/src/storage/tests/memory_index.rs	lines	90	migration_adds_the_
 crates/tasqx-core/src/storage/tests/memory_index.rs	lines	95	migration_backfills_search_body_and_leaves_the_stored_body_alone
 crates/tasqx-core/src/storage/tests/memory_index.rs	lines	46	migration_moves_a_search_body_column_index_back_to_body
 crates/tasqx-core/src/storage/tests/memory_index.rs	lines	60	migration_resolves_duplicate_doc_sources_and_adds_the_unique_index
-crates/tasqx-core/src/storage/tests/open.rs	lines	43	an_open_that_waited_for_another_migration_writes_nothing
-crates/tasqx-core/src/storage/tests/open.rs	nesting	6	an_open_that_waited_for_another_migration_writes_nothing
 crates/tasqx-core/src/storage/tests/schema_version.rs	lines	51	a_migration_that_fails_late_rolls_back_the_stamp_and_the_schema
 crates/tasqx-core/src/storage/tests/schema_version.rs	lines	60	a_store_from_before_the_later_task_columns_is_migrated
 crates/tasqx-core/src/storage/tests/tags.rs	lines	63	migration_lowercases_hyphenates_and_merges_tags_without_losing_a_link
