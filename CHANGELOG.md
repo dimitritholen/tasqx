@@ -102,6 +102,11 @@ token count can be corrected. Your store needs no migration.
   wrong one changes nothing and exits with 2. It was taken, and only the next sync refused.
   For a copy that is still arriving, setup waits up to a minute, and then exits with 2 as
   well: run it again when the copy is there.
+- **A sync or a setup that is short of memory no longer says that your passphrase is
+  wrong.** Opening a snapshot takes 64 MiB. When the computer could not give that, tasqx
+  told you to type the passphrase again, and automatic sync waited six hours. Now it says
+  that there is not enough free memory, and automatic sync soon tries again.
+  Nothing was lost: such a sync merged nothing from that snapshot.
 - **A token count that you removed stays gone after a sync** (D375). It came back from the
   other computer.
 - **`today` in `--since`, `completed.after:` and `from` of the JSON API is the start of

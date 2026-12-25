@@ -136,9 +136,10 @@ signal-hook = "0.3"
 libc = "0.2"
 
 [target.'cfg(windows)'.dev-dependencies]
-# To wait until the connector of a sync that a test killed is gone (#509).
+# To wait until the connector of a sync that a test killed is gone (#509), and to
+# give a sync too little memory (#652).
 # Already in `Cargo.lock` through tasqx-core, so it adds no package.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # A temp folder per test binary, removed when it ends.
