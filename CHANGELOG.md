@@ -95,6 +95,8 @@ where the binaries, checksums and installers are.
   well: run it again when the copy is there.
 - With `--json`, a refusal of `tasqx sync setup` or `sync join` has a `reason` in `data`
   that a program can act on, such as `wrong_passphrase` or `copy_gone` (D381).
+- Two tasqx commands that make a new store at the same moment both work. One of them could
+  fail at once with "the store is busy", and a daemon that was that one stopped.
 
 ## 0.19.0
 

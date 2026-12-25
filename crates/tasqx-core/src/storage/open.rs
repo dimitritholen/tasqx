@@ -1,13 +1,16 @@
 //! Opening a store: read-write, read-only or in memory, and the pragmas each
 //! connection gets.
 
-use rusqlite::Connection;
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, ErrorCode};
 
 use super::upgrade::prepare;
 use crate::error::ApiError;
 
 /// Busy timeout for contended one-shot writers (DESIGN.md §2: ~3s).
 pub(super) const BUSY_TIMEOUT_MS: u32 = 3000;
+const BUSY_TIMEOUT: Duration = Duration::from_millis(BUSY_TIMEOUT_MS as u64);
 
 /// Busy timeout for [`open_read_only`], two orders of magnitude below the
 /// writer's. A reader on this path is inside somebody's keystroke and has a
@@ -128,20 +131,44 @@ pub fn open_in_memory() -> Result<Connection, ApiError> {
 }
 
 pub(super) fn configure(conn: &Connection) -> Result<(), ApiError> {
-    // WAL: concurrent readers never block; writers serialized by SQLite.
-    // Read first: the mode persists in the file, and setting it again is a
-    // statement that writes (#12).
-    let mode: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
-    if !mode.eq_ignore_ascii_case("wal") {
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-    }
+    use_wal(conn)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64))?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
     // D273: both are ceilings, not allocations, and both last only as long
     // as this connection, so a small store costs what it did before.
     conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
     conn.pragma_update(None, "mmap_size", MMAP_BYTES)?;
     Ok(())
+}
+
+/// WAL: concurrent readers never block; writers serialized by SQLite.
+///
+/// SQLite does not always wait to make a file a WAL one: beside a writer it
+/// answers "locked" at once, whatever the busy timeout is. So of two processes
+/// that opened a new store at one moment, one failed, and a daemon ended (task
+/// #552). The wait is here instead, and SQLite's own is off for as long, so that
+/// the two do not add up.
+fn use_wal(conn: &Connection) -> Result<(), ApiError> {
+    let began = Instant::now();
+    conn.busy_timeout(Duration::ZERO)?;
+    while let Err(e) = try_wal(conn) {
+        let is_busy = e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy);
+        if !is_busy || began.elapsed() >= BUSY_TIMEOUT {
+            return Err(e.into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+/// Read first: the mode persists in the file, and setting it again is a
+/// statement that writes (#12).
+fn try_wal(conn: &Connection) -> rusqlite::Result<()> {
+    let mode: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+    if mode.eq_ignore_ascii_case("wal") {
+        return Ok(());
+    }
+    conn.pragma_update(None, "journal_mode", "WAL")
 }
 
 /// Ceiling on this connection's page cache, in KiB (D273).
