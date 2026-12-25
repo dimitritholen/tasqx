@@ -1,14 +1,13 @@
-//! `tasqx sync` through the real binary and the real `tasqx-remote-dir`
-//! connector (D201): two scratch stores standing in for two machines, one
-//! shared folder standing in for the remote.
+//! `tasqx sync` through the real binary and the real `tasqx-remote-dir` (D201):
+//! scratch stores stand in for machines, one shared folder for the remote.
 //!
 //! Every machine is its own directory holding its store and its
 //! `config.toml`, and every run carries `TASQX_DB`, `TASQX_CONFIG_DIR` and
 //! `--no-daemon`, so nothing here reaches the developer's own store, config or
 //! daemon. Two directories rather than two files side by side because the
 //! connector's state (D198, `remote::state_dir`) lives beside the store: two
-//! machines never share it, and a test that let them would hide a leak.
-//! `sync/beside.rs` and `sync/left.rs` are the ones about two stores in one directory (D374).
+//! machines never share it, and a test that let them would hide a leak. Only
+//! `sync/beside.rs` and `sync/left.rs` have two stores in one directory (D374).
 //!
 //! The connector is a sibling workspace binary, so this suite finds it next
 //! to `tasqx` in cargo's target directory — `cargo test --workspace` builds
@@ -36,6 +35,8 @@ mod renumbered;
 mod rig;
 #[path = "sync/setup.rs"]
 mod setup;
+#[path = "sync/short_of_memory.rs"]
+mod short_of_memory;
 #[path = "sync/status.rs"]
 mod status;
 #[path = "sync/switched.rs"]

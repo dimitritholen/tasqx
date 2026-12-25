@@ -167,7 +167,6 @@ crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
 crates/tasqx-cli/src/sync/connector.rs	lines	42	without_secrets
 crates/tasqx-cli/src/sync/connector.rs	nesting	4	without_secrets
-crates/tasqx-cli/src/sync/seal.rs	file	307
 crates/tasqx-cli/src/sync/setup.rs	args	6	apply_setup
 crates/tasqx-cli/src/sync/snapshots.rs	nesting	4	same_store
 crates/tasqx-cli/src/tests/command_line.rs	lines	43	docs_flags_parse

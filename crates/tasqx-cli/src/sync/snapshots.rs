@@ -44,7 +44,14 @@ pub(super) fn open_snapshots(
     let open = |s: &Snapshot| -> Result<_, ApiError> {
         let name = remote.words().snapshot(&s.version);
         let blob = std::fs::read(&s.path).map_err(io_error(format!("cannot read {name}")))?;
-        Ok(key.open(&blob))
+        match key.open(&blob) {
+            // Not refused, only not tried: the passphrase may be right, and an
+            // internal error is one that an automatic sync soon tries again.
+            Err(e @ OpenError::OutOfMemory(_)) => Err(ApiError::internal(format!(
+                "sync: {name} was not opened and nothing it holds was merged: {e}"
+            ))),
+            tried => Ok(tried),
+        }
     };
     let opened = pulled.iter().map(open).collect::<Result<Vec<_>, _>>()?;
     let docs = all_open(remote, &pulled, opened)?;
