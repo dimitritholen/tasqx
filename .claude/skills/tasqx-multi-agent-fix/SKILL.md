@@ -47,8 +47,11 @@ those loops side by side, so nothing here replaces a per-task rule.
      (each with `TASQX=target/debug/tasqx … --no-daemon`), and `--check` both;
    - narrow-viewport screenshots through `scripts/snap-web.mjs`, not
      `--window-size`;
-   - all four gates from CONTRIBUTING.md with `--no-fail-fast`, commit in the
-     repo's style citing the task, no AI attribution, no push until told.
+   - while building `cargo test -p <crate> <module>`, and once before the
+     report the checks CONTRIBUTING.md lists under "Before a pull request is
+     ready"; the full suite is CI's;
+   - commit in the repo's style citing the task, no AI attribution, no push
+     until told.
 
 5. **Review each branch as it finishes.** Read `git diff origin/main...<branch>`,
    review it on correctness, and check the new tests bite: with the non-test changes

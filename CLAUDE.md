@@ -1,6 +1,6 @@
 # Working on tasqx
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. It holds the layout, the four
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. It holds the layout, the
 gates, the things that fail the build for non-obvious reasons, the commit style
 and the test-first rule, and all of it applies to you. `DESIGN.md` is the spec
 and carries the decision log (§12); when anything disagrees with it, it wins.
@@ -9,10 +9,18 @@ This file is only what is specific to working here as an agent.
 
 ## Before you say something is done
 
-Run the four gates from `CONTRIBUTING.md`, every one, with `--no-fail-fast` on
-the tests. `.claude/gate.sh` runs them as a Stop hook when source, manifests,
-workflows or `docs/maintainers/mutation-testing.md` are dirty, but do not treat
-the hook as the check. If you could not run a gate, say so; do not report green.
+The commands are in `CONTRIBUTING.md`, "Gates".
+
+- While building: `cargo test -p <crate> <module>`.
+- Once, before a PR is ready: formatting, Clippy with `-D warnings`, the size
+  limits, and the tests of the changed crates with `--no-fail-fast`. For
+  `apps/tasqx-desktop`: typecheck, lint and the tests of the changed screens.
+- The full suite runs in CI on the PR. Do not run it yourself, except before a
+  release.
+
+`.claude/gate.sh` runs the quick checks as a Stop hook on what is not committed
+yet, but do not treat the hook as the check. If you could not run a check, say
+so; do not report green.
 
 ## Dev builds never touch the real store
 
@@ -68,9 +76,9 @@ are what the tasqx backlog and its annotations are for.
 Each task gets its own feature branch, `task/<id>-<slug>`, cut from `main`.
 A builder agent does the implementation on that branch. When it finishes,
 review the branch diff on correctness, and send the findings back to the
-builder until the diff is clean and all four gates pass. Then merge it to `main` without
-asking first: this rule is standing permission for that merge. `main` requires a
-PR and the twelve CI checks, but nobody waits on them: push the branch,
+builder until the diff is clean and the checks before a PR pass. Then merge it to
+`main` without asking first: this rule is standing permission for that merge.
+`main` requires a PR and the twelve CI checks, but nobody waits on them: push the branch,
 `gh pr create`, then `gh pr merge --auto --rebase`, and move straight on to the
 next task.
 GitHub merges it when the checks pass. At the next task boundary, check the
