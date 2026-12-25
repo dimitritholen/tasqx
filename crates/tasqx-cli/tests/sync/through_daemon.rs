@@ -18,14 +18,29 @@ pub(crate) fn daemon_of(m: &Machine) -> Daemon {
     Daemon::start_with(m, &[("PATH", &m.world.path_var)])
 }
 
-/// A client that is told of each sync.
-pub(crate) struct Client(Conn);
+/// A client that is told of each sync. A test that failed prints the last status
+/// that it got.
+pub(crate) struct Client {
+    conn: Conn,
+    status: Value,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the last status: {}", self.status);
+        }
+    }
+}
 
 impl Client {
     /// One that is told of nothing. The daemon lets go of a client that leaves
     /// its events unread for some seconds, so a test that waits takes this one.
     pub(crate) fn untold(daemon: &Daemon) -> Client {
-        Client(try_connect(&daemon.socket).unwrap())
+        Client {
+            conn: try_connect(&daemon.socket).unwrap(),
+            status: Value::Null,
+        }
     }
 
     pub(crate) fn of(daemon: &Daemon) -> Client {
@@ -36,7 +51,7 @@ impl Client {
     }
 
     pub(crate) fn answer(&mut self, method: &str, params: &Value) -> Value {
-        self.0.request(method, params).unwrap()
+        self.conn.request(method, params).unwrap()
     }
 
     pub(crate) fn ask(&mut self, method: &str, params: &Value) -> Value {
@@ -48,6 +63,7 @@ impl Client {
     pub(crate) fn status(&mut self) -> Value {
         let status = self.ask("sync.status", &json!({}));
         is_as_documented("sync.status", &status);
+        self.status.clone_from(&status);
         status
     }
 
@@ -63,9 +79,14 @@ impl Client {
         let until = Instant::now() + AT_MOST;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let came = !left.is_zero() && self.0.wait_frame(left).unwrap();
+            let came = !left.is_zero() && self.conn.wait_frame(left).unwrap();
             assert!(came, "never told: {what}");
-            match self.0.next_frame().unwrap().expect("the daemon is there") {
+            match self
+                .conn
+                .next_frame()
+                .unwrap()
+                .expect("the daemon is there")
+            {
                 Frame::Event(told) if told["event"] == "sync.changed" && is_it(&told["data"]) => {
                     return told["data"].clone()
                 }
@@ -347,10 +368,13 @@ fn a_sync_in_a_terminal_and_an_automatic_one_are_seen_and_give_way() {
     assert_eq!(client.status()["running"]["by"], "automatic");
     let started = client.start();
     assert_eq!(started["started"], true, "{started}");
+    // What it sends, it sends (D380). The next one would come within a second and
+    // take the place of what the one that was asked for says (D379).
+    a.ok(&["config", "set", "sync.automatic", "false"]);
     std::fs::remove_file(&lock).unwrap();
-    until("it ends", || {
-        client.status()["last"]["by"] == "request" && client.status()["last"]["ok"] == true
-    });
+    let is_asked = |told: &Value| told["last"]["by"] == "request";
+    let last = client.told("how it ended", is_asked)["last"].clone();
+    assert_eq!(last["ok"], true, "{last}");
 }
 
 /// What the daemon says of `own`, whatever that wrote.
