@@ -10,6 +10,7 @@ mkdir -p "$repo/scripts" "$repo/apps/tasqx-desktop"
 cp "$script" "$repo/scripts/"
 cd "$repo"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset $(git rev-parse --local-env-vars) # a caller's GIT_DIR names its repository
 git init -q .
 commit() { git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm "$1" --allow-empty; }
 

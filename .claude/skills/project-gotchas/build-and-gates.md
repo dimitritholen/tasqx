@@ -3,7 +3,7 @@
 ## `cargo doc` fails on a private link unless it has `--all-features`
 - Symptom: `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` fails with "public documentation for `daemon` links to private item `ReminderScheduler`" on a tree that CI passes.
 - Cause: with the default features the linked item is private, so the intra-doc link warns, and `-D warnings` makes that fatal. The gate in `CONTRIBUTING.md` passes `--all-features`.
-- Fix: run the gates exactly as `CONTRIBUTING.md` writes them, including `--all-features` on `cargo doc` and `RUSTFLAGS="-D warnings" ... --all-targets` on `cargo test`.
+- Fix: `cargo doc` runs in CI; to run it or the full suite yourself, before a release or for a red run, take the commands exactly as `CONTRIBUTING.md` writes them, including `--all-features` on `cargo doc` and `RUSTFLAGS="-D warnings" ... --all-targets` on `cargo test`.
 - Source: tasqx task #133, 2026-12-20, `crates/tasqx-core/src/daemon.rs`.
 
 ## `npx tauri build` leaves `src-tauri/Cargo.toml` modified on Windows

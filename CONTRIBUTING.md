@@ -23,7 +23,7 @@ is a bug worth reporting.
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
 | `docs/brand` | The logo: icon, symbol and lockup, as SVG. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
-| `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
+| `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`) with their tests, settings and repo-local skills. |
 
 The files in `docs/brand` are the closed-loop mark (D290): a squared loop that
 closes in an arrow. All are path-only SVG on the approved palette (slate
@@ -87,29 +87,67 @@ cargo install --path crates/tasqx-cli --force
 
 ## Gates
 
-CI runs all four on Linux, Windows and macOS. Run them before calling a change done:
+The quick checks run on your machine, the full suite in CI on the pull request.
+
+While building, run the tests of what you are changing:
+
+```console
+cargo test -p <crate> <module>
+```
+
+Before a pull request is ready, run these once, with a `-p` for each crate you
+changed:
 
 ```console
 cargo fmt --all -- --check
-RUSTFLAGS="-D warnings" cargo test --workspace --all-targets --no-fail-fast
+cargo test -p tasqx-core --test size_limits
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p <crate> --all-targets --no-fail-fast
+```
+
+A change in `tasqx-core` asks for the tests of `tasqx-core`, not for those of the
+crates that use it: Clippy compiles these, and CI runs their tests. Before the
+tests of `tasqx-cli`, run `cargo build -p tasqx-remote-dir`: its sync tests start
+that connector. When you changed docs, a workflow or a script, run the tests that
+read them too; `.claude/gate.sh` has the list.
+
+CI runs the full suite, the tests on Linux, Windows and macOS. It is yours to
+run only before a [release](#releasing):
+
+```console
+RUSTFLAGS="-D warnings" cargo test --workspace --all-targets --no-fail-fast
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 ```
 
+For Claude Code, `.claude/gate.sh` is a Stop hook that runs the quick checks on
+what is not committed yet, and blocks the turn when one fails. It does not see
+commits or the desktop app's TypeScript, and when it takes longer than its
+timeout in `.claude/settings.json` it is killed and the turn ends unchecked. So it
+does not replace the run before the pull request. `.claude/gate.test.sh` tests
+which checks a change starts; run it when you change the hook.
+
 - **Stock stable rustfmt** is the only formatter. There is deliberately no
   `rustfmt.toml`.
-- **`-D warnings` on the test run is load-bearing.** A `#[test]` attribute once
-  got separated from its function, and the test silently stopped running. The
-  only signal was a `function is never used` warning.
+- **`-D warnings` is load-bearing**, on the full test run and on Clippy. A
+  `#[test]` attribute once got separated from its function, and the test silently
+  stopped running. The only signal was a `function is never used` warning.
 - **`--no-fail-fast` is mandatory.** Without it, cargo stops after the first
   failing test binary, so one break hides every other failure.
-- **The test run holds the size limits** below. To run that check alone:
-  `cargo test -p tasqx-core --test size_limits`.
+- **The `size_limits` test holds the size limits** below.
 
 The root Cargo workspace does not include `apps/tasqx-desktop` (its `src-tauri/`
-is its own workspace). When you touch the desktop app, run the checks
-`.github/workflows/desktop.yml` runs — building `tasqx-cli` and the folder connector first
-because the desktop tests spawn the real daemon against a scratch store:
+is its own workspace). When you touch the desktop app, run this before the pull
+request is ready, with the tests of the screens you changed:
+
+```console
+(cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run <screen>)
+```
+
+When you changed Rust in `src-tauri/`, run the last line of the next block too.
+
+`.github/workflows/desktop.yml` runs all of it. To do the same, for a release or
+to look into a red run, build `tasqx-cli` and the folder connector first, because
+the desktop tests spawn the real daemon against a scratch store:
 
 ```console
 cargo build -p tasqx-cli -p tasqx-remote-dir
@@ -318,7 +356,8 @@ Releases are cut from `main` by pushing a tag:
    `scripts/docs-capture.sh` again, or CI fails on them.
 2. Add a `## X.Y.Z` section to `CHANGELOG.md`. A test fails the build when the
    workspace version has no section.
-3. Commit, push `main`, and wait for CI to go green.
+3. Run the full suite from [Gates](#gates): a push to `main` runs the tests on
+   Linux only. Then commit, push `main`, and wait for CI to go green.
 4. Tag and push: `git tag -a vX.Y.Z -m "tasqx X.Y.Z" && git push origin vX.Y.Z`.
 
 The tag runs `.github/workflows/release.yml`:
