@@ -48,7 +48,7 @@ Say who you are, and what you need to know from the user. tasqx sends:
 {
   "protocol": 1,
   "name": "dir",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "fields": [
     {
       "key": "path",
@@ -168,7 +168,7 @@ in Rust. Add it to your crate:
 
 ```toml
 [dev-dependencies]
-tasqx-core = { version = "0.17", features = ["conformance"] }
+tasqx-core = { git = "https://github.com/dimitritholen/tasqx", features = ["conformance"] }
 ```
 
 In a test, make a `Setup` and call `run`. Both are in the module `remote::conformance`:

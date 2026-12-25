@@ -41,4 +41,4 @@ keyring = "4.2.0"
 tasqx-scratch = { path = "../tasqx-scratch", version = "0.0.0" }
 # The version is required, not decoration: deny.toml refuses a wildcard, and a
 # bare path dependency is one. scripts/bump-version.sh moves it with the rest.
-tasqx-core = { path = "../tasqx-core", version = "0.19.0", features = ["conformance"] }
+tasqx-core = { path = "../tasqx-core", version = "0.20.0", features = ["conformance"] }
