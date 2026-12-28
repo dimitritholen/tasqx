@@ -32,7 +32,7 @@ pub(super) fn renew_on_start(
 
 /// The live claim on `task_id` as `(holder, expiry)`, or `None` when there is
 /// none or it has run out at `now` (D236).
-pub(super) fn live_claim_on(
+pub(crate) fn live_claim_on(
     conn: &rusqlite::Connection,
     task_id: &str,
     now: Timestamp,

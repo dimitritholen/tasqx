@@ -89,6 +89,19 @@ fn an_add_waits_for_your_own_later_step_and_not_for_a_note_of_an_agent() {
     assert_eq!(task["annotations"][0]["body"], "read this");
 }
 
+/// Tokens that you counted yourself are such a step too: the task did cost them.
+#[test]
+fn an_add_waits_for_your_own_token_count() {
+    let e = engine();
+    add(&e, "one");
+    let added = last(&e);
+    let mut count = json!({ "ref": 1, "input_tokens": 9, "tool": "t", "confidence": "low" });
+    count["source"] = json!("self-report");
+    ok(&e, "token.add", count);
+    let why = refused(&e, added);
+    assert!(why.contains("`token.add`"), "{why}");
+}
+
 /// A cancel would be wrong while somebody else works on the task, claims it,
 /// took it out of triage, or waits on it. What is named can be taken back.
 #[test]
