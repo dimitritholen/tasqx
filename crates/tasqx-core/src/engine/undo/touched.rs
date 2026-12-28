@@ -11,21 +11,28 @@ struct Touched {
     parts: Vec<String>,
 }
 
-/// Whether `later` wrote something that taking `change` back would write too.
-pub(super) fn collide(change: &Change, later: &Change) -> bool {
+/// Whether taking `change` back would take `later` along or overwrite it.
+pub(super) fn goes_with(change: &Change, later: &Change) -> bool {
     // The next occurrence that a completion made goes away with all it has.
     if change.spawn.as_ref() == Some(&later.entity_id) {
         return !touched(later).parts.is_empty() || touched(later).whole;
     }
-    let (mine, theirs) = (touched(change), touched(later));
     // The undo of an `add` cancels the task and so loses nothing on it (D392).
     // `revert_add` looks at what others did with it.
     if change.op == "add" {
         // A count is in nobody else's way, but whoever sent it worked on this.
         let counted = later.op == "token.add";
+        let theirs = touched(later);
         let wrote = theirs.whole || !theirs.parts.is_empty() || counted;
         return wrote && change.entity_id == later.entity_id && change.actor == later.actor;
     }
+    collide(change, later)
+}
+
+/// Whether the two wrote the same. An `add` that is done again only opens its
+/// task (D394).
+pub(super) fn collide(change: &Change, later: &Change) -> bool {
+    let (mine, theirs) = (touched(change), touched(later));
     if theirs.whole || mine.whole {
         return change.entity_id == later.entity_id;
     }
@@ -39,7 +46,7 @@ fn touched(change: &Change) -> Touched {
     let payload = &change.payload;
     let on_task = |part: &str| format!("{} {part}", change.entity_id);
     let parts = match change.op.as_str() {
-        "add" if change.redoes.is_some() => vec![on_task("status")],
+        "add" => vec![on_task("status")],
         "start" | "reopen" | "accept" | "claim" | "takeover" => vec![on_task("status")],
         "done" if payload["checks_before"].is_array() => {
             vec![on_task("status"), on_task("time"), on_task("checks")]
