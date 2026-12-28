@@ -23,60 +23,34 @@
 //! completion together with its untouched spawn, and refuses when the spawn was
 //! touched or a measurement was recorded, naming which.
 //!
-//! # Two decisions made here, and why
+//! # Which step, and why its inverses are exact (D391)
 //!
-//! **How far back: exactly one step, the newest row in the whole log.** Not a
-//! bounded walk, and not scoped to a task. This is not caution, it is what makes
-//! the five inverses provably exact: *nothing has happened since*, so the state
-//! each inverse writes back is the state that operation found. The moment undo
-//! reaches past the newest event — whether by walking to the newest *undoable*
-//! one, or by scoping to `#42` and skipping whatever happened elsewhere — later
-//! events may have read or overwritten the very fields it is about to restore,
-//! and the inverse becomes a guess dressed up as a guarantee. Dependency edges
-//! make that concrete: an edge spans two tasks, so "the last event on #42" can
-//! be undone by a change recorded against #7.
+//! A step is what one call wrote (D390). `undo` takes back the caller's newest
+//! one that is not undone, or the one it is given, as a whole.
 //!
-//! **And "newest" means appended last, not sorted highest (#422).** The row is
-//! chosen by `rowid`, SQLite's own record of the order the rows arrived, rather
-//! than by `id`. `id` reads like the right key — the engine mints UUIDv7, and
-//! UUIDv7 sorts by time — but the engine is not the only writer: `store.import`
-//! replays an event under the id its document carried, so an id no clock here
-//! ever minted can sit in the log for good, and one above `f` outranks every
-//! write made after it for the life of the store. `event.list` still orders by
-//! id, which is a display of the audit trail and survives a row out of place;
-//! this is a mutation, and the same mistake either refuses the user's own last
-//! change by somebody else's name or, where the foreign row happens to carry an
-//! undoable op, reverses that instead and reports it as a success.
+//! **An inverse is exact while nothing later wrote what it writes.** So before
+//! the first write each change of the step is compared with every later change
+//! (`touched.rs`), by anybody: the same field group, tag, note, edge, checks or
+//! tracked time is a refusal that names the later step. A change and its undo
+//! cancel each other out. The inverses then check the row itself, because
+//! another program can write to the store without the log.
 //!
-//! One consequence of the same rule is worth stating rather than discovering:
-//! an import writes an event per row it touches, so `undo` straight after one
-//! refuses, naming `import`. That is this section doing its job — an import IS
-//! something that has happened since, and the five inverses are exact only
-//! while nothing has.
+//! **"Later" means appended later, not sorted higher (#422).** The order is
+//! `rowid`, SQLite's own record of how the rows arrived. `id` reads like the
+//! right key, since the engine mints UUIDv7 and those sort by time, but
+//! `store.import` replays an event under the id its document carried. `ts`
+//! cannot order either: it is TEXT whose fractional second is omitted when zero.
 //!
-//! The cost is stated rather than hidden: `undo` twice in a row is a refusal,
-//! because the newest event is then the `undo` itself, and `undo` is not in the
-//! closed set. There is no redo.
+//! **What has no step is not taken back**: a sync, an import, an older tasqx.
+//! `undo` looks past it, and the answer counts it (`passed_over`). The log
+//! cannot tell an import that somebody ran from a sync, which would block undo
+//! each time it brings a change.
 //!
-//! **And the second cost, which is easier to miss.** "The newest event" is not
-//! the same as "the last command you typed". A verb that changed nothing writes
-//! no event — that is the rule every mutation here follows and the one the
-//! whole-surface guard in tests/engine/source_scans.rs enforces — so a command that answered
-//! ok while doing nothing is invisible to undo, which then reverses the change
-//! BEFORE it. Two verbs reach that state deliberately: `dependency.remove` on an
-//! edge that is not there (a documented no-op, relationships/dependencies.rs) and `task.start`
-//! on a task already running (idempotent, task/start.rs). Type `undep 1 2` against an
-//! edge that never existed and then `undo`, and undo takes back the annotation
-//! you wrote before it.
-//!
-//! That is not fixed by teaching undo to guess which command the user meant —
-//! it has no session and no way to know. It is fixed by the answer: undo names
-//! the operation, the task and what it restored precisely so the reader can see
-//! it hit something other than what they were aiming at, while the text it
-//! removed is still in the answer and still in the log's payload. The property
-//! is pinned by
-//! `undo_reaches_past_a_command_that_answered_ok_without_recording_anything`,
-//! so it cannot drift into being untrue in either direction unnoticed.
+//! **A verb that changed nothing writes no event**, so `undo` after an `undep`
+//! of an edge that never was takes back the change before it. It has no way to
+//! know which command the user meant. The answer names the operation, the task
+//! and what it restored, so the reader can see it. Pinned by
+//! `undo_reaches_past_a_command_that_answered_ok_without_recording_anything`.
 //!
 //! **What it covers: task edits.** Projects and memory docs are named things a
 //! user re-states in one word (`tasqx use work`, `tasqx memory rm <id>`), and
@@ -89,16 +63,19 @@
 use super::*;
 
 mod annotations;
+mod change;
 mod clock;
 mod completion;
 mod counts;
+mod log;
 mod modify;
-mod newest;
 mod ops;
+mod refusals;
 mod relations;
 mod revert;
 mod status;
 mod steps;
+mod touched;
 mod way_back;
 
 #[cfg(test)]

@@ -67,7 +67,8 @@ pub(super) fn revert_done(
 }
 
 /// Delete the next instance a completion spawned, if nothing has touched it:
-/// one event (its own `add`), revision 1, no dependency edge either way.
+/// its own `add` and else only changes that were undone (D391), no dependency
+/// edge either way. A change and its undo each raised the revision by one.
 /// Returns its short_id; the counter is never lowered (D4).
 fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
     let (short, rev): (i64, i64) = tx.query_row(
@@ -75,17 +76,20 @@ fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
         params![id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let events: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM events WHERE entity_id = ?1 AND op <> 'briefed'",
+    let (events, undos): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*) FILTER (WHERE json_extract(payload, '$.undoes') IS NULL), \
+         COUNT(*) FILTER (WHERE op = 'undo') \
+         FROM events WHERE entity_id = ?1 AND op <> 'briefed'",
         params![id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    let undone = 2 * undos;
     let edges: i64 = tx.query_row(
         "SELECT COUNT(*) FROM dependencies WHERE task_id = ?1 OR depends_on_id = ?1",
         params![id],
         |r| r.get(0),
     )?;
-    if rev != 1 || events != 1 || edges != 0 {
+    if rev != 1 + undone || events != 1 + undone || edges != 0 {
         return Err(ApiError::conflict(format!(
             "completing this task spawned #{short}, and #{short} has been touched since, so \
              removing it would lose work. Nothing was changed; `tasqx reopen <ref>` reopens the \

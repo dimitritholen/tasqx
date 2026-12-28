@@ -1,8 +1,12 @@
-Undo the last thing this store recorded (maps to event.revert).
+Undo your last step, and the one before it when you run it again (maps to event.revert).
 
-Deliberately without a ref. The core undoes the NEWEST event and nothing else, because that is the only position from which its inverses are exact rather than plausible (see `engine/undo.rs`); a `<ref>` here would look like a courtesy and would silently reach past whatever happened elsewhere. Thirteen operations are undoable and every other one refuses by name, saying what does take it back.
+A step is everything one command changed. It goes back as a whole, and only while no later step changed the same. Thirteen operations are undoable and every other one refuses by name, saying what does take it back.
 
-Usage: tasqx undo [OPTIONS]
+Usage: tasqx undo [OPTIONS] [STEP]
+
+Arguments:
+  [STEP]
+          The step to undo, by its number in `--list`; your last one without it
 
 Options:
       --json

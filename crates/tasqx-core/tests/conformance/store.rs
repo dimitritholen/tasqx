@@ -146,7 +146,7 @@ const R_EVENT_LIST: Shape = &[&[
 const EVENT_STATUSES: &[Field] = &[opt("status_before", Ty::Str), opt("status_after", Ty::Str)];
 const R_EVENT_STEPS: Shape = &[&[
     req("count", Ty::Int),
-    req("last_is_a_step", Ty::Bool),
+    nul("next", Ty::Int),
     req_of(
         "steps",
         Ty::Array,
@@ -162,6 +162,10 @@ const R_EVENT_STEPS: Shape = &[&[
     ),
 ]];
 const R_EVENT_REVERT: Shape = &[&[
+    // D391: the step, each change in it, and what came after it unnumbered.
+    req("step", Ty::Int),
+    req("changes", Ty::Array),
+    req("passed_over", Ty::Int),
     req_of(
         "reverted",
         Ty::Object,
@@ -373,12 +377,12 @@ pub(super) const CASES: &[Case] = &[
     ),
     case(
         "event.revert",
-        "undoing the newest event, a `tag.remove` (D54)",
+        "undoing the newest step, a `tag.remove` (D54)",
         |e| {
             e.task_add(&json!({ "title": "tagged", "tags": ["a"] }))
                 .expect("add");
-            e.tag_remove(&json!({ "ref": 1, "tags": ["a"] }))
-                .expect("untag");
+            let gone = json!({ "ref": 1, "tags": ["a"] });
+            tasqx_core::dispatch(e, "tag.remove", &gone).expect("untag");
             json!({})
         },
         R_EVENT_REVERT,

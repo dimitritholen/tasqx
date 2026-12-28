@@ -1,107 +1,184 @@
 //! `event.revert`: which event is undone, and how a refusal reads.
 
 use super::annotations::{revert_annotation_add, revert_annotation_move, revert_annotation_update};
+use super::change::Change;
 use super::clock::{revert_adjust_tracked, revert_stop};
 use super::completion::revert_done;
 use super::counts::revert_token_correct;
+use super::log::{newest_own, Log, Stands};
 use super::modify::revert_modify;
-use super::newest::Newest;
+use super::refusals::{in_the_way, nothing_left};
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
 use crate::datetime::local_day::clock::stamp_said;
+use crate::engine::mutation::MutationContext;
 
 impl Engine {
-    /// `event.revert {ref?, expected_rev?}` — undo the newest event in the log.
-    ///
-    /// No `limit`, no `dry_run`: see the header of `undo.rs` for why "the newest
-    /// event, or nothing" is the only position from which the inverses are
-    /// exact rather than plausible — and, in the same place, why the newest
-    /// EVENT can be older than the last command the user typed.
+    /// `event.revert {step?, ref?, expected_rev?}` — take back one step as a
+    /// whole (D391): the one named, or else the caller's own newest that is not
+    /// undone and is no undo.
     ///
     /// Answers with what it undid — the operation, the task's short_id and
-    /// title, and a per-op `restored` object — because "ok" is precisely the
-    /// answer a user cannot check. Refuses with `conflict` when the newest event
-    /// is outside [`UNDOABLE_OPS`], and with `not_found` when there is no event
-    /// at all.
+    /// title, and a per-op `restored` object, for each change — because "ok" is
+    /// precisely the answer a user cannot check. One change that cannot go back
+    /// refuses the whole step, and then nothing is written.
     ///
-    /// Conditional (#638): with `ref`, the newest event must be that task's;
+    /// Conditional (#638): with `ref`, the step must have changed that task;
     /// with `expected_rev` too, the task must still be at that rev. Either
     /// miss is a `conflict` and nothing is undone, so a client undoing its own
     /// last write (the board's toast) can never take back a write somebody
-    /// made after it. Without them it is the unconditional undo it always was.
+    /// made after it.
     pub fn event_revert_with(&self, p: &Value) -> Result<Value, ApiError> {
         let expected_rev = opt_i64(p, "expected_rev")?;
+        let named = opt_i64(p, "step")?;
         let guarded = p.get("ref").is_some_and(|r| !r.is_null());
         if expected_rev.is_some() && !guarded {
             return Err(ApiError::bad_request(
                 "`expected_rev` names a task's rev, so it needs that task's `ref`",
             ));
         }
-        // Everything happens inside one IMMEDIATE transaction: the read of "the
-        // newest event" is the whole basis for the inverses being exact, so it
-        // has to be taken under the write lock. Reading it first and locking
-        // afterwards would let a racing writer append between the two, and undo
-        // would then reverse an operation that is no longer the last one.
+        // The step and every later change are read under the write lock, or a
+        // racing writer could add the change that is in the way after the look.
         let tx = self.begin_mutation()?;
-        let Some(newest) = Newest::read(&tx)? else {
-            return Err(ApiError::not_found(
-                "there is nothing to undo — this store's event log is empty",
-                None,
-            ));
+        let caller = storage::caller();
+        let step = match named {
+            Some(step) => step,
+            None => newest_own(&tx, &caller, None)?.ok_or_else(|| nothing_left(&tx))?,
         };
-
+        let log = Log::since(&tx, step)?;
         if guarded {
             let mine = self.resolve_ref_on(&tx, p)?;
-            if mine.id != newest.entity_id {
-                return Err(ApiError::new(
-                    crate::ErrorCode::Conflict,
-                    format!(
-                        "the newest event is not on #{}: something else was written since, so \
-                         undoing now would take back that instead; nothing was undone",
-                        mine.short_id
-                    ),
-                    Some(json!({ "current": mine.rev,
-                                 "task": { "short_id": mine.short_id, "title": mine.title } })),
-                ));
-            }
-            counts::guard_rev(&newest.op, expected_rev, &mine)?;
+            guard_step(&log.of(step), step, expected_rev, &mine)?;
         }
-
-        let (task, restored) = newest.undo_on(self, &tx)?;
+        let changes = match self.undo_step(&tx, &log, step) {
+            Ok(changes) => changes,
+            Err(refused) if named.is_some() => return Err(refused),
+            Err(refused) => {
+                tx.rollback()?;
+                return Err(self.with_the_step_before(refused, &caller, step)?);
+            }
+        };
         tx.commit()?;
+        // The change that was written last speaks for the step, as it did when
+        // `undo` took back only that one.
+        let mut answer = changes[0].clone();
+        let of_task = |c: &&Value| c["short_id"] == answer["short_id"];
+        let rev = changes.iter().rfind(of_task).map(|c| c["_rev"].clone());
+        answer["_rev"] = rev.unwrap_or_default();
+        answer["step"] = json!(step);
+        answer["passed_over"] = json!(named.map_or_else(|| log.passed_over(step), |_| 0));
+        answer["changes"] = json!(changes);
+        Ok(answer)
+    }
 
-        Ok(json!({
-            // Named, not "ok": the operator has to be able to see that undo hit
-            // the thing they meant. The title is here for the same reason — a
-            // short_id alone is not something anyone recognizes at a glance.
-            "reverted": { "event": newest.id, "op": newest.op, "ts": newest.ts },
-            "short_id": task.short_id,
-            "title": task.title,
-            "restored": restored,
-            "_rev": task.rev + 1,
-        }))
+    /// Nothing is skipped by itself, so a refusal says how to go on from here.
+    fn with_the_step_before(
+        &self,
+        mut refused: ApiError,
+        caller: &str,
+        step: i64,
+    ) -> Result<ApiError, ApiError> {
+        let tx = self.begin_mutation()?;
+        if let Some(before) = newest_own(&tx, caller, Some(step))? {
+            let goes = self
+                .refusal(&tx, &Log::since(&tx, before)?, before)?
+                .is_none();
+            refused.message += &match goes {
+                true => format!(" `tasqx undo {before}` takes back your step before it."),
+                false => " `tasqx undo --list` shows which steps can go back.".to_string(),
+            };
+        }
+        Ok(refused)
+    }
+
+    /// Take back every change of a step, in the caller's transaction, and answer
+    /// each. An error leaves the transaction half done, so nobody may commit it.
+    fn undo_step(&self, tx: &Transaction, log: &Log, step: i64) -> Result<Vec<Value>, ApiError> {
+        let refused = |why: &str| Err(ApiError::conflict(format!("step {step} {why}")));
+        match log.stands(step) {
+            Stands::Undone => return refused("is undone already. Nothing was changed."),
+            Stands::IsAnUndo => {
+                return refused("is an undo, and an undo is not undone. Nothing was changed.")
+            }
+            Stands::Yes => {}
+        }
+        let changes = log.of(step);
+        if changes.is_empty() {
+            return refused("only saw a commit, so there is nothing to undo.");
+        }
+        for change in &changes {
+            change.require_undoable(tx, step)?;
+        }
+        for change in &changes {
+            if let Some(later) = log.in_the_way(change) {
+                return Err(in_the_way(tx, change, step, later));
+            }
+        }
+        let undone = changes.iter().map(|change| change.undo_on(self, tx));
+        undone.collect()
+    }
+
+    /// Why `undo` would refuse this step now, or `None` when it would not.
+    ///
+    /// It runs the whole undo and rolls it back, so the answer cannot differ
+    /// from what `undo` does. On a panic the caller's transaction, which it
+    /// must not commit either, rolls back when it is dropped.
+    pub(super) fn refusal(
+        &self,
+        tx: &MutationContext,
+        log: &Log,
+        step: i64,
+    ) -> Result<Option<String>, ApiError> {
+        tx.execute_batch("SAVEPOINT refusal")?;
+        let refused = self.undo_step(tx, log, step).err();
+        tx.execute_batch("ROLLBACK TO refusal; RELEASE refusal")?;
+        Ok(refused.map(|e| e.message))
     }
 }
 
-impl Newest {
-    /// Everything an undo writes, in the caller's transaction.
-    pub(super) fn undo_on(
-        &self,
-        engine: &Engine,
-        tx: &Transaction,
-    ) -> Result<(Task, Value), ApiError> {
-        let fill = |text: &str| way_back::fill(tx, &self.entity_id, &self.payload, text);
-        if !UNDOABLE_OPS.contains(&self.op.as_str()) {
-            return Err(ApiError::conflict(fill(&not_undoable(&self.op, &self.ts))));
+/// The guard of a client that undoes its own last write (#638).
+fn guard_step(
+    changes: &[Change],
+    step: i64,
+    expected_rev: Option<i64>,
+    mine: &Task,
+) -> Result<(), ApiError> {
+    if !changes.iter().any(|c| c.entity_id == mine.id) {
+        return Err(ApiError::new(
+            crate::ErrorCode::Conflict,
+            format!(
+                "step {step} is not on #{}: something else was written since, so undoing now \
+                 would take back that instead; nothing was undone",
+                mine.short_id
+            ),
+            Some(json!({ "current": mine.rev,
+                         "task": { "short_id": mine.short_id, "title": mine.title } })),
+        ));
+    }
+    let counted = changes.iter().any(|c| c.op == "token.correct");
+    counts::guard_rev(counted, expected_rev, mine)
+}
+
+impl Change {
+    fn require_undoable(&self, tx: &Transaction, step: i64) -> Result<(), ApiError> {
+        if UNDOABLE_OPS.contains(&self.op.as_str()) {
+            return Ok(());
         }
+        let why = not_undoable(&self.op, &self.ts, step);
+        let why = way_back::fill(tx, &self.entity_id, &self.payload, &why);
+        Err(ApiError::conflict(why))
+    }
+
+    /// Everything the undo of this change writes, in the caller's transaction.
+    fn undo_on(&self, engine: &Engine, tx: &Transaction) -> Result<Value, ApiError> {
         // Every op in the closed set is written against a task row (the
         // constants in `ops.rs` are checked against the real writers, entity included,
         // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
         // reached with a project or doc id.
         let task = engine.task_by_id_on(tx, &self.entity_id)?;
         let restored = self.revert(tx, &task).map_err(|e| ApiError {
-            message: fill(&e.message),
+            message: way_back::fill(tx, &self.entity_id, &self.payload, &e.message),
             ..e
         })?;
         // D236: a done, cancel or modify to cancelled cleared the task's claim
@@ -111,7 +188,16 @@ impl Newest {
             restore_claim(tx, &task.id, &self.payload)?;
         }
         self.log_undo(tx, &task, &restored)?;
-        Ok((task, restored))
+        Ok(json!({
+            // Named, not "ok": the operator has to be able to see that undo hit
+            // the thing they meant. The title is here for the same reason — a
+            // short_id alone is not something anyone recognizes at a glance.
+            "reverted": { "event": self.id, "op": self.op, "ts": self.ts },
+            "short_id": task.short_id,
+            "title": task.title,
+            "restored": restored,
+            "_rev": task.rev + 1,
+        }))
     }
 
     /// Run the op's inverse, answering what it put back.
@@ -176,7 +262,7 @@ impl Newest {
 /// well-formed — `tasqx undo` takes no arguments and there is nothing they could
 /// have spelled differently. What refuses it is the state the store happens to
 /// be in, which is exactly what exit 5 means here.
-fn not_undoable(op: &str, event_ts: &str) -> String {
+fn not_undoable(op: &str, event_ts: &str, step: i64) -> String {
     let reason = NOT_UNDOABLE
         .iter()
         .find(|(known, _)| *known == op)
@@ -193,8 +279,7 @@ fn not_undoable(op: &str, event_ts: &str) -> String {
             )
         });
     format!(
-        "the newest thing in this store's log is `{op}` (at {}), and `undo` will not \
-         reverse it. {reason} `undo` reverses exactly these operations and nothing else: {}.",
+        "step {step} holds `{op}` (at {}), and `undo` will not reverse it. {reason} `undo` reverses exactly these operations and nothing else: {}.",
         stamp_said(event_ts),
         UNDOABLE_OPS.join(", ")
     )

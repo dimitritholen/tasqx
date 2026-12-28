@@ -61,19 +61,10 @@ pub(super) fn revert_modify(
     if let Some(name) = payload["before"]["project"].as_str() {
         require_live_project(tx, name)?;
     }
+    require_unchanged(tx, task, payload)?;
     for (col, v) in before {
         let sql = format!("UPDATE tasks SET {col} = ?1 WHERE id = ?2");
-        match v {
-            Value::Null => tx.execute(&sql, params![Option::<String>::None, task.id])?,
-            Value::String(s) => tx.execute(&sql, params![s, task.id])?,
-            Value::Number(n) if n.is_i64() => tx.execute(&sql, params![n.as_i64(), task.id])?,
-            other => {
-                return Err(ApiError::conflict(format!(
-                    "this `modify` event's `before.{col}` is {other}, which is not a value a \
-                     column holds. Nothing was changed."
-                )))
-            }
-        };
+        tx.execute(&sql, params![column(col, v)?, task.id])?;
     }
     // Urgency reads priority, due and the creation instant; recompute it from
     // the restored row rather than trusting the stored figure.
@@ -93,4 +84,38 @@ pub(super) fn revert_modify(
         params![urg, task.id],
     )?;
     Ok(json!({ "fields": before }))
+}
+
+/// A value of a `modify` event as its column holds it.
+fn column(col: &str, v: &Value) -> Result<rusqlite::types::Value, ApiError> {
+    match v {
+        Value::Null => Ok(rusqlite::types::Value::Null),
+        Value::String(s) => Ok(s.clone().into()),
+        Value::Number(n) if n.is_i64() => Ok(n.as_i64().into()),
+        other => Err(ApiError::conflict(format!(
+            "this `modify` event says `{col}` was {other}, which is not a value a column \
+             holds. Nothing was changed."
+        ))),
+    }
+}
+
+/// D391: a column that holds something else than this `modify` wrote, with no
+/// later change in the log, was changed outside it.
+fn require_unchanged(tx: &Transaction, task: &Task, payload: &Value) -> Result<(), ApiError> {
+    for (col, wrote) in payload["after"].as_object().into_iter().flatten() {
+        // A name from the log goes into SQL only when it is a known column.
+        if !MODIFY_BEFORE_COLUMNS.contains(&col.as_str()) {
+            continue;
+        }
+        let sql = format!("SELECT {col} IS ?1 FROM tasks WHERE id = ?2");
+        let same: bool = tx.query_row(&sql, params![column(col, wrote)?, task.id], |r| r.get(0))?;
+        if !same {
+            return Err(ApiError::conflict(format!(
+                "`{col}` of #{} is no longer what this `modify` wrote, and no later change in \
+                 the log says why. Nothing was changed.",
+                task.short_id
+            )));
+        }
+    }
+    Ok(())
 }

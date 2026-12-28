@@ -149,18 +149,22 @@ pub(super) const STORE: &[Row] = &[
     (
         "event.revert",
         &[],
-        "<code>{reverted, short_id, title, restored}</code> — <code>reverted</code> carries \
-         the event id, its op and its timestamp. Undoes the <em>newest</em> event by \
-         APPENDING a compensating one, so the reversed event stays in the log. Thirteen ops \
+        "<code>{step, changes, passed_over, reverted, short_id, title, restored}</code> — \
+         <code>changes</code> has each change of the step, and <code>reverted</code> the event id, \
+         the op and the timestamp of the one written last. Undoes one step as a whole: what one \
+         call wrote (D390, D391). Without <code>step</code> that is your newest one that is not \
+         undone, so a second call goes one step further. It APPENDS compensating events, so the \
+         reversed ones stay in the log. Thirteen ops \
          are undoable (<code>stop</code>, <code>done</code>, <code>cancel</code>, \
          <code>modify</code>, <code>tag.add</code>, <code>tag.remove</code>, \
          <code>dependency.remove</code>, <code>annotation.add</code>, \
          <code>annotation.update</code>, <code>annotation.move</code>, \
          <code>adjust_tracked</code>, <code>accept</code>, <code>token.correct</code>); every other one is <code>conflict</code> naming itself \
-         and what does take it back. The newest <em>event</em>, not the last call you made: a \
+         and what does take it back. So is a step of which a later one changed the same field; the \
+         refusal names that step. A \
          call that changed nothing writes no event, so undo reaches past it — which is why the \
-         answer names what it undid instead of saying ok. With <code>ref</code> the newest \
-         event must be that task's, and with <code>expected_rev</code> the task must still \
+         answer names what it undid instead of saying ok. With <code>ref</code> the step \
+         must be on that task, and with <code>expected_rev</code> the task must still \
          be at that rev; otherwise it is <code>conflict</code> and nothing is undone, so a \
          client undoing its own last write cannot take back a later one. A \
          <code>token.correct</code> does not move the rev, so with <code>expected_rev</code> \
@@ -169,8 +173,8 @@ pub(super) const STORE: &[Row] = &[
     (
         "event.steps",
         &[],
-        "<code>{count, last_is_a_step, steps}</code> — the newest steps, each with its events and \
-         with what <code>event.revert</code> would do with it now. A step is one call that wrote \
+        "<code>{count, next, steps}</code> — the newest steps, each with its events and \
+         with what <code>event.revert</code> would do with it now. <code>next</code> is the step it starts at when you name none. A step is one call that wrote \
          something, and its number counts up in this store only (D390). What a sync, an import or \
          an older tasqx wrote has no step.",
     ),

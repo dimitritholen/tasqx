@@ -231,8 +231,8 @@ pub(super) const OTHERS: &[Example] = &[
         method: "event.revert",
         request: r#"{"tasqx":"1","id":"u1","method":"event.revert"}"#,
         fixture: "",
-        response: r#"{"id":"u1","ok":true,"result":{"_rev":5,"restored":{"tags":["ops"]},"reverted":{"event":"9c2b4d61-1f77-4a0c-9c1e-2b8e5d3a7f40","op":"tag.remove","ts":"2026-09-16T09:00:00Z"},"short_id":53,"title":"Move nightly backups to object storage"},"tasqx":"1"}"#,
-        why: "it undoes whatever is NEWEST in the log, so its answer depends on store state a fixture cannot pin — and on the demo store the newest event is a `start`, which undo refuses by name rather than reversing.",
+        response: r#"{"id":"u1","ok":true,"result":{"_rev":5,"changes":[{"_rev":5,"restored":{"tags":["ops"]},"reverted":{"event":"9c2b4d61-1f77-4a0c-9c1e-2b8e5d3a7f40","op":"tag.remove","ts":"2026-09-16T09:00:00Z"},"short_id":53,"title":"Move nightly backups to object storage"}],"passed_over":0,"restored":{"tags":["ops"]},"reverted":{"event":"9c2b4d61-1f77-4a0c-9c1e-2b8e5d3a7f40","op":"tag.remove","ts":"2026-09-16T09:00:00Z"},"short_id":53,"step":412,"title":"Move nightly backups to object storage"},"tasqx":"1"}"#,
+        why: "it undoes your newest step, so its answer depends on store state a fixture cannot pin — and on the demo store that step is a `start`, which undo refuses by name rather than reversing.",
     },
     Example {
         method: "event.steps",

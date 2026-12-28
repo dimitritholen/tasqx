@@ -47,10 +47,10 @@ pub(super) fn revert_token_correct(
 /// The `expected_rev` guard of `event.revert`. A count does not move the
 /// revision, so the revision cannot say whether this correction is the one that
 /// the caller saw, and it is not taken back on a guess (D375).
-pub(super) fn guard_rev(op: &str, expected: Option<i64>, task: &Task) -> Result<(), ApiError> {
-    if expected.is_some() && op == "token.correct" {
+pub(super) fn guard_rev(counted: bool, expected: Option<i64>, task: &Task) -> Result<(), ApiError> {
+    if expected.is_some() && counted {
         return Err(ApiError::conflict(format!(
-            "the newest event is a correction of the token count on #{}. A count does not \
+            "this step has a correction of the token count on #{}. A count does not \
              change `_rev`, so `expected_rev` cannot tell whether somebody corrected it again \
              since you looked; nothing was undone. To undo it, leave `expected_rev` out.",
             task.short_id

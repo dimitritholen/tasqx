@@ -215,8 +215,9 @@ const EVENTLESS_BY_DESIGN: [&str; 2] = ["otlp_ingest", "event_steps"];
 /// D370: `land_refresh` does the same through `land_found` and `write_found`.
 /// D366: `store.import` writes the `import` of each task through `finish_tasks`
 /// and `log_tasks` (D373).
-/// D390: `event.revert` writes the `undo` through `undo_on` and `log_undo`.
-const EVENT_VIA_HELPER: [&str; 14] = [
+/// D390: `event.revert` writes the `undo` through `undo_step`, `undo_on` and
+/// `log_undo`.
+const EVENT_VIA_HELPER: [&str; 15] = [
     "finish_tasks(",
     "log_tasks(",
     "land_found(",
@@ -229,6 +230,7 @@ const EVENT_VIA_HELPER: [&str; 14] = [
     "write_note(",
     "insert_link(",
     "insert_new_doc(",
+    "undo_step(",
     "undo_on(",
     "log_undo(",
 ];

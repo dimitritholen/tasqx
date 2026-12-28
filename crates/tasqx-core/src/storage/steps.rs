@@ -15,7 +15,7 @@ use crate::error::ApiError;
 const NO_STEP: [&str; 3] = ["store.import", "memory.import", "memory.refresh"];
 
 /// The person, on whichever screen: what a call that names no actor is.
-pub(super) const PERSON: &str = "user";
+pub(crate) const PERSON: &str = "user";
 
 struct Call {
     actor: String,
@@ -31,13 +31,23 @@ thread_local! {
 /// first writes, by whoever the actor is now. A claim made inside the call has
 /// its holder as actor, and the step stays with the caller.
 pub(crate) fn one_step(method: &str) -> OneStep {
-    let actor = match super::events::current_actor() {
+    let actor = actor_now();
+    let call = (!NO_STEP.contains(&method)).then_some(Call { actor, step: None });
+    OneStep(CALL.replace(call))
+}
+
+fn actor_now() -> String {
+    match super::events::current_actor() {
         // The board is a screen of the same person.
         Some(actor) if actor != crate::board::ACTOR => actor,
         _ => PERSON.to_string(),
-    };
-    let call = (!NO_STEP.contains(&method)).then_some(Call { actor, step: None });
-    OneStep(CALL.replace(call))
+    }
+}
+
+/// Whose steps the running call may take back without naming one (D391).
+pub(crate) fn caller() -> String {
+    CALL.with_borrow(|call| call.as_ref().map(|c| c.actor.clone()))
+        .unwrap_or_else(actor_now)
 }
 
 /// The call that ran before, put back on unwind too: the daemon catches a

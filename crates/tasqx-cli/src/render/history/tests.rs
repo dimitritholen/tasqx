@@ -58,7 +58,7 @@ fn an_actor_is_shortened_only_where_it_ends_in_a_connection_id() {
 
 /// What `undo --list` draws of `step` at `cols`.
 fn listed(cols: usize, step: Value) -> String {
-    let result = json!({ "last_is_a_step": true, "steps": [step] });
+    let result = json!({ "next": null, "steps": [step] });
     let now = "2026-09-24T12:00:00Z".parse().unwrap();
     steps(&mono().with_cols(cols), &result, &ShortIds::new(), 20, now)
 }
@@ -67,7 +67,7 @@ fn listed(cols: usize, step: Value) -> String {
 #[test]
 fn a_narrow_list_of_steps_keeps_who_and_the_state() {
     let step = json!({
-        "step": 12345, "ts": "2026-09-14T09:00:00Z", "state": "undone_in_part",
+        "step": 12345, "ts": "2026-09-14T09:00:00Z", "state": "undone",
         "actor": "mcp:claude-code:01a2bce4-2d7a-73ae-afac-0853284893f1",
         "tasks": [{ "short_id": 1, "title": "Ship the pricing page before Friday" }],
         "events": [{ "op": "tag.add", "payload": { "added": ["web"], "tags": ["web"] } }],
@@ -79,19 +79,31 @@ fn a_narrow_list_of_steps_keeps_who_and_the_state() {
             assert!(width(line) <= cols, "{cols}: {} cells\n{out}", width(line));
         }
         assert!(table.contains("claude-code:93f1"), "{cols}:\n{out}");
-        assert!(table.contains("partly undone"), "{cols}:\n{out}");
+        assert!(table.contains("undone"), "{cols}:\n{out}");
         assert!(table.contains("#1 Ship"), "{cols}:\n{out}");
     }
 }
 
-/// The reason is the engine's, which knows the changes that `undo` takes back.
+/// The line under the table is about the step that `undo` starts at, which need
+/// not be on the page.
 #[test]
-fn a_step_that_undo_takes_back_in_part_says_which_changes_go() {
-    let why = "it made 3 changes, and `undo` takes back only `done` and `add`";
-    let step = json!({ "step": 7, "state": "undoable_in_part", "why": why });
-    let out = listed(80, step);
-    let line = format!("`tasqx undo` takes back part of step 7: {why}.");
-    assert!(out.contains(&line), "{out}");
+fn the_line_under_the_steps_says_where_undo_starts() {
+    let now = "2026-09-24T12:00:00Z".parse().unwrap();
+    let line = |next: Value, why: Value| {
+        let state = if why.is_null() { "undoable" } else { "refused" };
+        let step = json!({ "step": 7, "state": state, "why": why });
+        let result = json!({ "next": next, "steps": [step] });
+        steps(&mono(), &result, &ShortIds::new(), 20, now)
+    };
+    let takes = line(json!(7), Value::Null);
+    assert!(takes.contains("takes back step 7.\n"), "{takes}");
+    let refuses = line(json!(7), json!("step 9 is in the way"));
+    let said = "cannot take back step 7: step 9 is in the way\n";
+    assert!(refuses.contains(said), "{refuses}");
+    let far = line(json!(3), Value::Null);
+    assert!(far.contains("starts at step 3"), "{far}");
+    let none = line(Value::Null, Value::Null);
+    assert!(none.contains("Nothing of yours is left"), "{none}");
 }
 
 /// The number of the blocker is what tells one such step from another, so a
@@ -104,7 +116,7 @@ fn a_narrow_list_of_steps_keeps_the_number_of_the_blocker() {
         "tasks": [{ "short_id": 1, "title": "Ship the pricing page before Friday" }],
         "events": [{ "op": "dependency.remove", "payload": { "depends_on": blocker } }],
     });
-    let result = json!({ "last_is_a_step": true, "steps": [step] });
+    let result = json!({ "next": null, "steps": [step] });
     let ids = ShortIds::from([(blocker.to_string(), 27)]);
     let now = "2026-09-24T12:00:00Z".parse().unwrap();
     for cols in [100, 60, 46] {

@@ -256,19 +256,13 @@ fn undo_reverses_the_last_change_and_refuses_the_operations_it_cannot() {
     let log = ok(&["--json", "chart", "throughput"]);
     assert!(!log.is_empty(), "chart must still read the log: {log}");
 
-    // There is no redo: the second undo finds the first one as the newest event.
-    let again = run(&["undo"]);
-    assert_eq!(
-        again.status.code(),
-        Some(5),
-        "undo of an undo must refuse; stdout was {}",
-        String::from_utf8_lossy(&again.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&again.stderr).contains("no redo"),
-        "the refusal must say why: {}",
-        String::from_utf8_lossy(&again.stderr)
-    );
+    // The second undo goes one step further back, and never takes back the first.
+    let again = ok(&["undo"]);
+    assert!(again.contains("undid tag "), "{again}");
+    let named = run(&["undo", "5"]);
+    assert_eq!(named.status.code(), Some(5));
+    let why = String::from_utf8_lossy(&named.stderr);
+    assert!(why.contains("step 5 is an undo"), "{why}");
 
     // An operation outside the closed set refuses BY NAME and points at the
     // verb that does take it back — exit 5, and the store untouched.

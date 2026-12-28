@@ -58,14 +58,9 @@ pub(super) const ROWS: &[Row] = &[
         ],
         false,
     ),
-    // `event.revert` takes NO params, and that is the decision rather than an
-    // omission: it undoes the newest event in the log and nothing else, because
-    // that is the only position from which the inverse is exact rather than
-    // plausible (see engine/undo.rs). A `ref` here would look like a courtesy
-    // and would silently reach past whatever happened elsewhere.
     // #638: `ref` + `expected_rev` make undo conditional on nothing having
-    // happened since the caller's own write.
-    ("event.revert", &["ref", REV], false),
+    // happened since the caller's own write. D391: `step` names the step.
+    ("event.revert", &["ref", REV, "step"], false),
     ("event.steps", &["limit"], false),
     ("reminder.fire", &["ref", "at"], false),
     ("core.capabilities", &[], false),
