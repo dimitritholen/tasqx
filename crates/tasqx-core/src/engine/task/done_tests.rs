@@ -175,3 +175,24 @@ fn completing_a_task_whose_blocker_is_still_open_clears_the_blocked_flag() {
         .unwrap();
     assert_eq!(row2["blocked"], json!(false));
 }
+
+/// How this time went is no description of the next time (D391). An older note
+/// is, also when the call that completed the task wrote one too.
+#[test]
+fn a_spawn_does_not_get_the_delivery_note() {
+    for older in [None, Some("What it is.")] {
+        let e = Engine::open_in_memory().unwrap();
+        e.task_add(&json!({ "title": "ledger", "recurrence": "every week" }))
+            .unwrap();
+        if let Some(body) = older {
+            e.annotation_add(&json!({ "ref": 1, "body": body }))
+                .unwrap();
+        }
+        e.task_done(&json!({ "ref": 1, "annotation": "Balanced." }))
+            .unwrap();
+        let next = e.task_get(&json!({ "ref": 2 })).unwrap();
+        let notes = next["annotations"].as_array().unwrap().iter();
+        let bodies: Vec<_> = notes.filter_map(|n| n["body"].as_str()).collect();
+        assert_eq!(bodies, Vec::from_iter(older));
+    }
+}

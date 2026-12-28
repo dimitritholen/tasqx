@@ -167,7 +167,8 @@ $ tasqx done 1
   #2  next, due Sat
 ```
 
-The new task gets the first note of the old one, and its checks, all open again.
+The new task gets the first note of the old one, and its checks, all open again. A note
+that an agent writes in the call that completes the task stays on the old one.
 `tasqx brief` on the new task shows how the last one ended.
 
 Stop it like this:

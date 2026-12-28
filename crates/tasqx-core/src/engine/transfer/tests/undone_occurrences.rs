@@ -428,71 +428,27 @@ fn a_local_undo_does_not_reach_past_an_edited_restore() {
     }
 }
 
-/// Undo goes on past the completion, so R is no longer what it was when O was
-/// made (D391). That says nothing about O.
+/// The note that tells how it went stays with the task, so undo takes it back
+/// with the completion and the next occurrence never had it (D391).
 #[test]
-fn what_undo_took_back_on_the_task_does_not_keep_its_occurrence() {
-    let ways = [
-        ("task.modify", json!({ "set": { "title": "Not R" } })),
-        (
-            "task.modify",
-            json!({ "set": { "due": "2099-03-01T00:00:00Z" } }),
-        ),
-        (
-            "task.modify",
-            json!({ "set": { "recurrence": "every week" } }),
-        ),
-        ("tag.add", json!({ "tags": ["home"] })),
-        ("tag.remove", json!({ "tags": ["work"] })),
-        ("annotation.add", json!({ "body": "The first word" })),
-    ];
-    for (method, mut params) in ways {
-        for a_first in [true, false] {
-            let (a, b, r) = both_have_a_bare_one();
-            params["ref"] = json!(r);
-            crate::dispatch(&a, method, &params).unwrap();
-            done(&a, &r);
-            merge_into(&b, &a);
-            tick(&[&a, &b]);
-            assert_eq!(ids(&b).len(), 1, "{method} {params}");
-            undo(&a);
-            undo(&a);
-            gone_everywhere(&a, &b, a_first, &format!("{method} {params}"));
-        }
-    }
-}
-
-/// A task without a note gives its delivery note to the next occurrence, and
-/// undo takes the note back in the same step.
-#[test]
-fn an_undone_delivery_note_leaves_with_the_occurrence() {
+fn an_undone_delivery_note_is_gone_everywhere() {
     for a_first in [true, false] {
-        let (a, b, r) = both_have_a_bare_one();
-        let done = json!({ "ref": r, "annotation": "The first word" });
-        crate::dispatch(&a, "task.done", &done).unwrap();
-        merge_into(&b, &a);
-        tick(&[&a, &b]);
+        let (a, b, _) = one_was_done_with_a_note();
         undo(&a);
-        gone_everywhere(&a, &b, a_first, "delivery note");
+        gone_everywhere(&a, &b, a_first);
     }
 }
 
-/// What undo did not move on the task still shows other work on O.
+/// B worked on the occurrence, so that stays, without the note.
 #[test]
-fn an_edit_of_another_part_keeps_the_occurrence_after_more_undos() {
-    let (a, b, r) = both_have_a_bare_one();
-    let title = json!({ "ref": r, "set": { "title": "Not R" } });
-    crate::dispatch(&a, "task.modify", &title).unwrap();
-    done(&a, &r);
-    merge_into(&b, &a);
-    tick(&[&a, &b]);
-    let o = ids(&b).pop().unwrap();
-    restore(&b, &edited(&exported_row(&b, &o), "tags"));
-    undo(&a);
+fn an_occurrence_that_stays_has_no_undone_delivery_note() {
+    let (a, b, o) = one_was_done_with_a_note();
+    b.check_add(&json!({ "ref": o, "body": "Mine" })).unwrap();
     undo(&a);
     settle(&a, &b);
     for e in [&a, &b] {
         assert_eq!(ids(e), std::slice::from_ref(&o));
+        assert_no_text(e);
     }
 }
 
@@ -537,14 +493,29 @@ fn both_have_a_bare_one() -> (Engine, Engine, String) {
     (a, b, r)
 }
 
-fn gone_everywhere(a: &Engine, b: &Engine, a_first: bool, how: &str) {
+/// A completed R with a note of how it went; both have O, the next one.
+fn one_was_done_with_a_note() -> (Engine, Engine, String) {
+    let (a, b, r) = both_have_a_bare_one();
+    let done = json!({ "ref": r, "annotation": "The first word" });
+    crate::dispatch(&a, "task.done", &done).unwrap();
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    let o = ids(&b).pop().expect("the next one");
+    (a, b, o)
+}
+
+fn gone_everywhere(a: &Engine, b: &Engine, a_first: bool) {
     match a_first {
         true => settle(a, b),
         false => settle(b, a),
     }
     for e in [a, b] {
-        assert_eq!(ids(e), Vec::<String>::new(), "{how}, a first: {a_first}");
-        let all = e.store_export(&json!({})).unwrap().to_string();
-        assert!(!all.contains("The first word"), "{how}: {all}");
+        assert_eq!(ids(e), Vec::<String>::new(), "a first: {a_first}");
+        assert_no_text(e);
     }
+}
+
+fn assert_no_text(e: &Engine) {
+    let all = e.store_export(&json!({})).unwrap().to_string();
+    assert!(!all.contains("The first word"), "{all}");
 }

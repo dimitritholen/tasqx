@@ -67,9 +67,9 @@ pub(super) fn revert_done(
 }
 
 /// Whether nothing points to task `t` or to a note on it, or from them: such a
-/// row would be left without its other end when an occurrence is deleted, here
-/// or by a merge.
-pub(in crate::engine) const UNLINKED: &str =
+/// row would be left without its other end when an occurrence is deleted. The
+/// merge asks the same (D373).
+const UNLINKED: &str =
     "NOT EXISTS (SELECT 1 FROM dependencies WHERE task_id = t.id OR depends_on_id = t.id) \
      AND NOT EXISTS (SELECT 1 FROM links WHERE from_type = 'task' AND from_id = t.id) \
      AND NOT EXISTS (SELECT 1 FROM links WHERE to_type = 'task' AND to_id = t.id) \
