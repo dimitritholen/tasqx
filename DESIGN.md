@@ -22490,7 +22490,8 @@ each store, and each rule for that opened another case.
   (`git.ref`) is not listed, as `undo` looks past it. MCP does not offer the method.
 - *`event.revert` does not change.* It still reverses only the newest event of the log, so at most
   one step can be undone, and of a step with several events, such as `add` with a note, only the
-  last one: `event.steps` calls that `undoable_in_part`. Undo of more steps and redo come later
+  last one, or a `done` with the next task it made: `event.steps` calls that `undoable_in_part`
+  and `why` names what goes. Undo of more steps and redo come later
   and build on this.
 - *A `modify` event also holds `after`*, what each column it wrote held afterwards. It serves to
   see whether a later change touched the same field, so `urgency`, `rev` and `modified` stay out:

@@ -9,9 +9,6 @@ use crate::engine::event_log::event_row;
 const NOT_THE_LAST: &str =
     "something was written after it, and `undo` takes back only the last change";
 
-const ONLY_THE_LAST: &str =
-    "it made more than one change, and `undo` takes back only the last of them";
-
 impl Engine {
     /// The newest steps with their events (D390). `undo` still reverses only
     /// the newest event of the log, so at most one step can be undone.
@@ -128,18 +125,25 @@ fn state_of(
 ) -> (&'static str, Option<String>) {
     let events: Vec<&Value> = events.iter().filter(|e| e["op"] != "git.ref").collect();
     let is_undone = |e: &&Value| e["id"].as_str().is_some_and(|id| undone.contains(id));
-    let in_part = taken_back(&events) < events.len();
-    let only_the_last = || Some(ONLY_THE_LAST.to_string());
+    let taken = &events[events.len().saturating_sub(taken_back(&events))..];
+    let in_part = taken.len() < events.len();
+    let only_these = || {
+        let ops: Vec<_> = taken.iter().filter_map(|e| e["op"].as_str()).collect();
+        let (made, taken) = (events.len(), ops.join("` and `"));
+        Some(format!(
+            "it made {made} changes, and `undo` takes back only `{taken}`"
+        ))
+    };
     if events.last().is_some_and(|e| e["op"] == "undo") {
         let why = "an undo is not undone; there is no redo";
         return ("undo", Some(why.to_string()));
     }
     match (events.iter().any(is_undone), refusal) {
-        (true, _) if in_part => ("undone_in_part", only_the_last()),
+        (true, _) if in_part => ("undone_in_part", only_these()),
         (true, _) => ("undone", None),
         (false, None) => ("older", Some(NOT_THE_LAST.to_string())),
         (false, Some(Some(why))) => ("refused", Some(why)),
-        (false, Some(None)) if in_part => ("undoable_in_part", only_the_last()),
+        (false, Some(None)) if in_part => ("undoable_in_part", only_these()),
         (false, Some(None)) => ("undoable", None),
     }
 }
