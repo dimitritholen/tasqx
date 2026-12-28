@@ -6,6 +6,7 @@
 
 mod add;
 mod annotate;
+mod bulk;
 mod chart;
 mod check;
 mod echo;
@@ -38,7 +39,8 @@ pub(crate) use export::{run_export, write_atomically};
 pub(crate) use history::{run_history, run_undo, run_undo_list};
 pub(crate) use import::run_import;
 pub(crate) use lifecycle::{
-    claim_params, run_adjust, run_claim, run_claimed_ref, run_done, run_simple_ref, run_start,
+    claim_params, run_adjust, run_cancel, run_claim, run_claimed_ref, run_done, run_simple_ref,
+    run_start,
 };
 pub(crate) use links::{run_dep, run_tag};
 pub(crate) use list::{run_agenda, run_list, ListArgs};

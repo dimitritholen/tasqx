@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
+use crate::verbs::bulk::{chosen, one_at_a_time, run_bulk};
 use crate::verbs::echo::{echo_write, ids_in, titles_of};
 use crate::{command, render, CmdOutcome};
 
@@ -132,17 +133,26 @@ pub(crate) fn apply_self_report(params: &mut Value, r: &command::SelfReportArgs)
 pub(crate) fn run_done(
     be: &mut Backend,
     ctx: &Ctx,
-    r#ref: String,
+    words: &[String],
     (force, force_claim): (bool, bool),
     holder: Option<String>,
     correlation: &command::CorrelationArgs,
     self_report: &command::SelfReportArgs,
 ) -> CmdOutcome {
-    let mut params = json!({ "ref": r#ref });
+    let tasks = chosen("done", words)?;
+    let mut params = json!({});
     if force {
         params["force"] = json!(true);
     }
     claim_params(&mut params, holder, force_claim);
+    let mut own = json!({});
+    apply_correlation(&mut own, correlation);
+    apply_self_report(&mut own, self_report);
+    let [task] = &tasks[..] else {
+        one_at_a_time(&tasks, &own)?;
+        return run_bulk(be, ctx, &tasks, &[("task.done", params)]);
+    };
+    params["ref"] = json!(task);
     apply_correlation(&mut params, correlation);
     crate::work::codex_done_correlation(be, &mut params);
     apply_self_report(&mut params, self_report);
@@ -150,6 +160,14 @@ pub(crate) fn run_done(
         let titles = titles_of(be, &ids_in(result, "unblocked", None));
         render::done(ctx, result, task, &titles, now)
     })?;
+    note_the_hints(&result);
+    // `tokens_hint` is for an agent, which reads it in the JSON; a person at
+    // the terminal gets no line for it (D345).
+    Ok((result, text))
+}
+
+/// What a completion adds on stderr.
+fn note_the_hints(result: &Value) {
     // The hint about the write goes to stderr, after the card (D126): the
     // card is the first thing under the prompt, and core's paragraph was 190
     // cells of stdout under every completion. `--json` keeps it whole.
@@ -165,7 +183,7 @@ pub(crate) fn run_done(
     // naming which blockers were overridden is the one fact that says this
     // "done" did not take the normal path.
     if result.get("forced").and_then(Value::as_bool) == Some(true) {
-        let blocked_by = ids_in(&result, "blocked_by", Some("short_id"));
+        let blocked_by = ids_in(result, "blocked_by", Some("short_id"));
         let unicode = crate::theme::Caps::detect_stderr().unicode;
         if let Some(note) =
             render::forced_note(&blocked_by, crate::theme::detect_stderr_cols(), unicode)
@@ -185,9 +203,21 @@ pub(crate) fn run_done(
             crate::note_after_output(note);
         }
     }
-    // `tokens_hint` is for an agent, which reads it in the JSON; a person at
-    // the terminal gets no line for it (D345).
-    Ok((result, text))
+}
+
+/// `tasqx cancel`, of one task or several.
+pub(crate) fn run_cancel(
+    be: &mut Backend,
+    ctx: &Ctx,
+    words: &[String],
+    mut params: Value,
+) -> CmdOutcome {
+    let tasks = chosen("cancel", words)?;
+    let [task] = &tasks[..] else {
+        return run_bulk(be, ctx, &tasks, &[("task.cancel", params)]);
+    };
+    params["ref"] = json!(task);
+    run_simple_ref(be, ctx, "task.cancel", params)
 }
 
 /// A method taking only `{ref}` and returning `{short_id, status}`:

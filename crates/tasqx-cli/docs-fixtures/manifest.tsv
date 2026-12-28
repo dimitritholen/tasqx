@@ -104,6 +104,8 @@ archive-echo	pipe-mut	74	-	archive home	-	-
 archive-echo-slim	pipe-mut	46	-	archive home	-	-
 modify-echo	pipe-mut	74	-	modify 55 due:friday !high	-	-
 modify-echo-slim	pipe-mut	46	-	modify 55 due:friday !high	-	-
+done-several	pipe-mut	100	-	done 55 50 51 --force	-	-
+done-several-slim	pipe-mut	46	-	done 55 50 51 --force	-	-
 tag-echo	pipe-mut	74	-	tag 55 openapi sdk	-	-
 tag-echo-slim	pipe-mut	46	-	tag 55 openapi sdk	-	-
 untag-echo	pipe-mut	74	-	untag 55 docs	-	-

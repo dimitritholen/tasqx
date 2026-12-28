@@ -2,7 +2,7 @@
 
 use clap::Args;
 
-/// Attach one or more tags to a task (maps to tag.add).
+/// Attach tags to one or more tasks (maps to tag.add; several to task.bulk).
 ///
 /// The same operation `tasqx modify <ref> +tag` performs, spelled as its own
 /// verb so the sugar is not the only way in — and so `untag` has a sibling
@@ -13,7 +13,8 @@ pub(crate) struct Tag {
     /// short_id or UUID.
     #[arg(add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: String,
-    /// Tag names, with or without the leading `+`.
+    /// Tag names, with or without the leading `+`. Numbers before the first name
+    /// are more tasks, so a tag of digits needs its `+`: `+2026`.
     //
     // `value_name = "TAG"` is load-bearing, not cosmetic: it is what puts
     // this positional inside `every_tag_valued_arg_offers_tag_names`. The
@@ -27,7 +28,7 @@ pub(crate) struct Tag {
     pub(crate) tags: Vec<String>,
 }
 
-/// Remove one or more tags from a task (maps to tag.remove).
+/// Remove tags from one or more tasks (maps to tag.remove; several to task.bulk).
 ///
 /// A tag the task does not carry is exit 4, not a quiet success — see the
 /// `tag.remove` docs in the engine for why this differs from `undep`.
@@ -37,7 +38,8 @@ pub(crate) struct Untag {
     /// short_id or UUID.
     #[arg(add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: String,
-    /// Tag names, with or without the leading `+`.
+    /// Tag names, with or without the leading `+`. Numbers before the first name
+    /// are more tasks, so a tag of digits needs its `+`: `+2026`.
     //
     // See `Tag::tags`: the `value_name` is what the tag-completion guard
     // keys on.

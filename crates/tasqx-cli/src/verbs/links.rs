@@ -1,9 +1,11 @@
 //! `tasqx tag`, `untag`, `dep` and `undep`: what a task is linked to.
 
 use serde_json::json;
+use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
+use crate::verbs::bulk::{chosen, leading_numbers, run_bulk};
 use crate::verbs::echo::echo_write;
 use crate::{render, sugar, CmdOutcome};
 
@@ -25,7 +27,20 @@ pub(crate) fn run_tag(
     r#ref: String,
     tags: &[String],
 ) -> CmdOutcome {
+    let verb = match method {
+        "tag.add" => "tag",
+        _ => "untag",
+    };
+    let (more, tags) = tags.split_at(leading_numbers(tags));
+    let words = [&[r#ref], more].concat();
+    let tasks = chosen(verb, &words)?;
+    if let (Some((last, tasks)), []) = (tasks.split_last(), tags) {
+        return Err(no_tag(verb, tasks, last));
+    }
     let names = sugar::tag_arguments(tags)?;
+    let [task] = &tasks[..] else {
+        return run_bulk(be, ctx, &tasks, &[(method, json!({ "tags": names }))]);
+    };
     let change = match method {
         "tag.add" => render::Change::Added,
         _ => render::Change::Removed,
@@ -33,9 +48,21 @@ pub(crate) fn run_tag(
     echo_write(
         be,
         method,
-        &json!({ "ref": r#ref, "tags": names }),
+        &json!({ "ref": task, "tags": names }),
         |_, r, t, now| render::tag_changed(ctx, r, t, change, &names, now),
     )
+}
+
+/// `tag 2 2026`: the last number can have been meant as the tag.
+fn no_tag(verb: &str, tasks: &[String], last: &str) -> ApiError {
+    let tasks = match tasks {
+        [] => last.to_string(),
+        tasks => tasks.join(" "),
+    };
+    ApiError::bad_request(format!(
+        "no tag is named, only tasks — name the tag after them. A tag of digits needs its plus: \
+         `tasqx {verb} {tasks} +{last}`"
+    ))
 }
 
 pub(crate) fn run_dep(

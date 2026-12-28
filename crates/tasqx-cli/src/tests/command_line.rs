@@ -302,7 +302,7 @@ fn modify_aliases_all_resolve() {
 fn delete_aliases_resolve_to_cancel() {
     for verb in ["cancel", "delete", "del", "rm"] {
         match add_of(&["tasqx", verb, "42"]) {
-            Command::Cancel(Cancel { r#ref, .. }) => assert_eq!(r#ref, "42", "verb: {verb}"),
+            Command::Cancel(Cancel { r#ref, .. }) => assert_eq!(r#ref, ["42"], "verb: {verb}"),
             _ => panic!("expected a cancel command for {verb}"),
         }
     }

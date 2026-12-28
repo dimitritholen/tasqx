@@ -48,6 +48,7 @@ pub(super) const EXAMPLE_SCREENS: &[(&str, &str, &str)] = &[
         "adjust-echo",
     ),
     ("done", "tasqx done 1", "done-echo"),
+    ("done", "tasqx done 1 3", "done-several"),
     ("cancel", "tasqx cancel 1", "cancel-echo"),
     ("reopen", "tasqx reopen 1", "reopen-echo"),
     ("triage", "tasqx triage", "triage"),

@@ -35,6 +35,7 @@ mod next_and_agenda;
 mod projects;
 mod quoting;
 mod report;
+mod several_tasks;
 mod store;
 mod support;
 mod tables;

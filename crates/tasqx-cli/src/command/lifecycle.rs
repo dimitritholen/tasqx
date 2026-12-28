@@ -88,13 +88,13 @@ pub(crate) struct Adjust {
     pub(crate) reason: String,
 }
 
-/// Complete a task (maps to task.done).
+/// Complete one or more tasks (maps to task.done; several to task.bulk).
 #[derive(Args)]
 #[command(alias = "d", alias = "x", alias = "complete", after_help = crate::docs::cmddoc::after_help("done"))]
 pub(crate) struct Done {
-    /// short_id or UUID.
-    #[arg(add = crate::complete::candidates::task_ids())]
-    pub(crate) r#ref: String,
+    /// short_id or UUID; several numbers as `1 3` or `1,3`.
+    #[arg(required = true, add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: Vec<String>,
     /// Complete the task even though some of its dependencies are still
     /// open (recorded; `report --outcomes` counts it under FORCED).
     #[arg(long)]
@@ -111,7 +111,7 @@ pub(crate) struct Done {
     pub(crate) self_report: SelfReportArgs,
 }
 
-/// Cancel a task (maps to task.cancel).
+/// Cancel one or more tasks (maps to task.cancel; several to task.bulk).
 #[derive(Args)]
 #[command(
     alias = "delete",
@@ -120,9 +120,9 @@ pub(crate) struct Done {
     after_help = crate::docs::cmddoc::after_help("cancel")
 )]
 pub(crate) struct Cancel {
-    /// short_id or UUID.
-    #[arg(add = crate::complete::candidates::task_ids())]
-    pub(crate) r#ref: String,
+    /// short_id or UUID; several numbers as `1 3` or `1,3`.
+    #[arg(required = true, add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: Vec<String>,
     /// The claim holder cancelling it, for a task claimed with `claim --holder`.
     #[arg(long, value_name = "ID")]
     pub(crate) holder: Option<String>,

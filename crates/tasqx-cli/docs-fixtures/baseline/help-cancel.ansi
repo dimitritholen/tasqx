@@ -1,9 +1,9 @@
-Cancel a task (maps to task.cancel)
+Cancel one or more tasks (maps to task.cancel; several to task.bulk)
 
-Usage: tasqx cancel [OPTIONS] <REF>
+Usage: tasqx cancel [OPTIONS] <REF>...
 
 Arguments:
-  <REF>  short_id or UUID
+  <REF>...  short_id or UUID; several numbers as `1 3` or `1,3`
 
 Options:
       --holder <ID>      The claim holder cancelling it, for a task claimed with `claim --holder`
