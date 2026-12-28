@@ -14,7 +14,7 @@ use crate::verbs::lifecycle::claim_params;
 use crate::{now_ts, render, sugar, CmdOutcome};
 
 mod several;
-use several::{flags_of, for_one_task, refuse, Typed};
+use several::{flags_of, refuse, Typed};
 
 /// What `tasqx modify` was given: the task, its words and flags, the fields
 /// to clear, and the D236 write guards (`--expected-rev`, `--holder`,
@@ -103,22 +103,20 @@ fn asked_of(words: &[String], args: ModifyArgs) -> Result<Asked, ApiError> {
 /// other words are more of the filter.
 fn filter_for_tasks(words: &[String], args: ModifyArgs) -> ApiError {
     let Ok(asked) = asked_of(&words[1..], args) else {
-        return no_filter(words, &[]);
+        return no_filter(words);
     };
     let more = asked.parsed.title.split_whitespace().map(str::to_string);
     let filter: Vec<_> = words[..1].iter().cloned().chain(more).collect();
-    let mut flags = flags_of(&asked);
-    // The filter can name several tasks.
-    match for_one_task(&mut flags) {
-        Ok(_) => no_filter(&filter, &flags),
-        Err(e) => e,
-    }
+    no_filter(&filter)
 }
 
 /// The tasks that get a line of their own, for the `was` in it. One that cannot
 /// be read is no error.
 fn as_they_are(be: &mut Backend, tasks: &[String]) -> Vec<Value> {
-    let read = |t: &String| be.call("task.get", &json!({ "ref": t })).ok();
+    let read = |t: &String| {
+        be.call("task.get", &json!({ "ref": t, "annotations_limit": 0 }))
+            .ok()
+    };
     tasks.iter().take(render::SHOWN).filter_map(read).collect()
 }
 

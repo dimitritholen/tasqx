@@ -129,20 +129,42 @@ const MODIFY: &[Typed] = &[
     ),
     (
         "modify 2 SHORT3 --priority L",
-        "`tasqx modify 2 3 --priority L`",
+        "beginning of the id of task #3",
+        "",
+    ),
+    (
+        "modify 2 +urgent SHORT3",
+        "beginning of the id of task #3",
+        "",
+    ),
+    ("modify 2 +urgent ID3", "is the id of task #3", ""),
+    (
+        "modify 2 apples c3c3c3c3",
+        "beginning of the id of task #3",
+        "",
+    ),
+    (
+        "modify 2 apples,SHORT3",
+        "beginning of the id of task #3",
+        "",
+    ),
+    (
+        "modify 2,ID3 --priority L",
+        "2 tasks",
         "2.priority=L 3.priority=L",
     ),
+    ("modify 2 c3-c3-c3-c3", "modified", "2.title=c3-c3-c3-c3"),
     (
         "modify 2 SHORT3 apples",
-        "put it in quotes",
-        "2.title=SHORT3 apples",
+        "beginning of the id of task #3",
+        "",
     ),
     (
-        "modify SHORT2 apples",
-        "`tasqx modify 2 apples`",
-        "2.title=apples",
+        "modify 2 'SHORT3 apples'",
+        "modified",
+        "2.title=SHORT3 apples",
     ),
-    ("modify SHORT2", "nothing is left to change", ""),
+    ("modify SHORT2 apples", "beginning of the id of task #2", ""),
     ("modify 2 deadbeef", "modified", "2.title=deadbeef"),
     (
         "modify 2 --priority L apples",
@@ -181,6 +203,25 @@ const MODIFY: &[Typed] = &[
         "nothing is left to change",
         "",
     ),
+    ("modify 2 3 '\\+api'", "goes in double quotes", ""),
+    (
+        "modify 2 3 apples --holder @team",
+        "goes in double quotes",
+        "",
+    ),
+    (
+        "modify 2 3 apples --holder \"O'Brien$5\"",
+        "goes in double quotes",
+        "",
+    ),
+    ("modify 2 3 -- --force", "goes in double quotes", ""),
+    ("modify 2 3 -- --clear=due", "goes in double quotes", ""),
+    ("--no-daemon modify 2 3 apples", "goes in double quotes", ""),
+    (
+        "modify 2 3 +x --remind=-1h",
+        "the change is made with flags",
+        "",
+    ),
     (
         "modify 2 3 --expected-rev 4 --holder me --force-claim --priority L",
         "`tasqx modify 2 3 --priority L`",
@@ -189,11 +230,21 @@ const MODIFY: &[Typed] = &[
     ("modify 2 3", "needs something to change", ""),
     ("modify 2 2", "needs something to change", ""),
     ("modify 2 99 --priority L", "no task with short_id 99", ""),
+    ("modify project:web +x", "`tasqx list project:web`", ""),
     (
-        "modify project:web +x --holder me",
-        "`tasqx list project:web` shows their numbers. Put those in its place, \
-         and make the change with --tag x",
-        "",
+        "modify 2 3 --due 'on +1w'",
+        "`tasqx modify 2 3 --due 2027-01-04`",
+        "2.due=2027-01-04T00:00:00Z 3.due=2027-01-04T00:00:00Z",
+    ),
+    (
+        "modify 2 3 --due=-1d",
+        "`tasqx modify 2 3 --due 2026-12-27`",
+        "2.due=2026-12-27T00:00:00Z 3.due=2026-12-27T00:00:00Z",
+    ),
+    (
+        "modify 2 3 --due '+2d 17:00'",
+        "`tasqx modify 2 3 --due 2026-12-30T17:00:00Z`",
+        "2.due=2026-12-30T17:00:00Z 3.due=2026-12-30T17:00:00Z",
     ),
     ("modify 1 3 --clear priority", "was M", "1.priority=none"),
     (
@@ -228,6 +279,7 @@ fn run(tag: &str, dir: &Path, line: &[String]) -> (bool, String) {
     // Without `--no-daemon`: a refusal names no command for a call with it.
     let mut tasqx = raw_bin(dir, &db_path(tag));
     tasqx.env("TASQX_SOCK", dir.join("no-daemon.sock"));
+    tasqx.env("TASQX_NOW", "2026-12-28T09:00:00Z");
     let out = tasqx.args(line).output().expect("run tasqx");
     let text = [out.stdout, out.stderr].concat();
     let text = String::from_utf8_lossy(&text).into_owned();

@@ -5,7 +5,7 @@ Usage: tasqx [OPTIONS] [COMMAND]
 Commands:
   init         Create a project (maps to project.create)
   add          Add a task (maps to task.add). Supports inline +tag / project: / !prio sugar
-  modify       Change a task (maps to task.modify). Takes the same inline sugar and natural-language dates as `add`; clear a field with `--clear <field>`
+  modify       Change one or more tasks (maps to task.modify; several to task.bulk). Takes the same inline sugar and natural-language dates as `add`; clear a field with `--clear <field>`
   list         List tasks (maps to task.list). Bare `tasqx` shows the working set
   agenda       What is coming up, when (maps to task.list). `list` ordered by time and grouped by day, instead of by urgency
   start        Start a task timer (maps to task.start)
