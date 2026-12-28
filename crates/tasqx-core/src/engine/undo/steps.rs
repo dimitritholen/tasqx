@@ -15,7 +15,7 @@ impl Engine {
             .try_into()
             .unwrap_or(usize::MAX);
         let Some(first) = first_step(&self.conn)? else {
-            return Ok(json!({ "count": 0, "next": null, "steps": [] }));
+            return Ok(json!({ "count": 0, "next": null, "redo": null, "steps": [] }));
         };
         // The write lock, for the undo that `refusal` runs. It also makes this
         // one snapshot. Never committed.
@@ -47,7 +47,25 @@ impl Engine {
             }));
         }
         let next = newest_own(&tx, &storage::caller(), None)?;
-        Ok(json!({ "count": out.len(), "next": next, "steps": out }))
+        tx.rollback()?;
+        let redo = self.mark_redoable(&mut out)?;
+        Ok(json!({ "count": out.len(), "next": next, "redo": redo, "steps": out }))
+    }
+
+    /// Say at the undo that `event.redo` takes next whether it goes, and answer
+    /// which step that brings back. It runs the redo and keeps nothing.
+    fn mark_redoable(&self, steps: &mut [Value]) -> Result<Option<i64>, ApiError> {
+        let Ok(next) = self.next_redo()? else {
+            return Ok(None);
+        };
+        let refused = self.redo(&next, true).err().map(|e| e.message);
+        if let Some(row) = steps.iter_mut().find(|row| row["step"] == next.undo) {
+            row["why"] = json!(refused);
+            if refused.is_none() {
+                row["state"] = json!("redoable");
+            }
+        }
+        Ok(refused.is_none().then_some(next.step))
     }
 }
 
@@ -78,7 +96,7 @@ fn newest_steps(
     Ok(steps)
 }
 
-fn events_of(tx: &Transaction, step: i64) -> Result<Vec<Value>, ApiError> {
+pub(super) fn events_of(tx: &Transaction, step: i64) -> Result<Vec<Value>, ApiError> {
     Ok(tx
         .prepare_cached(
             "SELECT id, entity, entity_id, op, payload, ts, actor FROM events \
@@ -88,7 +106,7 @@ fn events_of(tx: &Transaction, step: i64) -> Result<Vec<Value>, ApiError> {
         .collect::<Result<_, _>>()?)
 }
 
-fn tasks_of<'a>(tx: &Transaction, events: &'a [Value]) -> Result<Vec<Value>, ApiError> {
+pub(super) fn tasks_of<'a>(tx: &Transaction, events: &'a [Value]) -> Result<Vec<Value>, ApiError> {
     let mut seen = HashSet::new();
     let mut tasks = Vec::new();
     let ids = |e: &'a Value| {

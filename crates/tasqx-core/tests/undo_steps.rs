@@ -266,7 +266,7 @@ fn every_row_of_the_list_is_true() {
         states.push(row["state"].as_str().unwrap().to_string());
     }
     let newest_first = [
-        "undo", "undone", "refused", "refused", "undoable", "undoable", "refused", "refused",
+        "redoable", "undone", "refused", "refused", "undoable", "undoable", "refused", "refused",
         "refused",
     ];
     assert_eq!(states, newest_first);

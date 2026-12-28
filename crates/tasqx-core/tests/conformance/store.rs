@@ -147,6 +147,7 @@ const EVENT_STATUSES: &[Field] = &[opt("status_before", Ty::Str), opt("status_af
 const R_EVENT_STEPS: Shape = &[&[
     req("count", Ty::Int),
     nul("next", Ty::Int),
+    nul("redo", Ty::Int),
     req_of(
         "steps",
         Ty::Array,
@@ -160,6 +161,15 @@ const R_EVENT_STEPS: Shape = &[&[
             req_of("events", Ty::Array, &[EVENT_ROW]),
         ]],
     ),
+]];
+/// D394: the new step, the one it did again, and the undo between them.
+const R_EVENT_REDO: Shape = &[&[
+    req("step", Ty::Int),
+    req("redone", Ty::Int),
+    req("undo", Ty::Int),
+    req("op", Ty::Str),
+    req("tasks", Ty::Array),
+    req_of("events", Ty::Array, &[EVENT_ROW]),
 ]];
 const R_EVENT_REVERT: Shape = &[&[
     // D391: the step, each change in it, and what came after it unnumbered.
@@ -386,6 +396,21 @@ pub(super) const CASES: &[Case] = &[
             json!({})
         },
         R_EVENT_REVERT,
+    ),
+    case(
+        "event.redo",
+        "an undone `tag.add` (D394)",
+        |e| {
+            e.task_add(&json!({ "title": "tagged" })).expect("add");
+            for (method, params) in [
+                ("tag.add", json!({ "ref": 1, "tags": ["a"] })),
+                ("event.revert", json!({})),
+            ] {
+                tasqx_core::dispatch(e, method, &params).expect(method);
+            }
+            json!({})
+        },
+        R_EVENT_REDO,
     ),
     case(
         "event.steps",

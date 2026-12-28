@@ -22,7 +22,7 @@ use crate::error::ApiError;
 /// catches the schema changes that forget to.
 ///
 /// Every file written before the stamp existed reads 0.
-pub(super) const SCHEMA_VERSION: i64 = 3;
+pub(super) const SCHEMA_VERSION: i64 = 4;
 
 /// Pragmas, then the schema: in full below [`SCHEMA_VERSION`], otherwise
 /// only the drift repairs, each of which reads before it writes.

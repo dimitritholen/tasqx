@@ -17,6 +17,8 @@ pub(super) struct Change {
     pub(super) actor: Option<String>,
     /// The step that this `undo` took back.
     pub(super) undid: Option<i64>,
+    /// The step that this one did again (D394).
+    pub(super) redoes: Option<i64>,
     /// The next occurrence that this `done` made.
     pub(super) spawn: Option<String>,
 }
@@ -44,15 +46,24 @@ impl Change {
         // tells the operator nothing about which undo failed or why.
         let payload: Option<String> = r.get(3)?;
         let payload = payload.and_then(|s| serde_json::from_str(&s).ok());
+        let mut payload: Value = payload.unwrap_or(Value::Null);
+        let mut op: String = r.get(2)?;
+        let redoes = r.get(8)?;
+        // The redo of an `add` reopens the task, and its undo cancels it again.
+        if op == "reopen" && Option::is_some(&redoes) {
+            op = "add".to_string();
+            payload["status"] = payload["to"].take();
+        }
         Ok(Change {
             id: r.get(0)?,
             entity_id: r.get(1)?,
-            op: r.get(2)?,
-            payload: payload.unwrap_or(Value::Null),
+            op,
+            payload,
             ts: r.get(4)?,
             step: r.get(5)?,
             actor: r.get(6)?,
             undid: r.get(7)?,
+            redoes,
             spawn: None,
         })
     }

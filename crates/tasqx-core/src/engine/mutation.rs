@@ -20,6 +20,10 @@ impl<'conn> std::ops::Deref for MutationContext<'conn> {
 
 impl MutationContext<'_> {
     pub(super) fn commit(self) -> Result<(), ApiError> {
+        // `event.steps` runs a redo to see whether it goes (D394).
+        if storage::rehearsing() {
+            return self.rollback();
+        }
         self.transaction.commit()?;
         self.step.commit();
         Ok(())

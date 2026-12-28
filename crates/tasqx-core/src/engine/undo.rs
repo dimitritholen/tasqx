@@ -63,6 +63,7 @@
 use super::*;
 
 mod add;
+mod again;
 mod annotations;
 mod change;
 mod clock;
@@ -71,6 +72,7 @@ mod counts;
 mod log;
 mod modify;
 mod ops;
+mod redo;
 mod refusals;
 mod relations;
 mod revert;

@@ -51,10 +51,21 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
     f("_rev", "integer", "The task's revision counter. The methods that change the task or its tags, notes, checks and dependencies bump it; `token.add`, `token.remove` and `reminder.fire` leave it alone. Send it back as `expected_rev` to make a change conditional."),
 ];
 
+/// `event.redo`'s result.
+pub const R_EVENT_REDO: &[FieldDoc] = &[
+    f("step", "integer", "The new step, which `event.revert` takes back."),
+    f("redone", "integer", "The step that was done again."),
+    f("undo", "integer", "The step that had undone it."),
+    f("op", "string", "The operation of the change that was written last in the redone step."),
+    f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
+    f("events", "array", "What it wrote, in that order, as `event.list` gives them. A redone `add` is a `reopen`: its undo had cancelled the task."),
+];
+
 /// `event.steps`'s result.
 pub const R_EVENT_STEPS: &[FieldDoc] = &[
     f("count", "integer", "How many steps came back."),
     n("next", "integer", "The step that `event.revert` starts at when you name none: your newest that is not undone and is no undo. Null when you have none left. It can be older than this page."),
+    n("redo", "integer", "The step that `event.redo` brings back now, or null when there is none or it would refuse."),
     f("steps", "array", "The steps, newest first."),
 ];
 
@@ -63,8 +74,8 @@ pub const EVENT_STEP: &[FieldDoc] = &[
     f("step", "integer", "The step's number. It counts up in this store and means nothing in another."),
     f("ts", "string", "When its last event was written."),
     f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent is `mcp:` with the name it gave, or with its client's name and its connection's id."),
-    f("state", "string", "What `event.revert` with this `step` does now: `undoable`, when it takes the whole step back; `refused`, when it does not and `why` says why; `undone`, when it did already; `undo`, when the step is an undo itself, which is not undone."),
-    n("why", "string", "Why a `refused` step does not go back: the change in it that has no undo, with the command that does where one exists, or the later step that changed the same. Null in every other state."),
+    f("state", "string", "What `event.revert` with this `step` does now: `undoable`, when it takes the whole step back; `refused`, when it does not and `why` says why; `undone`, when it did already; `undo`, when the step is an undo itself, which is not undone; `redoable`, when it is the undo that `event.redo` takes next."),
+    n("why", "string", "Why a `refused` step does not go back: the change in it that has no undo, with the command that does where one exists, or the later step that changed the same. On your newest `undo`, why `event.redo` would refuse it. Null everywhere else."),
     f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
     f("events", "array", "Its events in the order they were written, as `event.list` gives them."),
 ];
@@ -135,6 +146,10 @@ pub(super) const SHAPES: &[MethodShape] = &[
             ("result", R_EVENT_REVERT),
             ("result.reverted", REVERTED_EVENT),
         ],
+    ),
+    (
+        "event.redo",
+        &[("result", R_EVENT_REDO), ("result.events[]", EVENT_ROW)],
     ),
     (
         "event.steps",

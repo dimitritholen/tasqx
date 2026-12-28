@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{params, Connection, Transaction};
 
 use super::migrations::add_column_if_missing;
 use crate::error::ApiError;
@@ -20,6 +20,69 @@ pub(crate) const PERSON: &str = "user";
 struct Call {
     actor: String,
     step: Option<i64>,
+    redo: Option<Redo>,
+}
+
+/// What `redo` runs again (D394), while it does.
+pub(crate) struct Redo {
+    /// The step that was undone.
+    pub(crate) step: i64,
+    /// The end of the log when `redo` looked at what is in the way.
+    pub(crate) seen: i64,
+    /// Run it to see whether it goes, and keep nothing.
+    pub(crate) rehearse: bool,
+}
+
+impl Redo {
+    /// Before the first write, in the transaction that has the write lock: the
+    /// look was outside it, so nobody may have written since. The text that this
+    /// brings back goes from the side table, or it would outlive the new note.
+    fn begin(&self, tx: &Transaction) -> Result<(), ApiError> {
+        if self.seen != end_of_log(tx)? {
+            return Err(ApiError::conflict(
+                "somebody else changed the store while `redo` looked at it. Nothing was changed; \
+                 `tasqx redo` tries again.",
+            ));
+        }
+        tx.execute(
+            "DELETE FROM undone_notes WHERE annotation_id IN \
+             (SELECT json_extract(payload, '$.id') FROM events WHERE step = ?1 UNION ALL \
+              SELECT json_extract(c.value, '$.id') FROM events e, \
+              json_each(e.payload, '$.checks_before') c WHERE e.step = ?1)",
+            [self.step],
+        )?;
+        Ok(())
+    }
+}
+
+pub(crate) fn end_of_log(conn: &Connection) -> Result<i64, ApiError> {
+    let sql = "SELECT COALESCE(MAX(rowid), 0) FROM events";
+    Ok(conn.query_row(sql, [], |r| r.get(0))?)
+}
+
+/// What `run` writes is the running call's step, marked as a redo.
+pub(crate) fn redoing<T>(redo: Redo, run: impl FnOnce() -> T) -> T {
+    // A panic leaves it set, and `OneStep` drops the whole call then.
+    CALL.with_borrow_mut(|call| {
+        if let Some(call) = call {
+            call.redo = Some(redo);
+        }
+    });
+    let out = run();
+    CALL.with_borrow_mut(|call| {
+        if let Some(call) = call {
+            call.redo = None;
+        }
+    });
+    out
+}
+
+/// Whether what runs now may not be kept.
+pub(crate) fn rehearsing() -> bool {
+    CALL.with_borrow(|call| {
+        let redo = call.as_ref().and_then(|c| c.redo.as_ref());
+        redo.is_some_and(|redo| redo.rehearse)
+    })
 }
 
 thread_local! {
@@ -32,7 +95,11 @@ thread_local! {
 /// its holder as actor, and the step stays with the caller.
 pub(crate) fn one_step(method: &str) -> OneStep {
     let actor = actor_now();
-    let call = (!NO_STEP.contains(&method)).then_some(Call { actor, step: None });
+    let call = (!NO_STEP.contains(&method)).then_some(Call {
+        actor,
+        step: None,
+        redo: None,
+    });
     OneStep(CALL.replace(call))
 }
 
@@ -68,8 +135,10 @@ pub(super) fn current(tx: &Transaction) -> Result<Option<i64>, ApiError> {
             return Ok(None);
         };
         if call.step.is_none() {
-            tx.prepare_cached("INSERT INTO steps(actor) VALUES (?1)")?
-                .execute([&call.actor])?;
+            let redoes = call.redo.as_ref().map(|redo| redo.step);
+            call.redo.as_ref().map_or(Ok(()), |redo| redo.begin(tx))?;
+            tx.prepare_cached("INSERT INTO steps(actor, redoes) VALUES (?1, ?2)")?
+                .execute(params![call.actor, redoes])?;
             call.step = Some(tx.last_insert_rowid());
         }
         Ok(call.step)
@@ -106,7 +175,8 @@ fn taken() -> Option<i64> {
 
 /// `undone_notes` holds the text of a note `undo` took back, which is nowhere
 /// else (D389). `annotation.remove` takes it out, and so does an import that
-/// replaces the task's notes.
+/// replaces the task's notes. The evidence of a check that an undone `done` had
+/// passed is in it too, under the id of the check, and goes with the check.
 pub(super) fn migrate_steps(conn: &Connection) -> Result<(), ApiError> {
     add_column_if_missing(conn, "events", "step", "INTEGER")?;
     conn.execute_batch(
@@ -120,12 +190,39 @@ pub(super) fn migrate_steps(conn: &Connection) -> Result<(), ApiError> {
             body          TEXT NOT NULL
         );",
     )?;
+    // The step that this one did again (D394).
+    add_column_if_missing(conn, "steps", "redoes", "INTEGER")?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `redo` looks before it writes. What lands in between stops it at its
+    /// first write, and nothing of it is kept.
+    #[test]
+    fn a_redo_stops_when_the_log_moved_since_it_looked() {
+        let e = crate::Engine::open_in_memory().unwrap();
+        let add = || e.task_add(&serde_json::json!({ "title": "t" }));
+        let _call = one_step("event.redo");
+        let again = |seen| {
+            let redo = Redo {
+                step: 1,
+                seen,
+                rehearse: false,
+            };
+            redoing(redo, add)
+        };
+        let seen = end_of_log(e.conn()).unwrap();
+        add().unwrap();
+        drop(CALL.replace(None));
+        let _call = one_step("event.redo");
+        assert!(again(seen).unwrap_err().message.contains("somebody else"));
+        let now = end_of_log(e.conn()).unwrap();
+        assert_eq!(now, 1);
+        again(now).unwrap();
+    }
     use crate::storage::{insert_event, open_in_memory};
     use crate::types::Entity;
 

@@ -61,6 +61,7 @@ pub(super) const ROWS: &[Row] = &[
     // #638: `ref` + `expected_rev` make undo conditional on nothing having
     // happened since the caller's own write. D391: `step` names the step.
     ("event.revert", &["ref", REV, "step"], false),
+    ("event.redo", &[], false),
     ("event.steps", &["limit"], false),
     ("reminder.fire", &["ref", "at"], false),
     ("core.capabilities", &[], false),

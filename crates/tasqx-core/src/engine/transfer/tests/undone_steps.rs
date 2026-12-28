@@ -148,3 +148,68 @@ fn an_undone_start_stops_in_the_other_store_and_counts_no_time() {
         }
     });
 }
+
+fn redo(e: &Engine) {
+    crate::dispatch(e, "event.redo", &json!({})).unwrap();
+}
+
+/// D394: the other store keeps the old id removed, so the note comes back there
+/// only as a new one.
+#[test]
+fn a_redone_note_comes_back_in_both_stores() {
+    both_directions(|p, a_first| {
+        p.note("wanted after all");
+        p.sync(a_first);
+        undo(&p.a);
+        p.sync(a_first);
+        assert_eq!(p.live_notes(), json!([]));
+        redo(&p.a);
+        for _ in 0..2 {
+            p.sync(a_first);
+            assert_eq!(p.live_notes(), json!(["wanted after all"]));
+        }
+    });
+}
+
+#[test]
+fn a_redone_add_is_open_again_in_both_stores() {
+    both_directions(|p, a_first| {
+        undo(&p.a);
+        p.sync(a_first);
+        assert_eq!(status(p), json!("cancelled"));
+        let there = json!({ "ref": p.task, "body": "from b" });
+        p.b.annotation_add(&there).unwrap();
+        redo(&p.a);
+        for _ in 0..2 {
+            p.sync(a_first);
+            assert_eq!(status(p), json!("pending"));
+            assert_eq!(p.live_notes(), json!(["from b"]));
+        }
+    });
+}
+
+/// The first next occurrence went with the undo, in both stores. The redo makes
+/// another one, and that is the only one.
+#[test]
+fn a_redone_completion_has_one_next_occurrence_in_both_stores() {
+    both_directions(|p, a_first| {
+        let weekly = json!({ "due": "2030-01-01", "recurrence": "weekly" });
+        p.a.task_modify(&json!({ "ref": p.task, "set": weekly }))
+            .unwrap();
+        p.a.task_done(&json!({ "ref": p.task })).unwrap();
+        p.sync(a_first);
+        undo(&p.a);
+        p.sync(a_first);
+        redo(&p.a);
+        for _ in 0..2 {
+            p.sync(a_first);
+            assert_eq!(status(p), json!("done"));
+            for store in [&p.a, &p.b] {
+                let open = store
+                    .task_list(&json!({ "filter": "status:pending" }))
+                    .unwrap();
+                assert_eq!(open["tasks"].as_array().map(Vec::len), Some(1), "{open}");
+            }
+        }
+    });
+}
