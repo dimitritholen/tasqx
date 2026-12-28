@@ -74,6 +74,26 @@ it('counts again after a change', async () => {
   await waitFor(() => expect(bar()).toHaveTextContent('4 overdue'));
 });
 
+it('never shows the counts from before a change beside the rows from after it, also not those still on their way', async () => {
+  const slow = held();
+  let running: unknown = 1;
+  const it = await live(counting(() => ({ overdue: 0, running })), DONE);
+  await waitFor(() => expect(bar()).toHaveTextContent('1 running'));
+  const change = async (rev: number) => {
+    const pages = it.transport.calls.filter(({ params }) => params['limit'] === 50).length;
+    it.transport.pushEvent({ op: 'done', entity: 'task', entity_id: 'uuid-9', short_id: 9, _rev: rev });
+    await waitFor(() => expect(it.transport.calls.filter(({ params }) => params['limit'] === 50).length).toBe(pages + 1));
+  };
+  running = slow.answer;
+  await change(2);
+  await waitFor(() => expect(slow.waiting()).toBe(1));
+  expect(bar()).not.toHaveTextContent('running');
+  running = 0;
+  await change(3);
+  await slow.release(taskList([], { total: 1 }));
+  expect(bar()).not.toHaveTextContent('running');
+});
+
 it('has no counts when they could not be read', async () => {
   await live(counting(() => ({ overdue: fails('internal', 'busy'), running: 2 })), DONE);
   await waitFor(() => expect(screen.getByRole('grid')).toBeInTheDocument());

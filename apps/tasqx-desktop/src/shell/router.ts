@@ -31,15 +31,26 @@ export function navigate(route: Route): void {
   window.location.hash = formatRoute(route);
 }
 
-/** Merge into the current screen's query; a null or empty value removes the key. */
-export function updateQuery(partial: Record<string, string | null | undefined>): void {
+type QueryPatch = Record<string, string | null | undefined>;
+
+function patched(partial: QueryPatch): Route {
   const route = currentRoute();
   const query = { ...route.query };
   for (const [key, value] of Object.entries(partial)) {
     if (value) query[key] = value;
     else delete query[key];
   }
-  navigate({ screen: route.screen, query });
+  return { screen: route.screen, query };
+}
+
+/** Merge into the current screen's query; a null or empty value removes the key. */
+export function updateQuery(partial: QueryPatch): void {
+  navigate(patched(partial));
+}
+
+/** The same without a step in the history, for an address that Back should not return to. */
+export function correctQuery(partial: QueryPatch): void {
+  window.location.replace(formatRoute(patched(partial)));
 }
 
 // useSyncExternalStore demands a stable snapshot, so the parsed route is cached
