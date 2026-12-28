@@ -199,7 +199,7 @@ fn say_add(ctx: &Ctx, card: &mut Card, task: &Value) {
 /// The last line of `tasqx undo`: the step, which `tasqx undo --list` numbers,
 /// what it looked past to get there (D391), and how it comes back (D394). A pipe
 /// gets it on one line.
-pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
+pub fn undone_step(ctx: &Ctx, result: &Value, redoable: bool) -> String {
     let changes = result["changes"].as_array().map_or(0, Vec::len);
     let whole = if changes > 1 {
         format!(", all {changes} changes")
@@ -216,7 +216,9 @@ pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
         said +=
             &format!(" It passed over {what}: a sync, an import or an older tasqx made {them}.");
     }
-    said += " `tasqx redo` brings it back.";
+    if redoable {
+        said += " `tasqx redo` brings it back.";
+    }
     match on_terminal(ctx) {
         true => wrap_words(&said, ctx.cols).join("\n") + "\n",
         false => said + "\n",

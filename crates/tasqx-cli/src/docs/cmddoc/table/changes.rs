@@ -178,9 +178,9 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         notes: &[
             "After three undos, three redos bring the steps back in the order you made them. Something new that you change ends that: then exit 4 says there is nothing to redo. What an agent changes does not end it. It is only in the way when it changed the same field, tag, note or clock, and then exit 5 names its step.",
             "A redo runs the command again now, with the values it had then. A redone `done` is completed now, a redone `start` starts the clock now, and a redone `stop` counts up to now. It is a step of its own, so `undo` takes it back again.",
-            "A step comes back as a whole or not at all. A redone `add` opens the task it had cancelled. A redone `done` of a repeating task makes its next task again, once.",
+            "A step comes back exactly as it was, or not at all, and then exit 5 says why. That is so for a `done` that passed checks, because the log does not keep their evidence, and for a later change on a note or a next task that a redo made anew. A redone `add` opens the task it had cancelled. A redone `done` of a repeating task makes its next task again, once.",
             "The text of an undone note comes back from this store only, as a new note with a new id, and the next sync takes it to your other computers. After `tasqx unannotate` with the old id there is no text left to bring back.",
-            "`redo` changes no claim. It refuses to start a task that somebody has claimed by now.",
+            "`redo` changes no claim and stops no timer that the step did not stop. It refuses instead.",
         ],
         see_also: &["undo", "history"],
         topic: Topic::Capturing,

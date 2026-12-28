@@ -22688,8 +22688,13 @@ computer, keeps that time in the total of the task, and a report over a window d
   `add` again.
 - *A note comes back as a new one*, with its text from `undone_notes` (D390). The old id stays removed in the
   other stores. The kept text goes with the redo, so `unannotate` on the new note removes the only copy.
-  The evidence of a check that an undone `done` had passed is kept there in the same way.
-- *It changes no claim*, like D392: a start of a task that is claimed now is refused.
+- *It repeats a step exactly, or it refuses and writes nothing.* The log is not a copy of the call, so before
+  the transaction is kept, the events it wrote are compared with those of the step. Only the fields listed in
+  `undo/same.rs`, such as times and new ids, may differ. A field that is added later leads to a refusal.
+- *Refused by that rule*: a later change on a note or a next occurrence that a redo gave a new id; a `done`
+  that passed checks, as the log has no evidence; a bulk step that did not change its tasks alike, by what was
+  added and not by what was asked; anything that ends or renews a claim (D392), or stops a timer that the step
+  did not stop; a `modify` of a field the log lacks; an `add` whose task somebody opened or finished since.
 - *Which step a redo did again is in `steps.redoes`*, in this store only, like the steps themselves.
   Schema version 4 adds that column; an older tasqx keeps working on the store.
 - *`undo --list` marks the undo that `redo` takes.* It runs the redo and rolls it back, so it cannot promise
@@ -22703,8 +22708,7 @@ so another store could keep the undone state.
 scrubbed with every note, and `tomorrow` would be another day.
 
 **Limits.** A step from another store, or from before the update, has no number, so its undo here can be redone
-only when the undone step had one. A `task.bulk` that changed one of its tasks in another way than the rest,
-because a tag was there already, is refused. The numbers of the next occurrence and of a note are new.
+only when the undone step had one. The numbers of the next occurrence and of a note are new.
 
-**Where:** `crates/tasqx-core/src/engine/undo/{redo,again}.rs`, `Redo` in
+**Where:** `crates/tasqx-core/src/engine/undo/{redo,again,same}.rs`, `Redo` in
 `crates/tasqx-core/src/storage/steps.rs`.
