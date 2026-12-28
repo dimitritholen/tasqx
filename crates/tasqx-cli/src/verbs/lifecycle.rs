@@ -6,8 +6,9 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::bulk::suggest::{command as written, flags_of};
-use crate::verbs::bulk::{only_tasks, run_bulk};
+use crate::verbs::bulk::ask::{run_found, How};
+use crate::verbs::bulk::suggest::{command as written, filtered, flags_of};
+use crate::verbs::bulk::{chosen, run_bulk, Chosen};
 use crate::verbs::echo::{echo_write, ids_in, titles_of};
 use crate::{command, render, CmdOutcome};
 
@@ -135,13 +136,12 @@ pub(crate) fn apply_self_report(params: &mut Value, r: &command::SelfReportArgs)
 pub(crate) fn run_done(
     be: &mut Backend,
     ctx: &Ctx,
-    words: &[String],
+    (words, how): (&[String], How),
     (force, force_claim): (bool, bool),
     holder: Option<String>,
     correlation: &command::CorrelationArgs,
     self_report: &command::SelfReportArgs,
 ) -> CmdOutcome {
-    let tasks = only_tasks(be, words)?.tasks();
     let mut params = json!({});
     if force {
         params["force"] = json!(true);
@@ -150,11 +150,19 @@ pub(crate) fn run_done(
     let mut own = json!({});
     apply_correlation(&mut own, correlation);
     apply_self_report(&mut own, self_report);
-    if tasks.len() > 1 {
-        one_at_a_time(&own, &written("done", &tasks, &[], &flags_of(&params)))?;
-    }
-    let [task] = &tasks[..] else {
-        return run_bulk(be, ctx, &tasks, &[("task.done", params)]);
+    let flags = how.with(flags_of(&params));
+    let task = match chosen(be, words)? {
+        Chosen::Named(tasks) => {
+            let [task] = &tasks[..] else {
+                one_at_a_time(&own, &written("done", &tasks, &[], &flags))?;
+                return run_bulk(be, ctx, &tasks, &[("task.done", params)]);
+            };
+            task.clone()
+        }
+        Chosen::Found(found) => {
+            one_at_a_time(&own, &filtered("done", words, &flags))?;
+            return run_found(be, ctx, how, &found, &[("task.done", params)]);
+        }
     };
     params["ref"] = json!(task);
     for (key, value) in own.as_object().into_iter().flatten() {
@@ -231,12 +239,19 @@ fn note_the_hints(result: &Value) {
 pub(crate) fn run_cancel(
     be: &mut Backend,
     ctx: &Ctx,
-    words: &[String],
+    (words, how): (&[String], How),
     mut params: Value,
 ) -> CmdOutcome {
-    let tasks = only_tasks(be, words)?.tasks();
-    let [task] = &tasks[..] else {
-        return run_bulk(be, ctx, &tasks, &[("task.cancel", params)]);
+    let task = match chosen(be, words)? {
+        Chosen::Named(tasks) => {
+            let [task] = &tasks[..] else {
+                return run_bulk(be, ctx, &tasks, &[("task.cancel", params)]);
+            };
+            task.clone()
+        }
+        Chosen::Found(found) => {
+            return run_found(be, ctx, how, &found, &[("task.cancel", params)]);
+        }
     };
     params["ref"] = json!(task);
     run_simple_ref(be, ctx, "task.cancel", params)

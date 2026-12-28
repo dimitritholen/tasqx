@@ -54,7 +54,7 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
     if is_filter(&args.r#ref) && args.r#ref.parse::<i64>().is_err() {
         return Err(filter_for_tasks(&words, args));
     }
-    let picked = pick(be, &words)?;
+    let picked = pick(be, &words, false)?;
     let (json, together) = (args.json, 1 + args.together);
     let mut asked = asked_of(&words[picked.taken..], args)?;
     let flags = flags_of(&asked);
@@ -215,7 +215,7 @@ fn save_one(
         }
         return be.call(method, params);
     }
-    let answer = call_bulk(be, &[entry], &changes).map_err(only_refusal)?;
+    let answer = call_bulk(be, &[entry], &changes, false).map_err(only_refusal)?;
     let row = &answer["tasks"][0];
     let mut result = row["results"][0].clone();
     if let Some(tagged) = row["results"].get(1) {

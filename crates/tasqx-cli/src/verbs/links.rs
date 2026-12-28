@@ -37,7 +37,7 @@ pub(crate) fn run_tag(
     if is_filter(&r#ref) && r#ref.parse::<i64>().is_err() {
         return Err(no_filter(&words[..1]));
     }
-    let picked = pick(be, &words)?;
+    let picked = pick(be, &words, false)?;
     let tasks = picked.tasks();
     let tags = &words[picked.taken..];
     if tags.is_empty() {
@@ -62,7 +62,7 @@ pub(crate) fn run_tag(
 /// `tag 2 2026`: the last number can have been meant as the tag.
 fn no_tag(verb: &str, be: &mut Backend, words: &[String]) -> ApiError {
     let meant = match words {
-        [tasks @ .., last] if !tasks.is_empty() => match pick(be, tasks) {
+        [tasks @ .., last] if !tasks.is_empty() => match pick(be, tasks, false) {
             Ok(tasks) => command(verb, &tasks.tasks(), &[format!("+{last}")], &[]),
             Err(e) => return e,
         },

@@ -9,13 +9,14 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         aliases: &["d", "x", "complete"],
         method: "task.done",
         summary: "Complete one or more tasks.",
-        usage: "tasqx done <ref…> [--force] [--holder ID] [--force-claim] [--client TOOL] [--session-id ID] \
+        usage: "tasqx done <ref…|range|filter> [--yes] [--force] [--holder ID] [--force-claim] [--client TOOL] [--session-id ID] \
                 [--transcript-path PATH] [--tool TOOL] [--model MODEL] \
                 [--input-tokens N] [--output-tokens N] [--cache-read-tokens N] \
                 [--cache-creation-tokens N] [--total-tokens N]",
         examples: &[
             ex_norun("tasqx done 1", "completes; spawns the next recurrence if any"),
             ex_norun("tasqx done 1 3", "both or neither, and one `undo` takes both back"),
+            ex_norun("tasqx done 44-49", "shows the open ones, and asks"),
             ex_norun(
                 "tasqx done 1 --force",
                 "complete it although a dependency is still open; the override is recorded",
@@ -31,6 +32,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             ),
         ],
         notes: &[
+            "`3-6` and a filter take the open tasks in them; a filter that names a status takes those. The tasks are shown first, and only a `y` changes them. `--yes` leaves out the question; without a terminal or with `--json` it is needed. A task that changed while the question was open stops all of it.",
             "A task whose dependencies are still open is refused, naming them. \
              --force completes it anyway; the override lands on the done event and \
              `tasqx report --outcomes` counts it under FORCED. Cancelling a \
@@ -52,12 +54,14 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         aliases: &["delete", "del", "rm"],
         method: "task.cancel",
         summary: "Cancel one or more tasks.",
-        usage: "tasqx cancel <ref…> [--holder ID] [--force-claim]",
+        usage: "tasqx cancel <ref…|range|filter> [--yes] [--holder ID] [--force-claim]",
         examples: &[
             ex_norun("tasqx cancel 1", "a cancelled dependency releases its dependents"),
+            ex_norun("tasqx cancel project:web +old", "shows the open ones, and asks"),
             ex_norun("tasqx delete 1", "same thing — tasqx has no hard delete; reverse it with `reopen`"),
         ],
         notes: &[
+            "A range or a filter is read as by `done`, and asks first.",
             "There is no destructive delete. `delete`/`rm` are aliases for cancel: the task \
              keeps its history, stays in the event log, and `tasqx reopen <ref>` undoes it.",
         ],

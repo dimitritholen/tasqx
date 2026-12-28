@@ -10,6 +10,9 @@ use crate::render::echo::fit::{join, pack};
 use crate::render::{due_cell, field_ts, pad, s, san, truncate, width, wrap_words};
 use crate::theme::Ctx;
 
+mod question;
+pub(crate) use question::question;
+
 const INDENT: usize = 2;
 const GAP: usize = 3;
 /// A title cut shorter than this no longer says which task it is.
@@ -26,8 +29,35 @@ pub fn several(
     before: &[Value],
     now: Timestamp,
 ) -> String {
-    let none = Vec::new();
-    let tasks = result["tasks"].as_array().unwrap_or(&none);
+    let mut out = heading(ctx, result, changes, now);
+    out.push_str(&listed(ctx, result, changes, (before, "was"), now));
+    let undo = Fact::role(ctx, "muted", "take it back with tasqx undo");
+    out.push_str(&format!("{}\n", undo.painted));
+    out
+}
+
+fn tasks_of(result: &Value) -> &[Value] {
+    result["tasks"].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// `1 task`, `12 tasks`.
+pub fn tasks(count: usize) -> String {
+    match count {
+        1 => "1 task".to_string(),
+        n => format!("{n} tasks"),
+    }
+}
+
+/// A line for each task, and the number of those that get none. `word` stands
+/// before the old value of a field.
+fn listed(
+    ctx: &Ctx,
+    result: &Value,
+    changes: &[(&str, Value)],
+    (before, word): (&[Value], &str),
+    now: Timestamp,
+) -> String {
+    let tasks = tasks_of(result);
     let ids: Vec<i64> = tasks.iter().map(sid).collect();
     let mut shown: Vec<&Value> = tasks.iter().collect();
     if tasks.len() > SHOWN {
@@ -36,36 +66,28 @@ pub fn several(
     }
     let asked = changes.iter().find(|(method, _)| *method == "task.modify");
     let asked = asked.and_then(|(_, params)| params["set"].as_object());
-    let rows: Vec<[String; 3]> = shown
-        .into_iter()
-        .take(SHOWN)
-        .map(|task| {
-            let was = before.iter().find(|b| sid(b) == sid(task));
-            let own = [
-                was_before(task, was, asked, now),
-                consequences(task, &ids, now),
-            ]
-            .concat();
-            [
-                format!("#{}", sid(task)),
-                san(&s(task, "title")),
-                own.join(", "),
-            ]
-        })
-        .collect();
-    let mut out = heading(ctx, tasks, changes, now);
-    out.push_str(&lines(ctx, &rows));
+    let row = |task: &Value| {
+        let old = before.iter().find(|b| sid(b) == sid(task));
+        let old = old_values(task, old, asked, now).map(|old| format!("{word} {old}"));
+        let own = [old.into_iter().collect(), consequences(task, &ids, now)].concat();
+        let title = san(&s(task, "title"));
+        [format!("#{}", sid(task)), title, own.join(", ")]
+    };
+    let rows: Vec<[String; 3]> = shown.into_iter().take(SHOWN).map(row).collect();
+    let mut out = lines(ctx, &rows);
     if tasks.len() > SHOWN {
         let more = format!("and {} more", tasks.len() - SHOWN);
-        let more = Fact::role(ctx, "muted", &more).painted;
-        out.push_str(&format!("{}{more}\n", " ".repeat(INDENT)));
+        out.push_str(&muted_line(ctx, &more));
     }
-    let undo = Fact::role(ctx, "muted", "take it back with tasqx undo");
-    out.push_str(&format!("{}\n", undo.painted));
     out
 }
 
-fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)], now: Timestamp) -> String {
+fn muted_line(ctx: &Ctx, text: &str) -> String {
+    let text = Fact::role(ctx, "muted", text).painted;
+    format!("{}{text}\n", " ".repeat(INDENT))
+}
+
+fn heading(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timestamp) -> String {
     let word = match changes.first().map(|(method, _)| *method) {
         Some("task.done") => "done",
         Some("task.cancel") => "cancelled",
@@ -73,13 +95,27 @@ fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)], now: Timestamp
         Some("tag.remove") => "untagged",
         _ => "modified",
     };
-    let count = match tasks.len() {
-        1 => "1 task".to_string(),
-        n => format!("{n} tasks"),
-    };
+    let count = tasks(tasks_of(result).len());
     let mut facts = vec![outcome(ctx, word), Fact::new(count.clone(), count)];
+    facts.extend(new_values(ctx, result, changes, now));
+    packed(ctx, facts)
+}
+
+/// `facts` on as many lines as the screen needs.
+fn packed(ctx: &Ctx, facts: Vec<Fact>) -> String {
+    let packed = match on_terminal(ctx) {
+        true => pack(ctx, &facts, ctx.cols, INDENT),
+        false => vec![facts],
+    };
+    let packed: Vec<_> = packed.iter().map(|line| join(line)).collect();
+    format!("{}\n", packed.join(&format!("\n{}", " ".repeat(INDENT))))
+}
+
+/// What `changes` give to all the tasks.
+fn new_values(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timestamp) -> Vec<Fact> {
+    let mut facts = Vec::new();
     for (i, (method, params)) in changes.iter().enumerate() {
-        let stored = tasks.first().map(|t| &t["results"][i]["set"]);
+        let stored = tasks_of(result).first().map(|t| &t["results"][i]["set"]);
         for (field, value) in params["set"].as_object().into_iter().flatten() {
             // As stored where the answer has it; it does not have `tracked`.
             let value = stored.and_then(|set| set.get(field)).unwrap_or(value);
@@ -94,12 +130,7 @@ fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)], now: Timestamp
             facts.push(Fact::changed(ctx, "tag", &tags));
         }
     }
-    let packed = match on_terminal(ctx) {
-        true => pack(ctx, &facts, ctx.cols, INDENT),
-        false => vec![facts],
-    };
-    let packed: Vec<_> = packed.iter().map(|line| join(line)).collect();
-    format!("{}\n", packed.join(&format!("\n{}", " ".repeat(INDENT))))
+    facts
 }
 
 /// `#3  Call the bank   was none`, the last part under the title when the
@@ -143,20 +174,18 @@ fn lines(ctx: &Ctx, rows: &[[String; 3]]) -> String {
     out
 }
 
-/// `was M`, or with the names when more than one field changed. Empty when the
+/// `M`, or with the names when more than one field changed. Empty when the
 /// task was not read, or somebody changed it between that and this command.
-fn was_before(
+fn old_values(
     task: &Value,
     was: Option<&Value>,
     asked: Option<&Map<String, Value>>,
     now: Timestamp,
-) -> Vec<String> {
-    let (Some(was), Some(asked)) = (was, asked) else {
-        return Vec::new();
-    };
+) -> Option<String> {
+    let (was, asked) = (was?, asked?);
     let rev = |of: &Value| of["_rev"].as_i64();
     if rev(&task["results"][0]) != rev(was).map(|r| r + 1) {
-        return Vec::new();
+        return None;
     }
     let old = |field: &String| shown(field, &was[field], now);
     let all: Vec<_> = match asked.len() {
@@ -166,7 +195,7 @@ fn was_before(
             .map(|f| format!("{} {}", name_of(f), old(f)))
             .collect(),
     };
-    vec![format!("was {}", all.join(", "))]
+    Some(all.join(", "))
 }
 
 /// What finishing or cancelling a task moved outside this command.

@@ -44,14 +44,14 @@ fn the_words_at_the_front_that_name_tasks() {
         ("2 01a2bda", "2", 1),
     ] {
         let line: Vec<_> = line.split(' ').collect();
-        let picked = pick(&mut store(&[A, B]), &words(&line)).unwrap();
+        let picked = pick(&mut store(&[A, B]), &words(&line), true).unwrap();
         assert_eq!(
             (picked.typed.join(" "), picked.taken),
             (typed.into(), taken),
             "{line:?}"
         );
     }
-    let quoted = pick(&mut store(&[]), &words(&["2", "3 4"])).unwrap();
+    let quoted = pick(&mut store(&[]), &words(&["2", "3 4"]), true).unwrap();
     assert_eq!(quoted.taken, 1);
 }
 
@@ -72,7 +72,9 @@ fn an_id_that_is_not_taken_for_a_task_is_refused_wherever_it_stands() {
         ("2 01a2bdab", "ids of 2 tasks begin with `01a2bdab`, #1 "),
     ] {
         let line: Vec<_> = line.split(' ').collect();
-        let no = pick(&mut store, &words(&line)).err().expect("a refusal");
+        let no = pick(&mut store, &words(&line), true)
+            .err()
+            .expect("a refusal");
         assert!(no.message.contains(says), "{line:?}: {}", no.message);
     }
     for word in [
@@ -83,7 +85,7 @@ fn an_id_that_is_not_taken_for_a_task_is_refused_wherever_it_stands() {
         "01a2bdabx",
     ] {
         assert!(
-            pick(&mut store, &words(&["2", word])).is_ok() == (word != "01a2bdab-231"),
+            pick(&mut store, &words(&["2", word]), true).is_ok() == (word != "01a2bdab-231"),
             "{word}"
         );
     }
@@ -93,7 +95,13 @@ fn refused(e: ApiError) -> ApiError {
     let mut be = Backend::Played(Box::new(move |_, _| {
         Err(ApiError::new(e.code, e.message.clone(), e.data.clone()))
     }));
-    call_bulk(&mut be, &[json!({ "ref": 1 })], &[("task.done", json!({}))]).unwrap_err()
+    call_bulk(
+        &mut be,
+        &[json!({ "ref": 1 })],
+        &[("task.done", json!({}))],
+        false,
+    )
+    .unwrap_err()
 }
 
 #[test]

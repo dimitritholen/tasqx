@@ -8,6 +8,7 @@ use crate::command::{
     Accept, Adjust, Cancel, Claim, Command, Decline, Done, Duplicate, Release, Reopen, Start, Stop,
 };
 use crate::theme::Ctx;
+use crate::verbs::How;
 use crate::verbs::{
     self, run_adjust, run_claim, run_claimed_ref, run_done, run_simple_ref, run_start,
 };
@@ -67,19 +68,20 @@ pub(super) fn claim(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
     }
 }
 
-pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx, json: bool) -> CmdOutcome {
     match command {
         Command::Done(Done {
             r#ref,
             force,
             holder,
             force_claim,
+            yes,
             correlation,
             self_report,
         }) => run_done(
             be,
             ctx,
-            &r#ref,
+            (&r#ref, How { yes, json }),
             (force, force_claim),
             holder,
             &correlation,
@@ -89,10 +91,11 @@ pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
             r#ref,
             holder,
             force_claim,
+            yes,
         }) => {
             let mut params = json!({});
             verbs::claim_params(&mut params, holder, force_claim);
-            verbs::run_cancel(be, ctx, &r#ref, params)
+            verbs::run_cancel(be, ctx, (&r#ref, How { yes, json }), params)
         }
         Command::Reopen(Reopen { r#ref }) => {
             run_simple_ref(be, ctx, "task.reopen", json!({ "ref": r#ref }))
