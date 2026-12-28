@@ -212,8 +212,7 @@ impl Engine {
             }))
         })?;
         let mut out = rows.collect::<Result<Vec<Value>, _>>()?;
-        let name = |p: &Value| p["name"].as_str().unwrap_or_default().to_string();
-        out.sort_by(|a, b| cmp_text(&name(a), &name(b)));
+        out.sort_by(by_name);
         let total = out.len() as u64;
         let as_len = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
         let out: Vec<Value> = out

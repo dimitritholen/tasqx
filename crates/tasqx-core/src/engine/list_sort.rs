@@ -102,7 +102,7 @@ fn cmp_due(a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
 
 /// Two texts by their letters: case and accents count only between texts that
 /// are otherwise the same, so two projects named alike do not mix (D386).
-pub(super) fn cmp_text(a: &str, b: &str) -> std::cmp::Ordering {
+fn cmp_text(a: &str, b: &str) -> std::cmp::Ordering {
     // Nearly every title is plain ASCII, and a sort compares each many times.
     let plain = |s: &str| s.bytes().all(|b| (b' '..=b'~').contains(&b));
     let letters = if plain(a) && plain(b) {
@@ -112,6 +112,12 @@ pub(super) fn cmp_text(a: &str, b: &str) -> std::cmp::Ordering {
         fold_accents(a).cmp(&fold_accents(b))
     };
     letters.then_with(|| a.cmp(b))
+}
+
+/// Two rows of `project.list` in the letter order of their names.
+pub(super) fn by_name(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let name = [a, b].map(|p| p["name"].as_str().unwrap_or_default());
+    cmp_text(name[0], name[1])
 }
 
 fn cmp_project(a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
