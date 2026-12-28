@@ -484,7 +484,6 @@ crates/tasqx-core/src/attribution/discovery/tests.rs	lines	41	claude_discovery_g
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	71	claude_discovery_widens_only_when_no_transcript_matches_a_completions_session
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	44	contested_discovery_samples_stay_terminal_rather_than_retrying
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	55	location_is_not_starved_by_thousands_of_ineligible_files
-crates/tasqx-core/src/attribution/done_scan.rs	lines	45	add_open_windows
 crates/tasqx-core/src/attribution/done_scan.rs	lines	83	correlated_done_scan
 crates/tasqx-core/src/attribution/done_scan.rs	nesting	6	correlated_done_scan
 crates/tasqx-core/src/attribution/event_log/tests.rs	lines	118	a_claimed_sample_id_is_refused_store_wide_even_when_its_source_path_dissolves

@@ -482,3 +482,51 @@ fn neighbour_contests_one_session(b_falls_back: bool) {
         "s2 is A's alone; s1 in the overlap is contested (B falls back: {b_falls_back})"
     );
 }
+
+fn ask(engine: &Engine, method: &str, params: serde_json::Value) {
+    let call = json!({ "tasqx": "1", "method": method, "params": params });
+    let answer = crate::handle_envelope(engine, &call.to_string());
+    assert_eq!(answer["ok"], true, "{method}: {answer}");
+}
+
+fn scan(engine: &Engine) -> WindowScan {
+    WindowScan::build(engine).unwrap()
+}
+
+/// An undone completion closed nothing: the task runs again, and its window is
+/// open.
+#[test]
+fn an_undone_done_leaves_the_window_of_a_running_task_open() {
+    let engine = Engine::open_in_memory().unwrap();
+    let by = json!({ "ref": 1, "client": "claude-code", "transcript_path": "/tmp/t.jsonl" });
+    ask(&engine, "task.add", json!({ "title": "a" }));
+    ask(&engine, "task.start", by.clone());
+    ask(&engine, "task.done", by.clone());
+    ask(&engine, "event.revert", json!({}));
+    let open = |scan: &WindowScan| scan.correlated.values().map(|d| d.open).collect::<Vec<_>>();
+    assert_eq!(open(&scan(&engine)), [true]);
+    ask(&engine, "task.done", by);
+    assert_eq!(open(&scan(&engine)), [false]);
+}
+
+/// One start that another tool wrote wrongly, and an `undo` that names an event
+/// of another task, change nothing for the tasks beside them.
+#[test]
+fn a_start_with_a_number_for_its_time_and_a_foreign_undo_break_nothing() {
+    let engine = Engine::open_in_memory().unwrap();
+    for n in [1, 2] {
+        let by = json!({ "ref": n, "keep": true, "client": "claude-code", "transcript_path": "/tmp/t.jsonl" });
+        ask(&engine, "task.add", json!({ "title": "t" }));
+        ask(&engine, "task.start", by);
+    }
+    let sql = "UPDATE events SET payload = json_set(payload, '$.interval_started', 5) \
+               WHERE op = 'start' AND entity_id = (SELECT id FROM tasks WHERE short_id = 1)";
+    assert_eq!(engine.conn().execute(sql, []).unwrap(), 1);
+    assert_eq!(scan(&engine).starts.len(), 2, "the number");
+    let sql = "INSERT INTO events (id, entity, entity_id, op, payload, ts) \
+               SELECT 'foreign', 'task', (SELECT id FROM tasks WHERE short_id = 2), 'undo', \
+               json_object('reverted', id), ts FROM events \
+               WHERE op = 'start' AND entity_id = (SELECT id FROM tasks WHERE short_id = 1)";
+    assert_eq!(engine.conn().execute(sql, []).unwrap(), 1);
+    assert_eq!(scan(&engine).starts.len(), 2, "the undo");
+}
