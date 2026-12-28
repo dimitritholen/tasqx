@@ -1068,7 +1068,12 @@ quarter.</p>
 <tr><td><code>Esc</code></td><td>Close the dialog, leave the text field, close the pane, then clear the filter, or on Graph the selection. One at a time</td></tr>
 </tbody></table>
 <p>In a list, <code>j</code> and <code>k</code> move, <code>n</code> makes a new task, <code>s</code> starts or stops it, and
-<code>d</code> marks it done. A letter does nothing while you type in a text field.</p>
+<code>d</code> marks it done. A letter does nothing while you type in a text field or are on a
+button of a form.</p>
+<p>On Tasks, a new task starts with the project and the tags of the filter. A filter with
+quotes, brackets or <code>or</code> gives an empty form. When the filter hides the task you made,
+a line above the list says so and names its project; press <strong>Open</strong> there to read the
+task. With a form still open, <code>n</code> goes back to it and keeps what you typed.</p>
 <h2 id="wiki-desktop-app--sync">Sync</h2>
 <p><strong>Settings</strong>, Sync, shows where the shared copy is, when this computer last synced, and
 if the copy is encrypted. Press <strong>Sync now</strong> to sync. The app then says what came in and
