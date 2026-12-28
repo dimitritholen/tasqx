@@ -50,6 +50,32 @@ pub(super) struct Model<'a> {
     pub(super) projects: Vec<(&'a str, Vec<usize>)>,
 }
 
+/// The newest start and reopen per task, off the export's own events. One that
+/// an `undo` took back is none.
+fn read_starts(export: &Value, index: &HashMap<&str, usize>, tasks: &mut [Task]) {
+    let events = array_at(export, "events");
+    let undos = events.iter().filter(|ev| ev["op"] == "undo");
+    let undone: HashSet<&str> = undos
+        .filter_map(|ev| ev["payload"]["reverted"].as_str())
+        .collect();
+    for ev in events {
+        let task = ev["entity_id"].as_str().and_then(|id| index.get(id));
+        let at = ev["ts"].as_str().and_then(parse_ts);
+        let stands = ev["id"].as_str().is_none_or(|id| !undone.contains(id));
+        let (Some(i), Some(at), true) = (task, at, stands) else {
+            continue;
+        };
+        let slot = match ev["op"].as_str() {
+            Some("start") => &mut tasks[*i].started,
+            Some("reopen") => &mut tasks[*i].reopened,
+            _ => continue,
+        };
+        if slot.is_none_or(|was| at > was) {
+            *slot = Some(at);
+        }
+    }
+}
+
 impl<'a> Model<'a> {
     pub(super) fn new(
         export: &'a Value,
@@ -133,29 +159,7 @@ impl<'a> Model<'a> {
             }
             tasks[i].deps = deps;
         }
-        // The newest start and reopen per task, off the export's own events.
-        for ev in array_at(export, "events") {
-            let op = ev.get("op").and_then(Value::as_str).unwrap_or("");
-            if op != "start" && op != "reopen" {
-                continue;
-            }
-            let (Some(i), Some(at)) = (
-                ev.get("entity_id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| index.get(id)),
-                ts(ev, "ts"),
-            ) else {
-                continue;
-            };
-            let slot = if op == "start" {
-                &mut tasks[*i].started
-            } else {
-                &mut tasks[*i].reopened
-            };
-            if slot.is_none_or(|was| at > was) {
-                *slot = Some(at);
-            }
-        }
+        read_starts(export, &index, &mut tasks);
         let store_start = tasks
             .iter()
             .map(|t| day_of(t.created))

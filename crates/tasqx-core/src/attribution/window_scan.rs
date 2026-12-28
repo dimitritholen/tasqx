@@ -3,14 +3,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
 use super::correlation::{canonical_path, shares_sample_source, DoneInfo};
 use super::done_scan::correlated_done_scan;
 use super::window::parse_window;
 use super::LocatedNeighbour;
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::storage::NOT_UNDONE;
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +29,34 @@ pub(crate) struct WindowScan {
     /// Every correlated task's `(task_id, window_start, window_end)`, sorted
     /// for stable foreign-window order.
     pub(super) windows: Vec<(String, String, String)>,
+}
+
+/// When the first interval of each correlated task began, from its `start` that
+/// comes first in the log, so a start/stop/start task uses the beginning.
+fn earliest_starts(
+    conn: &rusqlite::Connection,
+    correlated: &HashMap<String, DoneInfo>,
+) -> Result<HashMap<String, String>, ApiError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT entity_id, ts, \
+             CASE WHEN json_valid(payload) THEN payload ->> 'interval_started' END FROM events \
+         WHERE op = 'start' AND {NOT_UNDONE} ORDER BY rowid"
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        let started: Option<String> = r.get(2)?;
+        Ok((
+            r.get::<_, String>(0)?,
+            started.map_or_else(|| r.get(1), Ok)?,
+        ))
+    })?;
+    let mut starts = HashMap::new();
+    for row in rows {
+        let (task_id, started) = row?;
+        if correlated.contains_key(&task_id) {
+            starts.entry(task_id).or_insert(started);
+        }
+    }
+    Ok(starts)
 }
 
 impl WindowScan {
@@ -64,37 +91,8 @@ impl WindowScan {
         }
 
         // 3. Earliest `start` instant per correlated task (window start) — attributed
-        //    neighbours included, their windows are needed as foreign. First by rowid
-        //    wins, so a start/stop/start task uses the beginning of its first interval.
-        let mut starts: HashMap<String, String> = HashMap::new();
-        {
-            let mut stmt = conn.prepare(
-                "SELECT entity_id, payload, ts FROM events WHERE op = 'start' ORDER BY rowid",
-            )?;
-            let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?;
-            for r in rows {
-                let (task_id, payload, ts) = r?;
-                if !correlated.contains_key(&task_id) {
-                    continue;
-                }
-                let started = payload
-                    .as_deref()
-                    .and_then(|p| serde_json::from_str::<Value>(p).ok())
-                    .and_then(|v| {
-                        v.get("interval_started")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
-                    .unwrap_or(ts);
-                starts.entry(task_id).or_insert(started);
-            }
-        }
+        //    neighbours included, their windows are needed as foreign.
+        let mut starts = earliest_starts(conn, &correlated)?;
         for (task_id, info) in &correlated {
             if let Some(started) = &info.fallback_start {
                 starts.insert(task_id.clone(), started.clone());

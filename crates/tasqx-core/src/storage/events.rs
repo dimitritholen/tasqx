@@ -185,3 +185,10 @@ pub fn reminded_keys(conn: &Connection) -> Result<HashSet<(String, String)>, Api
     }
     Ok(out)
 }
+
+/// The condition for an event that no `undo` took back. What a report counts as
+/// work, a start or the end of an interval, has to stand. A payload that will not
+/// parse undoes nothing, rather than failing the whole report.
+pub(crate) const NOT_UNDONE: &str = "id NOT IN (SELECT reverted FROM (SELECT \
+     CASE WHEN json_valid(payload) THEN payload ->> 'reverted' END AS reverted \
+     FROM events WHERE op = 'undo') WHERE reverted IS NOT NULL)";

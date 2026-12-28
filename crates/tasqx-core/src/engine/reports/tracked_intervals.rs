@@ -1,6 +1,7 @@
 //! When each second of a task's tracked time was earned, read from the event log.
 
 use super::*;
+use crate::storage::NOT_UNDONE;
 
 impl Engine {
     /// Reconstruct every task's tracked intervals — `(start, end)` pairs — from
@@ -25,15 +26,18 @@ impl Engine {
     /// interval is closed at `now_ts` — the same instant the rest of this
     /// report resolves against — so time still on the clock counts toward a
     /// window that reaches the present, matching the dashboard's "now card".
+    ///
+    /// An undone event is left out: an undone `stop` closed nothing, and after
+    /// an undone `start` the `stop` that its undo writes finds nothing open.
     pub(super) fn task_tracked_intervals(
         &self,
         now_ts: Timestamp,
     ) -> Result<HashMap<String, Vec<(Timestamp, Timestamp)>>, ApiError> {
-        let mut stmt = self.conn().prepare(
+        let mut stmt = self.conn().prepare(&format!(
             "SELECT entity_id, op, ts FROM events \
              WHERE entity = 'task' AND op IN ('start', 'stop', 'done', 'cancel') \
-             ORDER BY id ASC",
-        )?;
+               AND {NOT_UNDONE} ORDER BY id ASC"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,

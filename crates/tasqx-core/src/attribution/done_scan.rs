@@ -10,6 +10,7 @@ use super::correlation::DoneInfo;
 use super::event_log::{latest_attributed_rowids, self_reported_task_ids, session_starts_by_task};
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::storage::NOT_UNDONE;
 
 /// Every task with a correlated `done` event, keyed by task id — the first
 /// half of the window scan, cheap enough to run per tick so
@@ -151,6 +152,21 @@ pub(super) fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, Do
     Ok(correlated)
 }
 
+/// The payload of the current open interval's `start` event — the latest one, in
+/// case the task was stopped and restarted while pending earlier.
+fn latest_start(
+    conn: &rusqlite::Connection,
+    task_id: &str,
+) -> Result<Option<Option<String>>, ApiError> {
+    let sql = format!(
+        "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
+         AND {NOT_UNDONE} ORDER BY rowid DESC LIMIT 1"
+    );
+    Ok(conn
+        .query_row(&sql, params![task_id], |r| r.get(0))
+        .optional()?)
+}
+
 /// Step 3 of [`correlated_done_scan`]: an open window for each active task
 /// with no entry yet whose current interval carries correlation (#207).
 fn add_open_windows(
@@ -166,17 +182,9 @@ fn add_open_windows(
         if correlated.contains_key(&task_id) {
             continue;
         }
-        // The current open interval's `start` event — the latest one, in
-        // case the task was stopped and restarted while pending earlier.
-        let row = conn
-            .query_row(
-                "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
-                 ORDER BY rowid DESC LIMIT 1",
-                params![task_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()?;
-        let Some(payload) = row else { continue };
+        let Some(payload) = latest_start(conn, &task_id)? else {
+            continue;
+        };
         let v = payload
             .as_deref()
             .and_then(|p| serde_json::from_str::<Value>(p).ok())
