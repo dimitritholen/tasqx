@@ -88,7 +88,8 @@ impl Log {
     }
 
     /// The changes of a step, newest first. A completion and the next occurrence
-    /// it made are one change (D215).
+    /// it made are one change (D215), and so are an `add` and what the same call
+    /// wrote with it (D392).
     pub(super) fn of(&self, step: i64) -> Vec<Change> {
         let mut out: Vec<Change> = Vec::new();
         for change in self.changes.iter().filter(|c| c.step == Some(step)) {
@@ -105,6 +106,9 @@ impl Log {
                 ..change.clone()
             });
         }
+        let adds = out.iter().filter(|change| change.op == "add");
+        let added: HashSet<String> = adds.map(|add| add.entity_id.clone()).collect();
+        out.retain(|change| !change.is_part_of_an_add(&added));
         out
     }
 

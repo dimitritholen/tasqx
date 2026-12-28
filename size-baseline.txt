@@ -119,7 +119,7 @@ crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	a_terminal_without_unicode_still_fits_the_card
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	only_the_rail_column_carries_a_state_glyph
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_is_ascii
-crates/tasqx-cli/src/render/echo/undone.rs	lines	148	undone
+crates/tasqx-cli/src/render/echo/undone.rs	lines	146	undone
 crates/tasqx-cli/src/render/history.rs	lines	85	history
 crates/tasqx-cli/src/render/history.rs	args	6	history
 crates/tasqx-cli/src/render/memory.rs	file	547
@@ -437,7 +437,7 @@ crates/tasqx-cli/tests/regressions/tables.rs	lines	56	the_task_table_stays_align
 crates/tasqx-cli/tests/regressions/tables.rs	lines	46	the_truncation_hedge_only_fires_when_a_word_could_have_been_cut
 crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	59	stop_reports_the_same_tracked_total_show_does
 crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	82	the_completion_timestamp_reaches_every_human_surface
-crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	68	undo_reverses_the_last_change_and_refuses_the_operations_it_cannot
+crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	67	undo_reverses_the_last_change_and_refuses_the_operations_it_cannot
 crates/tasqx-cli/tests/regressions/theme_resolution.rs	lines	55	a_broken_user_theme_file_is_marked_and_never_silently_substituted
 crates/tasqx-cli/tests/regressions/theme_resolution.rs	lines	60	an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used
 crates/tasqx-cli/tests/regressions/theme_screens.rs	lines	44	theme_show_paints_a_sample_and_leaves_the_name_readable
@@ -881,7 +881,7 @@ crates/tasqx-core/tests/engine/params.rs	lines	50	a_wrong_typed_param_is_a_bad_r
 crates/tasqx-core/tests/engine/params.rs	lines	71	an_unknown_params_key_is_refused_and_names_itself
 crates/tasqx-core/tests/engine/source_scans.rs	lines	41	production_sources_drop_standalone_test_modules_and_nothing_else
 crates/tasqx-core/tests/engine/undo.rs	lines	46	undo_puts_a_removed_tag_back_and_says_what_it_undid
-crates/tasqx-core/tests/engine/undo_refusals.rs	lines	45	undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back
+crates/tasqx-core/tests/engine/undo_refusals.rs	lines	41	undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back
 crates/tasqx-core/tests/engine/undo_refusals.rs	lines	50	undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle
 crates/tasqx-core/tests/git_event.rs	file	894
 crates/tasqx-core/tests/git_event.rs	nesting	4	concurrent_merge_reports_from_two_processes_write_one_note

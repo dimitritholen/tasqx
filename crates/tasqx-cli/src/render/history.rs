@@ -137,7 +137,7 @@ fn who(actor: &str) -> String {
 /// An event the `undo` beside it wrote as well (D389): one thing the user did,
 /// so one row.
 fn part_of_an_undo(event: &Value) -> bool {
-    event["op"] == "annotation.remove" && event["payload"]["undoes"].is_string()
+    event["payload"]["undoes"].is_string()
 }
 
 /// `today 16:19`, `yesterday 09:02`, `12 Dec 16:19`: the day [`day_ago`] would

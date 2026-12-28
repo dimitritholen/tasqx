@@ -54,13 +54,16 @@
 ///    `tracked_adjustment_seconds`, so subtracting it restores both to the
 ///    second. It exists to be the correction that can itself be corrected.
 ///  * **`token.correct`** (D375) — the payload carries the old and new counts, whole.
+///  * **`add`** (D392) — not un-created but cancelled: the row, its number and
+///    all the call wrote with it stay, so there is nothing to rebuild.
 ///
-/// A sixth entry needs the same proof, in writing, before it joins them: the
+/// Another entry needs the same proof, in writing, before it joins them: the
 /// guard `every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name`
 /// (tests/engine/source_scans.rs) forces every op the engine can write into this
 /// list or into [`NOT_UNDOABLE`], so the choice is always made deliberately — but it cannot
 /// check that a listed inverse is *correct*.
-pub const UNDOABLE_OPS: [&str; 13] = [
+pub const UNDOABLE_OPS: [&str; 14] = [
+    "add",
     "stop",
     "done",
     "cancel",
@@ -108,11 +111,6 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
          `tasqx undep <dependent> <original>` and `tasqx dep <dependent> <ref>` re-point a \
          dependent, and `echo '{\"tasqx\":\"1\",\"method\":\"link.remove\",\"params\":\
          {\"id\":\"<link>\"}}' | tasqx api` drops the link.",
-    ),
-    (
-        "add",
-        "A task cannot be un-created without stranding its number, which is never \
-         given out again; `tasqx cancel <ref>` retires it instead.",
     ),
     (
         "start",

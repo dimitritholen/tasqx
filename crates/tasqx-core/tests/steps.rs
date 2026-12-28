@@ -139,8 +139,9 @@ fn a_step_says_whether_undo_takes_it_back_now() {
         let step = &steps(&e)[i];
         (step["state"].clone(), step["why"].clone())
     };
+    call(&e, "task.claim", json!({ "ref": a })).expect("claim");
     assert_eq!(state(0).0, "refused");
-    let way_back = format!("tasqx cancel {a}");
+    let way_back = format!("tasqx release {a}");
     assert!(state(0).1.as_str().unwrap().contains(&way_back));
 
     call(&e, "tag.add", json!({ "ref": a, "tags": ["x"] })).expect("tag");
@@ -157,23 +158,20 @@ fn a_step_says_whether_undo_takes_it_back_now() {
     assert_eq!(state(1).0, "undone");
 }
 
-/// `add` has no undo, so its note stays too.
+/// The promotion of a note has no undo, so the task it made stays too.
 #[test]
 fn a_step_goes_back_as_a_whole_or_not_at_all() {
     let e = engine();
-    let params = json!({ "title": "first", "annotation": "a note" });
-    call(&e, "task.add", params).expect("add");
+    let note = call(&e, "note.add", json!({ "body": "first\n\nmore" })).expect("note");
+    let params = json!({ "id": note["id"], "to": "task" });
+    call(&e, "note.promote", params).expect("promote");
     let step = &steps(&e)[0];
-    assert_eq!(ops(step), ["add", "annotation.add"]);
+    assert!(ops(step).contains(&"add"), "{step}");
     assert_eq!(step["state"], "refused");
 
     let before = whole(&e);
-    let error = call(&e, "event.revert", json!({})).expect_err("add");
-    assert!(
-        error.message.contains("tasqx cancel 1"),
-        "{}",
-        error.message
-    );
+    let error = call(&e, "event.revert", json!({})).expect_err("promote");
+    assert!(error.message.contains("tasqx cancel"), "{}", error.message);
     assert_eq!(whole(&e), before);
 }
 
@@ -519,5 +517,5 @@ fn a_locked_store_answers_the_list_as_it_answers_a_write() {
     e.conn().execute_batch("BEGIN").expect("begin");
     call(&e, "event.steps", json!({})).expect_err("in a transaction");
     e.conn().execute_batch("COMMIT").expect("still open");
-    assert_eq!(steps(&e)[0]["state"], "refused", "an add is not undone");
+    assert_eq!(steps(&e)[0]["state"], "undoable");
 }

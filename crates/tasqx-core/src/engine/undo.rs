@@ -62,6 +62,7 @@
 
 use super::*;
 
+mod add;
 mod annotations;
 mod change;
 mod clock;

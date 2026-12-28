@@ -28,6 +28,7 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
     let restored = result.get("restored").cloned().unwrap_or(Value::Null);
     let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb_of(op)))));
     match op {
+        "add" => say_add(ctx, &mut card, task),
         "stop" => {
             // `▶` in the rail says it is running again (rule 11); what the
             // reader cannot see is since when. `restored.tracked` is the
@@ -56,10 +57,7 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
             card.context.tags = false;
         }
         "dependency.remove" => {
-            let n = restored
-                .get("depends_on")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let n = restored["depends_on"].as_i64().unwrap_or(0);
             card.lead
                 .push(outcome(ctx, &format!("waits on #{n} again")));
             // Which blocker, by name: `waits on #7 again` asks the reader to
@@ -184,6 +182,15 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         }
     }
     draw(ctx, card, now)
+}
+
+/// It is cancelled and not gone (D392), so the line says how to find it.
+fn say_add(ctx: &Ctx, card: &mut Card, task: &Value) {
+    let what = Fact::changed(ctx, "warn", "cancelled, not deleted");
+    card.lead.push(what);
+    let n = &task["short_id"];
+    let how = format!("`tasqx reopen {n}` brings it back, `status:cancelled` finds it");
+    card.detail.push((Fact::detail(ctx, &how), Give::Cut));
 }
 
 /// The last line of `tasqx undo`: the step, which `tasqx undo --list` numbers,

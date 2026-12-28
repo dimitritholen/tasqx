@@ -73,6 +73,7 @@ names an `actor` and another named actor's clock is running. A task whose claim 
 never stopped by somebody else's start.
 
 `event.revert` takes back the newest change: a stop, an accepted or declined proposal, a cancel. \
+Of an `add` it makes a `cancelled` task. \
 `task.reopen` puts a cancelled proposal back in `triage`, and any other closed task in the box.";
 
 /// Trusted markup, for its link.

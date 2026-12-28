@@ -223,7 +223,6 @@ const STEPS: &[(&str, &[&[&str]])] = &[
             &["duplicate", "3", "--of", "1"],
         ],
     ),
-    ("add", &[]),
     ("start", &[&["start", "1"]]),
     ("claim", &[CLAIM]),
     ("renew", &[CLAIM, CLAIM]),
@@ -241,14 +240,9 @@ const STEPS: &[(&str, &[&[&str]])] = &[
         "annotation.remove",
         &[&["annotate", "1", "wrong"], &["unannotate", "1", "1"]],
     ),
-    ("undo", &[&["annotate", "1", "wrong"], &["undo"]]),
     (
         "reminded",
         &[&["modify", "1", "--due", "2030-01-02", "--remind", "-1h"]],
-    ),
-    (
-        "import",
-        &[&["export", "--out", "all.json"], &["import", "all.json"]],
     ),
     ("check.add", &[&["check", "add", "1", "even coat"]]),
     (
@@ -342,9 +336,16 @@ fn last_step(s: &Store, op: &str) {
     }
 }
 
-/// The ops no command leaves as the newest event: undo steps over the first
-/// two, and only a migration and the daemon write the others.
-const NEVER_NEWEST: [&str; 4] = ["git.ref", "briefed", "tag.normalize", "tokens.attributed"];
+/// The ops an undo without a number never stops at: it steps over the first
+/// four, and only a migration and the daemon write the others.
+const NEVER_NEWEST: [&str; 6] = [
+    "git.ref",
+    "briefed",
+    "undo",
+    "import",
+    "tag.normalize",
+    "tokens.attributed",
+];
 
 #[test]
 fn every_command_an_undo_refusal_names_runs_as_copied() {
@@ -488,4 +489,27 @@ fn a_refusal_cannot_write_to_the_terminal() {
         raw.contains("by bot\u{1b}[2J\n\tStep 1 is undone,"),
         "{raw:?}"
     );
+}
+
+/// An undone `add` is not gone, so the line says where it is and what brings it
+/// back.
+#[test]
+fn undo_says_what_became_of_an_add() {
+    let store = Store::new("undone-add");
+    let added = store.ok(&["undo"]);
+    assert!(added.contains("undid add"), "{added}");
+    for said in [
+        "cancelled, not deleted",
+        "`tasqx reopen 2`",
+        "`status:cancelled`",
+    ] {
+        assert!(added.contains(said), "{said}: {added}");
+    }
+    // What an undo writes beside its own event is no change of yours.
+    let history = store.ok(&["history", "2"]);
+    assert!(history.contains("reverted add"), "{history}");
+    assert!(!history.contains("cancel"), "{history}");
+    assert!(store.ok(&["list", "status:cancelled"]).contains("sand"));
+    store.ok(&["reopen", "2"]);
+    assert!(store.ok(&["list"]).contains("sand"));
 }

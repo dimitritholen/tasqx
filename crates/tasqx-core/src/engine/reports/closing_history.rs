@@ -64,6 +64,9 @@ impl Engine {
                     // forever.
                     entry.forced = payload_bool(from.as_ref(), "forced");
                 }
+                // The `cancel` that the undo of an `add` writes: the task was
+                // a mistake, and nobody closed work (D392).
+                "cancel" if payload_str(from.as_ref(), "undoes").is_some() => {}
                 "cancel" => {
                     entry.at = at;
                     entry.completed = false;
@@ -75,8 +78,7 @@ impl Engine {
                     // BE a cancellation. `task.modify` refuses every other
                     // status target, but the payload is the caller's `set`
                     // object and this reader may not assume that.
-                    let cancelled = payload_str(from.as_ref(), "status") == Some("cancelled");
-                    if cancelled {
+                    if payload_str(from.as_ref(), "status") == Some("cancelled") {
                         entry.at = at;
                         entry.completed = false;
                         entry.closed = true;

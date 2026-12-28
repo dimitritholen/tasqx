@@ -1,5 +1,7 @@
 //! One change of the log, as its inverse reads it.
 
+use std::collections::HashSet;
+
 use super::*;
 
 #[derive(Clone)]
@@ -20,6 +22,21 @@ pub(super) struct Change {
 }
 
 impl Change {
+    /// Whether this one goes back with the `add` that made a task of `added`, in
+    /// the same step.
+    pub(super) fn is_part_of_an_add(&self, added: &HashSet<String>) -> bool {
+        match self.op.as_str() {
+            "check.add" | "dependency.add" | "annotation.add" => added.contains(&self.entity_id),
+            // The link to the task it was found during.
+            "link.add" => {
+                let from = self.payload["from"].as_str();
+                from.and_then(|from| from.strip_prefix("task:"))
+                    .is_some_and(|from| added.contains(from))
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Change> {
         // A payload that will not parse cannot be inverted from. `Value::Null`
         // rather than an error here so the per-op arms each say what they

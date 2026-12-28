@@ -1,5 +1,6 @@
 //! `event.revert`: which event is undone, and how a refusal reads.
 
+use super::add::revert_add;
 use super::annotations::{revert_annotation_add, revert_annotation_move, revert_annotation_update};
 use super::change::Change;
 use super::clock::{revert_adjust_tracked, revert_stop};
@@ -218,6 +219,7 @@ impl Change {
     /// Run the op's inverse, answering what it put back.
     fn revert(&self, tx: &Transaction, task: &Task) -> Result<Value, ApiError> {
         match self.op.as_str() {
+            "add" => revert_add(tx, task, self),
             "stop" => revert_stop(tx, task, &self.payload, &self.ts),
             "done" => revert_done(tx, task, &self.payload, self.spawn.as_deref()),
             "cancel" => revert_cancel(tx, task, &self.payload, &self.ts),
