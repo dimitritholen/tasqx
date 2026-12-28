@@ -155,8 +155,7 @@ an `add`. `undo` does not skip it to reach an older change.
 - **After an `annotate`**, the note is removed for good, as with
   [`tasqx unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate). `undo` prints its
   text one last time.
-- The history keeps both the change and the undo. There is no redo. If the undo took
-  back a note or a tracked total, the history shows one more line for it, marked `undo`.
+- The history keeps both the change and the undo. There is no redo.
 
 ## tasqx history
 

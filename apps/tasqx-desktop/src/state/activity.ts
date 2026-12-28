@@ -156,7 +156,7 @@ export type ActivityItem = { events: EventRow[]; more: boolean };
 
 /**
  * The tail as things the user did: a run of imports is one item (D328), and
- * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389).
+ * the removal an `undo` wrote beside itself, marked `undoes`, is that undo (D389).
  */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
