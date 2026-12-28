@@ -30,7 +30,10 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
     }
     text += &and_more(each);
     if changes.is_some() {
-        text += &render::undone_step(ctx, &result);
+        // `event.steps` tries the redo. An older daemon answers without `redo`.
+        let steps = be.call("event.steps", &json!({ "limit": 1 }));
+        let redoable = steps.is_ok_and(|steps| !steps["redo"].is_null());
+        text += &render::undone_step(ctx, &result, redoable);
     }
     Ok((result, text))
 }
@@ -43,7 +46,10 @@ pub(crate) fn run_redo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     let ids = named_tasks(be, first.iter());
     let mut text = String::new();
     for event in first {
-        let task = be.call("task.get", &json!({ "ref": event["entity_id"] }))?;
+        // The redo is done, so a task that cannot be read costs only its line.
+        let Ok(task) = be.call("task.get", &json!({ "ref": event["entity_id"] })) else {
+            continue;
+        };
         text += &render::redone(ctx, event, &task, &ids, crate::clock::now());
     }
     text += &and_more(events);
@@ -129,6 +135,41 @@ mod tests {
         let (_, text) = run_undo(&mut be, &ctx, None).expect("undone");
         assert!(text.contains("undid accept"), "{text}");
         assert!(!text.contains("Step"), "{text}");
+    }
+
+    /// The redo is kept by then, so this is no failure.
+    #[test]
+    fn a_task_that_cannot_be_read_after_a_redo_is_no_failure() {
+        let mut be = Backend::Played(Box::new(|method, _| match method {
+            "event.redo" => Ok(json!({ "step": 9, "redone": 7, "undo": 8, "events": [
+                { "op": "done", "entity_id": "t", "payload": {} },
+            ] })),
+            _ => Err(tasqx_core::ApiError::internal("the connection is gone")),
+        }));
+        let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+        let (result, text) = run_redo(&mut be, &ctx).expect("redone");
+        assert_eq!(result["step"], 9);
+        assert!(text.contains("Step 7 is done again"), "{text}");
+    }
+
+    /// An older daemon does not know `redo`, and some steps cannot be redone.
+    #[test]
+    fn undo_promises_a_redo_only_when_there_is_one() {
+        for (steps, promised) in [
+            (json!({ "redo": 7 }), true),
+            (json!({ "redo": null }), false),
+            (json!({}), false),
+        ] {
+            let mut be = Backend::Played(Box::new(move |method, _| {
+                Ok(match method {
+                    "event.revert" => json!({ "step": 7, "passed_over": 0, "changes": [] }),
+                    _ => steps.clone(),
+                })
+            }));
+            let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+            let (_, text) = run_undo(&mut be, &ctx, None).expect("undone");
+            assert_eq!(text.contains("`tasqx redo`"), promised, "{text}");
+        }
     }
 
     /// The line of each task, up to twenty; the rest is counted.

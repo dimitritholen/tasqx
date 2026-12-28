@@ -149,9 +149,9 @@ fn a_restored_blocker_cannot_write_to_the_terminal() {
 #[test]
 fn the_notice_about_passed_over_changes_wraps_at_words() {
     let result = json!({ "step": 41, "passed_over": 2, "changes": [{}, {}] });
-    let whole = undone_step(&plain(46), &result);
+    let whole = undone_step(&plain(46), &result, true);
     assert_eq!(whole.lines().count(), 1, "{whole}");
-    let wrapped = undone_step(&unicode(46), &result);
+    let wrapped = undone_step(&unicode(46), &result, true);
     assert!(wrapped.lines().count() > 1, "{wrapped}");
     assert!(
         wrapped.lines().all(|l| l.chars().count() <= 46),
