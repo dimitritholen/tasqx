@@ -244,3 +244,15 @@ impl Command {
 
 #[cfg(test)]
 mod tests;
+
+/// The command line as `Cli`, with what clap knows about the places of its words.
+pub(super) fn from_matches(m: &clap::ArgMatches) -> Result<Cli, clap::Error> {
+    use clap::FromArgMatches;
+    let mut cli = Cli::from_arg_matches(m)?;
+    if let (Some(Command::Modify(modify)), Some((_, m))) = (&mut cli.command, m.subcommand()) {
+        let first = m.index_of("ref").unwrap_or_default();
+        let rest = m.indices_of("rest").into_iter().flatten();
+        modify.together = rest.zip(first + 1..).take_while(|(at, i)| at == i).count();
+    }
+    Ok(cli)
+}

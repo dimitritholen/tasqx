@@ -48,11 +48,12 @@ fn a_narrow_screen_gets_the_facts_under_the_title_and_no_line_is_too_long() {
 
 #[test]
 fn a_changed_field_shows_what_it_was() {
-    let row = |n: i64| json!({ "short_id": n, "title": "t", "results": [{ "set": { "priority": "L" } }, {}] });
-    let result = json!({ "tasks": [row(1), row(2), row(3)] });
+    let row = |n: i64| json!({ "short_id": n, "title": "t", "results": [{ "_rev": 5, "set": { "priority": "L" } }, {}] });
+    let result = json!({ "tasks": [row(1), row(2), row(3), row(4)] });
     let before = [
-        json!({ "short_id": 2, "priority": null }),
-        json!({ "short_id": 1, "priority": "M" }),
+        json!({ "short_id": 2, "_rev": 4, "priority": null }),
+        json!({ "short_id": 1, "_rev": 4, "priority": "M" }),
+        json!({ "short_id": 4, "_rev": 3, "priority": "H" }),
     ];
     let changes = [
         ("task.modify", json!({ "set": { "priority": "L" } })),
@@ -60,11 +61,27 @@ fn a_changed_field_shows_what_it_was() {
     ];
     let text = several(&plain(100), &result, &changes, &before, now());
     let lines: Vec<_> = text.lines().collect();
-    assert_eq!(lines[0], "modified   3 tasks   priority L   +urgent");
+    assert_eq!(lines[0], "modified   4 tasks   priority L   +urgent");
     assert_eq!(lines[1], "  #1  t   was M");
     assert_eq!(lines[2], "  #2  t   was none");
     // It could not be read before the change.
     assert_eq!(lines[3], "  #3  t");
+    // Somebody changed it after it was read.
+    assert_eq!(lines[4], "  #4  t");
+}
+
+/// The answer of the core has no `tracked` in its `set`.
+#[test]
+fn a_corrected_total_shows_the_old_and_the_new_one() {
+    let row = json!({ "short_id": 1, "title": "t", "results": [{ "_rev": 2, "set": {} }] });
+    let result = json!({ "tasks": [row] });
+    let before = [json!({ "short_id": 1, "_rev": 1, "tracked": "PT1H30M" })];
+    for (asked, new) in [(json!("PT2H"), "2h"), (json!(null), "none")] {
+        let changes = [("task.modify", json!({ "set": { "tracked": asked } }))];
+        let text = several(&plain(100), &result, &changes, &before, now());
+        assert!(text.contains(&format!("tracked {new}\n")), "{text}");
+        assert!(text.contains("was 1h30\n"), "{text}");
+    }
 }
 
 #[test]
@@ -94,4 +111,10 @@ fn a_long_list_is_cut_and_says_how_many_are_left() {
     assert!(text.starts_with("done   200 tasks\n"), "{text}");
     assert_eq!(text.lines().count(), 1 + SHOWN + 2);
     assert!(text.contains("  #20  t\n  and 180 more\n"), "{text}");
+
+    // The tasks that were read come first, wherever the answer has them.
+    let before = [json!({ "short_id": 200, "_rev": 1 })];
+    let changes = [("task.modify", json!({ "set": { "priority": "L" } }))];
+    let text = several(&plain(100), &result, &changes, &before, now());
+    assert!(text.contains("\n  #200  t\n"), "{text}");
 }

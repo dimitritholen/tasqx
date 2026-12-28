@@ -77,25 +77,19 @@ fn naive_datetime(raw: &str) -> Option<DateTime> {
     norm.parse().or_else(|_| with_seconds.parse()).ok()
 }
 
+/// Whether `input` is an offset with a sign, as `+1w` and `on -1d 9am` are. It
+/// counts from today, which somebody can take for the date of the task.
+pub fn has_sign(input: &str) -> bool {
+    let lower = input.to_ascii_lowercase();
+    let (date, _) = date_and_time(&lower);
+    date.first().is_some_and(|t| t.starts_with(['+', '-']))
+}
+
 /// The keyword and relative forms, with or without a time behind them.
 fn words(raw: &str, now: Timestamp, weekdays: Weekdays) -> Result<When, ApiError> {
     let lower = raw.to_ascii_lowercase();
-    let mut tokens: Vec<&str> = lower.split_whitespace().collect();
-
-    // Peel off a trailing time token (`… 17:00`, `… 9am`).
-    let last = tokens.last().filter(|t| is_time_token(t));
-    let time = last.and_then(|t| parse_clock(t));
-    if time.is_some() {
-        tokens.pop();
-    }
-
-    // Peel leading filler words (`at 6pm`, `on friday`, `by monday 5pm`). These
-    // carry no meaning, so a grammar that is "forgiving by default" must not
-    // trip over them — but the forgiveness is LEADING-only and deliberately so:
-    // `at fridya` still has to fail rather than silently resolve to something
-    // the user never typed.
-    let named = tokens.iter().position(|t| !FILLERS.contains(t));
-    let tokens = &tokens[named.unwrap_or(tokens.len())..];
+    let (tokens, time) = date_and_time(&lower);
+    let tokens = &tokens[..];
 
     match (tokens, time) {
         // The one keyword that answers with the exact instant rather than a
@@ -116,6 +110,27 @@ fn words(raw: &str, now: Timestamp, weekdays: Weekdays) -> Result<When, ApiError
             }
         }
     }
+}
+
+/// The words of `lower` that name a date, and the time behind them.
+fn date_and_time(lower: &str) -> (Vec<&str>, Option<Time>) {
+    let mut tokens: Vec<&str> = lower.split_whitespace().collect();
+
+    // Peel off a trailing time token (`… 17:00`, `… 9am`).
+    let last = tokens.last().filter(|t| is_time_token(t));
+    let time = last.and_then(|t| parse_clock(t));
+    if time.is_some() {
+        tokens.pop();
+    }
+
+    // Peel leading filler words (`at 6pm`, `on friday`, `by monday 5pm`). These
+    // carry no meaning, so a grammar that is "forgiving by default" must not
+    // trip over them — but the forgiveness is LEADING-only and deliberately so:
+    // `at fridya` still has to fail rather than silently resolve to something
+    // the user never typed.
+    let named = tokens.iter().position(|t| !FILLERS.contains(t));
+    tokens.drain(..named.unwrap_or(tokens.len()));
+    (tokens, time)
 }
 
 fn moment(at: Option<Timestamp>, raw: &str) -> Result<When, ApiError> {

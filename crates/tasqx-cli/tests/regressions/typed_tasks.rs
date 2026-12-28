@@ -94,9 +94,134 @@ const TAGS: &[Typed] = &[
     ("untag 1 old SHORT3", "beginning of the id of task #3", ""),
 ];
 
+const MODIFY: &[Typed] = &[
+    ("modify 2 --priority L", "modified", "2.priority=L"),
+    (
+        "modify 2 3 --priority L",
+        "2 tasks",
+        "2.priority=L 3.priority=L",
+    ),
+    (
+        "modify 2,3 --priority L",
+        "2 tasks",
+        "2.priority=L 3.priority=L",
+    ),
+    (
+        "modify --priority L 2 3",
+        "2 tasks",
+        "2.priority=L 3.priority=L",
+    ),
+    (
+        "modify +2 ID3 --priority L",
+        "2 tasks",
+        "2.priority=L 3.priority=L",
+    ),
+    ("modify 2 2 --priority L", "modified", "2.priority=L"),
+    (
+        "modify 2 --priority L 3",
+        "`tasqx modify 2 3 --priority L`",
+        "2.priority=L 3.priority=L",
+    ),
+    (
+        "modify 2 --priority L 2",
+        "`tasqx modify 2 --priority L`",
+        "2.priority=L",
+    ),
+    (
+        "modify 2 SHORT3 --priority L",
+        "`tasqx modify 2 3 --priority L`",
+        "2.priority=L 3.priority=L",
+    ),
+    (
+        "modify 2 SHORT3 apples",
+        "put it in quotes",
+        "2.title=SHORT3 apples",
+    ),
+    (
+        "modify SHORT2 apples",
+        "`tasqx modify 2 apples`",
+        "2.title=apples",
+    ),
+    ("modify SHORT2", "nothing is left to change", ""),
+    ("modify 2 deadbeef", "modified", "2.title=deadbeef"),
+    (
+        "modify 2 --priority L apples",
+        "modified",
+        "2.title=apples 2.priority=L",
+    ),
+    (
+        "modify 2 3 apples",
+        "`tasqx modify 2 \"3 apples\"`",
+        "2.title=3 apples",
+    ),
+    (
+        "modify 2 2 apples",
+        "`tasqx modify 2 \"2 apples\"`",
+        "2.title=2 apples",
+    ),
+    (
+        "modify 2,3 apples",
+        "`tasqx modify 2 \"3 apples\"`",
+        "2.title=3 apples",
+    ),
+    (
+        "modify 2 3 apples !high --holder me",
+        "`tasqx modify 2 \"3 apples\" --priority H --holder me`",
+        "2.title=3 apples 2.priority=H",
+    ),
+    ("modify 2 '3 apples'", "modified", "2.title=3 apples"),
+    ("modify 2 '3 4'", "without quotes", ""),
+    (
+        "modify 2 3 +x !low",
+        "`tasqx modify 2 3 --priority L --tag x`",
+        "2.priority=L 2.tags=x 3.priority=L 3.tags=old,x",
+    ),
+    (
+        "modify 2 3 --expected-rev 4",
+        "nothing is left to change",
+        "",
+    ),
+    (
+        "modify 2 3 --expected-rev 4 --holder me --force-claim --priority L",
+        "`tasqx modify 2 3 --priority L`",
+        "2.priority=L 3.priority=L",
+    ),
+    ("modify 2 3", "needs something to change", ""),
+    ("modify 2 2", "needs something to change", ""),
+    ("modify 2 99 --priority L", "no task with short_id 99", ""),
+    (
+        "modify project:web +x --holder me",
+        "`tasqx list project:web` shows their numbers. Put those in its place, \
+         and make the change with --tag x",
+        "",
+    ),
+    ("modify 1 3 --clear priority", "was M", "1.priority=none"),
+    (
+        "modify 1 3 --tracked 2h",
+        "tracked 2h",
+        "1.tracked_seconds=7200 3.tracked_seconds=7200",
+    ),
+    (
+        "modify 1 3 --clear tracked --priority L",
+        "was priority M, tracked 1h30",
+        "1.priority=L 1.tracked_seconds=none 3.priority=L",
+    ),
+];
+
 struct Seed {
     dir: PathBuf,
     ids: Vec<String>,
+}
+
+impl Seed {
+    fn with_ids(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        for (n, id) in (1..).zip(&self.ids) {
+            text = text.replace(&format!("ID{n}"), id);
+            text = text.replace(&format!("SHORT{n}"), &id[..11]);
+        }
+        text
+    }
 }
 
 fn run(tag: &str, dir: &Path, line: &[String]) -> (bool, String) {
@@ -122,7 +247,9 @@ fn seed(tag: &str) -> Seed {
     ] {
         assert!(run(tag, &dir, &words(add)).0, "{add}");
     }
-    assert!(run(tag, &dir, &words("tag 1 old")).0);
+    for change in ["tag 1 old", "modify 1 --tracked 90m"] {
+        assert!(run(tag, &dir, &words(change)).0, "{change}");
+    }
     let (_, doc) = run(tag, &dir, &words("export"));
     let mut text = doc.clone();
     let mut ids = Vec::new();
@@ -204,11 +331,7 @@ fn check(tag: &'static str, table: &[Typed]) {
     let before = state();
     for (line, says, changed) in table {
         std::fs::copy(&copy, db_path(tag)).expect("a fresh store");
-        let mut typed = line.to_string();
-        for (n, id) in (1..).zip(&seed.ids) {
-            typed = typed.replace(&format!("ID{n}"), id);
-            typed = typed.replace(&format!("SHORT{n}"), &id[..11]);
-        }
+        let (typed, changed) = (seed.with_ids(line), seed.with_ids(changed));
         let (ok, answer) = run(tag, &seed.dir, &words(&typed));
         assert!(answer.contains(says), "{line}: no {says} in {answer}");
         if !ok {
@@ -220,7 +343,7 @@ fn check(tag: &'static str, table: &[Typed]) {
                 assert!(ok, "{line} names `{named}`, which says: {answer}");
             }
         }
-        assert_eq!(changes(&before, &state()), *changed, "{line}: {answer}");
+        assert_eq!(changes(&before, &state()), changed, "{line}: {answer}");
     }
 }
 
@@ -232,4 +355,9 @@ fn what_people_type_to_close_tasks() {
 #[test]
 fn what_people_type_to_tag_tasks() {
     check("typed-tags", TAGS);
+}
+
+#[test]
+fn what_people_type_to_modify_tasks() {
+    check("typed-modify", MODIFY);
 }

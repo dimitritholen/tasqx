@@ -11,6 +11,7 @@ use crate::verbs::{run_list, run_memory, run_undo, run_undo_list, ListArgs};
 use crate::{work, CmdOutcome};
 
 pub(super) fn run(cli: Cli, be: &mut Backend, ctx: &Ctx) -> Exit {
+    let json = cli.json;
     Exit::Out(match cli.command {
         None => run_list(be, ctx, ListArgs::default()),
         Some(Command::Config(Config { action })) => {
@@ -21,16 +22,16 @@ pub(super) fn run(cli: Cli, be: &mut Backend, ctx: &Ctx) -> Exit {
             Ok(_) => return Exit::SelfFramed,
             Err(e) => Err(e),
         },
-        Some(command) => route(command, be, ctx),
+        Some(command) => route(command, be, ctx, json),
     })
 }
 
 /// No `_` arm: a new verb must name the group that serves it, or not compile.
-fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+fn route(command: Command, be: &mut Backend, ctx: &Ctx, json: bool) -> CmdOutcome {
     use Command as C;
     match command {
         C::Add { .. } => capture::add(command, be, ctx),
-        C::Modify { .. } => capture::modify(command, be, ctx),
+        C::Modify { .. } => capture::modify(command, be, ctx, json),
         C::Annotate { .. } | C::Unannotate { .. } => capture::annotate(command, be, ctx),
         C::Tag { .. } | C::Untag { .. } => capture::link(command, be, ctx),
         C::Dep { .. } | C::Undep { .. } => capture::link(command, be, ctx),

@@ -35,12 +35,11 @@ fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
 /// lone `+` (D385).
 pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
     let title = title.trim();
-    if let Some(numbers) = task_numbers(title) {
-        let numbers = numbers.join(" ");
+    if task_numbers(title).is_some() {
         return Err(ApiError::bad_request(format!(
-            "`{title}` would become the title — to change those tasks too, write the numbers \
-             right after the first one and without quotes: `tasqx modify <ref> {numbers} …`. If \
-             this was meant as the new title, add a word to it."
+            "`{title}` would become the title — to change other tasks too, write their numbers \
+             right after the first one, without quotes. If this was meant as the new title, add \
+             a word to it."
         )));
     }
     if title == "+" {

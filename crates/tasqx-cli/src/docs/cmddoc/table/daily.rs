@@ -64,7 +64,7 @@ pub(super) const DAILY: &[CmdDoc] = &[
             "Bare words replace the title, and the old one is printed under the card. A field without a value (`modify 4 due:`) is a `bad_request`: nothing changes.",
             "`--clear` covers the steering fields only. `modify 42 +api` adds a tag; taking one off is `tasqx untag 42 api`.",
             "`title` and `status` are absent from `--clear` on purpose: a task without a title is not a task, and lifecycle moves through `start`/`done`/`cancel` so their invariants hold. Naming a field in both a set and a `--clear` is a `bad_request`, not a precedence puzzle.",
-            "Numbers after the first are more tasks: all of them change as one step, or none does. The change is then made with flags. A title that starts with a number goes in quotes: `modify 2 \"3 apples\"`.",
+            "Numbers after the first are more tasks: all of them change as one step, or none does. The change is then made with flags, and a due date with a sign (`+1w`), --expected-rev, --holder and --force-claim are refused: those are for one task. A title that starts with a number goes in quotes: `modify 2 \"3 apples\"`.",
             "`--expected-rev` fails with conflict (exit 5) if the task moved on.",
         ],
         see_also: &["add", "show", "why", "untag"],

@@ -51,11 +51,12 @@ pub(super) fn add(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     }
 }
 
-pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx, json: bool) -> CmdOutcome {
     let flags = modify_flags(&mut command);
     let Command::Modify(Modify {
         r#ref,
         rest,
+        together,
         clear,
         expected_rev,
         holder,
@@ -68,6 +69,8 @@ pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOu
     let args = ModifyArgs {
         r#ref,
         rest,
+        together,
+        json,
         flags,
         clear,
         expected_rev,

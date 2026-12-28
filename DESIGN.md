@@ -22594,9 +22594,6 @@ tell it from work somebody did there.
   session ids are not params of a bulk `task.done` at all, and its answers carry no hints.
 - *It takes no filter.* The caller lists the tasks, shows them, and sends those numbers with their
   revisions, so what was shown is what changes.
-- *In the CLI, `done`, `cancel`, `tag` and `untag` take several numbers.* `tag` and `untag` read
-  numbers before the first name as tasks, so a tag of digits needs its plus. The token and session
-  flags of `done` are refused for several tasks: each would get them.
 - *One selector reads the words of all these commands.* Numbers and full ids at the front are
   tasks. An id of a task in any other place, or eight or more digits that begin one, is refused
   with the number of that task, so it never becomes a tag or a title.
@@ -22609,10 +22606,12 @@ tell it from work somebody did there.
   stay. Otherwise the way out is in words.
 - *In the CLI, words choose the tasks and flags make the change* when there are several. `done`,
   `cancel`, `modify`, `tag` and `untag` take several numbers. `modify 2 3 apples` is refused, and
-  names `modify 2 "3 apples"`. This replaces the one-task refusal of D385. `tag` and `untag` read
+  names `modify 2 "3 apples"`. A number after a flag, as in `modify 2 --priority L 3`, is refused
+  too: it can be a slip. This replaces the one-task refusal of D385. `tag` and `untag` read
   numbers before the first name as tasks, so a tag of digits needs its plus.
 - *Refused for several tasks:* a due date with a sign, which counts from today and so gives all of
-  them the same day, one `--expected-rev`, and the token and session flags of `done`.
+  them the same day, one `--expected-rev`, `--holder` and `--force-claim` of `modify`, and the
+  token and session flags of `done`.
 - *A field and a tag on one task* go through it too, so they are one step.
 - *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
   fall back to a call for each task, which stops halfway.

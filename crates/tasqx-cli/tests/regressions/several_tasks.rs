@@ -84,7 +84,7 @@ fn a_stale_revision_refuses_the_tag_too_and_reads_as_for_one_field() {
 #[test]
 fn a_date_that_counts_from_today_is_refused_for_several_tasks() {
     let store = three("several-signed");
-    for due in ["+1w", "-1d"] {
+    for due in ["+1w", "on +1w", "-1d", "+2d 17:00"] {
         let args = ["modify", "1", "3", "--due", due];
         store.refuses(&args, "`tasqx modify 1 3 --due 2");
         let err = String::from_utf8_lossy(&store.run(&args).stderr).into_owned();

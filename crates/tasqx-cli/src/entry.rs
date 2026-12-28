@@ -6,7 +6,7 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use serde_json::json;
 use tasqx_core::ApiError;
 
-use crate::command::{cli_command, Cli, Command};
+use crate::command::{cli_command, from_matches, Cli, Command};
 use crate::dispatch::execute;
 use crate::exit::Exit;
 use crate::output::{emit, json_line, json_pretty, take_notes, EXIT_AFTER};
@@ -93,10 +93,10 @@ pub fn run() {
     // tree is the dearer half of clap's start-up, and cloning it is not (D274).
     let command = cli_command();
     let pre = argv::prepass_with(command.clone(), std::env::args_os());
-    let mut cli = match command.try_get_matches_from(pre.argv).and_then(|m| {
-        use clap::FromArgMatches;
-        Cli::from_arg_matches(&m)
-    }) {
+    let mut cli = match command
+        .try_get_matches_from(pre.argv)
+        .and_then(|m| from_matches(&m))
+    {
         Ok(cli) => cli,
         Err(e) => exit_on_parse_error(&e, pre.filter_command),
     };

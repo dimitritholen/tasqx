@@ -6,7 +6,7 @@ use tasqx_core::{ApiError, ErrorCode};
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::{render, sugar, CmdOutcome};
+use crate::{render, CmdOutcome};
 
 pub(super) mod pick;
 pub(super) mod suggest;
@@ -25,61 +25,6 @@ pub(super) fn only_tasks(be: &mut Backend, words: &[String]) -> Result<pick::Pic
     // No task either; the core says so.
     picked.typed.extend_from_slice(rest);
     Ok(picked)
-}
-
-/// How many of `words` stand before the first that is no task number.
-pub(crate) fn leading_numbers(words: &[String]) -> usize {
-    words.iter().take_while(|w| numbers(w).is_some()).count()
-}
-
-/// The numbers in one word. One with a space in it was quoted, so it is a title.
-fn numbers(word: &str) -> Option<Vec<&str>> {
-    match word.contains(char::is_whitespace) {
-        true => None,
-        false => sugar::task_numbers(word),
-    }
-}
-
-/// The refs in `words`, each once: `1 3`, `1,3`, `#3` or an id.
-pub(super) fn chosen(verb: &str, words: &[String]) -> Result<Vec<String>, ApiError> {
-    if words.iter().any(|w| is_filter(w)) {
-        return Err(no_filter(words, &format!("tasqx {verb} <numbers>")));
-    }
-    let mut refs: Vec<String> = Vec::new();
-    for word in words {
-        for one in numbers(word).unwrap_or_else(|| vec![word]) {
-            if !refs.iter().any(|r| r == one) {
-                refs.push(one.to_string());
-            }
-        }
-    }
-    Ok(refs)
-}
-
-pub(super) fn is_filter(word: &str) -> bool {
-    word.contains(':') || word.starts_with(['+', '@'])
-}
-
-pub(super) fn no_filter(filter: &[String], then: &str) -> ApiError {
-    let filter: Vec<_> = filter.iter().map(|w| quoted(w)).collect();
-    ApiError::bad_request(format!(
-        "a filter cannot choose the tasks here — `tasqx list {}` shows their numbers, then run \
-         `{then}`",
-        filter.join(" ")
-    ))
-}
-
-/// `word` as a shell takes it back.
-pub(super) fn quoted(word: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "-_./:@+,".contains(c);
-    if !word.is_empty() && word.chars().all(plain) {
-        return word.to_string();
-    }
-    // Inside double quotes a shell still reads these.
-    match word.contains(['"', '$', '`', '!', '\\']) {
-        true => format!("'{}'", word.replace('\'', r"'\''")),
-        false => format!("\"{word}\""),
-    }
 }
 
 /// `task.bulk`, or the way out when the daemon is from before that method.
@@ -133,23 +78,27 @@ fn name_all(e: ApiError) -> ApiError {
     ApiError::new(e.code, message, e.data)
 }
 
-/// Run `changes` on all `tasks` as one step, and name each task it changed.
+/// Run `changes` on all `tasks` as one step, and name the tasks it changed.
 pub(super) fn run_bulk(
     be: &mut Backend,
     ctx: &Ctx,
     tasks: &[String],
     changes: &[(&str, Value)],
 ) -> CmdOutcome {
-    let modifies = changes.iter().any(|(method, _)| *method == "task.modify");
-    // Only for the `was` of the answer, so one that cannot be read is no error.
-    let mut read = |t: &String| be.call("task.get", &json!({ "ref": t })).ok();
-    let before: Vec<Value> = match modifies {
-        true => tasks.iter().filter_map(&mut read).collect(),
-        false => Vec::new(),
-    };
+    run_bulk_shown(be, ctx, tasks, changes, &[])
+}
+
+/// [`run_bulk`], with the tasks as they were `before` for the `was` of a change.
+pub(super) fn run_bulk_shown(
+    be: &mut Backend,
+    ctx: &Ctx,
+    tasks: &[String],
+    changes: &[(&str, Value)],
+    before: &[Value],
+) -> CmdOutcome {
     let entries: Vec<_> = tasks.iter().map(|t| json!({ "ref": t })).collect();
     let result = call_bulk(be, &entries, changes)?;
-    let text = render::several(ctx, &result, changes, &before, crate::clock::now());
+    let text = render::several(ctx, &result, changes, before, crate::clock::now());
     Ok((result, text))
 }
 

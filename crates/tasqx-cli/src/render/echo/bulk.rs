@@ -1,7 +1,7 @@
 //! What one command changed on several tasks (D393).
 
 use jiff::Timestamp;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tasqx_core::markdown::dur_compact;
 
 use crate::render::echo::card::{on_terminal, outcome};
@@ -29,12 +29,23 @@ pub fn several(
     let none = Vec::new();
     let tasks = result["tasks"].as_array().unwrap_or(&none);
     let ids: Vec<i64> = tasks.iter().map(sid).collect();
-    let rows: Vec<[String; 3]> = tasks
-        .iter()
+    let mut shown: Vec<&Value> = tasks.iter().collect();
+    if tasks.len() > SHOWN {
+        // The core can answer in another order than the one that was read.
+        shown.sort_by_key(|task| !before.iter().any(|b| sid(b) == sid(task)));
+    }
+    let asked = changes.iter().find(|(method, _)| *method == "task.modify");
+    let asked = asked.and_then(|(_, params)| params["set"].as_object());
+    let rows: Vec<[String; 3]> = shown
+        .into_iter()
         .take(SHOWN)
         .map(|task| {
             let was = before.iter().find(|b| sid(b) == sid(task));
-            let own = [was_before(task, was, now), consequences(task, &ids, now)].concat();
+            let own = [
+                was_before(task, was, asked, now),
+                consequences(task, &ids, now),
+            ]
+            .concat();
             [
                 format!("#{}", sid(task)),
                 san(&s(task, "title")),
@@ -68,9 +79,10 @@ fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)], now: Timestamp
     };
     let mut facts = vec![outcome(ctx, word), Fact::new(count.clone(), count)];
     for (i, (method, params)) in changes.iter().enumerate() {
-        // As stored, so `due:friday` shows the day it became.
         let stored = tasks.first().map(|t| &t["results"][i]["set"]);
-        for (field, value) in stored.and_then(Value::as_object).into_iter().flatten() {
+        for (field, value) in params["set"].as_object().into_iter().flatten() {
+            // As stored where the answer has it; it does not have `tracked`.
+            let value = stored.and_then(|set| set.get(field)).unwrap_or(value);
             let text = format!("{} {}", name_of(field), shown(field, value, now));
             facts.push(Fact::changed(ctx, "card.strong", &text));
         }
@@ -132,15 +144,24 @@ fn lines(ctx: &Ctx, rows: &[[String; 3]]) -> String {
 }
 
 /// `was M`, or with the names when more than one field changed. Empty when the
-/// task was not read.
-fn was_before(task: &Value, was: Option<&Value>, now: Timestamp) -> Vec<String> {
-    let (Some(was), Some(set)) = (was, task["results"][0]["set"].as_object()) else {
+/// task was not read, or somebody changed it between that and this command.
+fn was_before(
+    task: &Value,
+    was: Option<&Value>,
+    asked: Option<&Map<String, Value>>,
+    now: Timestamp,
+) -> Vec<String> {
+    let (Some(was), Some(asked)) = (was, asked) else {
         return Vec::new();
     };
+    let rev = |of: &Value| of["_rev"].as_i64();
+    if rev(&task["results"][0]) != rev(was).map(|r| r + 1) {
+        return Vec::new();
+    }
     let old = |field: &String| shown(field, &was[field], now);
-    let all: Vec<_> = match set.len() {
-        1 => set.keys().map(old).collect(),
-        _ => set
+    let all: Vec<_> = match asked.len() {
+        1 => asked.keys().map(old).collect(),
+        _ => asked
             .keys()
             .map(|f| format!("{} {}", name_of(f), old(f)))
             .collect(),
@@ -193,6 +214,7 @@ fn shown(field: &str, value: &Value, now: Timestamp) -> String {
             Ok(at) => due_cell(at, now),
             Err(_) => san(ts),
         },
+        ("tracked", Value::String(d)) if secs(d) == 0 => "none".to_string(),
         ("estimate" | "tracked", Value::String(d)) => dur_compact(secs(d)),
         (_, Value::String(text)) => san(text),
         (_, other) => other.to_string(),
