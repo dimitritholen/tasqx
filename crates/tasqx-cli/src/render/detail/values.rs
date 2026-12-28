@@ -3,7 +3,9 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{clock_instant, deadline_date, local_date};
+use tasqx_core::datetime::local_day::{
+    deadline_date, distance::days_between, local_date, whole_day,
+};
 
 use crate::render::detail::rows::{DetailField, DetailRow};
 use crate::render::{day_ago, due_ago, due_cell, stamp_cell};
@@ -35,14 +37,6 @@ impl InstantKind {
         }
     }
 
-    /// When `at` is on the clock here.
-    fn clock(self, at: Timestamp) -> Timestamp {
-        match self {
-            InstantKind::Deadline => clock_instant(at),
-            InstantKind::Stamp => at,
-        }
-    }
-
     fn date(self, at: Timestamp) -> jiff::civil::Date {
         match self {
             InstantKind::Deadline => deadline_date(at),
@@ -69,8 +63,8 @@ pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestam
     if ctx.time_format == TimeFormat::Iso {
         return v.to_string();
     }
-    let clock = kind.clock(at);
-    let day = if clock >= now || kind.date(at) == local_date(now) {
+    let days = days_between(local_date(now), kind.date(at));
+    let day = if days >= 0 {
         kind.cell(at, now)
     } else {
         kind.past(at, now)
@@ -79,9 +73,11 @@ pub(crate) fn instant_value(ctx: &Ctx, kind: InstantKind, v: &str, now: Timestam
         return day;
     }
     // `both`: the elapsed words, unless the day already is elapsed words
-    // (`yesterday`, `3d ago`), where they would say it twice.
-    let days = (clock.as_second() - now.as_second()).abs() / 86_400;
-    if clock < now && days < 7 && !day.starts_with("today") {
+    // (`yesterday`, `3d ago`), where they would say it twice. So does `tomorrow`
+    // for a deadline, and `today` for one without a time (D387).
+    let said =
+        kind == InstantKind::Deadline && (days == 1 || (days == 0 && whole_day(at).is_some()));
+    if said || (-6..0).contains(&days) {
         return day;
     }
     let words = match kind {

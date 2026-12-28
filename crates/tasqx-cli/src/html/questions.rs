@@ -4,10 +4,11 @@ use std::collections::HashSet;
 
 use jiff::civil::Date;
 use jiff::ToSpan;
+use tasqx_core::datetime::local_day::distance::days_between;
 
 use crate::chart;
 use crate::html::model::Model;
-use crate::html::period::{day_of, days_between};
+use crate::html::period::day_of;
 use crate::html::MAX_BINS;
 
 /// One weekly bin of the chart and the sparklines.

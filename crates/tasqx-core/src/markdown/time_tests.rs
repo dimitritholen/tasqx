@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 
-use super::time::{humanize_ago, humanize_span};
+use super::time::{fmt_instant, humanize_ago, humanize_span, DetailOpts, TimeFormat};
 
 /// Every bucket boundary and rounding half-point `humanize_span` walks.
 /// `90`/`3599`/`86399`/`129600` are the rounding-half and
@@ -49,4 +49,22 @@ fn humanize_ago_switches_from_just_now_at_the_minute_boundary() {
     // a larger span, prose plural
     assert_eq!(humanize_ago(at(-7200), base), "2 hours ago");
     assert_eq!(humanize_ago(at(7200), base), "in 2 hours");
+}
+
+/// One rule for the CLI, the TUI, MCP and the desktop app, whose
+/// `state/farOff.test.ts` runs the same cases (D387).
+#[test]
+fn a_deadline_is_as_far_off_as_the_shared_cases_say() {
+    let cases = include_str!("../../tests/fixtures/deadline-distance.json");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(cases).expect("JSON");
+    assert!(!cases.is_empty());
+    for case in cases {
+        let of = |key: &str| case[key].as_str().expect(key).to_string();
+        crate::datetime::local_day::pinned::set(&of("posix"));
+        let opts = DetailOpts {
+            time: TimeFormat::Relative,
+            now: of("now").parse().expect("now"),
+        };
+        assert_eq!(fmt_instant(&of("due"), &opts), of("core"), "{case}");
+    }
 }

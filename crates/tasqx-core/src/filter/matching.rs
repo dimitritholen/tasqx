@@ -2,7 +2,8 @@
 
 use super::tree::Expr;
 use super::*;
-use crate::datetime::local_day::{clock_instant, whole_day};
+use crate::datetime::local_day::{clock_instant, date_marker, deadline_date, whole_day};
+use jiff::civil::Date;
 
 /// The fields a predicate is evaluated against.
 pub struct MatchCtx<'a> {
@@ -102,17 +103,31 @@ fn eval_pred(p: &Pred, ctx: &MatchCtx) -> bool {
 }
 
 /// [`instant_cmp`] for a deadline, which may be a date without a time. Against a
-/// day it is compared as dates, so `due.before:tomorrow` is the same list in
-/// every zone; against a clock it begins, or ends, with the local day (D377).
+/// clock such a date begins, or ends, with the local day (D377).
 fn due_cmp(due: Option<&str>, bound: Timestamp, before: bool) -> bool {
     let Some(due) = due.and_then(parse_ts) else {
         return false;
     };
-    let due = match whole_day(bound) {
-        Some(_) => due,
-        None => clock_instant(due),
-    };
-    is_past(due, bound, before)
+    match whole_day(bound) {
+        Some(day) => day_cmp(due, bound, day, before),
+        None => is_past(clock_instant(due), bound, before),
+    }
+}
+
+/// Against a day the dates are compared, each as the reader has it, so a deadline
+/// with a time is on its own local day (D387). On the day itself, one with a time
+/// is after its start, and a period end such as `eom` still holds all of it.
+fn day_cmp(due: Timestamp, bound: Timestamp, day: Date, before: bool) -> bool {
+    let date = deadline_date(due);
+    if date != day {
+        return (date < day) == before;
+    }
+    let holds_the_day = bound != date_marker(day);
+    if before {
+        holds_the_day
+    } else {
+        !holds_the_day && whole_day(due).is_none()
+    }
 }
 
 /// Compare one of a task's date fields against an already-resolved bound as

@@ -3,13 +3,11 @@
 
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::TimeZone;
-use jiff::Timestamp;
+use jiff::{Span, Timestamp};
 
-use super::calendar::resolve_date;
+use super::calendar::{resolve_date, Weekdays};
 use super::clock_time::{end_of_day, is_time_token, midnight, parse_clock, to_the_second};
-use super::local_day::{
-    clock, clock_instant, date_marker, ends_at, local_date, local_midnight, whole_day,
-};
+use super::local_day::{clock, clock_instant, day_begins, ends_at, local_date};
 use crate::error::ApiError;
 
 /// Leading words a human types that carry no date meaning: `--due "at 6pm"` and
@@ -34,14 +32,14 @@ enum When {
 /// system clock here. The machine's zone decides which date `today` is (D377) and
 /// what a clock time with no offset of its own means (D382).
 pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
-    let at = match read(input, now)? {
+    let at = match read(input, now, Weekdays::Ahead)? {
         When::Day(at) | When::Stored(at) => at,
         When::Moment(at) => clock::as_moment(at),
     };
     Ok(at.to_string())
 }
 
-fn read(input: &str, now: Timestamp) -> Result<When, ApiError> {
+fn read(input: &str, now: Timestamp, weekdays: Weekdays) -> Result<When, ApiError> {
     let raw = input.trim();
     if raw.is_empty() {
         return Err(ApiError::bad_request("empty date expression"));
@@ -64,7 +62,7 @@ fn read(input: &str, now: Timestamp) -> Result<When, ApiError> {
         return day(d, midnight(), raw);
     }
     // 4. Keyword / relative grammar.
-    words(raw, now)
+    words(raw, now, weekdays)
 }
 
 /// `2026-07-20T17:00[:SS]`, or with a space. Gated on a literal `:`: `jiff`'s
@@ -80,7 +78,7 @@ fn naive_datetime(raw: &str) -> Option<DateTime> {
 }
 
 /// The keyword and relative forms, with or without a time behind them.
-fn words(raw: &str, now: Timestamp) -> Result<When, ApiError> {
+fn words(raw: &str, now: Timestamp, weekdays: Weekdays) -> Result<When, ApiError> {
     let lower = raw.to_ascii_lowercase();
     let mut tokens: Vec<&str> = lower.split_whitespace().collect();
 
@@ -107,7 +105,8 @@ fn words(raw: &str, now: Timestamp) -> Result<When, ApiError> {
         ([], None) => Err(unparseable(raw)),
         ([], Some(time)) => moment(clock::next(time, now), raw),
         (_, time) => {
-            let date = resolve_date(tokens, local_date(now)).ok_or_else(|| unparseable(raw))?;
+            let date =
+                resolve_date(tokens, local_date(now), weekdays).ok_or_else(|| unparseable(raw))?;
             match time {
                 Some(time) => moment(clock::typed(date.to_datetime(time)), raw),
                 // `due:today` typed at noon must not already be overdue: the end
@@ -132,29 +131,59 @@ fn day(date: Date, edge: Time, raw: &str) -> Result<When, ApiError> {
 /// Which side of a window a bound closes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
-    /// `since`, `from`, `completed.after:`.
+    /// `since`, `from`.
     Start,
-    /// `until`, `completed.before:`. What falls on it is outside the window.
+    /// `until`. What falls on it is outside the window.
     End,
+    /// `completed.after:`, which takes only what is later than its bound.
+    After,
+    /// `completed.before:`.
+    Before,
 }
 
 /// [`parse_when`] for a bound that is compared with stamps, such as when a task
 /// was completed: a day is where that day begins here (D377). `today` is a
 /// deadline to [`parse_when`], so the last second of the day; here it begins
-/// with the day like the date does, and as an end it holds the day whole, as do
-/// `eom` and the like. An instant or a clock is taken as typed, also one that
-/// falls on midnight UTC.
+/// with the day like the date does. `eom` and the like hold their day whole, and
+/// so does `today` as the end of a report, but not as `before:today` (D387). A
+/// weekday is the last one, for a stamp is never ahead. An instant or a clock is
+/// taken as typed, also one that falls on midnight UTC.
 pub fn parse_moment(input: &str, now: Timestamp, side: Side) -> Result<Timestamp, ApiError> {
-    let when = match read(input, now)? {
+    let when = match read(input, now, Weekdays::Back)? {
         When::Moment(at) | When::Stored(at) => return Ok(at),
         When::Day(when) => when,
     };
-    let last = input.split_whitespace().last().unwrap_or_default();
-    Ok(match (side, whole_day(when)) {
-        (Side::Start, Some(day)) if last.eq_ignore_ascii_case("today") => local_midnight(day),
-        (Side::End, Some(day)) if when != date_marker(day) => ends_at(when),
-        _ => clock_instant(when),
+    let named = if names_today(input) {
+        day_begins(when)
+    } else {
+        when
+    };
+    Ok(match side {
+        Side::Start => clock_instant(named),
+        Side::End => edge(when),
+        Side::Before => edge(named),
+        // A stamp on the first instant of the day is on that day.
+        Side::After => edge(named)
+            .checked_sub(Span::new().nanoseconds(1))
+            .unwrap_or(Timestamp::MIN),
     })
+}
+
+/// Where a day divides what is before it from what is not: at its start, or for a
+/// period end once that day is over.
+fn edge(day: Timestamp) -> Timestamp {
+    if day == day_begins(day) {
+        clock_instant(day)
+    } else {
+        ends_at(day)
+    }
+}
+
+/// Whether the day in `input` is the word `today`, which is a day in a bound and
+/// the end of one in a deadline (D104).
+pub(crate) fn names_today(input: &str) -> bool {
+    let last = input.split_whitespace().last();
+    last.is_some_and(|word| word.eq_ignore_ascii_case("today"))
 }
 
 /// The one refusal for a date expression this grammar cannot read. It is a

@@ -22362,3 +22362,46 @@ ones that were asked for, and `--json` would have to hide what was read. **Rejec
 language.** It needs a library and a language setting for an order that differs in few letters.
 
 **Where:** `crates/tasqx-cli/src/render/table/projected.rs`, `crates/tasqx-core/src/engine/list_sort.rs`.
+### D387 — A day in a filter is that whole day, a weekday in a bound on the past is the last one, and how far off a deadline is, is counted in calendar days everywhere (task #740; amends D104, D214, D328 and D377)
+
+**Decision.** Three rules, each in one place.
+
+**1. `before` a day is before it begins.** D377 let `completed.before:today` hold today whole,
+so yesterday could not be asked for. Now `completed.after:yesterday completed.before:today` is
+yesterday, from local midnight to local midnight. `due.before:today` leaves out all that is due
+today; it took a date typed as `2026-12-28` and left out the same day typed as `today`.
+
+- `eod`, `eow`, `eom` and `eoy` name an end, so `before` them still holds that day, for `due.`
+  too. The `until` of a report does so for `today` as well: "until today" is a period that
+  today is in.
+- `completed.after:` a day has that day in it, from its first instant.
+- `due.after:` a day has the deadlines with a time on it, as before, and not the date itself.
+  `due.after:today` has nothing of today (D377).
+- Against a day the dates are compared, each as the reader has it. A deadline with a time was
+  compared with midnight UTC, so 23:30 in New York was a deadline of tomorrow.
+- An instant that is written out is compared as an instant.
+
+**2. A weekday in a bound on stamps looks back:** `completed.*`, `since`, `until`, and `from` of
+`event.list`. Nothing was finished next Monday. It is the last one before today, so on a Monday
+`monday` is a week ago: the mirror of `due:monday`, which is a week ahead. `next monday` stays
+what it says, and in `due.*` a weekday is ahead.
+
+**3. The distance to a deadline** (`datetime/local_day/distance.rs`): on another date than today
+it is the number of calendar days, also when it is minutes away. Today, one with a time is so many
+hours or minutes off, and one without a time is `today`. `show` said "in 14 hours" of today and of
+tomorrow, and a task that was 20 days late was so for 19 days in the desktop list and for two
+weeks in its pane.
+
+- `list`, `show`, `agenda`, `why`, the TUI, the HTML report and the MCP text count with it. The
+  desktop app has the rule in TypeScript (`farOff` in `state/due.ts`), as it renders without the
+  core. Both run the cases of `tests/fixtures/deadline-distance.json`.
+- A date is late from the end of its day (D131, D377); that did not change. D328 also counted how
+  late from there, and that did: one day late is a deadline of yesterday.
+- `scheduled`, `wait` and `remind` are dates somebody set, and follow it. What happened (created,
+  modified, a note) stays an elapsed time.
+
+The agenda's note on overdue tasks it left out names `due.before:now`: `due.before:today` no
+longer has those of earlier today.
+
+**Rejected:** hours for a deadline of tomorrow that is near. It says more, and lets a task for
+tomorrow read as one for today.

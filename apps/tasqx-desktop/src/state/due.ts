@@ -5,7 +5,6 @@
 
 import { addDays, localDate, startOfDay } from './days';
 import { isOpen } from './open';
-import { relativeTime } from './relative';
 import { stalledOf } from './stalled';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -31,9 +30,12 @@ export function calendarDay(ms: number, now: number): string {
   return dayWords(date, now, midnight ? '' : ` ${clock(date)}`);
 }
 
+/** The calendar days from the one `now` is on to the one `ms` is on: rounded, as a day can have 23 hours or 25. */
+const daysFrom = (now: number, ms: number): number => Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+
 /** The day `date` falls on here; the time is said of today and tomorrow only. */
 function dayWords(date: Date, now: number, time = ''): string {
-  const days = Math.round((startOfDay(date.getTime()) - startOfDay(now)) / DAY);
+  const days = daysFrom(now, date.getTime());
   if (days === 0) return `today${time}`;
   if (days === 1) return `tomorrow${time}`;
   if (days > 1 && days < 7) return DAYS[date.getDay()]!;
@@ -87,8 +89,24 @@ export function typedDate(iso: string): string {
   return dueDate(iso) ?? `${localDate(iso)} ${clock(at)}${seconds === 0 ? '' : `:${String(seconds).padStart(2, '0')}`}`;
 }
 
-/** How far off a stored date is, from the day it is here. */
-export const relativeHere = (iso: string, now: number): string => relativeTime(new Date(instantHere(iso)).toISOString(), now).relative;
+/**
+ * How far off a deadline is, or how late, by core's rule (`distance` in its
+ * datetime/local_day/distance.rs, D387): on another date than today it is counted in
+ * calendar days, and today in hours or minutes when it has a time. `span` has no
+ * direction, `20d`; both run the cases of core's deadline-distance.json.
+ */
+export function farOff(iso: string, now: number): { span: string; words: string } {
+  const day = dayHere(iso);
+  const days = daysFrom(now, day ?? Date.parse(iso));
+  if (days !== 0) return directed(`${Math.abs(days)}d`, days > 0);
+  if (day !== null) return { span: 'today', words: 'today' };
+  const seconds = Math.floor(Date.parse(iso) / 1000) - Math.floor(now / 1000);
+  const size = Math.abs(seconds);
+  if (size < 60) return { span: '1m', words: 'now' };
+  return directed(size < 3600 ? `${Math.round(size / 60)}m` : `${Math.round(size / 3600)}h`, seconds > 0);
+}
+
+const directed = (span: string, ahead: boolean) => ({ span, words: ahead ? `in ${span}` : `${span} ago` });
 
 /**
  * Whether a deadline has been missed, by the daemon's own rule (`overdue_at`
@@ -100,7 +118,7 @@ export function overdueAt(due: string | null, now: number): boolean {
   return due !== null && dayHere(due) !== null ? at <= now : at < now;
 }
 
-/** The moment a due date is missed, which is what "late by" counts from; NaN for none. */
+/** The moment a due date is missed; NaN for none. */
 export function deadline(due: string | null): number {
   if (due === null) return Number.NaN;
   const day = dayHere(due);
@@ -129,13 +147,6 @@ export function elapsed(ms: number): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** How long ago, in the largest whole unit: `2d`, `3h`, `12m`. */
-export function ago(ms: number): string {
-  if (ms >= DAY) return `${Math.floor(ms / DAY)}d`;
-  if (ms >= HOUR) return `${Math.floor(ms / HOUR)}h`;
-  return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
-}
-
 export type DueTone = 'run' | 'stalled' | 'blocked' | 'wait' | 'late' | 'today' | 'plain';
 
 export type DueRow = {
@@ -155,9 +166,9 @@ export type DueRow = {
  * Nothing is a dash or a zero; a row with no date has an empty cell.
  */
 export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone } {
-  if (isOverdue(row, now)) {
-    const late = `! ${ago(now - deadline(row.due))}`;
-    return { text: row.status === 'backlog' ? `${late} · backlog` : `${late} ago`, tone: 'late' };
+  if (row.due !== null && isOverdue(row, now)) {
+    const late = farOff(row.due, now);
+    return { text: `! ${row.status === 'backlog' ? `${late.span} · backlog` : late.words}`, tone: 'late' };
   }
   if (WORDED.has(row.status)) return { text: row.status, tone: 'plain' };
   const stalled = stalledOf(row, now);

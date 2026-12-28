@@ -62,7 +62,7 @@ describe.each([
     expect(overdueAt(due, over - 1)).toBe(false);
     expect(cell(due, over - 1).text).toBe('today');
     expect(overdueAt(due, over)).toBe(true);
-    expect(cell(due, over + 3_600_000).text).toBe('! 1h ago');
+    expect(cell(due, over + 3_600_000).text).toBe('! 1d ago');
   });
 
   it('and a time at its instant', () => {

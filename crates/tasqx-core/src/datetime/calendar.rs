@@ -5,13 +5,22 @@ use jiff::Span;
 
 use super::names::weekday;
 
+/// Which way a bare weekday is looked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Weekdays {
+    /// A date somebody sets: `due:friday`.
+    Ahead,
+    /// A bound on what has happened: `completed.after:monday` (D387).
+    Back,
+}
+
 /// Resolve the date portion (no time) from the keyword tokens.
 ///
 /// `now` is deliberately absent: it is a full instant, not a `Date`, and is
 /// handled by its own early return in `parse_when` before this
 /// function is ever called (#144). `next <weekday>` and `next week` name the
 /// following ISO week (D214); `this`/`last` stay refused (#137).
-pub(super) fn resolve_date(tokens: &[&str], today: Date) -> Option<Date> {
+pub(super) fn resolve_date(tokens: &[&str], today: Date, weekdays: Weekdays) -> Option<Date> {
     match tokens {
         ["today"] => Some(today),
         ["tomorrow"] | ["tmr"] => today.tomorrow().ok(),
@@ -34,7 +43,10 @@ pub(super) fn resolve_date(tokens: &[&str], today: Date) -> Option<Date> {
         // A single token: a weekday, a short offset (`3d`), or an ISO date.
         [one] => {
             if let Some(w) = weekday(one) {
-                return Some(next_weekday(today, w));
+                return Some(match weekdays {
+                    Weekdays::Ahead => next_weekday(today, w),
+                    Weekdays::Back => last_weekday(today, w),
+                });
             }
             if let Some(d) = short_offset(one, today) {
                 return Some(d);
@@ -102,6 +114,15 @@ fn next_weekday(today: Date, target: Weekday) -> Date {
         delta = 7;
     }
     today.checked_add(Span::new().days(delta)).unwrap_or(today)
+}
+
+/// The mirror of [`next_weekday`]: strictly before `today`, so its own weekday is
+/// seven days ago. `today` is there to say today.
+fn last_weekday(today: Date, target: Weekday) -> Date {
+    let cur = today.weekday().to_monday_one_offset() as i64;
+    let tgt = target.to_monday_one_offset() as i64;
+    let back = (cur - tgt - 1).rem_euclid(7) + 1;
+    today.checked_sub(Span::new().days(back)).unwrap_or(today)
 }
 
 /// `target` in the ISO week (Monday to Sunday) after the one `today` is in.

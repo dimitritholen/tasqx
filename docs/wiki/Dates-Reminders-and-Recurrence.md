@@ -15,7 +15,7 @@ same words work for `due`, `scheduled`, `wait` and `remind`, and in
 | Kind | Examples |
 |---|---|
 | A day | `today`, `tomorrow`, `yesterday`, `2026-07-20` |
-| A weekday | `friday` or `fri`: the first one after today. `next friday`: the one in the week after this one |
+| A weekday | `friday` or `fri`: the first one after today. `next friday`: the one in the week after this one. In `completed.` filters and `--since`, `friday` is the last one before today |
 | A week or month | `next week`: Monday of next week. `eow` or `end of week`: Sunday. `eom` or `end of month` |
 | From today | `in 3 days`, `in 2 weeks`, `in 1 month`, `in 1 year` |
 | The same, short | `3d`, `2w`, `1mo`, `1y`. `-1d` is yesterday |

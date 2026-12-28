@@ -1,9 +1,11 @@
 //! Dates as a table spells them.
 
 use jiff::civil::{Date, Weekday};
-use jiff::{Timestamp, Unit};
+use jiff::Timestamp;
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{clock::time_text, deadline_date, local_date, whole_day};
+use tasqx_core::datetime::local_day::{
+    clock::time_text, deadline_date, distance::days_between, local_date, whole_day,
+};
 
 /// `Sep`, `Jan` — the month as a `DUE` cell abbreviates it. Only ever fed
 /// `Date::month`, whose range is 1..=12; anything else would be a jiff bug, and
@@ -46,15 +48,11 @@ pub(crate) fn stamp_cell(at: Timestamp, now: Timestamp) -> String {
 
 fn day_cell(day: Date, clock: Option<String>, now: Timestamp) -> String {
     let today = local_date(now);
-    let days = day
-        .since((Unit::Day, today))
-        .map_or(0, |s| s.get_days())
-        .into();
-
+    let days = days_between(today, day);
     let clock = clock.map_or_else(String::new, |t| format!(" {t}"));
 
     match days {
-        0i64 => format!("today{clock}"),
+        0 => format!("today{clock}"),
         1 => format!("tomorrow{clock}"),
         -1 => "yesterday".to_string(),
         d if d < -1 => format!("{}d ago", -d),
@@ -106,11 +104,7 @@ pub(crate) fn due_ago(due: Timestamp, now: Timestamp) -> String {
 }
 
 fn days_ago(day: Date, today: Date) -> String {
-    let days: i64 = today
-        .since((Unit::Day, day))
-        .map_or(0, |s| s.get_days())
-        .into();
-    match days {
+    match days_between(day, today) {
         d if d <= 0 => "today".to_string(),
         1 => "yesterday".to_string(),
         d if d < 7 => format!("{d}d ago"),
