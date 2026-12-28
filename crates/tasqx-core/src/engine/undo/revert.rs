@@ -4,7 +4,7 @@ use super::annotations::{revert_annotation_add, revert_annotation_move, revert_a
 use super::clock::{revert_adjust_tracked, revert_stop};
 use super::completion::revert_done;
 use super::counts::revert_token_correct;
-use super::modify::{log_total_back, revert_modify};
+use super::modify::revert_modify;
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
@@ -206,11 +206,7 @@ impl Newest<'_> {
             "stop" => revert_stop(tx, task, self.payload, self.ts),
             "done" => revert_done(tx, task, self.payload, self.spawn),
             "cancel" => revert_cancel(tx, task, self.payload, self.ts),
-            "modify" => {
-                let restored = revert_modify(tx, task, self.payload)?;
-                log_total_back(tx, task, self.payload, self.id)?;
-                Ok(restored)
-            }
+            "modify" => revert_modify(tx, task, self.payload),
             "tag.add" => revert_tag_add(tx, task, self.payload),
             "tag.remove" => revert_tag_remove(tx, task, self.payload),
             "dependency.remove" => revert_dependency_remove(tx, task, self.payload),

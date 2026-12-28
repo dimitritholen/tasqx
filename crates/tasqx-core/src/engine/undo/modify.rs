@@ -94,37 +94,3 @@ pub(super) fn revert_modify(
     )?;
     Ok(json!({ "fields": before }))
 }
-
-/// Log the undo of `modify tracked:` as the correction it is, so a merge counts
-/// it: the undone event resets the count to the total it set, and nothing else
-/// in the log takes that back (D389). `undoes` names the undone event.
-pub(super) fn log_total_back(
-    tx: &Transaction,
-    task: &Task,
-    payload: &Value,
-    event_id: &str,
-) -> Result<(), ApiError> {
-    let Some(tracked) = payload.get("tracked") else {
-        return Ok(());
-    };
-    let set = match tracked.as_str() {
-        Some(text) => datetime::duration_secs(&datetime::parse_duration(text)?),
-        None => tracked.is_null().then_some(0),
-    };
-    let (Some(set), Some(before)) = (set, payload["before"]["tracked_seconds"].as_i64()) else {
-        return Err(ApiError::conflict(
-            "this `modify` event does not say which tracked total it set and which one it \
-             replaced, so undo cannot tell the difference. Nothing was changed.",
-        ));
-    };
-    if before != set {
-        insert_event(
-            tx,
-            Entity::Task,
-            &task.id,
-            "adjust_tracked",
-            &json!({ "delta_seconds": before - set, "reason": "undo", "undoes": event_id }),
-        )?;
-    }
-    Ok(())
-}

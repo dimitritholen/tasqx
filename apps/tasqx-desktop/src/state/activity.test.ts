@@ -69,10 +69,10 @@ describe('activityItems', () => {
     expect(activityItems([done, imported, imported], 3).at(-1)).toMatchObject({ events: [imported, imported], more: true });
   });
 
-  it('an undo is one item, without the removal or correction it wrote beside itself', () => {
+  it('an undo is one item, without the removal it wrote beside itself', () => {
     const [undo, removed] = [ev('undo', { reverted: 'n' }), ev('annotation.remove', { id: 'x' })];
-    const steps = [ev('annotation.remove', { id: 'x', undoes: 'n' }), ev('adjust_tracked', { delta_seconds: -60, undoes: 'n' })];
-    expect(activityItems([undo, ...steps, removed], 20).map((item) => item.events)).toEqual([[undo], [removed]]);
+    const step = ev('annotation.remove', { id: 'x', undoes: 'n' });
+    expect(activityItems([undo, step, removed], 20).map((item) => item.events)).toEqual([[undo], [removed]]);
   });
 
   it('does not mix kinds', () => {
