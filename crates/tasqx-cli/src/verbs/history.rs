@@ -30,9 +30,11 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
     }
     text += &and_more(each);
     if changes.is_some() {
-        // `event.steps` tries the redo. An older daemon answers without `redo`.
+        // `event.steps` tries the redo, and somebody can have written since the undo.
+        // An older daemon answers without `redo`.
         let steps = be.call("event.steps", &json!({ "limit": 1 }));
-        let redoable = steps.is_ok_and(|steps| !steps["redo"].is_null());
+        let redoable =
+            steps.is_ok_and(|steps| result["step"].is_i64() && steps["redo"] == result["step"]);
         text += &render::undone_step(ctx, &result, redoable);
     }
     Ok((result, text))
@@ -44,10 +46,15 @@ pub(crate) fn run_redo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     let events = result["events"].as_array().map_or(&[][..], Vec::as_slice);
     let first = &events[..shown(events)];
     let ids = named_tasks(be, first.iter());
+    let tasks = result["tasks"].as_array().map_or(&[][..], Vec::as_slice);
     let mut text = String::new();
     for event in first {
-        // The redo is done, so a task that cannot be read costs only its line.
-        let Ok(task) = be.call("task.get", &json!({ "ref": event["entity_id"] })) else {
+        let id = &event["entity_id"];
+        // By its number: an id can read as the number of another task. The redo is
+        // done, so a task that cannot be read costs only its line.
+        let number = tasks.iter().find(|task| task["id"] == *id);
+        let read = number.map(|task| be.call("task.get", &json!({ "ref": task["short_id"] })));
+        let Some(task) = read.and_then(Result::ok).filter(|task| task["id"] == *id) else {
             continue;
         };
         text += &render::redone(ctx, event, &task, &ids, crate::clock::now());
@@ -137,26 +144,38 @@ mod tests {
         assert!(!text.contains("Step"), "{text}");
     }
 
-    /// The redo is kept by then, so this is no failure.
+    /// The redo is kept by then, so this is no failure. An imported task can have
+    /// the number of another one as its id.
     #[test]
-    fn a_task_that_cannot_be_read_after_a_redo_is_no_failure() {
-        let mut be = Backend::Played(Box::new(|method, _| match method {
-            "event.redo" => Ok(json!({ "step": 9, "redone": 7, "undo": 8, "events": [
-                { "op": "done", "entity_id": "t", "payload": {} },
-            ] })),
-            _ => Err(tasqx_core::ApiError::internal("the connection is gone")),
-        }));
-        let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
-        let (result, text) = run_redo(&mut be, &ctx).expect("redone");
-        assert_eq!(result["step"], 9);
-        assert!(text.contains("Step 7 is done again"), "{text}");
+    fn a_redo_shows_the_task_it_changed_or_none() {
+        for (read, shown) in [(Some("2"), true), (Some("other"), false), (None, false)] {
+            let mut be = Backend::Played(Box::new(move |method, params| match (method, read) {
+                ("event.redo", _) => Ok(json!({
+                    "step": 9, "redone": 7, "undo": 8,
+                    "tasks": [{ "id": "2", "short_id": 1, "title": "paint" }],
+                    "events": [{ "op": "done", "entity_id": "2", "payload": {} }],
+                })),
+                (_, Some(id)) => {
+                    assert_eq!(params["ref"], 1);
+                    Ok(json!({ "id": id, "short_id": 1, "title": "paint", "status": "done" }))
+                }
+                _ => Err(tasqx_core::ApiError::internal("the connection is gone")),
+            }));
+            let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+            let (result, text) = run_redo(&mut be, &ctx).expect("redone");
+            assert_eq!(result["step"], 9);
+            assert!(text.contains("Step 7 is done again"), "{text}");
+            assert_eq!(text.contains("redid done"), shown, "{text}");
+        }
     }
 
-    /// An older daemon does not know `redo`, and some steps cannot be redone.
+    /// An older daemon does not know `redo`, some steps cannot be redone, and
+    /// another shell can have undone one more since.
     #[test]
     fn undo_promises_a_redo_only_when_there_is_one() {
         for (steps, promised) in [
             (json!({ "redo": 7 }), true),
+            (json!({ "redo": 6 }), false),
             (json!({ "redo": null }), false),
             (json!({}), false),
         ] {
@@ -185,11 +204,13 @@ mod tests {
                     })) })
                     }
                     "event.redo" => {
-                        json!({ "step": 9, "redone": 7, "undo": 8, "events": each(|n| json!({
+                        let tasks = each(|n| json!({ "id": n, "short_id": n }));
+                        json!({ "step": 9, "redone": 7, "undo": 8, "tasks": tasks, "events": each(|n| json!({
                         "op": "done", "entity_id": n, "payload": { "from": "pending" },
                     })) })
                     }
-                    _ => json!({ "short_id": params["ref"], "title": "paint", "status": "done" }),
+                    _ => json!({ "id": params["ref"], "short_id": params["ref"], "title": "paint",
+                                 "status": "done" }),
                 })
             }));
             let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);

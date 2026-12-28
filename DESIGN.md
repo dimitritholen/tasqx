@@ -22689,12 +22689,18 @@ computer, keeps that time in the total of the task, and a report over a window d
 - *A note comes back as a new one*, with its text from `undone_notes` (D390). The old id stays removed in the
   other stores. The kept text goes with the redo, so `unannotate` on the new note removes the only copy.
 - *It repeats a step exactly, or it refuses and writes nothing.* The log is not a copy of the call, so before
-  the transaction is kept, the events it wrote are compared with those of the step. Only the fields listed in
-  `undo/same.rs`, such as times and new ids, may differ. A field that is added later leads to a refusal.
-- *Refused by that rule*: a later change on a note or a next occurrence that a redo gave a new id; a `done`
-  that passed checks, as the log has no evidence; a bulk step that did not change its tasks alike, by what was
-  added and not by what was asked; anything that ends or renews a claim (D392), or stops a timer that the step
-  did not stop; a `modify` of a field the log lacks; an `add` whose task somebody opened or finished since.
+  the transaction is kept, the events it wrote are compared with those of the step, with the `add` of a next
+  occurrence. Only what `undo/same.rs` lists may differ: times, new ids and how long a clock ran. A field that
+  is added later leads to a refusal. Ready and waiting are one status here, because the dates decide it.
+- *Always refused*: a `done` that passed checks, as the log has no evidence; a corrected token count, which is
+  given again; a bulk step that did not change its tasks alike, by what was added and not by what was asked; a
+  `modify` of a field the log lacks.
+- *Refused for what happened since*: a claim that it would end or renew (D392); a timer that it would stop and
+  the step did not; a next occurrence that would be another, as after a new recurrence; a change on a note or a
+  next occurrence that a redo gave a new id; a note that was removed for good; an `add` whose task somebody
+  opened or finished. Every other step that `undo` takes back can be redone: `tests/redo_table.rs` has a row
+  for each kind.
+- *The answer is read before the commit*, so a redo that is kept never answers with an error.
 - *Which step a redo did again is in `steps.redoes`*, in this store only, like the steps themselves.
   Schema version 4 adds that column; an older tasqx keeps working on the store.
 - *`undo --list` marks the undo that `redo` takes.* It runs the redo and rolls it back, so it cannot promise
