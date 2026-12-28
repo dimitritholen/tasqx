@@ -190,13 +190,14 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
     );
 }
 
-/// One handler opens a mutation and deliberately appends no event, and it is
-/// named here rather than skipped by a rule, so adding a second one is a
+/// These handlers open a mutation and deliberately append no event, and they are
+/// named here rather than skipped by a rule, so adding another one is a
 /// decision somebody has to write down. `otlp_ingest` grows the raw OTLP
 /// staging buffer; those rows are attributed to a task only later, by session
 /// id and time window, so at ingest there is no entity whose watchers could be
-/// told anything. Every other mutation here changes a task.
-const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
+/// told anything. `event_steps` runs an undo to see whether it is refused and
+/// never commits it (D390). Every other mutation here changes a task.
+const EVENTLESS_BY_DESIGN: [&str; 2] = ["otlp_ingest", "event_steps"];
 
 /// Two handlers append their event one hop down, in the writer they share:
 /// `memory_import` and `memory_refresh` both land a doc through `upsert_doc`
@@ -214,7 +215,8 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// D370: `land_refresh` does the same through `land_found` and `write_found`.
 /// D366: `store.import` writes the `import` of each task through `finish_tasks`
 /// and `log_tasks` (D373).
-const EVENT_VIA_HELPER: [&str; 13] = [
+/// D390: `event.revert` writes the `undo` through `undo_on` and `log_undo`.
+const EVENT_VIA_HELPER: [&str; 14] = [
     "finish_tasks(",
     "log_tasks(",
     "land_found(",
@@ -227,6 +229,7 @@ const EVENT_VIA_HELPER: [&str; 13] = [
     "write_note(",
     "insert_link(",
     "insert_new_doc(",
+    "undo_on(",
     "log_undo(",
 ];
 

@@ -99,7 +99,7 @@ use snapshot::{TaskSnapshot, SNAPSHOT_QUERY_COUNT};
 use task_json::{flag_unrecognized_status, list_row_json, RowFacts};
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -137,7 +137,7 @@ pub struct Engine {
     /// D227, task #18: tasks briefed whose `briefed` record a held write lock
     /// or a read-only store refused, written by the next record that gets
     /// through.
-    unrecorded_briefs: RefCell<BTreeSet<String>>,
+    unrecorded_briefs: RefCell<BTreeMap<String, Option<String>>>,
     /// D359: how long an active task may be silent, `None` for no bound.
     stalled_after: fn() -> Option<jiff::SignedDuration>,
     /// A test's rendezvous between an add's write and its comparison (D277).

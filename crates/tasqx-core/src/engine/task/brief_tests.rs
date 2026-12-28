@@ -104,7 +104,8 @@ fn a_skipped_brief_record_is_written_by_the_next_one_that_gets_through() {
 
     let holder = Connection::open(s.db()).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
-    e.task_brief(&json!({ "ref": 1 })).unwrap();
+    let reader = Some("mcp:reader".to_string());
+    crate::storage::as_actor(reader, || e.task_brief(&json!({ "ref": 1 }))).unwrap();
     holder.execute_batch("ROLLBACK").unwrap();
     assert_eq!(e.unrecorded_briefs(), 1);
 
@@ -112,6 +113,10 @@ fn a_skipped_brief_record_is_written_by_the_next_one_that_gets_through() {
     assert_eq!(e.unrecorded_briefs(), 0);
     assert_eq!(briefed_events(&e.conn, &first), 1);
     assert_eq!(briefed_events(&e.conn, &second), 1);
+    let sql = "SELECT actor FROM events WHERE op = 'briefed' AND entity_id = ?1";
+    let by = |id: &str| -> String { e.conn.query_row(sql, [id], |r| r.get(0)).unwrap() };
+    assert_eq!(by(&first), "mcp:reader", "the one that read it");
+    assert_ne!(by(&second), "mcp:reader");
 }
 
 /// A queued record whose task is gone by the time a lock comes free (an

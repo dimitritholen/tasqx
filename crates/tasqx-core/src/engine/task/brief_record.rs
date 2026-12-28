@@ -12,21 +12,14 @@ impl Engine {
     /// steps over it.
     pub(super) fn record_brief(&self, task_id: &str) {
         let mut queued = self.unrecorded_briefs.borrow_mut();
-        queued.insert(task_id.to_string());
+        // With who read it: the next one that gets through can be another.
+        queued
+            .entry(task_id.to_string())
+            .or_insert_with(storage::current_actor);
         let written = self.write_without_waiting(|conn| -> Result<(), ApiError> {
             let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-            for id in queued.iter() {
-                // A queued task may have been purged since; it gets no event.
-                let due: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1) \
-                     AND NOT EXISTS(SELECT 1 FROM events \
-                     WHERE entity = 'task' AND entity_id = ?1 AND op = 'briefed')",
-                    params![id],
-                    |r| r.get(0),
-                )?;
-                if due {
-                    insert_event(&tx, Entity::Task, id, "briefed", &json!({}))?;
-                }
+            for (id, reader) in queued.iter() {
+                storage::as_actor(reader.clone(), || write_brief(&tx, id))?;
             }
             Ok(tx.commit()?)
         });
@@ -50,4 +43,19 @@ impl Engine {
     pub(super) fn unrecorded_briefs(&self) -> usize {
         self.unrecorded_briefs.borrow().len()
     }
+}
+
+/// Write one queued record, unless the task has one or was purged since.
+fn write_brief(tx: &Transaction, id: &str) -> Result<(), ApiError> {
+    let due: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1) \
+         AND NOT EXISTS(SELECT 1 FROM events \
+         WHERE entity = 'task' AND entity_id = ?1 AND op = 'briefed')",
+        params![id],
+        |r| r.get(0),
+    )?;
+    if due {
+        insert_event(tx, Entity::Task, id, "briefed", &json!({}))?;
+    }
+    Ok(())
 }

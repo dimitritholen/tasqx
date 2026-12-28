@@ -119,10 +119,11 @@ pub(super) fn migrate(tx: &Transaction) -> Result<(), ApiError> {
         "total_tokens",
         "INTEGER NOT NULL DEFAULT 0",
     )?;
+    // Before the first event that this upgrade writes: an event names its step.
+    migrate_steps(conn)?;
     fold_stale_tags(tx)?;
     // After the `removed` ALTER above: the annotation trigger reads it.
-    migrate_vectors(tx)?;
-    migrate_steps(conn)
+    migrate_vectors(tx)
 }
 
 /// Rebuild `dependencies` with the two FOREIGN KEYs on a store created before

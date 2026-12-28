@@ -30,8 +30,8 @@ mod tests;
 
 pub use config::clear_config;
 pub(crate) use config::{get_config, set_config, STORE_ID_KEY};
-pub(crate) use events::as_actor;
 pub use events::{already_reminded, event_id_floor, insert_event, reminded_keys};
+pub(crate) use events::{as_actor, current_actor};
 pub use open::{open, open_in_memory, open_read_only};
 pub use short_ids::alloc_short_id;
 pub(crate) use short_ids::{alloc_note_short_id, bump_note_short_id_floor, bump_short_id_floor};

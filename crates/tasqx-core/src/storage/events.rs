@@ -61,7 +61,7 @@ thread_local! {
     static ACTOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-pub(super) fn current_actor() -> Option<String> {
+pub(crate) fn current_actor() -> Option<String> {
     ACTOR.with_borrow(|a| a.clone())
 }
 

@@ -95,7 +95,8 @@ fn taken() -> Option<i64> {
 }
 
 /// `undone_notes` holds the text of a note `undo` took back, which is nowhere
-/// else (D389). Only `annotation.remove` takes it out.
+/// else (D389). `annotation.remove` takes it out, and so does an import that
+/// replaces the task's notes.
 pub(super) fn migrate_steps(conn: &Connection) -> Result<(), ApiError> {
     add_column_if_missing(conn, "events", "step", "INTEGER")?;
     conn.execute_batch(

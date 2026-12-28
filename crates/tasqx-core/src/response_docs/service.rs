@@ -51,7 +51,7 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
 /// `event.steps`'s result.
 pub const R_EVENT_STEPS: &[FieldDoc] = &[
     f("count", "integer", "How many steps came back."),
-    f("last_is_a_step", "boolean", "Whether one of these steps wrote last. `false` when a sync, an import or an older tasqx did; `event.revert` starts there."),
+    f("last_is_a_step", "boolean", "Whether a step made the last change in the store, whatever the `limit`. `false` when a sync, an import or an older tasqx did; `event.revert` starts there."),
     f("steps", "array", "The steps, newest first."),
 ];
 

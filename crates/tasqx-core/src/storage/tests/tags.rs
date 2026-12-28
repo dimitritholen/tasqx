@@ -131,3 +131,18 @@ fn migration_lowercases_hyphenates_and_merges_tags_without_losing_a_link() {
     migrate_in_tx(&conn).unwrap();
     assert_eq!(events(&conn), before, "a second run changes nothing");
 }
+
+/// A store with such a tag is older than the `step` column, which the event
+/// that logs the change names (D390).
+#[test]
+fn a_store_without_steps_and_with_a_stale_tag_opens() {
+    let conn = open_in_memory().unwrap();
+    conn.execute_batch(
+        "DROP INDEX idx_events_step; ALTER TABLE events DROP COLUMN step; \
+         INSERT INTO tags (id, name) VALUES ('t1', 'UPPER'); \
+         INSERT INTO task_tags (task_id, tag_id) VALUES ('task-1', 't1');",
+    )
+    .unwrap();
+    migrate_in_tx(&conn).unwrap();
+    assert_eq!(task_tags(&conn, "task-1").unwrap(), ["upper"]);
+}

@@ -1,6 +1,7 @@
 //! The one event `undo` reverses, and whether it would refuse it now.
 
 use super::*;
+use crate::engine::mutation::MutationContext;
 
 /// The event `undo` reverses, as its inverse reads it.
 pub(super) struct Newest {
@@ -92,30 +93,10 @@ impl Newest {
 
     /// Why `undo` would refuse this event now, or `None` when it would not.
     ///
-    /// It runs the undo itself with writing switched off, so the answer cannot
-    /// differ from what `undo` does: each inverse asks everything it refuses
-    /// for before its first write, and SQLite stops it there. The few that ask
-    /// in the write itself (a note's text, an edge, a token count) can only
-    /// refuse a store that was changed outside the log.
-    pub(super) fn refusal(
-        &self,
-        engine: &Engine,
-        tx: &Transaction,
-    ) -> Result<Option<String>, ApiError> {
-        struct Writable<'a>(&'a Transaction<'a>);
-        impl Drop for Writable<'_> {
-            fn drop(&mut self) {
-                // Fails only if the connection is gone, and then nothing writes.
-                let _ = self.0.pragma_update(None, "query_only", false);
-            }
-        }
-        tx.pragma_update(None, "query_only", true)?;
-        let _writable = Writable(tx);
-        match self.revert_on(engine, tx) {
-            Err(e) if !e.message.contains("attempt to write a readonly database") => {
-                Ok(Some(e.message))
-            }
-            _ => Ok(None),
-        }
+    /// It runs the whole undo and never commits it, so the answer cannot differ
+    /// from what `undo` does. It takes the transaction, which rolls back when
+    /// it is dropped: also on an error or a panic, and nobody can commit it.
+    pub(super) fn refusal(&self, engine: &Engine, tx: MutationContext) -> Option<String> {
+        self.undo_on(engine, &tx).err().map(|e| e.message)
     }
 }

@@ -68,15 +68,7 @@ impl Engine {
             counts::guard_rev(&newest.op, expected_rev, &mine)?;
         }
 
-        let (task, restored) = newest.revert_on(self, &tx)?;
-        // D236: a done, cancel or modify to cancelled cleared the task's claim
-        // (the close trigger) and recorded it; undoing it puts back a lease
-        // that is still live.
-        if matches!(newest.op.as_str(), "done" | "cancel" | "modify") {
-            restore_claim(&tx, &task.id, &newest.payload)?;
-        }
-
-        newest.log_undo(&tx, &task, &restored)?;
+        let (task, restored) = newest.undo_on(self, &tx)?;
         tx.commit()?;
 
         Ok(json!({
@@ -93,8 +85,8 @@ impl Engine {
 }
 
 impl Newest {
-    /// Find the event's task and run the inverse on it.
-    pub(super) fn revert_on(
+    /// Everything an undo writes, in the caller's transaction.
+    pub(super) fn undo_on(
         &self,
         engine: &Engine,
         tx: &Transaction,
@@ -112,6 +104,13 @@ impl Newest {
             message: fill(&e.message),
             ..e
         })?;
+        // D236: a done, cancel or modify to cancelled cleared the task's claim
+        // (the close trigger) and recorded it; undoing it puts back a lease
+        // that is still live.
+        if matches!(self.op.as_str(), "done" | "cancel" | "modify") {
+            restore_claim(tx, &task.id, &self.payload)?;
+        }
+        self.log_undo(tx, &task, &restored)?;
         Ok((task, restored))
     }
 
