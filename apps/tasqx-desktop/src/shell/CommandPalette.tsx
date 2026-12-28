@@ -103,19 +103,13 @@ function TaskFace({ task }: { task: FoundTask }) {
 /** The commands that match, then the tasks: the commands are there at once, so a task found later moves nothing. */
 function useChoices(query: string, commands: Command[], field: RefObject<HTMLInputElement | null>, onClose: () => void) {
   const { found, says, searching } = useTaskSearch(query);
-  const { said, open } = useOpenTask(
+  const { said, open, cancel } = useOpenTask(
     () => undefined,
     (store, task) => {
       showFound(store, task);
       onClose();
     },
   );
-  // What became of a pick is said until something else is typed.
-  const [pickedAt, setPickedAt] = useState('');
-  const pickTask = (task: FoundTask) => {
-    setPickedAt(query);
-    void open(task, field.current!);
-  };
   const needle = query.trim().toLowerCase();
   // A number is a task: "7" is not the 7 in "last 7 days".
   const matching = isTaskReference(needle) ? [] : commands.filter(({ title, hint }) => matches(`${title} ${hint ?? ''}`, needle));
@@ -129,10 +123,10 @@ function useChoices(query: string, commands: Command[], field: RefObject<HTMLInp
       },
     })),
     // It closes once the task is there, so that a task that is gone is said here.
-    ...(found?.tasks ?? []).map((task) => ({ key: task.id, face: <TaskFace task={task} />, pick: () => pickTask(task) })),
+    ...(found?.tasks ?? []).map((task) => ({ key: task.id, face: <TaskFace task={task} />, pick: () => void open(task, field.current!) })),
   ];
   const none = choices.length === 0 ? 'No matching command or task' : '';
-  return { choices, says: (pickedAt === query && said) || (says ?? none), searching };
+  return { choices, says: said || (says ?? none), searching, cancel };
 }
 
 /** Which line is active, and the keys that move and pick it. */
@@ -199,7 +193,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const { choices, says, searching } = useChoices(query, commands, inputRef, onClose);
+  const { choices, says, searching, cancel } = useChoices(query, commands, inputRef, onClose);
   const { index, onKeyDown, restart } = usePicking(choices, searching, onClose);
 
   useEffect(() => {
@@ -234,6 +228,8 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            // A task picked for other words must not close this under what is typed now.
+            cancel();
             restart();
           }}
           onKeyDown={onKeyDown}

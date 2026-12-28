@@ -231,7 +231,7 @@ describe('the inbox', () => {
     const script = desk.script();
     const list = script['task.list'] as (params: Record<string, unknown>) => unknown;
     const it = await openInbox(desk, {
-      'task.list': (params: Record<string, unknown>) => (params['filter'] === '"dark"' ? taskList([taskRow({ short_id: 4, title: 'Add a dark theme' })]) : list(params)),
+      'task.list': (params: Record<string, unknown>) => (params['filter'] === 'title:dark' ? taskList([taskRow({ short_id: 4, title: 'Add a dark theme' })]) : list(params)),
     });
     await select(it, 'Dark theme again');
     await it.user.keyboard('u');

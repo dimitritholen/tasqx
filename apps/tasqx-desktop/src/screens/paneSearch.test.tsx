@@ -15,7 +15,7 @@ describe('the search for what to link', () => {
     const it = daemon({ 'memory.search': documents });
     const page = it.script['task.list'] as (params: Record<string, unknown>) => unknown;
     it.script['task.list'] = (params: Record<string, unknown>) =>
-      String(params['filter']).startsWith('"') ? (typeof tasks === 'function' ? (tasks as (params: unknown) => unknown)(params) : tasks) : page(params);
+      String(params['filter']).startsWith('title:') ? (typeof tasks === 'function' ? (tasks as (params: unknown) => unknown)(params) : tasks) : page(params);
     return it;
   }
   async function search(it: Harness, words: string): Promise<void> {

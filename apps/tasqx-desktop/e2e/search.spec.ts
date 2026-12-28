@@ -11,6 +11,7 @@ const world = scratchApp((seed) => {
   seed.cli('annotate', '2', 'The brochure needs thick paper, see "colours" and #1.');
   seed.cli('add', 'Paint the "status:done" sign', 'project:move'); // #3
   seed.cli('done', '3');
+  seed.cli('add', 'Read due.before:today in the manual (again)', 'project:move'); // #4, while #1 is due before today
 });
 
 const palette = (page: Page) => page.getByRole('dialog', { name: 'Command palette' });
@@ -25,13 +26,16 @@ for (const [by, words, title] of [
   ['number', '#2', 'Call the printer'],
   ['bare number', '2', 'Call the printer'],
   ['the start of a word in a note', 'thick pap', 'Call the printer'],
+  ['a filter term in its title, and not by what that means', 'due.before:today', 'Read due.before:today'],
+  ['a bracket', '(', 'Read due.before:today'],
   ['words the filter language knows', '"status:done" sign', 'Paint the "status:done" sign'],
 ] as const) {
   test(`the palette finds a task by ${by} and opens it on Tasks`, async ({ page }) => {
     await world.app.open(page, '#/notes');
     await search(page, words);
-    const found = palette(page).getByRole('option').filter({ hasText: title });
+    const found = palette(page).getByRole('option').filter({ hasText: '#' });
     await expect(found).toHaveCount(1);
+    await expect(found).toContainText(title);
     await expect(found).toContainText('move');
     await page.keyboard.press('Enter');
     await expect(palette(page)).toBeHidden();

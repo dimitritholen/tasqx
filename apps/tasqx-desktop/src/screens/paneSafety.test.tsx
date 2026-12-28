@@ -71,7 +71,7 @@ describe('a number that becomes another task’s', () => {
   it('links the one that was picked, not whoever has its number', async () => {
     const { script } = daemon({ 'dependency.add': { short_id: 2 } });
     const page = script['task.list'] as (params: Record<string, unknown>) => unknown;
-    script['task.list'] = (params: Record<string, unknown>) => (params['filter'] === '"old"' ? taskList([taskRow({ short_id: 7, title: 'Old one' })]) : page(params));
+    script['task.list'] = (params: Record<string, unknown>) => (params['filter'] === 'title:old' ? taskList([taskRow({ short_id: 7, title: 'Old one' })]) : page(params));
     const it = await open(script);
     await it.user.click(button('Add a blocker or link'));
     await it.user.type(inPane().getByRole('textbox', { name: 'Task' }), 'old');
