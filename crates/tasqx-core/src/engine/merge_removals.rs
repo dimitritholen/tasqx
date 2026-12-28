@@ -23,12 +23,16 @@
 //! `store_import` calls this only on a merge; a plain restore keeps D185's
 //! contract and applies no removal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use serde_json::Value;
 
 use super::field_merge::{self, LoggedEvent};
+
+mod task_rows;
+
+pub(super) use task_rows::task_ledger;
 
 type Stamp = (Option<Timestamp>, u8, String);
 
@@ -44,6 +48,8 @@ pub(super) struct Ledger {
     /// Key -> the latest removal's place in the order and its `ts`.
     removed: HashMap<String, (Stamp, String)>,
     written: HashMap<String, Stamp>,
+    /// Notes that only an `undo` took away, never an `annotation.remove`.
+    undone_notes: HashSet<String>,
 }
 
 impl Ledger {
@@ -127,62 +133,6 @@ fn edge_key(from: &str, to: &str, relation: &str) -> String {
 pub(super) fn split_edge(edge: &str) -> Option<(&str, &str, &str)> {
     let mut parts = edge.splitn(3, ' ');
     Some((parts.next()?, parts.next()?, parts.next()?))
-}
-
-fn strings(v: &Value) -> impl Iterator<Item = &str> {
-    v.as_array().into_iter().flatten().filter_map(Value::as_str)
-}
-
-/// The rows one task event writes (`false`) or removes (`true`), by key.
-fn task_effects(ev: &LoggedEvent, by_id: &HashMap<&str, &LoggedEvent>) -> Vec<(String, bool)> {
-    let p = &ev.payload;
-    let id = |f: fn(&str) -> String, key: &str| p[key].as_str().map(f).into_iter();
-    match ev.op.as_str() {
-        "add" | "tag.add" => strings(&p["tags"]).map(|t| (tag_key(t), false)).collect(),
-        "tag.remove" => strings(&p["tags"]).map(|t| (tag_key(t), true)).collect(),
-        "check.add" | "check.set" => id(check_key, "id").map(|k| (k, false)).collect(),
-        "check.remove" => id(check_key, "id").map(|k| (k, true)).collect(),
-        // Final: no write to an annotation is ever counted against its
-        // removal (module docs).
-        "annotation.remove" => id(annotation_key, "id").map(|k| (k, true)).collect(),
-        "dependency.add" => id(dependency_key, "depends_on")
-            .map(|k| (k, false))
-            .collect(),
-        "dependency.remove" => id(dependency_key, "depends_on")
-            .map(|k| (k, true))
-            .collect(),
-        // An undone removal puts back what the removal named: a write, at
-        // the undo's own place in the order.
-        "undo" => match p["reverted_op"].as_str() {
-            Some("tag.remove" | "dependency.remove") => p["reverted"]
-                .as_str()
-                .and_then(|r| by_id.get(r))
-                .map(|reverted| task_effects(reverted, by_id))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(k, _)| (k, false))
-                .collect(),
-            // D215: an undone `tag.add` takes off the tags it attached.
-            Some("tag.add") => strings(&p["restored"]["removed"])
-                .map(|t| (tag_key(t), true))
-                .collect(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    }
-}
-
-/// The ledger of one task's child rows — tags, checks, annotations and
-/// dependency edges — over the union of both logs for it.
-pub(super) fn task_ledger(log: &[LoggedEvent]) -> Ledger {
-    let by_id: HashMap<&str, &LoggedEvent> = log.iter().map(|e| (e.id.as_str(), e)).collect();
-    let mut ledger = Ledger::default();
-    for ev in log {
-        for (key, removal) in task_effects(ev, &by_id) {
-            ledger.note(key, ev, removal);
-        }
-    }
-    ledger
 }
 
 /// The ledger of memory docs over `(entity_id, event)` pairs from both

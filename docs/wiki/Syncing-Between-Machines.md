@@ -372,8 +372,10 @@ and choose the same place again.
 - **You changed the same field,** for example the title of one task. The last change
   wins, field by field.
 - **Notes, checks, tags and dependencies** of both sides are kept. If you removed one,
-  it is removed everywhere.
-- **Tracked time** of both sides is added up.
+  it is removed everywhere. A note that you took back with `tasqx undo` goes everywhere
+  too, unless you had edited it on the other computer.
+- **Tracked time** of both sides is added up. If you took back a change of it with
+  `tasqx undo`, that change no longer counts on any computer.
 - **Token counts** of both sides are kept. If you corrected or removed one, the old one
   is gone everywhere. If you corrected the same one on both, the last correction stays.
 - **You archived a project,** or brought one back. The last change wins. Tasks that you

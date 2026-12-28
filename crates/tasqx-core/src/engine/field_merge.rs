@@ -15,7 +15,9 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use serde_json::Value;
 
-use crate::datetime::{self, duration_secs, parse_ts};
+use crate::datetime::{duration_secs, parse_ts};
+
+mod modify_time;
 
 /// The scalar columns a merge decides, in groups that move as one unit.
 ///
@@ -279,6 +281,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
     let mut ordered: Vec<&LoggedEvent> = logs.concat();
     ordered.sort_by_key(|e| order(e));
     ordered.dedup_by_key(|e| e.id.as_str());
+    modify_time::drop_undone(&mut ordered);
     let by_id: HashMap<&str, &LoggedEvent> = ordered.iter().map(|e| (e.id.as_str(), *e)).collect();
 
     let mut base = (0i64, 0i64);
@@ -290,7 +293,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
 
     for (at, ev) in ordered.iter().enumerate() {
         let ts = parse_ts(&ev.ts);
-        let named = ev.payload["interval_started"].as_str().and_then(parse_ts);
+        let named = modify_time::interval_opened(ev);
         match ev.op.as_str() {
             "start" => {
                 if let Some(since) = named.or(ts) {
@@ -348,19 +351,12 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
                 _ => {}
             },
             _ => {
-                if ev.op == "modify" {
-                    if let Some(v) = ev.payload.get("tracked") {
-                        let set = v
-                            .as_str()
-                            .and_then(|s| datetime::parse_duration(s).ok())
-                            .and_then(|iso| duration_secs(&iso))
-                            .unwrap_or(0);
-                        base = (set, 0);
-                        reset = Some(order(ev));
-                        t.intervals.clear();
-                        others.clear();
-                        t.last = None;
-                    }
+                if let Some(set) = modify_time::reset_to(ev) {
+                    base = (set, 0);
+                    reset = Some(order(ev));
+                    t.intervals.clear();
+                    others.clear();
+                    t.last = None;
                 }
                 // A `done` or `cancel` closes only the interval it names: one
                 // that names none was written on a machine with no timer

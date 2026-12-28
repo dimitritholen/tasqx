@@ -22274,3 +22274,34 @@ well, and an app and a daemon of different versions would no longer find each ot
 **Where:** `crates/tasqx-core/src/daemon/{pipe_owner,reach,socket}.rs`,
 `crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/{stream,lib}.rs`,
 `apps/tasqx-desktop/src/api/client.ts`.
+
+### D389 — A merge takes over the undo of a note and of a change of tracked time (task #744; extends D197 and D373, lifts a limit of D215)
+
+**Decision.**
+(1) In a merge, the `undo` of an `annotation.add` removes that note, in either log.
+The note stays when an `annotation.update` of it stands that was not undone: `undo` refuses to reach
+past an edit, so the edit was written in a store that did not have the undo yet, and its text is work.
+The row is deleted, with the links to it.
+Its text stays in the log, because D113's scrub is for `annotation.remove` alone.
+A note that was also removed with `annotation.remove` is scrubbed as before.
+(2) The count of tracked time (D189) leaves out every `modify` that an `undo` took back, as if it was
+never there.
+A `modify` that cancelled a running task closes the interval in `before.active_since`, as `cancel`
+closes the one it names.
+
+**Why.**
+A merge knew neither undo.
+The note came back from the other store, also in the store that undid it.
+A total set with `modify tracked:` starts the count again, so after a merge both stores had the wrong
+total back, although one of them had undone it.
+D215 named the second as a limit.
+Undo over several steps reaches changes that a sync already took along, so both would happen often.
+
+**Limit.**
+A store with an older tasqx keeps the note, and this version does not take it back from there.
+Tracked time needs this version on both sides: a total that an older one merged wrong looks like time
+from before the log began (D189's residual), and stays until somebody sets it right.
+
+**Where:** `crates/tasqx-core/src/engine/merge_removals/task_rows.rs`,
+`crates/tasqx-core/src/engine/field_merge/modify_time.rs`,
+`crates/tasqx-core/src/engine/transfer/import/removals.rs`.

@@ -125,23 +125,53 @@ impl Engine {
                 continue;
             };
             gone.insert((NodeType::Annotation, note.to_string()));
-            let live: Option<bool> = tx
-                .query_row(
-                    "SELECT removed IS NULL FROM annotations WHERE id = ?1 AND task_id = ?2",
-                    params![note, id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            // A tombstone already here is scrubbed again all the same: the
-            // events pass may just have written an older copy's `add` or
-            // `update` carrying the text.
-            if let Some(live) = live {
-                super::relationships::scrub_annotation(tx, note, ts)?;
-                changed |= live;
-            }
+            changed |= match ledger.only_undone(note) {
+                true => delete_undone_note(tx, id, note)?,
+                false => scrub_removed_note(tx, id, note, ts)?,
+            };
         }
         Ok(changed)
     }
+}
+
+/// D113's scrub of a note on task `id`. Answers whether the note was live.
+fn scrub_removed_note(
+    tx: &rusqlite::Transaction,
+    id: &str,
+    note: &str,
+    ts: &str,
+) -> Result<bool, ApiError> {
+    let live: Option<bool> = tx
+        .query_row(
+            "SELECT removed IS NULL FROM annotations WHERE id = ?1 AND task_id = ?2",
+            params![note, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // A tombstone already here is scrubbed again all the same: the
+    // events pass may just have written an older copy's `add` or
+    // `update` carrying the text.
+    if live.is_some() {
+        super::relationships::scrub_annotation(tx, note, ts)?;
+    }
+    Ok(live == Some(true))
+}
+
+/// D389: take off task `id` a note whose `annotation.add` was undone, with the
+/// links to it, as nothing else would clean those up. Answers whether it was here.
+fn delete_undone_note(tx: &rusqlite::Transaction, id: &str, note: &str) -> Result<bool, ApiError> {
+    let n = tx.execute(
+        "DELETE FROM annotations WHERE id = ?1 AND task_id = ?2",
+        params![note, id],
+    )?;
+    if n > 0 {
+        tx.execute(
+            "DELETE FROM links WHERE (from_type = ?1 AND from_id = ?2) \
+                OR (to_type = ?1 AND to_id = ?2)",
+            params![NodeType::Annotation.as_str(), note],
+        )?;
+    }
+    Ok(n > 0)
 }
 
 /// D197: whether a link end names a node a removal took on this merge,

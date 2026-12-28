@@ -562,8 +562,8 @@ crates/tasqx-core/src/dispatch/tests.rs	lines	51	keys_read_per_fn_in
 crates/tasqx-core/src/dispatch/tests.rs	nesting	4	keys_read_per_fn_in
 crates/tasqx-core/src/embed/chunk.rs	file	724
 crates/tasqx-core/src/engine/event_log.rs	lines	55	impl Engine::event_list
-crates/tasqx-core/src/engine/field_merge.rs	file	471
-crates/tasqx-core/src/engine/field_merge.rs	lines	123	count
+crates/tasqx-core/src/engine/field_merge.rs	file	467
+crates/tasqx-core/src/engine/field_merge.rs	lines	117	count
 crates/tasqx-core/src/engine/field_merge.rs	nesting	4	count
 crates/tasqx-core/src/engine/git.rs	file	687
 crates/tasqx-core/src/engine/git.rs	lines	254	impl Engine::git_event_as_git
@@ -597,7 +597,7 @@ crates/tasqx-core/src/engine/memory/search_tests.rs	lines	59	a_docs_heavy_page_s
 crates/tasqx-core/src/engine/memory/search_tests.rs	lines	54	a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet
 crates/tasqx-core/src/engine/memory/session_rulings.rs	lines	104	impl Engine::session_rulings_with_refs
 crates/tasqx-core/src/engine/memory/update.rs	lines	118	impl Engine::memory_update
-crates/tasqx-core/src/engine/merge_removals.rs	file	387
+crates/tasqx-core/src/engine/merge_removals.rs	file	337
 crates/tasqx-core/src/engine/notes.rs	file	788
 crates/tasqx-core/src/engine/notes.rs	lines	72	impl Engine::note_list
 crates/tasqx-core/src/engine/notes.rs	lines	93	impl Engine::note_promote
@@ -694,7 +694,6 @@ crates/tasqx-core/src/engine/transfer/import/event_rows.rs	lines	75	impl ImportS
 crates/tasqx-core/src/engine/transfer/import/event_rows.rs	nesting	4	impl ImportState::import_events
 crates/tasqx-core/src/engine/transfer/import/ids.rs	args	6	child_owner
 crates/tasqx-core/src/engine/transfer/import/link_rows.rs	lines	97	impl ImportState::import_links
-crates/tasqx-core/src/engine/transfer/import/removals.rs	lines	46	impl Engine::apply_task_removals
 crates/tasqx-core/src/engine/transfer/import/task_rows.rs	lines	116	impl ImportState::import_task
 crates/tasqx-core/src/engine/transfer/import/task_rows/parse.rs	lines	174	impl ImportState::parse_task
 crates/tasqx-core/src/engine/transfer/import/task_rows/row.rs	lines	59	upsert_task_row
