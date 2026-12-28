@@ -36,6 +36,9 @@ names the one that has gone longest without it. The app does not stop or close i
 
 Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 
+The numbers at the top of Tasks are of the list below it, with its filter and all its
+pages.
+
 ## Triage
 
 Triage is the inbox of what agents propose. It lists the proposals oldest first,

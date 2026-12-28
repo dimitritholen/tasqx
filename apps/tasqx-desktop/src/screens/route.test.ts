@@ -54,9 +54,11 @@ describe('screenRouteState', () => {
 describe('prefillOf', () => {
   it('takes one explicit project and the plus-tags, and nothing else (D307)', () => {
     expect(prefillOf('@working project:mobile +a11y due.before:today')).toEqual({ project: 'mobile', tags: ['a11y'] });
+    expect(prefillOf('proj:mobile +a11y')).toEqual({ project: 'mobile', tags: ['a11y'] });
     expect(prefillOf('+a +b -c')).toEqual({ project: undefined, tags: ['a', 'b'] });
     // Two projects, or a project test that is not equality, name no project.
     expect(prefillOf('project:a project:b')).toEqual({ project: undefined, tags: [] });
+    expect(prefillOf('project:a proj:b')).toEqual({ project: undefined, tags: [] });
     expect(prefillOf('project.not:a project.has:b')).toEqual({ project: undefined, tags: [] });
     expect(prefillOf('status:done priority:H')).toEqual({ project: undefined, tags: [] });
   });

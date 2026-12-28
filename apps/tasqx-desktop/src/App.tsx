@@ -4,7 +4,6 @@ import type { ComponentType, ReactNode } from 'react';
 import { useChartKeys } from './charts/chartKeys';
 import { ConnectionContext, createAppConnection, useConnection, useRefresh } from './api';
 import type { ConnectionController } from './api';
-import { pageKey } from './api/baseline';
 import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
@@ -13,7 +12,7 @@ import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { useFocusAfterSwitch } from './shell/pane';
 import { formatRoute, navigate, useRoute } from './shell/router';
 import type { Route, Screen } from './shell/router';
-import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
+import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
@@ -42,6 +41,7 @@ import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
+import { ListSummary } from './screens/ListSummary';
 import { SyncPanel } from './screens/SyncPanel';
 import { CARDS, openFilter } from './screens/cards';
 import { routeStateOf } from './screens/route';
@@ -209,9 +209,8 @@ function Inspector({ screen }: { screen: Screen }) {
 
 /** The figures of a screen that has them, for the bar over it. */
 function screenSummary({ screen, query }: Route, state: DashboardState, cards: Cards): ReactNode {
-  const { route, taskPage, tasks, summary } = state;
-  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} failed={tasks.error !== null || (!tasks.loading && taskPage.query !== pageKey(route))} cards={cards} />;
-  if (screen === 'dashboard' && summary.data.report !== null) return <DashboardSummary cards={cards} />;
+  if (screen === 'tasks') return <ListSummary />;
+  if (screen === 'dashboard' && state.summary.data.report !== null) return <DashboardSummary cards={cards} />;
   return screen === 'charts' ? <ChartsSummary query={query} /> : undefined;
 }
 

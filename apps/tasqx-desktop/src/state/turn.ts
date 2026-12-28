@@ -33,6 +33,7 @@ export function watchTurn(controller: ConnectionController, store: DashboardStor
     if (controller.getState().status !== 'live') return;
     void refreshPage(controller.client, store);
     void refreshCounts(controller.client, store);
+    store.reads.stale('page');
     store.reads.stale('charts');
   }
 
