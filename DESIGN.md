@@ -22599,10 +22599,11 @@ tell it from work somebody did there.
   numbers before the first name as tasks, so a tag of digits needs its plus. The token and session
   flags of `done` are refused for several tasks: each would get them.
 - *One selector reads the words of all these commands.* Numbers and full ids at the front are
-  tasks. Eight or more hex digits that begin the id of a task could also be a tag, so they are
-  refused and the task is named by its number.
-- *A refusal names a command only when it is whole*: it runs as it stands, with every flag that can
-  stay. Otherwise the way out is in words.
+  tasks. An id of a task in any other place, or eight or more digits that begin one, is refused
+  with the number of that task, so it never becomes a tag or a title.
+- *A refusal names a command only when every part of it is plain*: tasks as numbers, texts and values
+  without a character that a shell or tasqx reads as more, and no `--`, `--socket` or `--no-daemon`
+  in the call. Otherwise the way out is in words only.
 - *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
   fall back to a call for each task, which stops halfway.
 - *MCP does not offer it.* An agent finishes a task with its own checks and note, and cannot undo.

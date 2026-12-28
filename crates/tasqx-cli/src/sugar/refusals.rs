@@ -61,7 +61,7 @@ pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
 }
 
 /// The numbers in a text of nothing but task numbers: `3`, `#3`, `3 4` or `3,4`.
-pub(crate) fn task_numbers(text: &str) -> Option<Vec<&str>> {
+fn task_numbers(text: &str) -> Option<Vec<&str>> {
     let numbers: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c == ',')
         .filter(|part| !part.is_empty())

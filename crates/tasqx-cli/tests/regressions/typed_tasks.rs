@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::support::{bin, db_path, fresh_config_dir};
+use super::support::{db_path, fresh_config_dir};
+use crate::common::raw_bin;
 
 /// A line as it is typed, words that its answer must have, and the change it
 /// made. After a refusal that is the change by the command the refusal names.
@@ -28,35 +29,42 @@ const DONE_CANCEL: &[Typed] = &[
     ("done 3 --force 1", "2 tasks", "1.status=done 3.status=done"),
     (
         "done 3 SHORT2 --force",
-        "`tasqx done 3 2 --force`",
-        "2.status=done 3.status=done",
+        "beginning of the id of task #2",
+        "",
     ),
-    (
-        "done SHORT2 --tool x --total-tokens 5",
-        "`tasqx done 2 --tool x --total-tokens 5`",
-        "2.status=done",
-    ),
+    ("done SHORT2 --tool x", "beginning of the id of task #2", ""),
+    ("done 1,ID3", "2 tasks", "1.status=done 3.status=done"),
+    ("done 1 x ID3", "is the id of task #3", ""),
     (
         "done 1 3 --total-tokens 5 --tool x --force --holder me",
         "`tasqx done 1 3 --holder me --force`",
         "1.status=done 3.status=done",
     ),
+    (
+        "done 1 3 --tool x --holder @team",
+        "or all without them",
+        "",
+    ),
+    (
+        "done 1 3 --tool x --holder \"O'Brien$5\"",
+        "or all without them",
+        "",
+    ),
+    ("done 1 ID3 --tool x", "or all without them", ""),
+    ("done --tool x -- 1 3", "or all without them", ""),
+    ("--no-daemon done 1 3 --tool x", "or all without them", ""),
     ("done 1 login", "neither short_id nor UUID", ""),
     ("done login", "neither short_id nor UUID", ""),
     ("done 1 99", "no task with short_id 99", ""),
-    ("done project:web -- +x", "`tasqx list project:web +x`", ""),
+    ("done project:web +x", "`tasqx list project:web +x`", ""),
     ("done 1 project:web", "`tasqx list project:web`", ""),
     (
         "cancel 1 3",
         "2 tasks",
         "1.status=cancelled 3.status=cancelled",
     ),
-    (
-        "rm 3 SHORT2 --holder 'a b'",
-        "`tasqx cancel 3 2 --holder \"a b\"`",
-        "2.status=cancelled 3.status=cancelled",
-    ),
-    ("cancel @working", "`tasqx list @working`", ""),
+    ("rm 3 c3c3c3c3", "beginning of the id of task #3", ""),
+    ("cancel @working", "a filter cannot choose", ""),
 ];
 
 const TAGS: &[Typed] = &[
@@ -68,24 +76,22 @@ const TAGS: &[Typed] = &[
     ("tag 2 +2026", "tagged", "2.tags=2026"),
     ("tag 2 x 3", "tagged", "2.tags=3,x"),
     ("tag 2 ID3 x", "2 tasks", "2.tags=x 3.tags=old,x"),
-    (
-        "tag 2 SHORT3 x",
-        "`tasqx tag 2 3 x`",
-        "2.tags=x 3.tags=old,x",
-    ),
+    ("tag 2 SHORT3 x", "beginning of the id of task #3", ""),
+    ("tag 2 x c3c3c3c3", "beginning of the id of task #3", ""),
+    ("tag 2 +x ID3", "is the id of task #3", ""),
+    ("tag 2 3,SHORT1 x", "beginning of the id of task #1", ""),
+    ("tag 2 c3-c3-c3-c3", "tagged", "2.tags=c3-c3-c3-c3"),
     ("tag 2 deadbeef", "tagged", "2.tags=deadbeef"),
     ("tag 2 2026", "`tasqx tag 2 +2026`", "2.tags=2026"),
     ("tag 2 3 2", "`tasqx tag 2 3 +2`", "2.tags=2 3.tags=2,old"),
     ("tag 2,3 4", "`tasqx tag 2 3 +4`", "2.tags=4 3.tags=4,old"),
-    ("tag 2 ID3", "name the tag after the last task", ""),
+    ("tag 2 ID3", "name the tag after them", ""),
+    ("tag 2 007", "`tasqx tag 2 +007`", "2.tags=007"),
+    ("tag 2 -- 007", "A tag of digits needs its plus", ""),
     ("tag project:web x", "`tasqx list project:web`", ""),
     ("untag 1 3 old", "2 tasks", "1.tags= 3.tags="),
     ("untag 1 old 3", "does not have the tag", ""),
-    (
-        "untag 1 SHORT3 old",
-        "`tasqx untag 1 3 old`",
-        "1.tags= 3.tags=",
-    ),
+    ("untag 1 old SHORT3", "beginning of the id of task #3", ""),
 ];
 
 struct Seed {
@@ -94,12 +100,15 @@ struct Seed {
 }
 
 fn run(tag: &str, dir: &Path, line: &[String]) -> (bool, String) {
-    let out = bin(tag, dir).args(line).output().expect("run tasqx");
+    // Without `--no-daemon`: a refusal names no command for a call with it.
+    let mut tasqx = raw_bin(dir, &db_path(tag));
+    tasqx.env("TASQX_SOCK", dir.join("no-daemon.sock"));
+    let out = tasqx.args(line).output().expect("run tasqx");
     let text = [out.stdout, out.stderr].concat();
-    (
-        out.status.success(),
-        String::from_utf8_lossy(&text).into_owned(),
-    )
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let said = text.lines().filter(|l| !l.contains("note: no daemon at"));
+    let said: Vec<_> = said.collect();
+    (out.status.success(), said.join("\n"))
 }
 
 /// Three tasks, whose ids do not begin alike as those of one minute do.
@@ -204,6 +213,8 @@ fn check(tag: &'static str, table: &[Typed]) {
         assert!(answer.contains(says), "{line}: no {says} in {answer}");
         if !ok {
             assert_eq!(changes(&before, &state()), "", "{line} was refused");
+            let names_one = |text: &str| text.contains("`tasqx ");
+            assert_eq!(names_one(says), names_one(&answer), "{line}: {answer}");
             for named in answer.split('`').filter(|part| part.starts_with("tasqx ")) {
                 let (ok, answer) = run(tag, &seed.dir, &words(&named[6..]));
                 assert!(ok, "{line} names `{named}`, which says: {answer}");

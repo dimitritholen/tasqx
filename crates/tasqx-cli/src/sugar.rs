@@ -64,7 +64,6 @@ mod tokenize;
 use tasqx_core::sugar::{split_key, tag_of};
 use tasqx_core::{ApiError, Priority};
 
-pub(crate) use crate::sugar::refusals::task_numbers;
 use crate::sugar::refusals::{bad_priority, check_title_word, refuse_mistaken_title};
 use crate::sugar::tokenize::{tokenize_argv, SugarTok};
 

@@ -1,7 +1,6 @@
 //! Which words are tasks, and what a refusal of several tasks says.
 
 use super::pick::pick;
-use super::suggest::{command, flags_of};
 use super::*;
 
 fn words(all: &[&str]) -> Vec<String> {
@@ -36,8 +35,11 @@ fn the_words_at_the_front_that_name_tasks() {
             "2 01a2bdab-2311-712f-874c-e6aa270562ae",
             2,
         ),
-        ("2 01A2BDAB-23 x", "2 1", 2),
-        ("2 01a2bdab231 x", "2 1", 2),
+        (
+            "2,01a2bdab-2311-712f-874c-e6aa270562ae x",
+            "2 01a2bdab-2311-712f-874c-e6aa270562ae",
+            1,
+        ),
         ("2 deadbeef", "2", 1),
         ("2 01a2bda", "2", 1),
     ] {
@@ -53,49 +55,38 @@ fn the_words_at_the_front_that_name_tasks() {
     assert_eq!(quoted.taken, 1);
 }
 
+/// It would become a tag or a title, so the task it names is said instead.
 #[test]
-fn the_beginning_of_several_ids_is_not_guessed() {
-    let no = pick(&mut store(&[A, B]), &words(&["2", "01a2bdab"]))
-        .err()
-        .unwrap();
-    assert!(
-        no.message.contains("2 tasks") && no.message.contains("#1"),
-        "{}",
-        no.message
-    );
-}
-
-#[test]
-fn a_command_is_written_as_a_shell_reads_it_back() {
-    for (word, text) in [
-        ("project:web", "project:web"),
-        ("3 apples", "\"3 apples\""),
-        ("", "\"\""),
-        ("#3", "\"#3\""),
-        ("5$ off", "'5$ off'"),
-        ("it's $5", r"'it'\''s $5'"),
+fn an_id_that_is_not_taken_for_a_task_is_refused_wherever_it_stands() {
+    let mut store = store(&[A, B]);
+    for (line, says) in [
+        ("01A2BDAB-23", "beginning of the id of task #1 "),
+        ("2 01a2bdab231 x", "beginning of the id of task #1 "),
+        ("2 x 01a2bdab-9c", "beginning of the id of task #2 "),
+        (
+            "2 +urgent 01a2bdab-9c00-7000-8000-000000000000",
+            "id of task #2 ",
+        ),
+        ("2 x,01a2bdab9c", "beginning of the id of task #2 "),
+        ("2 +01a2bdab9c", "beginning of the id of task #2 "),
+        ("2 01a2bdab", "ids of 2 tasks begin with `01a2bdab`, #1 "),
     ] {
-        assert_eq!(
-            command("tag", &[], &words(&[word]), &[]),
-            format!("tasqx tag {text}")
+        let line: Vec<_> = line.split(' ').collect();
+        let no = pick(&mut store, &words(&line)).err().expect("a refusal");
+        assert!(no.message.contains(says), "{line:?}: {}", no.message);
+    }
+    for word in [
+        "01a2bda",
+        "deadbeef",
+        "01-a2-bd-ab-23",
+        "01a2bdab-231",
+        "01a2bdabx",
+    ] {
+        assert!(
+            pick(&mut store, &words(&["2", word])).is_ok() == (word != "01a2bdab-231"),
+            "{word}"
         );
     }
-    let flags =
-        flags_of(&json!({ "actor": "a b", "force": true, "total_tokens": 5, "due": "-1d" }));
-    let mut flags: Vec<_> = flags
-        .iter()
-        .map(|f| command("done", &[], &[], std::slice::from_ref(f)))
-        .collect();
-    flags.sort();
-    assert_eq!(
-        flags,
-        [
-            "tasqx done --due=-1d",
-            "tasqx done --force",
-            "tasqx done --holder \"a b\"",
-            "tasqx done --total-tokens 5"
-        ]
-    );
 }
 
 fn refused(e: ApiError) -> ApiError {

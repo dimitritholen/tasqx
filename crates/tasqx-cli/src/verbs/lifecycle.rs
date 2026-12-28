@@ -6,7 +6,7 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::bulk::suggest::{command as written, flags_of, whole_id};
+use crate::verbs::bulk::suggest::{command as written, flags_of};
 use crate::verbs::bulk::{only_tasks, run_bulk};
 use crate::verbs::echo::{echo_write, ids_in, titles_of};
 use crate::{command, render, CmdOutcome};
@@ -141,8 +141,7 @@ pub(crate) fn run_done(
     correlation: &command::CorrelationArgs,
     self_report: &command::SelfReportArgs,
 ) -> CmdOutcome {
-    let picked = only_tasks(be, words)?;
-    let tasks = picked.tasks();
+    let tasks = only_tasks(be, words)?.tasks();
     let mut params = json!({});
     if force {
         params["force"] = json!(true);
@@ -151,12 +150,9 @@ pub(crate) fn run_done(
     let mut own = json!({});
     apply_correlation(&mut own, correlation);
     apply_self_report(&mut own, self_report);
-    let flags = flags_of(&params);
     if tasks.len() > 1 {
-        one_at_a_time(&own, &written("done", &tasks, &[], &flags))?;
+        one_at_a_time(&own, &written("done", &tasks, &[], &flags_of(&params)))?;
     }
-    let flags = [flags, flags_of(&own)].concat();
-    whole_id(&picked, &written("done", &tasks, &[], &flags))?;
     let [task] = &tasks[..] else {
         return run_bulk(be, ctx, &tasks, &[("task.done", params)]);
     };
@@ -187,7 +183,7 @@ fn one_at_a_time(own: &Value, without: &str) -> Result<(), ApiError> {
     }
     Err(ApiError::bad_request(format!(
         "these flags are about one completion, and each of the tasks would get them: {}. Finish \
-         the tasks one at a time to give them, or all without: `{without}`",
+         the tasks one at a time to give them, or all without them{without}",
         own.join(", ")
     )))
 }
@@ -238,9 +234,7 @@ pub(crate) fn run_cancel(
     words: &[String],
     mut params: Value,
 ) -> CmdOutcome {
-    let picked = only_tasks(be, words)?;
-    let tasks = picked.tasks();
-    whole_id(&picked, &written("cancel", &tasks, &[], &flags_of(&params)))?;
+    let tasks = only_tasks(be, words)?.tasks();
     let [task] = &tasks[..] else {
         return run_bulk(be, ctx, &tasks, &[("task.cancel", params)]);
     };

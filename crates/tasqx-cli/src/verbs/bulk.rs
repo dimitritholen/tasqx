@@ -20,7 +20,7 @@ pub(super) fn only_tasks(be: &mut Backend, words: &[String]) -> Result<pick::Pic
     let rest = &words[picked.taken..];
     if first.is_some() || rest.iter().any(|w| suggest::is_filter(w)) {
         let filter = if first.is_some() { words } else { rest };
-        return Err(suggest::no_filter(filter, &[]));
+        return Err(suggest::no_filter(filter));
     }
     // No task either; the core says so.
     picked.typed.extend_from_slice(rest);
