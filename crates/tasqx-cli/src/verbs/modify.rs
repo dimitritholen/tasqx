@@ -6,8 +6,9 @@ use tasqx_core::{datetime, ApiError};
 use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::verbs::add::{cut_project_name, name_the_cut};
-use crate::verbs::bulk::pick::pick;
-use crate::verbs::bulk::suggest::{is_filter, no_filter};
+use crate::verbs::bulk::ask::{run_found, How};
+use crate::verbs::bulk::choose::{by_filter, by_number};
+use crate::verbs::bulk::pick::{pick, Picked};
 use crate::verbs::bulk::{call_bulk, run_bulk_shown};
 use crate::verbs::echo::read_back_or_self;
 use crate::verbs::lifecycle::claim_params;
@@ -24,8 +25,7 @@ pub(crate) struct ModifyArgs {
     pub(crate) rest: Vec<String>,
     /// How many of `rest` follow the first task with no flag between.
     pub(crate) together: usize,
-    /// The answer is JSON, so nothing is read that only the text shows.
-    pub(crate) json: bool,
+    pub(crate) how: How,
     pub(crate) flags: sugar::AddFlags,
     pub(crate) clear: Vec<String>,
     pub(crate) expected_rev: Option<i64>,
@@ -51,13 +51,16 @@ struct Asked {
 /// several tasks, all of it is one `task.bulk` and so one step.
 pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOutcome {
     let words = [std::slice::from_ref(&args.r#ref), &args.rest].concat();
-    if is_filter(&args.r#ref) && args.r#ref.parse::<i64>().is_err() {
-        return Err(filter_for_tasks(&words, args));
-    }
-    let picked = pick(be, &words, false)?;
-    let (json, together) = (args.json, 1 + args.together);
-    let mut asked = asked_of(&words[picked.taken..], args)?;
-    let flags = flags_of(&asked);
+    let (how, together) = (args.how, 1 + args.together);
+    let picked = pick(be, &words, true)?;
+    // Behind a filter every word is part of it, and only flags make the change.
+    let inline = if picked.none {
+        words.len()
+    } else {
+        picked.taken
+    };
+    let mut asked = asked_of(&words[inline..], args)?;
+    let flags = how.with(flags_of(&asked));
     // Taken before the fields are moved into `set`; see `name_the_cut`.
     let cut = cut_project_name(&asked.parsed);
     let tags = sugar::checked_tags(std::mem::take(&mut asked.parsed.tags))?;
@@ -67,24 +70,55 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
         picked: &picked,
         together,
     };
-    refuse(&typed, &asked, &flags)?;
+    let filter = refuse(&typed, &asked, &flags)?;
     if set.is_empty() && tags.is_empty() {
-        return Err(nothing_to_change(typed.several()));
+        return Err(nothing_to_change(picked.none, typed.several()));
     }
-    let tasks = picked.tasks();
-    let [task] = &tasks[..] else {
-        let before = match json || set.is_empty() {
-            true => Vec::new(),
-            false => as_they_are(be, &tasks),
-        };
-        let changes = changes_of(&set, &tags, asked);
-        return run_bulk_shown(be, ctx, &tasks, &changes, &before)
-            .map_err(|e| name_the_cut(e, cut.as_deref()));
+    let new = (&set, &tags[..]);
+    match filter {
+        None if !typed.several() => save_and_show(be, ctx, &picked.typed[0], new, asked),
+        filter => run_several(
+            be,
+            ctx,
+            (&picked, filter, how),
+            &changes_of(&set, &tags, asked),
+        ),
+    }
+    .map_err(|e| name_the_cut(e, cut.as_deref()))
+}
+
+fn run_several(
+    be: &mut Backend,
+    ctx: &Ctx,
+    (picked, filter, how): (&Picked, Option<String>, How),
+    changes: &[(&str, Value)],
+) -> CmdOutcome {
+    let found = match filter {
+        Some(filter) => by_filter(be, &filter)?,
+        None if picked.has_range() => by_number(be, picked)?,
+        None => {
+            let tasks = picked.tasks();
+            let sets = changes.iter().any(|(method, _)| *method == "task.modify");
+            let before = match how.json || !sets {
+                true => Vec::new(),
+                false => as_they_are(be, &tasks),
+            };
+            return run_bulk_shown(be, ctx, &tasks, changes, &before);
+        }
     };
-    let result =
-        save_one(be, task, (&set, &tags), asked).map_err(|e| name_the_cut(e, cut.as_deref()))?;
+    run_found(be, ctx, how, &found, changes)
+}
+
+fn save_and_show(
+    be: &mut Backend,
+    ctx: &Ctx,
+    task: &str,
+    (set, tags): (&serde_json::Map<String, Value>, &[String]),
+    asked: Asked,
+) -> CmdOutcome {
+    let result = save_one(be, task, (set, tags), asked)?;
     let task = with_saved_title(read_back_or_self(be, &result), &result);
-    let mut text = render::modified(ctx, &task, &set, &tags, crate::clock::now());
+    let mut text = render::modified(ctx, &task, set, tags, crate::clock::now());
     text.push_str(&render::replaced_title(ctx, &result, &task));
     Ok((result, text))
 }
@@ -99,17 +133,6 @@ fn asked_of(words: &[String], args: ModifyArgs) -> Result<Asked, ApiError> {
     })
 }
 
-/// A filter stands where the task belongs. What reads as a change is one, and the
-/// other words are more of the filter.
-fn filter_for_tasks(words: &[String], args: ModifyArgs) -> ApiError {
-    let Ok(asked) = asked_of(&words[1..], args) else {
-        return no_filter(words);
-    };
-    let more = asked.parsed.title.split_whitespace().map(str::to_string);
-    let filter: Vec<_> = words[..1].iter().cloned().chain(more).collect();
-    no_filter(&filter)
-}
-
 /// The tasks that get a line of their own, for the `was` in it. One that cannot
 /// be read is no error.
 fn as_they_are(be: &mut Backend, tasks: &[String]) -> Vec<Value> {
@@ -120,8 +143,12 @@ fn as_they_are(be: &mut Backend, tasks: &[String]) -> Vec<Value> {
     tasks.iter().take(render::SHOWN).filter_map(read).collect()
 }
 
-fn nothing_to_change(several: bool) -> ApiError {
+fn nothing_to_change(filter: bool, several: bool) -> ApiError {
     ApiError::bad_request(match several {
+        _ if filter => {
+            "modify needs something to change — all these words are the filter, so that is a flag, \
+             as `--priority H` or `--tag urgent`"
+        }
         true => {
             "modify needs something to change — with several tasks that is a flag, as \
              `--priority H`. If the numbers after the first are its new title, add a word and put \

@@ -88,7 +88,11 @@ const TAGS: &[Typed] = &[
     ("tag 2 ID3", "name the tag after them", ""),
     ("tag 2 007", "`tasqx tag 2 +007`", "2.tags=007"),
     ("tag 2 -- 007", "A tag of digits needs its plus", ""),
-    ("tag project:web x", "`tasqx list project:web`", ""),
+    (
+        "tag +old x",
+        "`tasqx modify +old --tag x`",
+        "1.tags=old,x 3.tags=old,x",
+    ),
     ("untag 1 3 old", "2 tasks", "1.tags= 3.tags="),
     ("untag 1 old 3", "does not have the tag", ""),
     ("untag 1 old SHORT3", "beginning of the id of task #3", ""),
@@ -230,7 +234,11 @@ const MODIFY: &[Typed] = &[
     ("modify 2 3", "needs something to change", ""),
     ("modify 2 2", "needs something to change", ""),
     ("modify 2 99 --priority L", "no task with short_id 99", ""),
-    ("modify project:web +x", "`tasqx list project:web`", ""),
+    (
+        "modify project:web +x",
+        "all these words are the filter",
+        "",
+    ),
     (
         "modify 2 3 --due 'on +1w'",
         "`tasqx modify 2 3 --due 2027-01-04`",
@@ -294,6 +302,11 @@ const CHOSEN: &[Typed] = &[
     ("done 3 1-1 7 --yes", "no task with number 7", ""),
     ("done 6-9 --yes", "in the range", ""),
     ("done 3-1", "from the lowest number to the highest", ""),
+    (
+        "modify 3-2 --priority L",
+        "from the lowest number to the highest",
+        "",
+    ),
     ("done ''", "an empty filter", ""),
     ("done '' --yes", "an empty filter", ""),
     ("cancel '()' --yes", "expected a filter term", ""),
@@ -331,6 +344,40 @@ const CHOSEN: &[Typed] = &[
         "`tasqx done +old --yes`",
         "1.status=done 3.status=done",
     ),
+    (
+        "modify +old --priority L --yes",
+        "2 tasks",
+        "1.priority=L 3.priority=L",
+    ),
+    (
+        "modify +old -x --priority L --yes",
+        "2 tasks",
+        "1.priority=L 3.priority=L",
+    ),
+    (
+        "modify title:Paper --priority L --yes",
+        "modified",
+        "2.priority=L",
+    ),
+    (
+        "modify 2-3 --tag x --clear due --yes",
+        "2 tasks",
+        "2.tags=x 3.tags=old,x",
+    ),
+    ("modify +old --yes", "needs something to change", ""),
+    ("modify 1-3 apples --yes", "a title is for one task", ""),
+    ("modify +old apples --yes", "write `title:` before it", ""),
+    (
+        "modify +old --due +1w --yes",
+        "`tasqx modify +old --due 2027-01-04 --yes`",
+        "1.due=2027-01-04T00:00:00Z 3.due=2027-01-04T00:00:00Z",
+    ),
+    (
+        "tag 2-3 x",
+        "`tasqx modify 2-3 --tag x`",
+        "2.tags=x 3.tags=old,x",
+    ),
+    ("untag 1-3 old", "not a range or a filter", ""),
 ];
 
 struct Seed {

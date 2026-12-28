@@ -176,6 +176,8 @@ screens![
     "notes-browser-slim",
     "done-question",
     "done-question-slim",
+    "modify-question",
+    "modify-question-slim",
     "api-show-json",
     "api-project-use",
     "api-project-archive",

@@ -5,7 +5,7 @@ use crate::backend::Backend;
 use crate::command::{Add, Annotate, Command, Dep, Modify, Tag, Unannotate, Undep, Untag};
 use crate::theme::Ctx;
 use crate::verbs::{
-    self, run_add, run_annotate, run_dep, run_modify, run_tag, run_unannotate, ModifyArgs,
+    self, run_add, run_annotate, run_dep, run_modify, run_tag, run_unannotate, How, ModifyArgs,
 };
 use crate::{sugar, CmdOutcome};
 
@@ -61,6 +61,7 @@ pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx, json: bo
         expected_rev,
         holder,
         force_claim,
+        yes,
         ..
     }) = command
     else {
@@ -70,7 +71,7 @@ pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx, json: bo
         r#ref,
         rest,
         together,
-        json,
+        how: How { yes, json },
         flags,
         clear,
         expected_rev,

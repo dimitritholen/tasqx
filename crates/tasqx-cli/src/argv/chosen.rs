@@ -1,12 +1,12 @@
 //! Commands that take a filter only when their first word is one: `-tag` is a
-//! part of `done project:web -tag`, and a mistake in `done 2 -tag`.
+//! part of `done project:web -tag`, and a mistake in `modify 2 -tag`.
 
 use std::ffi::OsString;
 
 use super::{declared_short, long_value_follows, short_takes_value, FILTER_COMMANDS};
 use crate::verbs::is_filter;
 
-const CHOOSING: [&str; 2] = ["done", "cancel"];
+const CHOOSING: [&str; 3] = ["done", "cancel", "modify"];
 
 /// Whether the words of `name`, which stand in `rest`, are a filter.
 pub(super) fn takes_a_filter(cmd: &clap::Command, name: &str, rest: &[OsString]) -> bool {
@@ -56,8 +56,10 @@ mod tests {
             ("list -x", true),
             ("done project:web -x", true),
             ("cancel --force-claim +old -x", true),
-            ("done 2 due:friday -x", false),
-            ("done --holder a:b 2 -x", false),
+            ("modify -p H @working -x", true),
+            ("modify --due -1d project:web", true),
+            ("modify 2 due:friday -x", false),
+            ("modify --project a:b 2 -x", false),
             ("done -- -x", false),
             ("done -old +ready", true),
             ("cancel --yes -old", true),

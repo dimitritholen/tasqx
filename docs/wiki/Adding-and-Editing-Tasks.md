@@ -79,6 +79,16 @@ together, before the flags. A due date with a sign, such as `+1w`, needs one tas
 time, and so do `--expected-rev`, `--holder` and `--force-claim`. A title that
 starts with a number goes in quotes: `tasqx modify 42 "3 apples"`.
 
+A range or a filter works too, and asks before it changes anything, as
+[`tasqx done`](Working-on-Tasks.md#tasqx-done) does:
+
+```console
+tasqx modify +old --priority L
+```
+
+Every word after a filter is part of that filter. So `+old` chooses tasks here. To add a tag,
+use the flag `--tag`.
+
 `modify` refuses a detail without a value, such as `due:`. Nothing changes then.
 
 To remove a value, use `--clear`. You can repeat it:
@@ -170,6 +180,8 @@ Adds one or more tags, to one task or several.
 tasqx tag 42 api release
 tasqx tag 42 43 urgent
 ```
+
+To tag the tasks of a filter or a range, use `tasqx modify project:web --tag urgent`.
 
 A number is a task here. A tag of only digits needs its plus: `tasqx tag 42 +2026`.
 
