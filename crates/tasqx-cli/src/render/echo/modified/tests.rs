@@ -135,7 +135,12 @@ fn modify_spells_an_absolute_reminder_as_a_day() {
     );
 }
 
-/// D384: the replaced title is what the user types back, so a narrow terminal
+/// The title under `was`, its lines put together again.
+fn unwrapped(out: &str) -> String {
+    out.lines().map(|line| &line[7..]).collect()
+}
+
+/// D385: the replaced title is what the user types back, so a narrow terminal
 /// wraps it and cuts nothing.
 #[test]
 fn the_replaced_title_wraps_and_is_never_cut() {
@@ -147,8 +152,14 @@ fn the_replaced_title_wraps_and_is_never_cut() {
     for line in out.lines() {
         assert!(width(line) <= 44, "{} cells: {line:?}", width(line));
     }
-    let words: Vec<&str> = out.split_whitespace().skip(1).collect();
-    assert_eq!(words.join(" "), old);
+    assert_eq!(unwrapped(&out), old);
+
+    let spaced = "Call  the customer   about the offer    that was sent  in May";
+    let result = json!({ "previous_title": spaced });
+    for cols in 24..44 {
+        let out = replaced_title(&no_color(cols), &result, &task());
+        assert_eq!(unwrapped(&out), spaced, "{cols} columns");
+    }
 
     let same = json!({ "previous_title": task()["title"] });
     assert_eq!(replaced_title(&plain(100), &same, &task()), "");

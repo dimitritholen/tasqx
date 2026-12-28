@@ -164,7 +164,7 @@ const R_TASK_MODIFY: Shape = &[&[
     // `memory.search`. Its own keys are not frozen here: they vary with
     // whatever `set` named on a given call, exactly as `set`'s own keys do.
     req("set", Ty::Object),
-    // D384: the title that `set.title` replaced. Absent without a new title.
+    // D385: the title that `set.title` replaced. Absent without a new title.
     opt("previous_title", Ty::Str),
     // #621/D169: the same title warning `task.add` carries, when `set` names
     // a title holding CLI inline sugar. Absent otherwise.

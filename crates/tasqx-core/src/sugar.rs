@@ -90,7 +90,7 @@ pub fn tag_of(tok: &str) -> Option<&str> {
 /// when none does.
 ///
 /// `add "Call +31612345678 back"` stored "Call back" and the tag `31612345678`
-/// (D384). A number has 8 digits, about the shortest with a country code, to 15,
+/// (D385). A number has 8 digits, about the shortest with a country code, to 15,
 /// the most that E.164 allows. So `+2026` and `+42` stay tags, and so does a
 /// date such as `+2026-12-28`.
 pub fn phone_words<'a>(words: impl Iterator<Item = &'a str>) -> usize {
@@ -101,7 +101,10 @@ pub fn phone_words<'a>(words: impl Iterator<Item = &'a str>) -> usize {
         } else {
             Some(word)
         };
-        let Some(more) = part.and_then(phone_digits) else {
+        // The last group of a number can read as a date: `+31 6 20100314`. Only
+        // a hyphenated date is surely one there.
+        let is_date = (i == 0 || word.contains('-')) && part.is_some_and(is_date);
+        let Some(more) = part.filter(|_| !is_date).and_then(phone_digits) else {
             return 0;
         };
         digits += more;
@@ -112,14 +115,23 @@ pub fn phone_words<'a>(words: impl Iterator<Item = &'a str>) -> usize {
     0
 }
 
+fn is_date(word: &str) -> bool {
+    without_punctuation(word)
+        .parse::<jiff::civil::Date>()
+        .is_ok()
+}
+
+fn without_punctuation(word: &str) -> &str {
+    word.trim_end_matches([',', ';', ':', '.', '?', '!'])
+}
+
 /// The digits in one written part of a phone number, or `None` for another word.
 fn phone_digits(word: &str) -> Option<usize> {
-    let part = word.trim_end_matches([',', ';', ':', '.', '?', '!']);
+    let part = without_punctuation(word);
     let is_part = part.starts_with(|c: char| c.is_ascii_digit() || c == '(')
         && part
             .chars()
-            .all(|c| c.is_ascii_digit() || "-.()/".contains(c))
-        && part.parse::<jiff::civil::Date>().is_err();
+            .all(|c| c.is_ascii_digit() || "-.()/".contains(c));
     is_part.then(|| part.chars().filter(char::is_ascii_digit).count())
 }
 
@@ -225,6 +237,7 @@ mod tests {
             "+31(0)612345678",
             "+31612345678,",
             "+31 6 12345678",
+            "+31 6 20100314",
             "+1 555 123 4567",
             "+3120 1234567",
         ] {

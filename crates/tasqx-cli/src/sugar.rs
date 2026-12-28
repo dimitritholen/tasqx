@@ -44,7 +44,7 @@
 //! character `+`, as in `Display + Error`. Sugar that declines a token LEAVES
 //! it, in the title, spelled as typed; it never consumes and discards one. On
 //! `modify` that title replaces another, so there `refusals` refuses the words
-//! that are more likely a slip (D83, D384).
+//! that are more likely a slip (D83, D385).
 //!
 //! Explicit flags win over inline sugar. Date/recurrence/reminder/estimate
 //! *values* are carried out verbatim (unparsed); the caller resolves them through
@@ -72,6 +72,7 @@ pub use parsed::{AddFlags, ParsedAdd};
 #[cfg(test)]
 pub(crate) use partial::value_key_spellings;
 pub(crate) use partial::{classify_partial, parsed_value_of, Partial};
+pub(crate) use tags::checked_tags;
 pub use tags::tag_arguments;
 pub(crate) use tasqx_core::sugar::ValueKey;
 

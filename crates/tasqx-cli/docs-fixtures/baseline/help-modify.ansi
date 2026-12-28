@@ -85,6 +85,7 @@ EXAMPLES
   tasqx modify 42 repeat:"every monday"    # set a recurrence
 
 NOTE  Setting is `due:friday`/`--due friday`; removal is only ever `--clear <field>` — there is no magic empty value.
+      Bare words replace the title, and the old one is printed under the card. A title of only task numbers (`modify 2 3`), or a field without a value (`modify 4 due:`), is a `bad_request`: nothing changes.
       `--clear` covers the steering fields only. `modify 42 +api` adds a tag; taking one off is `tasqx untag 42 api`.
       `title` and `status` are absent from `--clear` on purpose: a task without a title is not a task, and lifecycle moves through `start`/`done`/`cancel` so their invariants hold. Naming a field in both a set and a `--clear` is a `bad_request`, not a precedence puzzle.
       `--expected-rev` fails with conflict (exit 5) if the task moved on.
