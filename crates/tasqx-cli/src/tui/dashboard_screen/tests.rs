@@ -7,12 +7,13 @@ use serde_json::json;
 use tasqx_core::ApiError;
 
 use super::after::{after_notes, after_pick};
-use super::data::{dashboard_data, data_mark, marked_data, FULL_READS};
+use super::data::{dashboard_data, marked_data, FULL_READS};
 use super::options::dashboard_panels;
 use super::session::{dashboard_session, Leave};
 use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::tui::pick_screen::nothing_picked;
+use crate::tui::ticker::data_mark;
 use crate::{chart, render, tui, CmdOutcome};
 
 /// #31: `p` and `N` used to close the dashboard's terminal session and let

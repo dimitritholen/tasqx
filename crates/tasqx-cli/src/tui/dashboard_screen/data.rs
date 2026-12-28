@@ -5,6 +5,7 @@ use tasqx_core::datetime::local_day::{local_date, local_midnight};
 use tasqx_core::{dispatch, ApiError, Engine};
 
 use crate::backend::Backend;
+use crate::tui::ticker::data_mark;
 use crate::{chart, tui};
 
 /// The four reads one dashboard refresh makes.
@@ -73,16 +74,6 @@ thread_local! {
     /// How many times `dashboard_data` ran on this thread: what the refresh
     /// tests count.
     pub(super) static FULL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// The store's write watermark: the newest event in append order, or `None`
-/// on a store with none. Every write logs an event (a token measurement and an
-/// attribution included), so an unchanged mark means nothing the dashboard
-/// draws was written (#33, D286). One indexed row, against the four reads
-/// `dashboard_data` makes.
-pub(crate) fn data_mark(be: &mut Backend) -> Result<Option<String>, ApiError> {
-    let page = be.call("event.list", &json!({ "limit": 1, "order": "append" }))?;
-    Ok(page["events"][0]["id"].as_str().map(str::to_string))
 }
 
 /// The dashboard's data, and the mark it was read at. The mark is read FIRST,

@@ -34,7 +34,7 @@ pub(super) fn chooser(be: &mut Backend, ctx: &Ctx) -> Result<tui::pick::App, Api
 /// The tasks the chooser offers: `@working` less what the launch could not
 /// claim and start as its own fresh `work:` holder, which no task is held by
 /// yet: a task with a live claim, or with a clock already running.
-pub(super) fn work_candidates(be: &mut Backend) -> Result<Value, ApiError> {
+pub(crate) fn work_candidates(be: &mut Backend) -> Result<Value, ApiError> {
     let mut listed = pick_candidates(be, "@working", None)?;
     if let Some(rows) = listed.get_mut("tasks").and_then(Value::as_array_mut) {
         rows.retain(|t| t["claimed_by"].is_null() && t["status"] != "active");

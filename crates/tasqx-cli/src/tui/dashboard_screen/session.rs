@@ -4,33 +4,15 @@ use serde_json::json;
 use tasqx_core::ApiError;
 
 use super::after::{after_notes, after_pick, started_in};
-use super::data::{data_mark, marked_data};
+use super::data::marked_data;
 use super::options::{dashboard_auto_refresh, dashboard_panels, dashboard_window_days};
 use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::tui;
 use crate::tui::notes_screen::notes_on;
 use crate::tui::pick_screen::pick_on;
+use crate::tui::ticker::Ticker;
 use crate::verbs::run_list;
-
-/// How often the dashboard checks the store, with auto-refresh on: five
-/// seconds after the last check, however many keys were pressed in between
-/// (#33). A check reads [`data_mark`] alone and re-reads the dashboard only
-/// when the mark moved.
-///
-/// Five seconds rather than a configurable interval: a refresh is four reads,
-/// one of which (`report.summary`) aggregates token measurements across the
-/// store, so a knob here is an invitation to set a number that makes the
-/// screen slow and blame the screen. `r` is always available, and `R` turns the
-/// tick off entirely.
-pub(crate) const REFRESH_TICK: u64 = 5;
-
-/// The longest the dashboard goes without a full read while it ticks, even
-/// when nothing was written (D286). What it draws also moves with the clock:
-/// a running task's elapsed time (which the read carries), a deadline that
-/// turns overdue, "2d ago". At minute resolution, a minute is how late any
-/// of them may be.
-pub(crate) const STALE_AFTER: u64 = 60;
 
 /// Open the dashboard and stay in it until the user leaves.
 ///
@@ -136,14 +118,9 @@ pub(crate) fn dashboard_session<T: tui::Term>(
     picked: &mut Option<String>,
 ) -> std::io::Result<Result<Leave, ApiError>> {
     use ratatui::crossterm::event::Event;
-    use std::time::Duration;
     use tui::dashboard::Action;
 
-    // What the screen was last read at: the mark, and when, on the input's
-    // clock. `checked` is the last tick, read or not.
-    let mut seen = mark;
-    let mut read_at = input.now();
-    let mut checked = read_at;
+    let mut ticker = Ticker::new(mark, input.now());
     // A read that fails mid-session ends the session rather than redrawing
     // stale numbers under a live-looking screen. The error is carried out and
     // reported on the normal terminal, because a message printed here is wiped
@@ -183,34 +160,23 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         // rather than a background thread keeps this loop the only thing
         // that touches the terminal, which is the invariant that lets the
         // existing panic hook and `Restore` guard stay sufficient.
-        // The wait is what is LEFT of the tick since the last check, not a
-        // fresh five seconds per event (#33): every key, resize and (on
-        // Windows) key release used to restart it, so steady navigation never
-        // refreshed at all.
         // A tick that is due runs BEFORE another event is taken: a zero wait
         // still hands back a key already queued, so a burst of queued keys
         // would otherwise starve the read for as long as it lasts.
-        let wait = app
-            .auto_refresh()
-            .then(|| Duration::from_secs(REFRESH_TICK).saturating_sub(input.now() - checked));
+        let wait = app.auto_refresh().then(|| ticker.left(input.now()));
         let ev = match wait {
             Some(left) if left.is_zero() => None,
             _ => input.next(wait)?,
         };
         let Some(ev) = ev else {
-            // The tick: one small read, and the four big ones only when the
-            // store moved or the clock-driven text is a minute old (D286).
-            checked = input.now();
-            let stale = checked - read_at >= Duration::from_secs(STALE_AFTER);
-            let moved = match data_mark(be) {
-                Ok(mark) => mark != seen,
-                Err(e) => return Ok(Err(e)),
-            };
-            if moved || stale {
-                match reload(be, app) {
-                    Ok(mark) => (seen, read_at) = (mark, checked),
+            let now = input.now();
+            match ticker.due(be, now) {
+                Ok(false) => {}
+                Ok(true) => match reload(be, app) {
+                    Ok(mark) => ticker.read(mark, now),
                     Err(e) => return Ok(Err(e)),
-                }
+                },
+                Err(e) => return Ok(Err(e)),
             }
             continue;
         };
@@ -264,7 +230,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         };
         if again {
             match reload(be, app) {
-                Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+                Ok(mark) => ticker.read(mark, input.now()),
                 Err(e) => return Ok(Err(e)),
             }
         }
