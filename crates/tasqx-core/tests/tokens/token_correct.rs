@@ -341,3 +341,27 @@ fn a_correction_names_the_counts_it_left_because_nothing_says_whose_they_are() {
     let r = e.token_add(&fix).unwrap();
     assert!(r.get("holder_unknown").is_none(), "{r}");
 }
+
+/// Each undo gives the replaced count back with all it kept in this store, or
+/// the next undo has no key to give back, and a late retry counts twice.
+#[test]
+fn two_undone_corrections_give_the_first_key_back() {
+    let e = one_task();
+    let first = report("me", 4_200, json!({ "idempotency_key": "k1" }));
+    e.token_add(&first).unwrap();
+    let extra = |e: &Engine| -> Option<String> {
+        let sql = "SELECT extra FROM token_usage";
+        e.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    let before = extra(&e);
+    for count in [420, 42] {
+        e.token_add(&report("me", count, json!({ "correct": true })))
+            .unwrap();
+    }
+    for _ in 0..2 {
+        revert(&e, &json!({})).unwrap();
+    }
+    assert_eq!(extra(&e), before);
+    e.token_add(&first).unwrap();
+    assert_eq!(counts(&e), [4_200], "the retry is the same count");
+}

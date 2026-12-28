@@ -10,9 +10,10 @@ use super::*;
 /// again otherwise. `corrected` are the keys of corrections alone, because a
 /// correction may be sent with the key of the count it corrects.
 ///
-/// `extra` stays in this store. So it also holds, under `replaced`, which count
-/// had which keys: `undo` needs that, and the event, which an export carries,
-/// must not have a key in it.
+/// `extra` stays in this store. So it also holds, under `replaced`, the whole
+/// `extra` of each count it replaced: `undo` gives that back, also from under
+/// more than one correction, and the event, which an export carries, must not
+/// have a key in it.
 #[derive(Default)]
 pub(in crate::engine) struct Keys {
     added: Vec<String>,
@@ -52,8 +53,10 @@ impl Keys {
         let mut all = Keys::default();
         let mut replaced = json!({});
         for r in old {
-            let keys = Keys::read(r.extra.as_deref().unwrap_or_default());
-            if let (Some(id), Some(own)) = (r.measurement["id"].as_str(), keys.write()) {
+            let own = serde_json::from_str(r.extra.as_deref().unwrap_or_default());
+            let own: Value = own.unwrap_or(Value::Null);
+            let keys = Keys::of(&own);
+            if let (Some(id), false) = (r.measurement["id"].as_str(), own.is_null()) {
                 replaced[id] = own;
             }
             all.added.extend(keys.added);
@@ -69,7 +72,8 @@ impl Keys {
     /// replaced it.
     pub(in crate::engine) fn before(extra: Option<&str>, id: &str) -> Option<String> {
         let v: Value = serde_json::from_str(extra?).ok()?;
-        Some(Keys::of(&v["replaced"][id]).write()?.to_string())
+        let own = &v["replaced"][id];
+        (!own.is_null()).then(|| own.to_string())
     }
 
     fn answer(&self, key: &str, correct: bool) -> bool {
