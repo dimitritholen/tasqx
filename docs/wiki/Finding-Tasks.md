@@ -17,11 +17,18 @@ can work on now. Tasks that wait for another task, or for a later day, are not i
 | `tasqx list @working project:work` | Only the tasks in `work` you can do now |
 | `tasqx list due.before:friday` | Tasks due before Friday |
 | `tasqx list --sort due` | The earliest due date first. `-due` turns it around |
+| `tasqx list --sort title` | By title. Capitals and accents make no difference |
 | `tasqx list --limit 20` | Twenty rows |
+| `tasqx list --fields short_id,title,completed` | Only these columns, in this order |
 | `tasqx list --json --fields short_id,title,due` | Only these fields, as JSON |
 | `tasqx list --holder me` | The working set without tasks that [someone else claimed](Working-on-Tasks.md#tasqx-claim) |
 
-The most urgent task comes first, unless you use `--sort`.
+The most urgent task comes first, unless you use `--sort`. `--sort status` follows the
+life of a task: triage, backlog, pending, active, done, cancelled. With
+`--sort project`, tasks without a project come last.
+
+With `--fields`, a task that has no value for a column shows `-`. When the terminal is
+too narrow for a column, a line under the table names it.
 
 **Your own filter replaces the working set.** `tasqx list project:work` also shows
 blocked and finished tasks. A STATUS column says which ones. Add `@working` to leave

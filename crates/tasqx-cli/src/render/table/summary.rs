@@ -22,6 +22,15 @@ pub(crate) fn plural_tasks(n: i64) -> String {
     }
 }
 
+/// #1126: a page the engine cut says "100 of 192 tasks", not "100".
+pub(super) fn count_words(count: i64, total: i64) -> String {
+    if total > count {
+        format!("{count} of {}", plural_tasks(total))
+    } else {
+        plural_tasks(count)
+    }
+}
+
 /// What [`table_summary`] counts and says: the rows on screen, the store's
 /// answer (`count`, and `total` when the engine cut a page), the filter or
 /// horizon to echo, the clock, and whether the view groups rows by day.
@@ -63,15 +72,7 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
     } = *sum;
     // Collected as (role, plain text) and painted at the END: the line has to
     // be MEASURED before it is emitted, and an SGR escape is not a cell.
-    let mut parts: Vec<(&str, String)> = vec![(
-        "card.strong",
-        // #1126: a page the engine cut says "100 of 192 tasks", not "100".
-        if total > count {
-            format!("{count} of {}", plural_tasks(total))
-        } else {
-            plural_tasks(count)
-        },
-    )];
+    let mut parts: Vec<(&str, String)> = vec![("card.strong", count_words(count, total))];
     if count > rows.len() as i64 {
         parts.push(("muted", format!("{} shown", rows.len())));
     }

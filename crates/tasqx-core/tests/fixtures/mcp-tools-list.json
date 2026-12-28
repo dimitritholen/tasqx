@@ -105,7 +105,7 @@
               "type": "integer"
             },
             "sort": {
-              "description": "Sort keys, e.g. [\"-urgency\", \"due\"]; \"-\" descends: urgency, short_id, priority, due, created, modified, title, tokens, estimate, tracked.",
+              "description": "Sort keys, e.g. [\"-urgency\", \"due\"]; \"-\" descends: urgency, short_id, priority, due, created, modified, title, project, status, tokens, estimate, tracked.",
               "items": {
                 "type": "string"
               },
@@ -543,7 +543,7 @@
               "type": "integer"
             },
             "sort": {
-              "description": "Sort keys, e.g. [\"-urgency\", \"due\"]; \"-\" descends: urgency, short_id, priority, due, created, modified, title, tokens, estimate, tracked.",
+              "description": "Sort keys, e.g. [\"-urgency\", \"due\"]; \"-\" descends: urgency, short_id, priority, due, created, modified, title, project, status, tokens, estimate, tracked.",
               "items": {
                 "type": "string"
               },

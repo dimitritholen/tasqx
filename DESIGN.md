@@ -22274,3 +22274,28 @@ well, and an app and a daemon of different versions would no longer find each ot
 **Where:** `crates/tasqx-core/src/daemon/{pipe_owner,reach,socket}.rs`,
 `crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/{stream,lib}.rs`,
 `apps/tasqx-desktop/src/api/client.ts`.
+
+### D386 — `list --fields` is a table of the fields asked for, and text sorts by its letters (task #741; amends D51 and D173)
+
+**The defect.** The table of `list` was made for a whole task. A row cut down with `--fields` lacks
+keys, and the table drew their defaults as facts: urgency `0.0`, no priority, a finished task as
+overdue, a title "blank in the store". A field that the table has no column for was left out with
+nothing said. And `--sort title` compared bytes: Zon, aap, zebra, Élan.
+
+**Ruling: `--fields` has a table of its own.** It has the fields that were asked for, in the order
+they were asked for, and reads no other key. A task without a value shows `-`. The summary line
+only counts, because "2 overdue" needs fields that may not be there. Only a title, a project and
+tags are cut to fit, since half a date reads as another date. A column that does not fit is left out
+and named under the table. The command for the next page carries `--fields`.
+
+**Ruling: `title` and `project` sort by letter.** Case and accents count only between texts that are
+the same otherwise, so that the tasks of `Work` and `work` do not mix. `projects` has the same
+order. The folding is the table that the memory search already has. **`project` and `status` are sort
+keys**: no project is last in both directions, and a status goes by the life of a task, triage to
+cancelled.
+
+**Rejected: read the missing fields as well and draw the usual table.** Then the columns are not the
+ones that were asked for, and `--json` would have to hide what was read. **Rejected: a collation per
+language.** It needs a library and a language setting for an order that differs in few letters.
+
+**Where:** `crates/tasqx-cli/src/render/table/projected.rs`, `crates/tasqx-core/src/engine/list_sort.rs`.
