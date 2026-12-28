@@ -29,9 +29,7 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
     let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb_of(op)))));
     match op {
         "add" => say_add(ctx, &mut card, task),
-        "start" => card
-            .lead
-            .push(outcome(ctx, "back to pending, no time counted")),
+        "start" => card.lead.push(outcome(ctx, &no_time(&restored))),
         "stop" => {
             // `▶` in the rail says it is running again (rule 11); what the
             // reader cannot see is since when. `restored.tracked` is the
@@ -182,6 +180,11 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         }
     }
     draw(ctx, card, now)
+}
+
+fn no_time(restored: &Value) -> String {
+    let status = san(&s(restored, "status"));
+    format!("back to {status}, no time counted")
 }
 
 /// It is cancelled and not gone (D392), so the line says how to find it.

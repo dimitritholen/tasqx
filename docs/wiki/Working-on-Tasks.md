@@ -169,8 +169,9 @@ stop any step on a task that it changed. The message names what is in the way.
   you accepted it from an agent, or when another task depends on it.
 - **After a `start`**, the timer is off and no time is counted. If the `start` had stopped
   another timer of yours, that one runs again. `undo` refuses when you run a third one by
-  now. It also refuses when the `start` changed a claim: use `tasqx stop` and
-  `tasqx release`.
+  now. It also refuses when the `start` changed a claim: use `tasqx stop`, and
+  then `tasqx release`. If `--force-claim` ended the claim of somebody else, `tasqx claim`
+  gives it back to them.
 - **After a `done`**, the task gets its old status back. If it was running, the clock
   runs again. If the task repeats, the new task is removed too. When you already
   changed that new task, started it, linked something to it, or put a note on it, `undo`

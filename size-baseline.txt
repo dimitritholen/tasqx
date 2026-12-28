@@ -119,7 +119,7 @@ crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	a_terminal_without_unicode_still_fits_the_card
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	only_the_rail_column_carries_a_state_glyph
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_is_ascii
-crates/tasqx-cli/src/render/echo/undone.rs	lines	146	undone
+crates/tasqx-cli/src/render/echo/undone.rs	lines	144	undone
 crates/tasqx-cli/src/render/history.rs	lines	85	history
 crates/tasqx-cli/src/render/history.rs	args	6	history
 crates/tasqx-cli/src/render/memory.rs	file	547
