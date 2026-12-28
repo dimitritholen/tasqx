@@ -6,7 +6,7 @@ use serde_json::Value;
 use tasqx_core::datetime::local_day::local_date;
 
 use crate::chart::events::{entity_id_of, events_of, op_of, ts_of};
-use tasqx_core::engine::replay::status_after;
+use tasqx_core::engine::replay::{status_after, status_before};
 
 /// What a lifecycle event leaves the task as. Done and cancelled both close
 /// it, and only the first is work that got finished (D318).
@@ -141,7 +141,11 @@ fn lifecycle_of(ev: &Value) -> Option<Lifecycle> {
         return None;
     }
     let payload = ev.get("payload").unwrap_or(&Value::Null);
-    lifecycle_of_status(status_after(op, payload)?)
+    let after = lifecycle_of_status(status_after(op, payload)?)?;
+    // An `undo` of a `start` or a `stop` finds the task open and leaves it open.
+    // Read as a reopening, it says that the task was closed the day before.
+    let before = status_before(op, payload).and_then(lifecycle_of_status);
+    (before != Some(Lifecycle::Open) || after != Lifecycle::Open).then_some(after)
 }
 
 fn lifecycle_of_status(status: &str) -> Option<Lifecycle> {

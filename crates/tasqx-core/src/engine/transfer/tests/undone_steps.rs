@@ -127,3 +127,24 @@ fn an_undone_add_comes_back_when_somebody_starts_it_later() {
         assert_eq!(status(p), json!("active"));
     });
 }
+
+/// The start reached the other computer, and its undo does so too: no clock
+/// runs there and no time was counted. A note from there stays.
+#[test]
+fn an_undone_start_stops_in_the_other_store_and_counts_no_time() {
+    both_directions(|p, a_first| {
+        p.a.task_start(&json!({ "ref": p.task })).unwrap();
+        p.sync(a_first);
+        assert_eq!(status(p), json!("active"));
+        let there = json!({ "ref": p.task, "body": "from b" });
+        p.b.annotation_add(&there).unwrap();
+        undo(&p.a);
+        for _ in 0..2 {
+            p.sync(a_first);
+            assert_eq!(status(p), json!("pending"));
+            // An export leaves a total of zero out.
+            assert_eq!(p.both(|row| row["tracked_seconds"].clone()), Value::Null);
+            assert_eq!(p.live_notes(), json!(["from b"]));
+        }
+    });
+}

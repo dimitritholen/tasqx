@@ -29,6 +29,9 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
     let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb_of(op)))));
     match op {
         "add" => say_add(ctx, &mut card, task),
+        "start" => card
+            .lead
+            .push(outcome(ctx, "back to pending, no time counted")),
         "stop" => {
             // `▶` in the rail says it is running again (rule 11); what the
             // reader cannot see is since when. `restored.tracked` is the
@@ -92,11 +95,8 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         }
         "annotation.move" => {
             let back = restored.get("task").and_then(Value::as_i64).unwrap_or(0);
-            card.lead.push(Fact::changed(
-                ctx,
-                "card.strong",
-                &format!("note back on #{back}"),
-            ));
+            let text = format!("note back on #{back}");
+            card.lead.push(Fact::changed(ctx, "card.strong", &text));
             card.context = Context::NONE;
         }
         "done" | "cancel" | "accept" => {

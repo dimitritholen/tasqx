@@ -154,9 +154,9 @@ pub(super) const STORE: &[Row] = &[
          the op and the timestamp of the one written last. Undoes one step as a whole: what one \
          call wrote (D390, D391). Without <code>step</code> that is your newest one that is not \
          undone, so a second call goes one step further. It APPENDS compensating events, so the \
-         reversed ones stay in the log. Fourteen ops \
+         reversed ones stay in the log. Fifteen ops \
          are undoable (<code>add</code>, which cancels the task and deletes nothing, \
-         <code>stop</code>, <code>done</code>, <code>cancel</code>, \
+         <code>start</code>, <code>stop</code>, <code>done</code>, <code>cancel</code>, \
          <code>modify</code>, <code>tag.add</code>, <code>tag.remove</code>, \
          <code>dependency.remove</code>, <code>annotation.add</code>, \
          <code>annotation.update</code>, <code>annotation.move</code>, \

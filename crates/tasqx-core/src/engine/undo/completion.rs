@@ -88,10 +88,10 @@ fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
         params![id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let (events, undos, notes): (i64, i64, i64) = tx.query_row(
+    let (events, undos, sent): (i64, i64, Option<String>) = tx.query_row(
         "SELECT COUNT(*) FILTER (WHERE json_extract(payload, '$.undoes') IS NULL), \
          COUNT(*) FILTER (WHERE op = 'undo'), \
-         COUNT(*) FILTER (WHERE op LIKE 'annotation.%') \
+         MAX(CASE WHEN op = 'start' THEN 'start' WHEN op LIKE 'annotation.%' THEN 'note' END) \
          FROM events WHERE entity_id = ?1 AND op <> 'briefed'",
         params![id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -106,10 +106,10 @@ fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
              completed task and leaves #{short} alone."
         )));
     }
-    if notes > 0 {
+    if let Some(sent) = sent {
         return Err(ApiError::conflict(format!(
-            "completing this task spawned #{short}, and #{short} had a note that was undone. \
-             Another computer that has the note drops it only while #{short} is here to say so. \
+            "completing this task spawned #{short}, and #{short} had a {sent} that was undone. \
+             Another computer that has the {sent} drops it only while #{short} is here to say so. \
              Nothing was changed; `tasqx reopen <ref>` reopens the completed task and leaves \
              #{short} alone."
         )));

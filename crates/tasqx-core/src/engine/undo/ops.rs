@@ -56,14 +56,17 @@
 ///  * **`token.correct`** (D375) — the payload carries the old and new counts, whole.
 ///  * **`add`** (D392) — not un-created but cancelled: the row, its number and
 ///    all the call wrote with it stay, so there is nothing to rebuild.
+///  * **`start`** (D392) — the interval it opened is closed at no time. A timer
+///    it stopped is a `stop` in the same step, and a claim it wrote refuses.
 ///
 /// Another entry needs the same proof, in writing, before it joins them: the
 /// guard `every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name`
 /// (tests/engine/source_scans.rs) forces every op the engine can write into this
 /// list or into [`NOT_UNDOABLE`], so the choice is always made deliberately — but it cannot
 /// check that a listed inverse is *correct*.
-pub const UNDOABLE_OPS: [&str; 14] = [
+pub const UNDOABLE_OPS: [&str; 15] = [
     "add",
+    "start",
     "stop",
     "done",
     "cancel",
@@ -111,11 +114,6 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
          `tasqx undep <dependent> <original>` and `tasqx dep <dependent> <ref>` re-point a \
          dependent, and `echo '{\"tasqx\":\"1\",\"method\":\"link.remove\",\"params\":\
          {\"id\":\"<link>\"}}' | tasqx api` drops the link.",
-    ),
-    (
-        "start",
-        "Starting auto-stops whatever else was running as its own trailing events; \
-         `tasqx stop <ref>` closes the interval you just opened.",
     ),
     (
         "claim",

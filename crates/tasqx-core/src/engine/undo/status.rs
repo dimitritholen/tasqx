@@ -41,12 +41,12 @@ pub(super) fn put_back_status(
             task.short_id, task.tracked_seconds
         )));
     }
-    require_no_other_active(tx, task)?;
     tx.execute(
         "UPDATE tasks SET status='active', completed=NULL, delivered_annotation_id=NULL, \
          active_since=?1, tracked_seconds=?2 WHERE id=?3",
         params![started, task.tracked_seconds - elapsed, task.id],
     )?;
+    require_no_other_active(tx, task)?;
     Ok(json!({
         "status": "active",
         "tracked": iso_duration(elapsed),

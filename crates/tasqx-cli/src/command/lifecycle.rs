@@ -144,7 +144,7 @@ pub(crate) struct Reopen {
 /// event.revert).
 ///
 /// A step is everything one command changed. It goes back as a whole, and only
-/// while no later step changed the same. Fourteen operations are undoable and
+/// while no later step changed the same. Fifteen operations are undoable and
 /// every other one refuses by name, saying what does take it back.
 #[derive(Args)]
 #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]

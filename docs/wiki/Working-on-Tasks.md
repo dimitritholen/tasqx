@@ -145,12 +145,12 @@ A step goes back as a whole or not at all. `undo` skips the steps of an agent an
 mention them. It also looks past changes that came from a sync, an import or an older
 tasqx. Those have no number, and a plain `undo` says when it passed over some.
 
-You can undo these fourteen: `add`, `done`, `cancel`, `modify`, `tag`, `untag`,
+You can undo these fifteen: `add`, `start`, `done`, `cancel`, `modify`, `tag`, `untag`,
 `stop`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
 `tokens add --correct`.
 
 If your last step holds another change, `undo` refuses and names the command to use
-instead. For example, `tasqx stop` takes back a `start`. `undo` does not skip it by itself. If the step before it can go back, the message
+instead. For example, `tasqx release` takes back a `claim`. `undo` does not skip it by itself. If the step before it can go back, the message
 gives its number. If not, look in `tasqx undo --list` for one that can.
 
 ```console
@@ -167,10 +167,14 @@ stop any step on a task that it changed. The message names what is in the way.
   does its number. `tasqx list status:cancelled` finds it, and `tasqx reopen 42` brings
   it back. `undo` refuses when somebody else runs a timer on the task or claims it, when
   you accepted it from an agent, or when another task depends on it.
+- **After a `start`**, the timer is off and no time is counted. If the `start` had stopped
+  another timer of yours, that one runs again. `undo` refuses when you run a third one by
+  now. It also refuses when the `start` changed a claim: use `tasqx stop` and
+  `tasqx release`.
 - **After a `done`**, the task gets its old status back. If it was running, the clock
   runs again. If the task repeats, the new task is removed too. When you already
-  changed that new task, linked something to it, or put a note on it, `undo` refuses. It
-  also refuses when the `done` recorded tokens.
+  changed that new task, started it, linked something to it, or put a note on it, `undo`
+  refuses. It also refuses when the `done` recorded tokens.
 - **After a `modify`**, every field gets its old value back.
 - **After an `annotate`**, the note is removed, and `undo` prints its text one last
   time. The text goes from the history and from exports, and other computers lose it at
