@@ -136,7 +136,8 @@ fn a_step_that_is_only_partly_undone_says_so() {
     let step = &steps(&e)[0];
     assert_eq!(ops(step), ["add", "annotation.add"]);
     assert_eq!(step["state"], "undoable_in_part");
-    assert!(step["why"].as_str().unwrap().contains("the last of them"));
+    let why = "it made 2 changes, and `undo` takes back only `annotation.add`";
+    assert_eq!(step["why"], why);
 
     call(&e, "event.revert", json!({})).expect("undo");
     assert_eq!(steps(&e)[1]["state"], "undone_in_part");
@@ -152,6 +153,13 @@ fn a_done_and_the_next_task_it_made_are_undone_as_one_step() {
     assert_eq!(ops(step), ["done", "add"]);
     assert_eq!(step["state"], "undoable");
     call(&e, "event.revert", json!({})).expect("as the step said");
+
+    let noted = json!({ "ref": made["short_id"], "annotation": "a note" });
+    call(&e, "task.done", noted).expect("done with a note");
+    let step = &steps(&e)[0];
+    assert_eq!(ops(step), ["annotation.add", "done", "add"]);
+    let why = "it made 3 changes, and `undo` takes back only `done` and `add`";
+    assert_eq!(step["why"], why);
 }
 
 #[test]
