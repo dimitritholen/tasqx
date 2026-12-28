@@ -7,7 +7,7 @@ use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::verbs::add::{cut_project_name, name_the_cut};
 use crate::verbs::bulk::ask::{run_found, How};
-use crate::verbs::bulk::choose::{by_filter, by_number};
+use crate::verbs::bulk::choose::Choice;
 use crate::verbs::bulk::pick::{pick, Picked};
 use crate::verbs::bulk::{call_bulk, run_bulk_shown};
 use crate::verbs::echo::read_back_or_self;
@@ -15,7 +15,7 @@ use crate::verbs::lifecycle::claim_params;
 use crate::{now_ts, render, sugar, CmdOutcome};
 
 mod several;
-use several::{flags_of, refuse, Typed};
+use several::{flags_of, nothing_to_change, refuse, Typed};
 
 /// What `tasqx modify` was given: the task, its words and flags, the fields
 /// to clear, and the D236 write guards (`--expected-rev`, `--holder`,
@@ -76,11 +76,13 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
     }
     let new = (&set, &tags[..]);
     match filter {
-        None if !typed.several() => save_and_show(be, ctx, &picked.typed[0], new, asked),
+        None if picked.tasks().len() == 1 && !picked.has_range() => {
+            save_and_show(be, ctx, &picked.typed[0], new, asked)
+        }
         filter => run_several(
             be,
             ctx,
-            (&picked, filter, how),
+            (picked, filter, how),
             &changes_of(&set, &tags, asked),
         ),
     }
@@ -90,12 +92,12 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
 fn run_several(
     be: &mut Backend,
     ctx: &Ctx,
-    (picked, filter, how): (&Picked, Option<String>, How),
+    (picked, filter, how): (Picked, Option<Choice>, How),
     changes: &[(&str, Value)],
 ) -> CmdOutcome {
-    let found = match filter {
-        Some(filter) => by_filter(be, &filter)?,
-        None if picked.has_range() => by_number(be, picked)?,
+    let choice = match filter {
+        Some(filter) => filter,
+        None if picked.has_range() => Choice::Numbers(picked),
         None => {
             let tasks = picked.tasks();
             let sets = changes.iter().any(|(method, _)| *method == "task.modify");
@@ -106,7 +108,7 @@ fn run_several(
             return run_bulk_shown(be, ctx, &tasks, changes, &before);
         }
     };
-    run_found(be, ctx, how, &found, changes)
+    run_found(be, ctx, how, &choice, changes)
 }
 
 fn save_and_show(
@@ -143,24 +145,6 @@ fn as_they_are(be: &mut Backend, tasks: &[String]) -> Vec<Value> {
     tasks.iter().take(render::SHOWN).filter_map(read).collect()
 }
 
-fn nothing_to_change(filter: bool, several: bool) -> ApiError {
-    ApiError::bad_request(match several {
-        _ if filter => {
-            "modify needs something to change — all these words are the filter, so that is a flag, \
-             as `--priority H` or `--tag urgent`"
-        }
-        true => {
-            "modify needs something to change — with several tasks that is a flag, as \
-             `--priority H`. If the numbers after the first are its new title, add a word and put \
-             it in quotes"
-        }
-        false => {
-            "modify needs something to change — a title, inline sugar (due:friday, !high, \
-             +tag, est:4h), a flag, or --clear <field>"
-        }
-    })
-}
-
 /// The `set` of `task.modify`.
 fn fields_of(asked: &mut Asked) -> Result<serde_json::Map<String, Value>, ApiError> {
     let now = now_ts();
@@ -170,8 +154,7 @@ fn fields_of(asked: &mut Asked) -> Result<serde_json::Map<String, Value>, ApiErr
     // question, and guessing an answer would be the un-forgiving kind of clever.
     let cleared = asked.clear.iter().map(|f| (f.clone(), Value::Null));
     let mut set: serde_json::Map<_, _> = cleared.collect();
-    // Leftover bare words are the new title. An explicit empty title can't be
-    // expressed (and shouldn't be): no words means "leave the title alone".
+    // Bare words are the new title; without them it stays as it is.
     if !p.title.is_empty() {
         set.insert("title".into(), json!(p.title));
     }
@@ -183,7 +166,6 @@ fn fields_of(asked: &mut Asked) -> Result<serde_json::Map<String, Value>, ApiErr
         ("wait", p.wait.take()),
         // Validated and normalized by the core, exactly as in task.add.
         ("recurrence", p.recurrence.take()),
-        // Stays symbolic: an offset must re-anchor when `due` moves (§9).
         ("remind", p.remind.take()),
         ("estimate", p.estimate.take()),
         // Flags only (D98, D139): a correction has no inline sugar.
@@ -193,8 +175,12 @@ fn fields_of(asked: &mut Asked) -> Result<serde_json::Map<String, Value>, ApiErr
     for (field, value) in given {
         let Some(value) = value else { continue };
         guard_set_and_clear(&set, field, &value)?;
+        // An offset stays symbolic: it must re-anchor when `due` moves (§9).
+        let offset = field == "remind" && value.trim_start().starts_with(['+', '-']);
         let stored = match field {
-            "due" | "scheduled" | "wait" => json!(datetime::parse_when(&value, now)?),
+            "due" | "scheduled" | "wait" | "remind" if !offset => {
+                json!(datetime::parse_when(&value, now)?)
+            }
             "estimate" | "tracked" => json!(datetime::parse_duration(&value)?),
             "budget_tokens" => json!(p.budget_tokens),
             _ => json!(value),

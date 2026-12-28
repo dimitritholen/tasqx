@@ -4,7 +4,7 @@ use tasqx_core::{datetime, ApiError};
 
 use super::Asked;
 use crate::now_ts;
-use crate::verbs::bulk::choose::filter_of;
+use crate::verbs::bulk::choose::{filter_of, Choice};
 use crate::verbs::bulk::pick::{after_the_first, range, Picked};
 use crate::verbs::bulk::suggest::{command, filtered, Flag};
 
@@ -30,7 +30,7 @@ pub(super) fn refuse(
     typed: &Typed,
     asked: &Asked,
     flags: &[Flag],
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<Choice>, ApiError> {
     if !typed.several() {
         return Ok(None);
     }
@@ -63,6 +63,24 @@ pub(super) fn refuse(
     }
     let meant = command("modify", &tasks, &[], &flags);
     refuse_for(why, &flags, &meant).map(|()| None)
+}
+
+pub(super) fn nothing_to_change(filter: bool, several: bool) -> ApiError {
+    ApiError::bad_request(match several {
+        _ if filter => {
+            "modify needs something to change — all these words are the filter, so that is a flag, \
+             as `--priority H` or `--tag urgent`"
+        }
+        true => {
+            "modify needs something to change — with several tasks that is a flag, as \
+             `--priority H`. If the numbers after the first are its new title, add a word and put \
+             it in quotes"
+        }
+        false => {
+            "modify needs something to change — a title, inline sugar (due:friday, !high, \
+             +tag, est:4h), a flag, or --clear <field>"
+        }
+    })
 }
 
 /// Refuse for the reasons in `why`. `flags` are those that stay in `meant`.
