@@ -286,8 +286,8 @@ fn the_agenda_orders_a_time_and_a_day_by_the_clock() {
     assert_eq!(agenda.matches(" · ").count(), 2, "{agenda}");
 }
 
-/// For a stamp `today` begins where the date and `0d` do, and as an end it
-/// holds the whole day.
+/// For a stamp `today` begins where the date and `0d` do. As the end of a report it
+/// holds the whole day, and what was finished today is not before today (D387).
 #[test]
 fn today_as_a_bound_on_stamps_is_the_whole_local_day() {
     let mut at = At::new("bounds", "IST-5:30", "2026-12-20T19:00:00Z");
@@ -310,7 +310,116 @@ fn today_as_a_bound_on_stamps_is_the_whole_local_day() {
         assert_eq!(report["since"], json!("2026-12-20T18:30:00Z"), "{day}");
         assert_eq!(report["until"], json!("2026-12-21T18:30:00Z"), "{day}");
     }
-    assert_eq!(at.titles("status:done completed.before:today"), ["closed"]);
+    assert!(at.titles("status:done completed.before:today").is_empty());
+    let tomorrow = "status:done completed.before:tomorrow";
+    assert_eq!(at.titles(tomorrow), ["closed"]);
+}
+
+/// Yesterday is what falls between its own two midnights here, each day it can be
+/// asked on: also on the day of 23 hours and the one of 25 (D387).
+#[test]
+fn a_completed_filter_can_ask_for_exactly_yesterday() {
+    let zones = [
+        ("EST5", "2026-12-28", "05:00:00Z"),
+        ("IST-5:30", "2026-12-28", "18:30:00Z"),
+        (CENTRAL_EUROPE, "2026-03-30", "22:00:00Z"),
+        (CENTRAL_EUROPE, "2026-10-26", "23:00:00Z"),
+    ];
+    for (i, (tz, today, ends)) in zones.into_iter().enumerate() {
+        // The instant today begins; it is on the UTC date before for zones ahead.
+        let utc = if tz == "EST5" { 0 } else { -1 };
+        let start: jiff::Timestamp = format!("{}T{ends}", days_after(today, utc))
+            .parse()
+            .expect("an instant");
+        let mut at = At::new(&format!("yesterday-{i}"), tz, "2026-03-01T12:00:00Z");
+        let day = |n: i64| 86_400 * n;
+        for (title, secs) in [
+            ("before", -day(1) - 3_700),
+            ("late-yesterday", -1),
+            ("midnight", 0),
+            ("today", 60),
+        ] {
+            at.run(&["add", title]);
+            at.now = (start + jiff::SignedDuration::from_secs(secs)).to_string();
+            let id = at.json(&["list", title, "--json"])["tasks"][0]["short_id"].to_string();
+            at.run(&["done", &id]);
+        }
+        at.now = (start + jiff::SignedDuration::from_hours(10)).to_string();
+        let ask = |bounds: &str| at.titles(&format!("status:done {bounds}"));
+        let yesterday = ask("completed.after:yesterday completed.before:today");
+        assert_eq!(yesterday, ["late-yesterday"], "{tz} on {today}");
+        assert_eq!(ask("completed.after:today"), ["midnight", "today"], "{tz}");
+    }
+}
+
+/// 28 December 2026 is a Monday.
+#[test]
+fn a_weekday_in_a_bound_on_the_past_looks_back() {
+    let mut at = At::new("weekday", "CET-1", "2026-12-24T12:00:00Z");
+    at.run(&["add", "thursday"]);
+    at.run(&["done", "1"]);
+    at.run(&["add", "open", "due:friday"]);
+    at.now = "2026-12-28T12:00:00Z".into();
+    let ask = |bound: &str| at.titles(&format!("status:done {bound}"));
+    assert_eq!(ask("completed.after:thursday"), ["thursday"]);
+    assert!(ask("completed.after:friday").is_empty());
+    assert_eq!(ask("completed.before:friday"), ["thursday"]);
+    // Its own weekday is a week ago, as `due:monday` is a week ahead.
+    assert_eq!(ask("completed.after:monday"), ["thursday"]);
+    let report = at.json(&["report", "--json", "--since", "monday"]);
+    assert_eq!(report["since"], json!("2026-12-20T23:00:00Z"));
+    // A deadline is ahead: the Friday after this Monday.
+    assert_eq!(at.titles("due.before:friday"), ["open"]);
+}
+
+/// Today is not before today, however it was typed and whatever UTC's date is.
+#[test]
+fn a_due_bound_is_the_day_it_names() {
+    for (i, (tz, now, today)) in DAYS.iter().enumerate().take(8) {
+        let at = At::new(&format!("due-bound-{i}"), tz, now);
+        at.run(&["add", "word", "due:today"]);
+        at.run(&["add", "date", &format!("due:{today}")]);
+        at.run(&["add", "early", "--due", "today 00:01"]);
+        at.run(&["add", "late", "--due", "today 23:58"]);
+        at.run(&["add", "next", "--due", "tomorrow 00:01"]);
+        at.run(&["add", "last", "--due", "yesterday 23:58"]);
+        let here = format!("{tz} at {now}");
+        let all = ["date", "early", "late", "word"];
+        for day in ["today", *today, "0d"] {
+            assert_eq!(at.titles(&format!("due.before:{day}")), ["last"], "{here}");
+        }
+        let within = at.titles("due.after:yesterday due.before:tomorrow");
+        assert_eq!(within, ["date", "early", "last", "late", "word"], "{here}");
+        assert_eq!(at.titles("due.after:today"), ["next"], "{here}");
+        let mut held = all.to_vec();
+        held.insert(2, "last");
+        assert_eq!(at.titles("due.before:eod"), held, "{here}");
+    }
+}
+
+/// `show` said "in 14 hours" of today and of tomorrow, and the surfaces counted the
+/// days a task was late each in its own way (D387).
+#[test]
+fn every_surface_says_the_same_time_left_or_overdue() {
+    let at = At::new("distance", "CET-1", "2026-12-28T09:00:00Z");
+    at.run(&["add", "today", "due:today"]);
+    at.run(&["add", "tomorrow", "due:tomorrow"]);
+    at.run(&["add", "late", "due:2026-12-08"]);
+    let card = |id: &str| at.run(&["show", id]);
+    assert!(!card("1").contains("hours"), "{}", card("1"));
+    assert!(!card("2").contains("hours"), "{}", card("2"));
+    assert!(card("3").contains("8 Dec (20 days ago)"), "{}", card("3"));
+    assert!(at.run(&["list"]).contains("20d ago"));
+    let html = at.run(&["report", "--html"]);
+    assert!(html.contains("overdue by 20d"));
+    let mcp = |id: &str| at.mcp("tasqx_get_task", json!({"ref": id})).to_string();
+    for (id, words) in [
+        ("1", "(today)"),
+        ("2", "(in 1 day)"),
+        ("3", "(20 days ago)"),
+    ] {
+        assert!(mcp(id).contains(words), "{}", mcp(id));
+    }
 }
 
 /// The page of a period that ends with today says what is late now, not what
@@ -345,14 +454,14 @@ fn a_stamp_on_midnight_utc_is_the_moment_it_says() {
 
 /// `today` and today's date are one deadline, so equally late.
 #[test]
-fn the_standup_ages_a_day_from_its_end() {
+fn the_standup_counts_the_days_since_the_date() {
     let mut at = At::new("standup", "EST5", "2026-12-20T18:00:00Z");
     at.run(&["add", "date", "due:2026-12-20"]);
     at.run(&["add", "word", "due:today"]);
     at.now = "2026-12-21T07:00:00Z".into();
     let html = at.run(&["report", "--html"]);
-    assert!(html.contains("overdue by 2h"));
-    assert!(!html.contains("overdue by 1d"), "the date");
+    assert!(html.contains("overdue by 1d"));
+    assert!(!html.contains("overdue by 2h"));
 }
 
 /// A stamp is a moment also here: a task made on midnight UTC is as old as it is.

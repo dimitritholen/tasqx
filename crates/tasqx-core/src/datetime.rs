@@ -31,7 +31,8 @@
 //!    aliasing it to midnight (as it used to) meant it could never see a task
 //!    due earlier the same day (#144);
 //!  * weekdays — `monday`..`sunday` / `mon`..`sun` (the next such weekday; today
-//!    resolves to +7). `next <weekday>` is that weekday **in the following ISO
+//!    resolves to +7), or the last one in a bound on stamps, such as
+//!    `completed.after:` and `since` (D387). `next <weekday>` is that weekday **in the following ISO
 //!    week** (Monday to Sunday), and `next week` is that week's Monday (D214):
 //!    on a Wednesday `friday` is in two days and `next friday` in nine. `this`
 //!    and `last` are refused;
@@ -66,4 +67,5 @@ pub(crate) use instant::{is_future_at, seconds_between};
 pub use instant::{now, parse_ts};
 pub use names::month_abbrev;
 pub(crate) use names::{weekday, weekday_abbr, weekday_name};
+pub(crate) use when::names_today;
 pub use when::{parse_moment, parse_when, Side};

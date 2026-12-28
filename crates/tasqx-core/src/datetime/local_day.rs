@@ -16,6 +16,7 @@ use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
 pub mod clock;
+pub mod distance;
 
 /// The zone of this machine, or UTC when it cannot be read.
 fn zone() -> TimeZone {
@@ -77,6 +78,11 @@ fn marked_date(at: Timestamp) -> Date {
 #[must_use]
 pub fn whole_day(at: Timestamp) -> Option<Date> {
     edge_of_day(at).map(|_| marked_date(at))
+}
+
+/// The same whole day, spelled as its first second; a moment is itself.
+pub(crate) fn day_begins(at: Timestamp) -> Timestamp {
+    whole_day(at).map_or(at, date_marker)
 }
 
 /// When `at` is on the clock here: a whole day begins, or ends, with the local

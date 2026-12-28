@@ -4,7 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{clock_instant, deadline_date, ends_at};
+use tasqx_core::datetime::local_day::{
+    clock_instant, deadline_date,
+    distance::{distance, Distance},
+};
 use tasqx_core::filter::overdue_at;
 use tasqx_core::markdown::dur_compact;
 
@@ -18,7 +21,11 @@ use crate::html::STANDUP_ROWS;
 /// Why a deadline puts a task under Next: it is late, or less than four days off.
 fn due_reason(due: Timestamp, now: Timestamp) -> Option<String> {
     if overdue_at(due, now) {
-        Some(format!("overdue by {}", age_text(secs(now, ends_at(due)))))
+        let late = match distance(due, now) {
+            Distance::Days(days) => format!("{}d", days.abs()),
+            Distance::Today | Distance::Seconds(_) => age_text(secs(now, due)),
+        };
+        Some(format!("overdue by {late}"))
     } else if secs(clock_instant(due), now) < 4 * 86_400 {
         Some(format!("due {}", day_name(deadline_date(due))))
     } else {

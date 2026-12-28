@@ -2,6 +2,7 @@
 
 use jiff::civil::Date;
 use jiff::Timestamp;
+use tasqx_core::datetime::local_day::distance::days_between;
 
 use super::groups::Tasks;
 use crate::chart;
@@ -78,9 +79,7 @@ pub struct Activity {
 impl Activity {
     /// How many days ago `d` was.
     pub fn age(today: Date, d: Date) -> i64 {
-        today
-            .since((jiff::Unit::Day, d))
-            .map_or(0, |s| i64::from(s.get_days()))
+        days_between(d, today)
     }
 
     /// The calendar weeks, Monday to Sunday, from the store's first day to

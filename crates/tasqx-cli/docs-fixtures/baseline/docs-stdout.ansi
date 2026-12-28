@@ -1382,9 +1382,9 @@ date comes closer.</p>
 <tr><td><code>status:pending</code></td><td>Have this status: <code>triage</code>, <code>backlog</code>, <code>pending</code>, <code>active</code>, <code>done</code> or <code>cancelled</code></td></tr>
 <tr><td><code>status:any</code> or <code>status:all</code></td><td>Have any status, finished tasks too</td></tr>
 <tr><td><code>due.before:friday</code></td><td>Are due before this date</td></tr>
-<tr><td><code>due.after:monday</code></td><td>Are due after this date</td></tr>
-<tr><td><code>completed.before:friday</code></td><td>Were finished before this date</td></tr>
-<tr><td><code>completed.after:monday</code></td><td>Were finished after this date</td></tr>
+<tr><td><code>due.after:monday</code></td><td>Are due after this date, or at a time on it</td></tr>
+<tr><td><code>completed.before:friday</code></td><td>Were finished before the last Friday</td></tr>
+<tr><td><code>completed.after:monday</code></td><td>Were finished on the last Monday or later</td></tr>
 <tr><td><code>weekly review</code></td><td>Have both words in the title</td></tr>
 <tr><td><code>'"memory explorer"'</code></td><td>Have this exact text in the title</td></tr>
 <tr><td><code>title:review</code></td><td>Have this text in part of the title, so <code>review</code> also finds <code>Reviewing</code></td></tr>
@@ -1395,6 +1395,10 @@ date comes closer.</p>
 </tbody></table>
 <p>Put a space between two filters to ask for both. Use <code>or</code> and brackets for a choice:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx list &quot;project:work and (+api or +ui)&quot;</span></code></pre></div></div>
+<p><strong>A day in a filter is the whole day.</strong> What is due or finished today is not before
+<code>today</code>, and <code>due.after:today</code> starts tomorrow. A weekday is the next one for <code>due.</code>, and the last one for <code>completed.</code>: on a
+Monday, <code>completed.after:monday</code> starts a week ago. What you finished yesterday:</p>
+<div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx list &quot;status:done completed.after:yesterday completed.before:today&quot;</span></code></pre></div></div>
 <p><strong>A name with a space</strong> needs double quotes, and single quotes around the whole
 filter. The single quotes keep your shell from removing the double ones:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx list &#39;project:&quot;Home Renovation&quot;&#39;</span></code></pre></div></div>
@@ -1666,7 +1670,7 @@ same words work for <code>due</code>, <code>scheduled</code>, <code>wait</code> 
 <h3 id="wiki-dates-reminders-and-recurrence--what-you-can-write"><span id="h-the-rules-that-resolve-ambiguity"></span><span id="h-what-you-can-write"></span><span id="wiki-dates-reminders-and-recurrence--the-rules-that-resolve-ambiguity"></span>What you can write</h3>
 <span id="wiki-dates-reminders-and-recurrence-tbl0-h0"></span><span id="wiki-dates-reminders-and-recurrence-tbl0-h1"></span><span id="wiki-dates-reminders-and-recurrence-tbl1-h0"></span><span id="wiki-dates-reminders-and-recurrence-tbl1-h1"></span><table class="grid"><thead><tr><th>Kind</th><th>Examples</th></tr></thead><tbody>
 <tr><td>A day</td><td><code>today</code>, <code>tomorrow</code>, <code>yesterday</code>, <code>2026-07-20</code></td></tr>
-<tr><td>A weekday</td><td><code>friday</code> or <code>fri</code>: the first one after today. <code>next friday</code>: the one in the week after this one</td></tr>
+<tr><td>A weekday</td><td><code>friday</code> or <code>fri</code>: the first one after today. <code>next friday</code>: the one in the week after this one. In <code>completed.</code> filters and <code>--since</code>, <code>friday</code> is the last one before today</td></tr>
 <tr><td>A week or month</td><td><code>next week</code>: Monday of next week. <code>eow</code> or <code>end of week</code>: Sunday. <code>eom</code> or <code>end of month</code></td></tr>
 <tr><td>From today</td><td><code>in 3 days</code>, <code>in 2 weeks</code>, <code>in 1 month</code>, <code>in 1 year</code></td></tr>
 <tr><td>The same, short</td><td><code>3d</code>, <code>2w</code>, <code>1mo</code>, <code>1y</code>. <code>-1d</code> is yesterday</td></tr>
@@ -4695,10 +4699,10 @@ filters.</p><h2 id="h-predicates">Predicates</h2>
 <tr><td><code>@blocked</code></td><td>Are open and wait for a task that is not finished. <code>+blocked</code> and <code>status:blocked</code> are the same</td></tr>
 <tr><td><code>@claimed</code></td><td>Are claimed by someone now</td></tr>
 <tr><td><code>@stalled</code></td><td>Are active, and <a href="#wiki-finding-tasks--tasks-without-progress">without progress</a> for longer than <code>tasks.stalled_after</code></td></tr>
-<tr><td><code>due.before:&lt;date&gt;</code></td><td>Are due before this moment</td></tr>
-<tr><td><code>due.after:&lt;date&gt;</code></td><td>Are due after this moment</td></tr>
-<tr><td><code class="long">completed.before:&lt;date&gt;</code></td><td>Were finished before this moment</td></tr>
-<tr><td><code class="long">completed.after:&lt;date&gt;</code></td><td>Were finished after this moment</td></tr>
+<tr><td><code>due.before:&lt;date&gt;</code></td><td>Are due before this day or moment</td></tr>
+<tr><td><code>due.after:&lt;date&gt;</code></td><td>Are due after this day or moment, or at a time on this day</td></tr>
+<tr><td><code class="long">completed.before:&lt;date&gt;</code></td><td>Were finished before this day or moment</td></tr>
+<tr><td><code class="long">completed.after:&lt;date&gt;</code></td><td>Were finished on this day or later, or after this moment</td></tr>
 </tbody></table>
 <p><code>&lt;date&gt;</code> is anything <code>due:</code> takes: <code>tomorrow</code>, <code>friday</code>, <code>2026-07-25</code>, <code>eom</code>,
 <code>"in 3 days"</code> or <code>2026-07-20T17:00</code>. A day and a time are the ones on your computer. See
@@ -4750,6 +4754,9 @@ tasks.</li>
 <h2 id="h-dates-are-moments">Dates are moments</h2>
 <p><code>due.before:</code> compares moments, not text. <code>2026-07-17T00:00:00Z</code> and
 <code>2026-07-17T02:00:00+02:00</code> are the same moment.</p>
+<p>A day, such as <code>today</code> or <code>2026-07-17</code>, is the whole day on your computer. What is due or
+finished today is not before <code>today</code>. A weekday is the next one for <code>due.</code>, and the last
+one before today for <code>completed.</code>.</p>
 <h2 id="h-the-grammar">The grammar</h2>
 <div class="term"><pre class="out"><code>filter     := or_expr
 or_expr    := and_expr ( &quot;or&quot; and_expr )*

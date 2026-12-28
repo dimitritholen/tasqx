@@ -1,7 +1,7 @@
 import { ApiError } from '../api/envelope';
 import type { TaskRow } from '../api/types';
 import { lastDays, WEEK_DAYS } from '../state/days';
-import { ago, deadline, elapsed, isOverdue } from '../state/due';
+import { deadline, elapsed, farOff, isOverdue } from '../state/due';
 import { burnUp, donePerDay, sum } from '../state/history';
 import { isBlocked } from '../state/open';
 import { PANEL_DAYS } from '../state/panels';
@@ -59,7 +59,7 @@ export function tileFacts(set: DashSet | undefined, now: number): Partial<Record
   return {
     open: openFacts(set, days),
     active: activeFacts(tasks, now),
-    overdue: late && { caption: `#${late.short_id} · ${ago(at - deadline(late.due))}`, lead: late.title },
+    overdue: late === undefined || late.due === null ? undefined : { caption: `#${late.short_id} · ${farOff(late.due, at).span}`, lead: late.title },
     blocked: blocked && { caption: `#${blocked.short_id}`, lead: blocked.title },
     completed: {
       caption: `${signed(sum(done.slice(-WEEK_DAYS)) - sum(done.slice(0, -WEEK_DAYS)))} vs 7 days before`,

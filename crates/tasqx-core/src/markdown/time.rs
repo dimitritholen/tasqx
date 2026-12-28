@@ -4,7 +4,10 @@ use jiff::civil::Date;
 use jiff::Timestamp;
 
 use crate::datetime::local_day::{
-    clock::with_offset, clock_instant, deadline_date, local_date, whole_day,
+    clock::with_offset,
+    deadline_date,
+    distance::{distance, Distance},
+    local_date, whole_day,
 };
 
 /// How instants and durations are written.
@@ -28,9 +31,9 @@ pub struct DetailOpts {
     pub now: Timestamp,
 }
 
-/// Format a date somebody set, such as a deadline, per `opts.time`: one without a
-/// time is as far off as the local day it begins or ends (D377). When something
-/// happened is [`fmt_stamp`]'s.
+/// Format a date somebody set, such as a deadline, per `opts.time`: how far
+/// off it is, is counted by [`distance`] (D387). When something happened is
+/// [`fmt_stamp`]'s.
 ///
 /// Under `Both` a moment is on the clock here with its offset (D382), so an agent
 /// can tell a person the time and hand the same text back. A whole day stays as it
@@ -46,13 +49,13 @@ pub struct DetailOpts {
 /// keep in sync. The layout stays separate — this converges the *values*, not
 /// the theme-dependent rendering D49 kept out of this module on purpose.
 pub fn fmt_instant(iso: &str, opts: &DetailOpts) -> String {
-    fmt_at(iso, opts, clock_instant, set_text)
+    fmt_at(iso, opts, far_off, set_text)
 }
 
 /// [`fmt_instant`] for when something happened, or a lease runs out: a moment,
 /// also one that falls on midnight UTC.
 pub fn fmt_stamp(iso: &str, opts: &DetailOpts) -> String {
-    fmt_at(iso, opts, |at| at, |_, at| with_offset(at))
+    fmt_at(iso, opts, humanize_ago, |_, at| with_offset(at))
 }
 
 /// A date somebody set, as text that reads back as the same one.
@@ -66,7 +69,7 @@ fn set_text(iso: &str, at: Timestamp) -> String {
 fn fmt_at(
     iso: &str,
     opts: &DetailOpts,
-    on_the_clock: fn(Timestamp) -> Timestamp,
+    words: fn(Timestamp, Timestamp) -> String,
     text: fn(&str, Timestamp) -> String,
 ) -> String {
     if iso.is_empty() {
@@ -75,7 +78,7 @@ fn fmt_at(
     let Ok(then) = iso.parse::<Timestamp>() else {
         return iso.to_string();
     };
-    let rel = humanize_ago(on_the_clock(then), opts.now);
+    let rel = words(then, opts.now);
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => rel,
@@ -117,11 +120,27 @@ pub(super) fn humanize_ago(then: Timestamp, now: Timestamp) -> String {
     if secs.abs() < 60 {
         return "just now".to_string();
     }
-    let span = humanize_span(secs.abs());
-    if secs > 0 {
-        format!("{span} ago")
-    } else {
+    ago_or_in(&humanize_span(secs.abs()), secs < 0)
+}
+
+/// [`humanize_ago`] for a deadline, on the days of [`distance`].
+fn far_off(at: Timestamp, now: Timestamp) -> String {
+    match distance(at, now) {
+        Distance::Days(days) => ago_or_in(&plural(days.abs(), "day"), days > 0),
+        Distance::Today => "today".to_string(),
+        // Hours to the end, also of the day of 25 that the clock change makes.
+        Distance::Seconds(secs) if secs.abs() >= 86_400 => {
+            ago_or_in(&plural(round_div(secs.abs(), 3_600), "hour"), secs > 0)
+        }
+        Distance::Seconds(_) => humanize_ago(at, now),
+    }
+}
+
+fn ago_or_in(span: &str, ahead: bool) -> String {
+    if ahead {
         format!("in {span}")
+    } else {
+        format!("{span} ago")
     }
 }
 
