@@ -1,4 +1,4 @@
-Remove one or more tags from a task (maps to tag.remove).
+Remove tags from one or more tasks (maps to tag.remove; several to task.bulk).
 
 A tag the task does not carry is exit 4, not a quiet success — see the `tag.remove` docs in the engine for why this differs from `undep`.
 
@@ -9,7 +9,7 @@ Arguments:
           short_id or UUID
 
   <TAG>...
-          Tag names, with or without the leading `+`
+          Tag names, with or without the leading `+`. Numbers before the first name are more tasks, so a tag of digits needs its `+`: `+2026`
 
 Options:
       --json

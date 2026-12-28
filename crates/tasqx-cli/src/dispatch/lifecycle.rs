@@ -79,7 +79,7 @@ pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
         }) => run_done(
             be,
             ctx,
-            r#ref,
+            &r#ref,
             (force, force_claim),
             holder,
             &correlation,
@@ -90,9 +90,9 @@ pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
             holder,
             force_claim,
         }) => {
-            let mut params = json!({ "ref": r#ref });
+            let mut params = json!({});
             verbs::claim_params(&mut params, holder, force_claim);
-            run_simple_ref(be, ctx, "task.cancel", params)
+            verbs::run_cancel(be, ctx, &r#ref, params)
         }
         Command::Reopen(Reopen { r#ref }) => {
             run_simple_ref(be, ctx, "task.reopen", json!({ "ref": r#ref }))

@@ -94,6 +94,15 @@ tasqx done 42
   `--force` to finish it anyway. `tasqx report --outcomes` counts how often that
   happens.
 
+You can finish several tasks with one command. All of them are finished, or none is, and
+one `tasqx undo` takes it back:
+
+```console
+tasqx done 42 43
+```
+
+`tasqx cancel` takes several numbers too.
+
 An agent can say how many tokens the work took:
 
 ```console

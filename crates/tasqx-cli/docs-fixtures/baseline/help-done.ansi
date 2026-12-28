@@ -1,9 +1,9 @@
-Complete a task (maps to task.done)
+Complete one or more tasks (maps to task.done; several to task.bulk)
 
-Usage: tasqx done [OPTIONS] <REF>
+Usage: tasqx done [OPTIONS] <REF>...
 
 Arguments:
-  <REF>  short_id or UUID
+  <REF>...  short_id or UUID; several numbers as `1 3` or `1,3`
 
 Options:
       --force                      Complete the task even though some of its dependencies are still open (recorded; `report --outcomes` counts it under FORCED)
@@ -28,6 +28,7 @@ Options:
 
 EXAMPLES
   tasqx done 1    # completes; spawns the next recurrence if any
+  tasqx done 1 3    # both or neither, and one `undo` takes both back
   tasqx done 1 --force    # complete it although a dependency is still open; the override is recorded
   tasqx done 1 --client 'claude-code 2.1' --session-id $SID    # close the interval an agent opened with the same ids
   tasqx done 1 --tool claude-code --model claude-opus-5 --input-tokens 4200 --output-tokens 900    # self-report the turn's spend — the primary measurement channel

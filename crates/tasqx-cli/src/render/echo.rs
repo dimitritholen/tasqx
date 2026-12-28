@@ -32,6 +32,7 @@
 
 use std::collections::HashMap;
 
+mod bulk;
 mod card;
 mod context;
 mod fact;
@@ -50,6 +51,7 @@ mod sync_automatic;
 mod test_support;
 mod undone;
 
+pub use bulk::several;
 pub use imported::imported;
 pub use lifecycle::{added, adjusted, claim_released, claimed, done, started, stopped};
 pub use links::{

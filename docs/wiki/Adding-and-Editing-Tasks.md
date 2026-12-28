@@ -155,11 +155,14 @@ A budget does not stop the agent. A task that goes over it was probably too big,
 
 ## tasqx tag
 
-Adds one or more tags.
+Adds one or more tags, to one task or several.
 
 ```console
 tasqx tag 42 api release
+tasqx tag 42 43 urgent
 ```
+
+A number is a task here. A tag of only digits needs its plus: `tasqx tag 42 +2026`.
 
 The `+` is optional here. Adding a tag the task already has changes nothing.
 
@@ -168,7 +171,7 @@ contain a space: write `needs-paint`.
 
 ## tasqx untag
 
-Removes one or more tags.
+Removes one or more tags, from one task or several.
 
 ```console
 tasqx untag 42 api

@@ -8,13 +8,14 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         verb: "done",
         aliases: &["d", "x", "complete"],
         method: "task.done",
-        summary: "Complete a task.",
-        usage: "tasqx done <ref> [--force] [--holder ID] [--force-claim] [--client TOOL] [--session-id ID] \
+        summary: "Complete one or more tasks.",
+        usage: "tasqx done <ref…> [--force] [--holder ID] [--force-claim] [--client TOOL] [--session-id ID] \
                 [--transcript-path PATH] [--tool TOOL] [--model MODEL] \
                 [--input-tokens N] [--output-tokens N] [--cache-read-tokens N] \
                 [--cache-creation-tokens N] [--total-tokens N]",
         examples: &[
             ex_norun("tasqx done 1", "completes; spawns the next recurrence if any"),
+            ex_norun("tasqx done 1 3", "both or neither, and one `undo` takes both back"),
             ex_norun(
                 "tasqx done 1 --force",
                 "complete it although a dependency is still open; the override is recorded",
@@ -50,8 +51,8 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         verb: "cancel",
         aliases: &["delete", "del", "rm"],
         method: "task.cancel",
-        summary: "Cancel a task.",
-        usage: "tasqx cancel <ref> [--holder ID] [--force-claim]",
+        summary: "Cancel one or more tasks.",
+        usage: "tasqx cancel <ref…> [--holder ID] [--force-claim]",
         examples: &[
             ex_norun("tasqx cancel 1", "a cancelled dependency releases its dependents"),
             ex_norun("tasqx delete 1", "same thing — tasqx has no hard delete; reverse it with `reopen`"),
@@ -237,11 +238,12 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         verb: "tag",
         aliases: &[],
         method: "tag.add",
-        summary: "Attach tags to a task.",
-        usage: "tasqx tag <ref> <tag…>",
+        summary: "Attach tags to one or more tasks.",
+        usage: "tasqx tag <ref…> <tag…>",
         examples: &[
             ex_norun("tasqx tag 1 api release", "two tags, one call"),
             ex_norun("tasqx tag 1 +api", "the leading + is optional — same tag either way"),
+            ex_norun("tasqx tag 1 3 +2026", "two tasks; a tag of digits needs its +"),
         ],
         notes: &[
             "A tag is written the same way here as in `add`/`modify` sugar: `+api` and `api` name one tag, and duplicates collapse.",
@@ -254,8 +256,8 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         verb: "untag",
         aliases: &[],
         method: "tag.remove",
-        summary: "Remove tags from a task.",
-        usage: "tasqx untag <ref> <tag…>",
+        summary: "Remove tags from one or more tasks.",
+        usage: "tasqx untag <ref…> <tag…>",
         examples: &[
             ex_norun("tasqx untag 1 api", "removes it, and prints what remains"),
             ex_norun("tasqx untag 1 api release", "all or nothing: one unknown tag removes neither"),

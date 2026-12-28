@@ -69,6 +69,8 @@ screens![
     "archive-echo-slim",
     "modify-echo",
     "modify-echo-slim",
+    "done-several",
+    "done-several-slim",
     "tag-echo",
     "tag-echo-slim",
     "untag-echo",

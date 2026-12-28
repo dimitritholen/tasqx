@@ -1,4 +1,4 @@
-Attach one or more tags to a task (maps to tag.add).
+Attach tags to one or more tasks (maps to tag.add; several to task.bulk).
 
 The same operation `tasqx modify <ref> +tag` performs, spelled as its own verb so the sugar is not the only way in — and so `untag` has a sibling with the same argument shape.
 
@@ -9,7 +9,7 @@ Arguments:
           short_id or UUID
 
   <TAG>...
-          Tag names, with or without the leading `+`
+          Tag names, with or without the leading `+`. Numbers before the first name are more tasks, so a tag of digits needs its `+`: `+2026`
 
 Options:
       --json
@@ -33,6 +33,7 @@ Options:
 EXAMPLES
   tasqx tag 1 api release    # two tags, one call
   tasqx tag 1 +api    # the leading + is optional — same tag either way
+  tasqx tag 1 3 +2026    # two tasks; a tag of digits needs its +
 
 NOTE  A tag is written the same way here as in `add`/`modify` sugar: `+api` and `api` name one tag, and duplicates collapse.
       Re-adding a tag the task already has is not an error — the answer is the resulting tag set, so nothing has to be guessed.

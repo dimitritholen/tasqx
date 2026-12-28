@@ -22595,6 +22595,11 @@ tell it from work somebody did there.
   session ids are not params of a bulk `task.done` at all, and its answers carry no hints.
 - *It takes no filter.* The caller lists the tasks, shows them, and sends those numbers with their
   revisions, so what was shown is what changes.
+- *In the CLI, `done`, `cancel`, `tag` and `untag` take several numbers.* `tag` and `untag` read
+  numbers before the first name as tasks, so a tag of digits needs its plus. The token and session
+  flags of `done` are refused for several tasks: each would get them.
+- *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
+  fall back to a call for each task, which stops halfway.
 - *MCP does not offer it.* An agent finishes a task with its own checks and note, and cannot undo.
 
 **How.** The five methods are split in two: what the call asks for, read before the lock, and the

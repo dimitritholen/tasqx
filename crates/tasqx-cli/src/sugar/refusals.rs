@@ -35,11 +35,12 @@ fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
 /// lone `+` (D385).
 pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
     let title = title.trim();
-    if let Some(number) = first_task_number(title) {
+    if let Some(numbers) = task_numbers(title) {
         return Err(ApiError::bad_request(format!(
             "modify changes one task at a time, and `{title}` would become its title — run it \
-             once for each task, the next one as `tasqx modify {number} …`. If this was meant as \
-             the new title, add a word to it."
+             once for each task, the next one as `tasqx modify {} …`. If this was meant as \
+             the new title, add a word to it.",
+            numbers[0]
         )));
     }
     if title == "+" {
@@ -59,17 +60,15 @@ pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
     })
 }
 
-/// The first number in a title of nothing but task numbers: `3`, `#3`, `3 4`
-/// or `3,4`.
-fn first_task_number(title: &str) -> Option<&str> {
-    let mut numbers = title
+/// The numbers in a text of nothing but task numbers: `3`, `#3`, `3 4` or `3,4`.
+pub(crate) fn task_numbers(text: &str) -> Option<Vec<&str>> {
+    let numbers: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c == ',')
         .filter(|part| !part.is_empty())
-        .map(|part| part.strip_prefix('#').unwrap_or(part));
-    let first = numbers.clone().next()?;
-    numbers
-        .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-        .then_some(first)
+        .map(|part| part.strip_prefix('#').unwrap_or(part))
+        .collect();
+    let digits = |n: &&str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
+    (!numbers.is_empty() && numbers.iter().all(digits)).then_some(numbers)
 }
 
 fn is_field_name(ident: &str) -> bool {

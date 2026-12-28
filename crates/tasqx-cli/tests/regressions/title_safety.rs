@@ -5,13 +5,13 @@ use serde_json::Value;
 
 use super::support::{bin, fresh_config_dir};
 
-struct Store {
+pub(super) struct Store {
     tag: &'static str,
     dir: std::path::PathBuf,
 }
 
 impl Store {
-    fn with_task(tag: &'static str, title: &str) -> Store {
+    pub(super) fn with_task(tag: &'static str, title: &str) -> Store {
         let store = Store {
             tag,
             dir: fresh_config_dir(tag),
@@ -20,26 +20,26 @@ impl Store {
         store
     }
 
-    fn run(&self, args: &[&str]) -> std::process::Output {
+    pub(super) fn run(&self, args: &[&str]) -> std::process::Output {
         bin(self.tag, &self.dir)
             .args(args)
             .output()
             .expect("run tasqx")
     }
 
-    fn ok(&self, args: &[&str]) -> String {
+    pub(super) fn ok(&self, args: &[&str]) -> String {
         let out = self.run(args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{args:?}: {err}");
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
-    fn task(&self, id: &str) -> Value {
+    pub(super) fn task(&self, id: &str) -> Value {
         serde_json::from_str(&self.ok(&["show", id, "--json"])).expect("a task as JSON")
     }
 
     /// `args` exits 2, its message holds `names`, and task 1 is as it was.
-    fn refuses(&self, args: &[&str], names: &str) {
+    pub(super) fn refuses(&self, args: &[&str], names: &str) {
         let before = self.task("1");
         let out = self.run(args);
         let err = String::from_utf8_lossy(&out.stderr);
