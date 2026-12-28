@@ -46,17 +46,18 @@ use clap::CommandFactory;
 
 use crate::Cli;
 
+mod chosen;
+use chosen::takes_a_filter;
+
 /// Stands in for the leading `-` of a filter token while clap parses.
 ///
-/// U+0001 and not something typeable: whatever we choose, a user who types it
-/// literally gets it turned back into a dash. A control character no shell
-/// produces by accident makes that case unreachable in practice.
+/// U+0001: who types it literally gets a dash back, and no shell produces a
+/// control character by accident.
 const ESCAPED_DASH: char = '\u{1}';
 
 /// Subcommands whose positional tail is filter DSL, by canonical name.
 ///
-/// Aliases are resolved through clap, not listed here, so `ls` and `l` follow
-/// `list` automatically. Kept honest by `every_filter_positional_is_registered`.
+/// Clap resolves aliases. `every_filter_positional_is_registered` keeps it honest.
 pub(crate) const FILTER_COMMANDS: [&str; 7] = [
     "list", "export", "report", "watch", "agenda", "pick", "next",
 ];
@@ -64,8 +65,7 @@ pub(crate) const FILTER_COMMANDS: [&str; 7] = [
 /// argv rewritten for clap, plus whether it addresses a filter-taking command.
 pub struct Prepass {
     pub argv: Vec<OsString>,
-    /// Drives the error message for an unknown flag: only these commands can
-    /// sensibly be told about `-tag`.
+    /// Drives the error message for an unknown flag, which can be a `-tag` here.
     pub filter_command: bool,
 }
 
@@ -109,7 +109,7 @@ fn prepass_built(cmd: &clap::Command, mut argv: Vec<OsString>) -> Prepass {
     if name == "note" {
         reorder_note(cmd, &mut argv, i);
     }
-    if !FILTER_COMMANDS.contains(&name.as_str()) {
+    if !takes_a_filter(cmd, &name, &argv[i + 1..]) {
         return Prepass {
             argv,
             filter_command: false,

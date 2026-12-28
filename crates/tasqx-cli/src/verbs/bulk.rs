@@ -8,23 +8,35 @@ use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::{render, CmdOutcome};
 
+pub(super) mod ask;
+pub(super) mod choose;
 pub(super) mod pick;
 pub(super) mod suggest;
 
-/// The tasks of a command whose words are all tasks.
-pub(super) fn only_tasks(be: &mut Backend, words: &[String]) -> Result<pick::Picked, ApiError> {
-    let first = words
-        .first()
-        .filter(|w| suggest::is_filter(w) && w.parse::<i64>().is_err());
-    let mut picked = pick::pick(be, words)?;
-    let rest = &words[picked.taken..];
-    if first.is_some() || rest.iter().any(|w| suggest::is_filter(w)) {
-        let filter = if first.is_some() { words } else { rest };
-        return Err(suggest::no_filter(filter));
+/// What the words of `done` and `cancel` choose: tasks, or what a filter or a
+/// range found.
+pub(super) enum Chosen {
+    Named(Vec<String>),
+    Found(choose::Found),
+}
+
+/// Read which tasks `words` choose.
+pub(super) fn chosen(be: &mut Backend, words: &[String]) -> Result<Chosen, ApiError> {
+    let picked = pick::pick(be, words, true)?;
+    if picked.none {
+        let filter = choose::filter_of(words)?;
+        return Ok(Chosen::Found(choose::by_filter(be, &filter)?));
     }
-    // No task either; the core says so.
-    picked.typed.extend_from_slice(rest);
-    Ok(picked)
+    if let Some(word) = words.get(picked.taken) {
+        return Err(ApiError::bad_request(format!(
+            "`{word}` is not the number of a task — choose the tasks by their numbers or with a \
+             filter, not with both"
+        )));
+    }
+    if !picked.has_range() {
+        return Ok(Chosen::Named(picked.tasks()));
+    }
+    Ok(Chosen::Found(choose::by_number(be, &picked)?))
 }
 
 /// `task.bulk`, or the way out when the daemon is from before that method.
@@ -32,12 +44,13 @@ pub(super) fn call_bulk(
     be: &mut Backend,
     tasks: &[Value],
     changes: &[(&str, Value)],
+    dry_run: bool,
 ) -> Result<Value, ApiError> {
     let changes: Vec<_> = changes
         .iter()
         .map(|(method, params)| json!({ "method": method, "params": params }))
         .collect();
-    let params = json!({ "tasks": tasks, "changes": changes });
+    let params = json!({ "tasks": tasks, "changes": changes, "dry_run": dry_run });
     be.call("task.bulk", &params).map_err(|e| {
         let unknown = e.message.starts_with("unknown method: task.bulk");
         match unknown && e.code == ErrorCode::BadRequest {
@@ -97,7 +110,7 @@ pub(super) fn run_bulk_shown(
     before: &[Value],
 ) -> CmdOutcome {
     let entries: Vec<_> = tasks.iter().map(|t| json!({ "ref": t })).collect();
-    let result = call_bulk(be, &entries, changes)?;
+    let result = call_bulk(be, &entries, changes, false)?;
     let text = render::several(ctx, &result, changes, before, crate::clock::now());
     Ok((result, text))
 }

@@ -50,6 +50,7 @@ pub(super) const EXAMPLE_SCREENS: &[(&str, &str, &str)] = &[
     ),
     ("done", "tasqx done 1", "done-echo"),
     ("done", "tasqx done 1 3", "done-several"),
+    ("done", "tasqx done 44-49", "done-question"),
     ("cancel", "tasqx cancel 1", "cancel-echo"),
     ("reopen", "tasqx reopen 1", "reopen-echo"),
     ("triage", "tasqx triage", "triage"),

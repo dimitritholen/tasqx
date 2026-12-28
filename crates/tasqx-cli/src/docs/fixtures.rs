@@ -174,6 +174,8 @@ screens![
     "memory-browser-slim",
     "notes-browser",
     "notes-browser-slim",
+    "done-question",
+    "done-question-slim",
     "api-show-json",
     "api-project-use",
     "api-project-archive",

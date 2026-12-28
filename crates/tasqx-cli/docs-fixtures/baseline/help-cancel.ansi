@@ -3,7 +3,7 @@ Cancel one or more tasks (maps to task.cancel; several to task.bulk)
 Usage: tasqx cancel [OPTIONS] <REF>...
 
 Arguments:
-  <REF>...  short_id or UUID; several numbers as `1 3` or `1,3`
+  <REF>...  short_id or UUID; several as `1 3`, a range as `3-6`, or a filter as in `tasqx list`. A range and a filter ask first
 
 Options:
       --holder <ID>      The claim holder cancelling it, for a task claimed with `claim --holder`
@@ -11,14 +11,17 @@ Options:
       --force-claim      Cancel it although another holder has a live claim on it
       --theme <THEME>    Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
       --socket <SOCKET>  Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
+      --yes              Change the tasks of a filter or a range without the question
       --no-daemon        Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
   -h, --help             Print help
   -V, --version          Print version
 
 EXAMPLES
   tasqx cancel 1    # a cancelled dependency releases its dependents
+  tasqx cancel project:web +old    # shows the open ones, and asks
   tasqx delete 1    # same thing — tasqx has no hard delete; reverse it with `reopen`
 
-NOTE  There is no destructive delete. `delete`/`rm` are aliases for cancel: the task keeps its history, stays in the event log, and `tasqx reopen <ref>` undoes it.
+NOTE  A range or a filter is read as by `done`, and asks first.
+      There is no destructive delete. `delete`/`rm` are aliases for cancel: the task keeps its history, stays in the event log, and `tasqx reopen <ref>` undoes it.
 
 See also: done · reopen        Full manual: tasqx manual

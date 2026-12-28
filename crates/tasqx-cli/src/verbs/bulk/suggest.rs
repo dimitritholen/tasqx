@@ -31,11 +31,22 @@ pub(crate) fn command(verb: &str, tasks: &[String], texts: &[String], flags: &[F
     let number = |task: &String| task.chars().all(|c| c.is_ascii_digit());
     let tasks = tasks.iter().map(|t| number(t).then(|| t.clone()));
     let texts = texts.iter().map(|text| plain_text(text));
+    written(verb, tasks.chain(texts), flags)
+}
+
+/// [`command`] with a filter for the tasks.
+pub(crate) fn filtered(verb: &str, filter: &[String], flags: &[Flag]) -> String {
+    let words = filter.iter();
+    let words = words.map(|word| is_plain(word).then(|| word.clone()));
+    written(verb, words, flags)
+}
+
+fn written(verb: &str, words: impl Iterator<Item = Option<String>>, flags: &[Flag]) -> String {
     let flags = flags.iter().map(|(flag, value)| match value {
         None => Some(format!("--{flag}")),
         Some(value) => is_plain(value).then(|| format!("--{flag} {value}")),
     });
-    let parts: Option<Vec<String>> = tasks.chain(texts).chain(flags).collect();
+    let parts: Option<Vec<String>> = words.chain(flags).collect();
     match parts.filter(|_| same_store(std::env::args())) {
         Some(parts) => format!(": `tasqx {verb} {}`", parts.join(" ")),
         None => String::new(),
@@ -73,10 +84,6 @@ fn plain_text(text: &str) -> Option<String> {
     })
 }
 
-pub(crate) fn is_filter(word: &str) -> bool {
-    word.contains(':') || word.starts_with(['+', '@'])
-}
-
 /// A filter where the tasks belong.
 pub(crate) fn no_filter(filter: &[String]) -> ApiError {
     let list = match filter.iter().all(|word| is_plain(word)) && same_store(std::env::args()) {
@@ -86,6 +93,10 @@ pub(crate) fn no_filter(filter: &[String]) -> ApiError {
     ApiError::bad_request(format!(
         "a filter cannot choose the tasks here — put their numbers in its place{list}"
     ))
+}
+
+pub(crate) fn is_filter(word: &str) -> bool {
+    word.contains(':') || word.starts_with(['+', '@'])
 }
 
 #[cfg(test)]

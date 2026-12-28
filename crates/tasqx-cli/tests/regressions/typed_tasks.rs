@@ -53,18 +53,18 @@ const DONE_CANCEL: &[Typed] = &[
     ("done 1 ID3 --tool x", "or all without them", ""),
     ("done --tool x -- 1 3", "or all without them", ""),
     ("--no-daemon done 1 3 --tool x", "or all without them", ""),
-    ("done 1 login", "neither short_id nor UUID", ""),
-    ("done login", "neither short_id nor UUID", ""),
+    ("done 1 login", "`login` is not the number of a task", ""),
+    ("done bank", "write `title:` before it", ""),
     ("done 1 99", "no task with short_id 99", ""),
-    ("done project:web +x", "`tasqx list project:web +x`", ""),
-    ("done 1 project:web", "`tasqx list project:web`", ""),
+    ("done project:web +x", "no task to change", ""),
+    ("done 1 project:web", "not with both", ""),
     (
         "cancel 1 3",
         "2 tasks",
         "1.status=cancelled 3.status=cancelled",
     ),
     ("rm 3 c3c3c3c3", "beginning of the id of task #3", ""),
-    ("cancel @working", "a filter cannot choose", ""),
+    ("cancel @working", "would change 3 tasks", ""),
 ];
 
 const TAGS: &[Typed] = &[
@@ -259,6 +259,60 @@ const MODIFY: &[Typed] = &[
     ),
 ];
 
+/// Nobody is at the keyboard in these: without `--yes` nothing changes.
+const CHOSEN: &[Typed] = &[
+    ("done +old --yes", "2 tasks", "1.status=done 3.status=done"),
+    ("done +old", "add --yes", ""),
+    ("done 1-3", "would change 3 tasks", ""),
+    ("done +old --json", "add --yes", ""),
+    (
+        "done +old --yes --json",
+        "\"count\"",
+        "1.status=done 3.status=done",
+    ),
+    (
+        "cancel @working -old --yes",
+        "cancelled",
+        "2.status=cancelled",
+    ),
+    (
+        "done 'title:Report or title:Paper' --yes",
+        "2 tasks",
+        "1.status=done 2.status=done",
+    ),
+    ("done 1-2 --yes", "2 tasks", "1.status=done 2.status=done"),
+    (
+        "done 3 1-2,2 --yes",
+        "3 tasks",
+        "1.status=done 2.status=done 3.status=done",
+    ),
+    (
+        "done 3 2-99 --yes",
+        "2 tasks",
+        "2.status=done 3.status=done",
+    ),
+    ("done 3 1-1 7 --yes", "no task with number 7", ""),
+    ("done 6-9 --yes", "in the range", ""),
+    ("done 3-1", "from the lowest number to the highest", ""),
+    ("done ''", "an empty filter", ""),
+    ("done '' --yes", "an empty filter", ""),
+    ("cancel '()' --yes", "expected a filter term", ""),
+    ("done +old 2 --yes", "not with both", ""),
+    ("done 2 +old --yes", "not with both", ""),
+    ("done 1-2 +old --yes", "not with both", ""),
+    ("done Report", "write `title:` before it", ""),
+    ("done +old Report --force", "write `title:` before it", ""),
+    ("done \"O'Brien$5\"", "write `title:` before it", ""),
+    ("done stauts:done --yes", "stauts", ""),
+    ("done status:done --yes", "no task to change", ""),
+    ("done +nobody --yes", "no task to change", ""),
+    (
+        "done +old --tool x --yes",
+        "`tasqx done +old --yes`",
+        "1.status=done 3.status=done",
+    ),
+];
+
 struct Seed {
     dir: PathBuf,
     ids: Vec<String>,
@@ -375,6 +429,15 @@ fn changes(before: &[Value], after: &[Value]) -> String {
     out.join(" ")
 }
 
+/// Run what a refusal names. Where that asks, the answer is yes.
+fn run_named(tag: &str, dir: &Path, line: &str) -> (bool, String) {
+    let (ok, answer) = run(tag, dir, &words(line));
+    match answer.contains("add --yes") {
+        true => run(tag, dir, &words(&format!("{line} --yes"))),
+        false => (ok, answer),
+    }
+}
+
 fn check(tag: &'static str, table: &[Typed]) {
     let seed = seed(tag);
     let copy = seed.dir.join("seed.db");
@@ -391,7 +454,7 @@ fn check(tag: &'static str, table: &[Typed]) {
             let names_one = |text: &str| text.contains("`tasqx ");
             assert_eq!(names_one(says), names_one(&answer), "{line}: {answer}");
             for named in answer.split('`').filter(|part| part.starts_with("tasqx ")) {
-                let (ok, answer) = run(tag, &seed.dir, &words(&named[6..]));
+                let (ok, answer) = run_named(tag, &seed.dir, &named[6..]);
                 assert!(ok, "{line} names `{named}`, which says: {answer}");
             }
         }
@@ -412,4 +475,39 @@ fn what_people_type_to_tag_tasks() {
 #[test]
 fn what_people_type_to_modify_tasks() {
     check("typed-modify", MODIFY);
+}
+
+#[test]
+fn what_people_type_to_choose_tasks() {
+    check("typed-chosen", CHOSEN);
+}
+
+/// More tasks than a list has by itself, and one of them is closed.
+#[test]
+fn a_range_reaches_every_task_in_it() {
+    let tag = "typed-many";
+    let dir = seed(tag).dir;
+    let mut doc: Value = serde_json::from_str(&run(tag, &dir, &words("export")).1).expect("json");
+    let one = tasks(&doc.to_string())[1].clone();
+    for n in 4..=230 {
+        let mut task = one.clone();
+        let id = one["id"].as_str().expect("an id");
+        task["id"] = format!("{}{n:04}", &id[..id.len() - 4]).into();
+        task["short_id"] = n.into();
+        doc["tasks"].as_array_mut().expect("tasks").push(task);
+    }
+    std::fs::write(dir.join("seed.json"), doc.to_string()).expect("write the seed");
+    std::fs::remove_file(db_path(tag)).expect("an empty store");
+    let import = [
+        "import".to_string(),
+        dir.join("seed.json").display().to_string(),
+    ];
+    let (ok, said) = run(tag, &dir, &import);
+    assert!(ok, "{said}");
+    assert!(run(tag, &dir, &words("done 7")).0);
+    let (ok, said) = run(tag, &dir, &words("cancel 5-228 --yes"));
+    assert!(ok && said.contains("223 tasks"), "{said}");
+    let (_, after) = run(tag, &dir, &words("export"));
+    let cancelled = |t: &&Value| t["status"] == "cancelled";
+    assert_eq!(tasks(&after).iter().filter(cancelled).count(), 223);
 }

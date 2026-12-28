@@ -243,6 +243,7 @@ impl Command {
             // group_by word before the filter DSL, and the escape applies to
             // the whole tail either way.
             Command::Report(Report { args, .. }) => Some(args),
+            Command::Done(Done { r#ref, .. }) | Command::Cancel(Cancel { r#ref, .. }) => Some(r#ref),
             _ => None,
         }
     }

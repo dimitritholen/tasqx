@@ -13,9 +13,15 @@ pub(crate) struct Picked {
     pub(crate) typed: Vec<String>,
     /// How many words that were.
     pub(crate) taken: usize,
+    /// The first word is no task.
+    pub(crate) none: bool,
 }
 
 impl Picked {
+    pub(crate) fn has_range(&self) -> bool {
+        self.typed.iter().any(|task| range(task).is_some())
+    }
+
     pub(crate) fn tasks(&self) -> Vec<String> {
         let mut tasks: Vec<String> = Vec::new();
         for one in &self.typed {
@@ -30,11 +36,13 @@ impl Picked {
 /// Read tasks until the first word that names none: a number, several as `1,3`,
 /// or a full id. The first word always stands for a task, whatever it holds: the
 /// core refuses it when it names none. An id in any other place, or only the
-/// beginning of one, is refused: it would become a tag or a title.
-pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiError> {
+/// beginning of one, is refused: it would become a tag or a title. With `ranges`,
+/// `3-6` is read too, and stays one entry.
+pub(crate) fn pick(be: &mut Backend, words: &[String], ranges: bool) -> Result<Picked, ApiError> {
     let mut picked = Picked {
         typed: Vec::new(),
         taken: 0,
+        none: false,
     };
     let mut others = Vec::new();
     for (i, word) in words.iter().enumerate() {
@@ -47,7 +55,10 @@ pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiErro
             _ => word,
         };
         match named(plain) {
-            Some(named) if picked.taken == i => {
+            Some(named)
+                if picked.taken == i
+                    && (ranges || !named.iter().any(|one| range(one).is_some())) =>
+            {
                 picked.typed.extend(named);
                 picked.taken += 1;
             }
@@ -56,9 +67,16 @@ pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiErro
         if i == 0 && picked.taken == 0 {
             picked.typed.push(word.clone());
             picked.taken = 1;
+            picked.none = true;
         }
     }
     no_id_in(be, &others)?;
+    let mut read = picked.typed.iter().filter_map(|task| range(task));
+    if read.any(|(from, to)| from > to) {
+        return Err(ApiError::bad_request(
+            "a range goes from the lowest number to the highest, as `3-6`",
+        ));
+    }
     Ok(picked)
 }
 
@@ -84,11 +102,27 @@ fn named(word: &str) -> Option<Vec<String>> {
                 .parse::<i64>()
                 .map_or(number.into(), |n| n.to_string()),
         ),
-        id => is_uuid(id).then(|| id.to_string()),
+        id if is_uuid(id) => Some(id.to_string()),
+        other => {
+            let (from, to) = range(&other.replace('#', ""))?;
+            Some(format!("{from}-{to}"))
+        }
     };
     let parts = word.split(',').filter(|part| !part.is_empty());
     let tasks = parts.map(one).collect::<Option<Vec<_>>>()?;
     (!tasks.is_empty()).then_some(tasks)
+}
+
+/// The first and the last number of a `task` that is a range. Eight digits before
+/// a dash are how an id begins.
+pub(crate) fn range(task: &str) -> Option<(i64, i64)> {
+    let (from, to) = task.split_once('-')?;
+    let plain = is_number(from) && is_number(to) && from.len() < 8;
+    plain.then_some((from.parse().ok()?, to.parse().ok()?))
+}
+
+pub(crate) fn is_task(word: &str) -> bool {
+    named(word).is_some()
 }
 
 fn is_number(word: &str) -> bool {

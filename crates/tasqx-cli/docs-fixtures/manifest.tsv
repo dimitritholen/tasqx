@@ -210,6 +210,8 @@ memory-browser	tui	74	14	memory list	-	-
 memory-browser-slim	tui	48	15	memory list	-	-
 notes-browser	tui	74	14	notes	-	-
 notes-browser-slim	tui	48	14	notes	-	-
+done-question	tui	100	16	done 44-49	-	-
+done-question-slim	tui	46	16	done 44-49	-	-
 # --- API reference request/response pairs (#647) ---
 #
 # One row per JSON API method whose answer is reproducible: the `stdin` column

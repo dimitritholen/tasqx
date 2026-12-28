@@ -101,7 +101,19 @@ one `tasqx undo` takes it back:
 tasqx done 42 43
 ```
 
-`tasqx cancel` takes several numbers too. The answer shows the first 20 tasks and how many
+You can also give a range, or a [filter](Finding-Tasks.md):
+
+```console
+tasqx done 42-47
+tasqx done project:web +ready
+```
+
+Only open tasks are taken, unless the filter names a status. The command shows the tasks and
+asks. Only `y` or `yes` changes them; Enter means no. When a task changes while the question
+is open, nothing is changed and the command names that task. In a script, or with `--json`,
+add `--yes`: there is nobody to ask. A filter and numbers do not go together in one command.
+
+`tasqx cancel` takes several numbers, a range or a filter too. The answer shows the first 20 tasks and how many
 more there are. The flags for tokens and for a session, below, are for one task at a time.
 
 An agent can say how many tokens the work took:

@@ -92,7 +92,8 @@ pub(crate) struct Adjust {
 #[derive(Args)]
 #[command(alias = "d", alias = "x", alias = "complete", after_help = crate::docs::cmddoc::after_help("done"))]
 pub(crate) struct Done {
-    /// short_id or UUID; several numbers as `1 3` or `1,3`.
+    /// short_id or UUID; several as `1 3`, a range as `3-6`, or a filter as in
+    /// `tasqx list`. A range and a filter ask first.
     #[arg(required = true, add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: Vec<String>,
     /// Complete the task even though some of its dependencies are still
@@ -105,6 +106,9 @@ pub(crate) struct Done {
     /// Override another holder's live claim; the event records whose.
     #[arg(long)]
     pub(crate) force_claim: bool,
+    /// Change the tasks of a filter or a range without the question.
+    #[arg(long)]
+    pub(crate) yes: bool,
     #[command(flatten)]
     pub(crate) correlation: CorrelationArgs,
     #[command(flatten)]
@@ -120,7 +124,8 @@ pub(crate) struct Done {
     after_help = crate::docs::cmddoc::after_help("cancel")
 )]
 pub(crate) struct Cancel {
-    /// short_id or UUID; several numbers as `1 3` or `1,3`.
+    /// short_id or UUID; several as `1 3`, a range as `3-6`, or a filter as in
+    /// `tasqx list`. A range and a filter ask first.
     #[arg(required = true, add = crate::complete::candidates::task_ids())]
     pub(crate) r#ref: Vec<String>,
     /// The claim holder cancelling it, for a task claimed with `claim --holder`.
@@ -129,6 +134,9 @@ pub(crate) struct Cancel {
     /// Cancel it although another holder has a live claim on it.
     #[arg(long)]
     pub(crate) force_claim: bool,
+    /// Change the tasks of a filter or a range without the question.
+    #[arg(long)]
+    pub(crate) yes: bool,
 }
 
 /// Reopen a done/cancelled task (maps to task.reopen).

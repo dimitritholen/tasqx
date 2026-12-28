@@ -1,0 +1,65 @@
+//! The question, wide, narrow and with more tasks than fit.
+
+use serde_json::json;
+
+use super::*;
+use crate::render::echo::test_support::{now, plain, unicode};
+use crate::render::width;
+
+const LONG: &str = "Fix the token refresh race on Android before the release";
+
+fn asked(ctx: &Ctx, count: usize, changes: &[(&str, Value)], left: (u64, u64)) -> String {
+    let results = vec![json!({ "_rev": 2, "set": { "priority": "L" } }); changes.len()];
+    let rows: Vec<_> = (1..=count)
+        .map(|n| json!({ "short_id": n, "title": LONG, "_rev": 1, "priority": "H", "results": results }))
+        .collect();
+    let found = Found {
+        rows: rows.clone(),
+        closed: left.0,
+        unused: left.1,
+    };
+    question(ctx, &json!({ "tasks": rows }), changes, &found, now())
+}
+
+#[test]
+fn it_shows_the_first_twenty_and_the_total_in_its_last_line() {
+    let text = asked(&plain(100), 231, &[("task.done", json!({}))], (0, 0));
+    assert!(text.contains("#20 ") && !text.contains("#21 "), "{text}");
+    assert!(text.contains("211 more"), "{text}");
+    assert_eq!(text.lines().last(), Some("Finish 231 tasks? [y/N] "));
+}
+
+#[test]
+fn it_says_what_stays_out_and_what_each_task_has_now() {
+    let changes = [("task.modify", json!({ "set": { "priority": "L" } }))];
+    let text = asked(&plain(100), 2, &changes, (3, 1));
+    for part in [
+        "now H",
+        "3 not open, left as they are",
+        "1 number without a task",
+        "new   priority L",
+    ] {
+        assert!(text.contains(part), "no {part}: {text}");
+    }
+    assert!(text.ends_with("Change 2 tasks? [y/N] "), "{text}");
+    let text = asked(&plain(100), 1, &[("task.cancel", json!({}))], (0, 0));
+    assert!(
+        !text.contains("not open") && !text.contains("without"),
+        "{text}"
+    );
+    assert!(text.ends_with("Cancel 1 task? [y/N] "), "{text}");
+}
+
+#[test]
+fn no_line_is_wider_than_a_narrow_screen() {
+    let changes = [
+        ("task.modify", json!({ "set": { "priority": "L" } })),
+        ("tag.add", json!({ "tags": ["urgent"] })),
+    ];
+    for cols in [40, 46, 60, 100] {
+        let text = asked(&unicode(cols), 30, &changes, (12, 7));
+        for line in text.lines() {
+            assert!(width(line) <= cols, "{cols}: {line:?}");
+        }
+    }
+}

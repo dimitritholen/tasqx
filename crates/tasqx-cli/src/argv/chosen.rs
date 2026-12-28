@@ -1,0 +1,60 @@
+//! Commands that take a filter only when their first word is one: `-tag` is a
+//! part of `done project:web -tag`, and a mistake in `done 2 -tag`.
+
+use std::ffi::OsString;
+
+use super::{declared_short, long_value_follows, short_takes_value, FILTER_COMMANDS};
+use crate::verbs::is_filter;
+
+const CHOOSING: [&str; 2] = ["done", "cancel"];
+
+/// Whether the words of `name`, which stand in `rest`, are a filter.
+pub(super) fn takes_a_filter(cmd: &clap::Command, name: &str, rest: &[OsString]) -> bool {
+    if FILTER_COMMANDS.contains(&name) {
+        return true;
+    }
+    let Some(sub) = cmd
+        .find_subcommand(name)
+        .filter(|_| CHOOSING.contains(&name))
+    else {
+        return false;
+    };
+    let mut words = rest.iter().filter_map(|word| word.to_str());
+    while let Some(word) = words.next() {
+        let value_follows = match word.strip_prefix("--") {
+            Some(long) => !long.contains('=') && long_value_follows(sub, long),
+            None if word.starts_with('-') => {
+                declared_short(sub, word).is_some_and(|c| short_takes_value(sub, c))
+            }
+            None => return is_filter(word),
+        };
+        if value_follows {
+            words.next();
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_filter_in_front_makes_a_dash_a_part_of_it() {
+        let mut cmd = crate::command::cli_command();
+        cmd.build();
+        for (line, filter) in [
+            ("list -x", true),
+            ("done project:web -x", true),
+            ("cancel --force-claim +old -x", true),
+            ("done 2 due:friday -x", false),
+            ("done --holder a:b 2 -x", false),
+            ("done -- -x", false),
+            ("tag +old -x", false),
+        ] {
+            let words: Vec<OsString> = line.split(' ').map(OsString::from).collect();
+            let name = words[0].to_str().unwrap();
+            assert_eq!(takes_a_filter(&cmd, name, &words[1..]), filter, "{line}");
+        }
+    }
+}

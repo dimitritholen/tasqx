@@ -22594,6 +22594,12 @@ tell it from work somebody did there.
   session ids are not params of a bulk `task.done` at all, and its answers carry no hints.
 - *It takes no filter.* The caller lists the tasks, shows them, and sends those numbers with their
   revisions, so what was shown is what changes.
+- *In the CLI a range or a filter chooses the tasks, and asks.* `done` and `cancel` read
+  `3-6` and the filter of `tasqx list`. A range takes the open tasks in it, and so does a filter that
+  names no status; the question says how many others there are. Only a typed `y` or `yes` is a yes.
+  Without a terminal, or with `--json`, `--yes` is needed and stdin is not read.
+- *What can be read in two ways is refused in words:* an empty filter, a filter with numbers, a
+  bare word, which `tasqx list` takes as a part of the title, and a range from high to low.
 - *One selector reads the words of all these commands.* Numbers and full ids at the front are
   tasks. An id of a task in any other place, or eight or more digits that begin one, is refused
   with the number of that task, so it never becomes a tag or a title.
