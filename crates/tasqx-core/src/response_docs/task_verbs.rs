@@ -223,6 +223,21 @@ pub const R_TAG_REMOVE: &[FieldDoc] = &[
     f("removed", "array", "The tags this call took off. A tag the task does not have is `not_found` and removes nothing."),
 ];
 
+/// `task.bulk`'s result (D393).
+pub const R_TASK_BULK: &[FieldDoc] = &[
+    f("count", "integer", "How many tasks were changed, each counted once."),
+    f("dry_run", "boolean", "True when the work was done and none of it kept."),
+    f("tasks", "array", "The tasks in the order they were changed: a task after those it waits on, otherwise as given."),
+];
+
+/// One task of `task.bulk` (D393).
+pub(crate) const BULK_ROW: &[FieldDoc] = &[
+    f("short_id", "integer", "The task's short id."),
+    f("title", "string", "Its title afterwards."),
+    f("_rev", "integer", "Its revision after the last of the changes."),
+    f("results", "array", "What each entry of `changes` answered for this task, in that order: the result of that method, `task.done` without its hints."),
+];
+
 /// The shape of each method documented here.
 pub(super) const SHAPES: &[MethodShape] = &[
     (
@@ -245,6 +260,10 @@ pub(super) const SHAPES: &[MethodShape] = &[
     ),
     ("task.modify", &[("result", R_TASK_MODIFY)]),
     ("task.cancel", &[("result", R_TASK_CANCEL)]),
+    (
+        "task.bulk",
+        &[("result", R_TASK_BULK), ("result.tasks[]", BULK_ROW)],
+    ),
     ("task.reopen", &[("result", R_TASK_REOPEN)]),
     ("tag.add", &[("result", R_TAG_ADD)]),
     ("tag.remove", &[("result", R_TAG_REMOVE)]),

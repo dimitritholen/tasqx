@@ -180,6 +180,7 @@ screens![
     "api-task-modify",
     "api-task-cancel",
     "api-task-reopen",
+    "api-task-bulk",
     "api-task-triage-list",
     "api-task-triage",
     "api-tag-add",

@@ -207,6 +207,7 @@ fn only_the_expected_methods_have_no_command() {
         "sync.automatic",
         "sync.start",
         "sync.status",
+        "task.bulk",
         "token.remove",
     ];
     assert_eq!(orphans, BTreeSet::from(expected));

@@ -228,6 +228,7 @@ api-task-adjust-tracked	pipe-mut	100	-	api	-	{"tasqx":"1","id":"at1","method":"t
 api-task-modify	pipe-mut	100	-	api	-	{"tasqx":"1","id":"m1","method":"task.modify","params":{"ref":"52","set":{"priority":"H","due":"friday"}}}
 api-task-cancel	pipe-mut	100	-	api	-	{"tasqx":"1","id":"c1","method":"task.cancel","params":{"ref":"60"}}
 api-task-reopen	pipe-mut	100	-	api	-	{"tasqx":"1","id":"ro1","method":"task.reopen","params":{"ref":"12"}}
+api-task-bulk	pipe-new	100	-	api	init work; add 'Order paper'; add 'Call the bank'	{"tasqx":"1","id":"b1","method":"task.bulk","params":{"tasks":[{"ref":1},{"ref":2}],"changes":[{"method":"task.modify","params":{"set":{"priority":"L"}}},{"method":"tag.add","params":{"tags":["urgent"]}}]}}
 api-task-triage-list	pipe	100	-	api	-	{"tasqx":"1","id":"tl1","method":"task.triage_list","params":{}}
 api-task-triage	pipe-mut	100	-	api	-	{"tasqx":"1","id":"tr1","method":"task.triage","params":{"ref":"62","action":"duplicate","of":"60"}}
 api-tag-add	pipe-mut	100	-	api	-	{"tasqx":"1","id":"t1","method":"tag.add","params":{"ref":"53","tags":["q4"]}}

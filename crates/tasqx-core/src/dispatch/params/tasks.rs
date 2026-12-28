@@ -171,6 +171,8 @@ pub(super) const ROWS: &[Row] = &[
         false,
     ),
     ("task.cancel", &["ref", REV, "actor", "force_claim"], false),
+    // D393: the same changes on several tasks, as one step.
+    ("task.bulk", &["tasks", "changes", "dry_run"], false),
     ("task.reopen", &["ref", REV], false),
     // D238: leave triage — accept, decline (with an optional `reason` note) or
     // mark a duplicate `of` another task.

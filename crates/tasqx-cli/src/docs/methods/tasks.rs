@@ -190,6 +190,14 @@ pub(super) const TASKS: &[Row] = &[
          <code>event.revert</code> takes back an accept or a decline.",
     ),
     (
+        "task.bulk",
+        &["tasks", "changes", "dry_run"],
+        "<code>{count, dry_run, tasks}</code> (D393). The same changes on several tasks, in one \
+         transaction and as one step, so one <code>event.revert</code> takes all of it back. When \
+         one task refuses, nothing changes: the error names every task that refuses, and its \
+         <code>data.refused</code> has each one's own error.",
+    ),
+    (
         "task.triage_list",
         &[],
         "<code>{tasks, total, next_offset}</code> (D238). The triage inbox in one read, oldest \

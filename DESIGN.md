@@ -22572,3 +22572,39 @@ completion, leaves that occurrence on the other computer, which sends it back. T
 tell it from work somebody did there.
 
 **Where:** `crates/tasqx-core/src/engine/undo/{revert,log,touched,steps}.rs`.
+
+### D393 — `task.bulk` runs the same changes on several tasks, as one step (task #745; builds on D390 and D391)
+
+**Decision.**
+- *One method*, `task.bulk {tasks: [{ref, expected_rev?}], changes: [{method, params}], dry_run?}`.
+  A change is `task.modify`, `task.done`, `task.cancel`, `tag.add` or `tag.remove`, and runs
+  through the code of that method. One call is one transaction and one step, so one `undo` takes
+  all of it back.
+- *All or nothing.* When one task refuses, nothing is written. Every task is tried first, so the
+  refusal names all that refuse: each reason once in the message, each task's own error in
+  `data.refused`. A task that waits on one that refuses is judged on its own: it is not in the list
+  for that reason, and what is wrong with it by itself is.
+- *`dry_run` does the work and rolls it back.* So a question put to a person shows the results and
+  the refusals that the call itself would have. No subscriber hears of it.
+- *Each task has a revision of its own.* One `expected_rev` cannot fit several tasks.
+- *A blocker in the same call goes first*, whatever order was given, and then needs no `force`. One
+  outside the call refuses, as in `task.done`.
+- *What is true of one task is refused for several:* a title. A note, proved checks, token counts and
+  session ids are not params of a bulk `task.done` at all, and its answers carry no hints.
+- *It takes no filter.* The caller lists the tasks, shows them, and sends those numbers with their
+  revisions, so what was shown is what changes.
+- *MCP does not offer it.* An agent finishes a task with its own checks and note, and cannot undo.
+
+**How.** The five methods are split in two: what the call asks for, read before the lock, and the
+work, which takes the caller's transaction, as `task_add_within` already did.
+
+**Rejected: `begin_mutation` opens a savepoint inside another transaction.** Every write goes through
+it, and one that runs inside another by mistake would no longer be refused. The helpers of 74 files
+also take a real transaction, which a savepoint is not.
+**Rejected: a savepoint around each task.** What a task wrote before it refused reaches another task
+only through a dependency, and the whole transaction is rolled back in any case.
+**Rejected: `refs` on the five methods.** That is five answers with two shapes each, and a priority
+with a tag would still be two steps.
+**Rejected: a loop in the client.** It is not one step, and it stops halfway.
+
+**Where:** `crates/tasqx-core/src/engine/task/{bulk,bulk_refused}.rs`.

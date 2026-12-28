@@ -10,7 +10,7 @@ mod annotations;
 mod check_ref;
 mod checks;
 mod dependencies;
-mod tags;
+pub(in crate::engine) mod tags;
 
 pub(super) use annotation_removal::scrub_annotation;
 pub(super) use check_ref::{check_id_on, no_such_check, CheckRef};

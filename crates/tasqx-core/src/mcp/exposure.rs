@@ -39,6 +39,12 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "It takes back the last change, and an agent cannot see beforehand which one \
          that is.",
     ),
+    // D393
+    (
+        "task.bulk",
+        "An agent finishes a task with the checks it proved and a note of its own, and \
+         cannot undo a call that changed too much.",
+    ),
     // D390
     (
         "event.steps",
