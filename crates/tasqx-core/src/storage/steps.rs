@@ -11,9 +11,8 @@ use rusqlite::{Connection, Transaction};
 use super::migrations::add_column_if_missing;
 use crate::error::ApiError;
 
-/// Written beside what a call does rather than by it, so they are no step and
-/// `undo` looks past them: a brief that was read, and a commit that was seen.
-pub(crate) const BESIDE_THE_LOG: [&str; 2] = ["briefed", "git.ref"];
+/// These bring in files or another computer's work: nobody's step here.
+const NO_STEP: [&str; 3] = ["store.import", "memory.import", "memory.refresh"];
 
 /// The person, on whichever screen: what a call that names no actor is.
 pub(super) const PERSON: &str = "user";
@@ -37,8 +36,7 @@ pub(crate) fn one_step(method: &str) -> OneStep {
         Some(actor) if actor != crate::board::ACTOR => actor,
         _ => PERSON.to_string(),
     };
-    // An import is another computer's work, or a file's: nobody's step here.
-    let call = (method != "store.import").then_some(Call { actor, step: None });
+    let call = (!NO_STEP.contains(&method)).then_some(Call { actor, step: None });
     OneStep(CALL.replace(call))
 }
 

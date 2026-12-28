@@ -42,9 +42,10 @@ pub(super) fn revert_done(
         .and_then(parse_ts)
         .map_or(0, |c| seconds_between(started, c));
 
-    // The spawned instance goes first so a refusal leaves everything alone.
-    let removed = spawn.map(|id| remove_untouched_spawn(tx, id)).transpose()?;
+    // The status first: it can refuse on a store nobody touched behind the
+    // log, and `event.steps` hears only a refusal before the first write.
     let mut restored = put_back_status(tx, task, from, started, elapsed)?;
+    let removed = spawn.map(|id| remove_untouched_spawn(tx, id)).transpose()?;
 
     if let Some(before) = payload["checks_before"].as_array() {
         for c in before {
