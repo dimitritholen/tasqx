@@ -79,7 +79,7 @@ pub(crate) struct Add {
     pub(crate) discovered_from: Option<String>,
 }
 
-/// Change a task (maps to task.modify). Takes the same inline sugar and
+/// Change one or more tasks (maps to task.modify; several to task.bulk). Takes the same inline sugar and
 /// natural-language dates as `add`; clear a field with `--clear <field>`.
 ///
 /// Setting and clearing are deliberately different shapes:
@@ -171,7 +171,7 @@ pub(crate) struct Modify {
     /// Optimistic concurrency: fail with `conflict` (exit 5) unless the task
     /// is still at this rev, so a concurrent edit is reported instead of
     /// clobbered. `tasqx show <ref> --json` reports the current `_rev`, and
-    /// every successful modify prints the new one.
+    /// a modify of one task prints the new one. For one task only.
     #[arg(long, value_name = "REV")]
     pub(crate) expected_rev: Option<i64>,
     /// Act as this claim holder, for a task claimed with `claim --holder`.

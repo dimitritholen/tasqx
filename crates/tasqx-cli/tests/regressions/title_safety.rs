@@ -63,12 +63,12 @@ fn modify_refuses_a_title_of_only_task_numbers() {
     // Apart, the numbers are tasks (D393) and never the title.
     store.refuses(
         &["modify", "1", "3", "4", "+api"],
-        "`tasqx modify 1 3 4 --tag api`",
+        "with several tasks the change is made with flags",
     );
     store.refuses(&["modify", "1", "3,4"], "needs something to change");
     store.refuses(
         &["modify", "1", "3", "offertes", "sturen"],
-        "`tasqx modify 1 \"3 offertes sturen\"`",
+        "a title that starts with a number goes in double quotes",
     );
     let out = store.run(&["modify", "1", "3", "--priority", "L"]);
     assert_eq!(out.status.code(), Some(4), "there is no task 3");
