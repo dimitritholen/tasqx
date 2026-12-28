@@ -58,3 +58,13 @@ fn the_heading_names_the_tags_with_their_sign() {
         assert_eq!(text.lines().next(), Some(heading));
     }
 }
+
+#[test]
+fn a_long_list_is_cut_and_says_how_many_are_left() {
+    let row = |n: i64| json!({ "short_id": n, "title": "t", "results": [{}] });
+    let result = json!({ "tasks": (1..=200).map(row).collect::<Vec<_>>() });
+    let text = several(&plain(100), &result, &[("task.done", json!({}))], now());
+    assert!(text.starts_with("done   200 tasks\n"), "{text}");
+    assert_eq!(text.lines().count(), 1 + SHOWN + 2);
+    assert!(text.contains("  #20  t\n  and 180 more\n"), "{text}");
+}

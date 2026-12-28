@@ -8,6 +8,8 @@ where the binaries, checksums and installers are.
 
 ### Changed
 
+- `done`, `cancel`, `tag` and `untag` take several tasks: `tasqx done 1 3`. All of them change
+  as one step, or none does. A tag of only digits now needs its plus: `tasqx tag 2 +2026` (D393).
 - `modify` prints the title it replaced, after `was`, and `task.modify` answers it as
   `previous_title`.
 

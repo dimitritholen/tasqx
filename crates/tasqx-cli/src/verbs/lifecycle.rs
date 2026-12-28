@@ -2,10 +2,12 @@
 //! adjust, done, cancel and reopen.
 
 use serde_json::{json, Value};
+use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::bulk::{chosen, one_at_a_time, run_bulk};
+use crate::verbs::bulk::suggest::{command as written, flags_of, whole_id};
+use crate::verbs::bulk::{only_tasks, run_bulk};
 use crate::verbs::echo::{echo_write, ids_in, titles_of};
 use crate::{command, render, CmdOutcome};
 
@@ -139,7 +141,8 @@ pub(crate) fn run_done(
     correlation: &command::CorrelationArgs,
     self_report: &command::SelfReportArgs,
 ) -> CmdOutcome {
-    let tasks = chosen("done", words)?;
+    let picked = only_tasks(be, words)?;
+    let tasks = picked.tasks();
     let mut params = json!({});
     if force {
         params["force"] = json!(true);
@@ -148,14 +151,20 @@ pub(crate) fn run_done(
     let mut own = json!({});
     apply_correlation(&mut own, correlation);
     apply_self_report(&mut own, self_report);
+    let flags = flags_of(&params);
+    if tasks.len() > 1 {
+        one_at_a_time(&own, &written("done", &tasks, &[], &flags))?;
+    }
+    let flags = [flags, flags_of(&own)].concat();
+    whole_id(&picked, &written("done", &tasks, &[], &flags))?;
     let [task] = &tasks[..] else {
-        one_at_a_time(&tasks, &own)?;
         return run_bulk(be, ctx, &tasks, &[("task.done", params)]);
     };
     params["ref"] = json!(task);
-    apply_correlation(&mut params, correlation);
+    for (key, value) in own.as_object().into_iter().flatten() {
+        params[key] = value.clone();
+    }
     crate::work::codex_done_correlation(be, &mut params);
-    apply_self_report(&mut params, self_report);
     let (result, text) = echo_write(be, "task.done", &params, |be, result, task, now| {
         let titles = titles_of(be, &ids_in(result, "unblocked", None));
         render::done(ctx, result, task, &titles, now)
@@ -164,6 +173,23 @@ pub(crate) fn run_done(
     // `tokens_hint` is for an agent, which reads it in the JSON; a person at
     // the terminal gets no line for it (D345).
     Ok((result, text))
+}
+
+/// Refuse the flags of `tasqx done` that say how one completion went: every
+/// task would get them, and a token count would be counted once for each.
+fn one_at_a_time(own: &Value, without: &str) -> Result<(), ApiError> {
+    let own: Vec<_> = flags_of(own)
+        .iter()
+        .map(|(f, _)| format!("--{f}"))
+        .collect();
+    if own.is_empty() {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(format!(
+        "these flags are about one completion, and each of the tasks would get them: {}. Finish \
+         the tasks one at a time to give them, or all without: `{without}`",
+        own.join(", ")
+    )))
 }
 
 /// What a completion adds on stderr.
@@ -212,7 +238,9 @@ pub(crate) fn run_cancel(
     words: &[String],
     mut params: Value,
 ) -> CmdOutcome {
-    let tasks = chosen("cancel", words)?;
+    let picked = only_tasks(be, words)?;
+    let tasks = picked.tasks();
+    whole_id(&picked, &written("cancel", &tasks, &[], &flags_of(&params)))?;
     let [task] = &tasks[..] else {
         return run_bulk(be, ctx, &tasks, &[("task.cancel", params)]);
     };

@@ -43,3 +43,4 @@ mod task_lifecycle;
 mod theme_resolution;
 mod theme_screens;
 mod title_safety;
+mod typed_tasks;

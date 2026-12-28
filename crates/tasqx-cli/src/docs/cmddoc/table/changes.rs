@@ -35,13 +35,13 @@ pub(super) const CHANGES: &[CmdDoc] = &[
              --force completes it anyway; the override lands on the done event and \
              `tasqx report --outcomes` counts it under FORCED. Cancelling a \
              blocked task needs no flag.",
-            "The correlation flags carry the same meaning as on `start`, and are \
+            "The correlation, --tool, --model and *-tokens flags are for one task; with several they are refused. The correlation flags carry the same meaning as on `start`, and are \
              recorded per occurrence: a task can start and finish many times, and \
              attribution pairs the two events of one interval.",
             "--tool/--model and the four *-tokens flags are the self-report channel: any present token count records a measurement, attributed to \
              --tool (or --client if --tool is omitted). --tool/--model alone, with no \
              count, still land on the completion event. Skip all of them and the \
-             JSON response carries a tokens_hint explaining what was not recorded, \
+             JSON response for one task carries a tokens_hint explaining what was not recorded, \
              for an agent to read; the terminal prints no line for it.",
         ],
         see_also: &["cancel", "reopen", "start"],
@@ -249,7 +249,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
         ],
         notes: &[
             "A tag is written the same way here as in `add`/`modify` sugar: `+api` and `api` name one tag, and duplicates collapse.",
-            "Re-adding a tag the task already has is not an error — the answer is the resulting tag set, so nothing has to be guessed.",
+            "Re-adding a tag the task already has is not an error — the answer for one task is its resulting tag set. Several tasks change as one step, or none does.",
         ],
         see_also: &["untag", "modify", "list", "show"],
         topic: Topic::Capturing,

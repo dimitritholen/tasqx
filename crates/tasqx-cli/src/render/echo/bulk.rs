@@ -13,6 +13,8 @@ const INDENT: usize = 2;
 const GAP: usize = 3;
 /// A title cut shorter than this no longer says which task it is.
 const LEAST_TITLE: usize = 16;
+/// How many tasks get a line of their own.
+pub(crate) const SHOWN: usize = 20;
 
 /// The answer of `task.bulk`: what was done, and a line for each task with what
 /// is its own.
@@ -22,6 +24,7 @@ pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timest
     let ids: Vec<i64> = tasks.iter().map(sid).collect();
     let rows: Vec<[String; 3]> = tasks
         .iter()
+        .take(SHOWN)
         .map(|task| {
             let own = consequences(task, &ids, now);
             [
@@ -33,6 +36,11 @@ pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timest
         .collect();
     let mut out = heading(ctx, tasks, changes);
     out.push_str(&lines(ctx, &rows));
+    if tasks.len() > SHOWN {
+        let more = format!("and {} more", tasks.len() - SHOWN);
+        let more = Fact::role(ctx, "muted", &more).painted;
+        out.push_str(&format!("{}{more}\n", " ".repeat(INDENT)));
+    }
     let undo = Fact::role(ctx, "muted", "take it back with tasqx undo");
     out.push_str(&format!("{}\n", undo.painted));
     out
