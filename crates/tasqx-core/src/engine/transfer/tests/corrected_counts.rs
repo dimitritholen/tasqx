@@ -106,7 +106,7 @@ fn an_undone_correction_is_undone_on_both_machines() {
     count(&a, 100, true);
     merge_into(&b, &a);
     assert_eq!(counts(&b), [100]);
-    a.event_revert_with(&json!({})).expect("undo");
+    revert(&a, &json!({})).expect("undo");
     assert_eq!(settled(&a, &b), [4_200]);
 }
 
@@ -117,7 +117,7 @@ fn a_correction_of_an_undone_correction_does_not_add_to_the_restored_count() {
     let (a, b) = both_wrong();
     count(&a, 100, true);
     merge_into(&b, &a);
-    a.event_revert_with(&json!({})).expect("undo");
+    revert(&a, &json!({})).expect("undo");
     tick(&[&a, &b]);
     count(&b, 90, true);
     assert_eq!(settled(&a, &b), [90]);
@@ -133,7 +133,7 @@ fn undoing_the_later_correction_brings_the_earlier_one_back() {
     count(&b, 90, true);
     merge_into(&a, &b);
     assert_eq!(counts(&a), [90]);
-    b.event_revert_with(&json!({})).expect("undo");
+    revert(&b, &json!({})).expect("undo");
     assert_eq!(settled(&a, &b), [100]);
 }
 
@@ -142,12 +142,12 @@ fn undoing_the_later_correction_brings_the_earlier_one_back() {
 fn undo_both(a: &Engine, b: &Engine) {
     count(a, 100, true);
     merge_into(b, a);
-    a.event_revert_with(&json!({})).expect("undo");
+    revert(a, &json!({})).expect("undo");
     tick(&[a, b]);
     count(b, 90, true);
     merge_into(a, b);
     assert_eq!(counts(a), [90]);
-    b.event_revert_with(&json!({})).expect("undo");
+    revert(b, &json!({})).expect("undo");
 }
 
 /// Two machines after [`undo_both`], with `more` counts beside the wrong one.
@@ -205,12 +205,12 @@ fn a_first_count_that_another_correction_replaces_stays_gone_after_the_undos() {
     merge_into(&c, &a);
     count(&a, 100, true);
     merge_into(&b, &a);
-    a.event_revert_with(&json!({})).expect("undo");
+    revert(&a, &json!({})).expect("undo");
     count(&c, 80, true);
     tick(&[&a, &b, &c]);
     count(&b, 90, true);
     merge_into(&a, &b);
-    b.event_revert_with(&json!({})).expect("undo");
+    revert(&b, &json!({})).expect("undo");
     assert_eq!(settled(&a, &b), [4_200], "neither knows of c");
     settled(&a, &c);
     assert_eq!(settled(&b, &c), [80]);
@@ -338,7 +338,7 @@ fn a_correction_back_from_the_log_after_a_fold_leaves_every_copy_mergeable() {
     count_on(c, &ids[1], 75, true);
     merge_into(a, c);
     assert_eq!(held(a, &ids[0]), [75]);
-    c.event_revert_with(&json!({})).expect("undo");
+    revert(c, &json!({})).expect("undo");
     merge_into(a, c);
     assert_eq!(
         task(a)["tokens"],
@@ -363,14 +363,14 @@ fn chained_corrections_both_undone_across_a_fold_give_the_first_count_back() {
     count_on(b, &ids[1], 4_200, false);
     count_on(b, &ids[1], 100, true);
     merge_into(c, b);
-    b.event_revert_with(&json!({})).expect("undo");
+    revert(b, &json!({})).expect("undo");
     let old = Engine::open_in_memory().expect("open");
     merge_into(&old, b);
     tick(&[a, b, c]);
     count_on(c, &ids[1], 90, true);
     merge_into(b, c);
     assert_eq!(held(b, &ids[1]), [90]);
-    c.event_revert_with(&json!({})).expect("undo");
+    revert(c, &json!({})).expect("undo");
     // b folds its copy into a's, and only then hears of the second undo.
     merge_into(b, a);
     assert_eq!(held(b, &ids[0]), [90]);
@@ -407,7 +407,7 @@ fn no_document_carries_an_idempotency_key() {
         assert!(!doc.contains("key-"), "{when}: {doc}");
     };
     clean("corrected");
-    e.event_revert_with(&json!({})).expect("undo");
+    revert(&e, &json!({})).expect("undo");
     clean("undone");
     for (key, correct) in [("key-one", false), ("key-two", true)] {
         e.token_add(&keyed(4_200, key, correct)).expect("a retry");

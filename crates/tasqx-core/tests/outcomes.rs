@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{add_with as add, call, engine};
+use common::{add_with as add, call, engine, revert};
 use serde_json::{json, Value};
 use tasqx_core::{Engine, ErrorCode};
 
@@ -259,9 +259,7 @@ fn briefing_twice_records_one_event_and_undo_steps_over_it() {
         .count();
     assert_eq!(briefed, 1, "a second brief appends nothing");
 
-    let undone = e
-        .event_revert_with(&json!({}))
-        .expect("undo reaches the modify, not the brief");
+    let undone = revert(&e, &json!({})).expect("undo reaches the modify, not the brief");
     assert_eq!(undone["reverted"]["op"], "modify");
 }
 

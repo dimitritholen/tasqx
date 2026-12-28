@@ -101,7 +101,7 @@ fn store_import_merge_carries_a_claim_an_undo_restored() {
     merge_into(&b, &a);
     assert!(exported_row(&b, &id).get("claimed_by").is_none());
     tick(&[&a, &b]);
-    a.event_revert_with(&json!({})).expect("undo on a");
+    revert(&a, &json!({})).expect("undo on a");
     // B touches the task after the undo, so its `modified` is the later
     // one: without an event of its own the restore would lose the tie.
     tick(&[&a, &b]);
@@ -154,7 +154,7 @@ fn store_import_merge_carries_an_undone_done_and_an_undone_cancel() {
         let closed = if cancel { "cancelled" } else { "done" };
         assert_eq!(exported_row(&b, &id)["status"], json!(closed));
         tick(&[&a, &b]);
-        a.event_revert_with(&json!({})).expect("undo on a");
+        revert(&a, &json!({})).expect("undo on a");
         tick(&[&a, &b]);
         // B's row is now the later one by `modified`, so only the undo's
         // own place in the status log can hand the group to A.
@@ -183,7 +183,7 @@ fn store_import_merge_carries_an_undone_modify_and_yields_to_a_later_edit() {
     merge_into(&b, &a);
     assert_eq!(exported_row(&b, &id)["title"], json!("typo"));
     tick(&[&a, &b]);
-    a.event_revert_with(&json!({})).expect("undo on a");
+    revert(&a, &json!({})).expect("undo on a");
     tick(&[&a, &b]);
     b.annotation_add(&json!({ "ref": sid, "body": "unrelated, on b" }))
         .expect("note on b");
@@ -195,7 +195,7 @@ fn store_import_merge_carries_an_undone_modify_and_yields_to_a_later_edit() {
     a.task_modify(&json!({ "ref": sid, "set": { "title": "second typo" } }))
         .expect("modify on a");
     tick(&[&a, &b]);
-    a.event_revert_with(&json!({})).expect("undo on a");
+    revert(&a, &json!({})).expect("undo on a");
     tick(&[&a, &b]);
     b.task_modify(&json!({ "ref": sid, "set": { "title": "chosen on b" } }))
         .expect("modify on b");

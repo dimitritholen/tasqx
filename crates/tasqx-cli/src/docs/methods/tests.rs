@@ -36,10 +36,10 @@ fn param_names(cell: &str) -> Vec<String> {
 /// a statement about its PARAMS. `event.revert` is the one method whose bare
 /// call can fail for a reason that has nothing to do with params — an empty
 /// log has nothing to undo — so on a virgin store it would look like a
-/// method with an undocumented required argument. Seeding one undoable event
+/// method with an undocumented required argument. Seeding one undoable step
 /// removes that confound without weakening either guard: no other method in
 /// [`METHODS`] can be called bare AND append an event, so the `tag.remove`
-/// left here is still the newest event when the loop reaches `event.revert`.
+/// left here is still the newest step when the loop reaches `event.revert`.
 #[cfg(test)]
 fn probe_engine() -> tasqx_core::Engine {
     let e = tasqx_core::Engine::open_in_memory().expect("in-memory store");
@@ -49,8 +49,9 @@ fn probe_engine() -> tasqx_core::Engine {
         .clone();
     e.tag_add(&serde_json::json!({ "ref": sid.clone(), "tags": ["probe"] }))
         .expect("seed a tag");
-    e.tag_remove(&serde_json::json!({ "ref": sid, "tags": ["probe"] }))
-        .expect("seed an undoable event");
+    // Through `dispatch`, which gives it a step to undo (D390).
+    let gone = serde_json::json!({ "ref": sid, "tags": ["probe"] });
+    tasqx_core::dispatch(&e, "tag.remove", &gone).expect("seed an undoable step");
     e
 }
 

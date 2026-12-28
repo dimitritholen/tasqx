@@ -101,5 +101,16 @@ mod status;
 mod steps;
 mod way_back;
 
+#[cfg(test)]
+#[path = "../../tests/support/steps.rs"]
+mod test_steps;
+
+/// `event.revert` after writes that did not go through `dispatch`.
+#[cfg(test)]
+pub(super) fn revert(e: &Engine, params: &Value) -> Result<Value, ApiError> {
+    test_steps::number_steps(&e.conn);
+    crate::dispatch(e, "event.revert", params)
+}
+
 pub(super) use completion::delete_occurrence;
 pub use ops::{NOT_UNDOABLE, UNDOABLE_OPS};

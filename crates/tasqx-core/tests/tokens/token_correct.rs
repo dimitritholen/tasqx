@@ -1,7 +1,7 @@
 //! `token.add` with `correct` (D375): the caller's own self-reported count is
 //! replaced, and nothing else is.
 
-use crate::common::{count, engine};
+use crate::common::{count, engine, revert};
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine, ErrorCode};
 
@@ -229,7 +229,7 @@ fn undo_puts_the_replaced_counts_back_as_they_were() {
     let before = rows(&e);
     e.token_add(&report("me", 100, json!({ "correct": true })))
         .unwrap();
-    let undone = e.event_revert_with(&json!({})).unwrap();
+    let undone = revert(&e, &json!({})).unwrap();
     assert_eq!(undone["reverted"]["op"], "token.correct", "{undone}");
     assert_eq!(rows(&e), before);
 
@@ -312,12 +312,10 @@ fn undo_with_a_revision_does_not_take_back_a_newer_correction() {
     e.token_add(&report("other", 5, json!({}))).unwrap();
     e.token_add(&report("other", 80, json!({ "correct": true })))
         .unwrap();
-    let err = e
-        .event_revert_with(&json!({ "ref": 1, "expected_rev": rev }))
-        .unwrap_err();
+    let err = revert(&e, &json!({ "ref": 1, "expected_rev": rev })).unwrap_err();
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert_eq!(counts(&e), [100, 80]);
-    e.event_revert_with(&json!({ "ref": 1 })).expect("undo");
+    revert(&e, &json!({ "ref": 1 })).expect("undo");
     assert_eq!(counts(&e), [100, 5]);
 }
 

@@ -1,6 +1,6 @@
 //! `event.revert`: which write it takes back, and what is there again after it.
 
-use crate::common::{count, engine};
+use crate::common::{count, engine, revert};
 use crate::support::undo_fixture;
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ fn undo_puts_a_removed_tag_back_and_says_what_it_undid() {
     let rev_before = e.task_get(&by_ref).unwrap()["_rev"].as_i64().unwrap();
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let out = e.event_revert_with(&json!({})).expect("undo");
+    let out = revert(&e, &json!({})).expect("undo");
 
     assert_eq!(
         e.task_get(&by_ref).unwrap()["tags"],
@@ -94,7 +94,7 @@ fn undo_reopens_the_interval_a_stop_closed() {
         "precondition: the stop tracked time"
     );
 
-    let out = e.event_revert_with(&json!({})).expect("undo the stop");
+    let out = revert(&e, &json!({})).expect("undo the stop");
     assert_eq!(out["reverted"]["op"], "stop");
     assert_eq!(out["restored"]["tracked"], stopped["tracked"]);
     // The instant the interval was backdated to.
@@ -141,7 +141,7 @@ fn undo_of_a_stop_restores_the_exact_start_of_the_clock() {
         .expect("a start with a fraction of a second");
     e.task_stop(&by_ref).expect("stop");
 
-    let out = e.event_revert_with(&json!({})).expect("undo the stop");
+    let out = revert(&e, &json!({})).expect("undo the stop");
     assert_eq!(undo_active_since(&e), exact);
     assert_eq!(out["restored"]["interval_started"], exact);
 }
@@ -160,7 +160,7 @@ fn undo_of_an_older_stop_computes_the_start_of_the_clock() {
         )
         .expect("the event as an older build wrote it");
 
-    e.event_revert_with(&json!({})).expect("undo the stop");
+    revert(&e, &json!({})).expect("undo the stop");
     assert_eq!(undo_active_since(&e), "2020-01-01T01:00:00Z");
 }
 
@@ -177,9 +177,7 @@ fn undo_of_a_stop_refuses_when_the_task_is_no_longer_pending() {
         .expect("reopen outside the log");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo must refuse a non-pending task");
+    let err = revert(&e, &json!({})).expect_err("undo must refuse a non-pending task");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("is active"),
@@ -202,9 +200,7 @@ fn undo_of_a_stop_refuses_when_it_would_leave_a_negative_total() {
         .expect("edit the total outside the log");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo must refuse a negative total");
+    let err = revert(&e, &json!({})).expect_err("undo must refuse a negative total");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("negative total"),
@@ -228,9 +224,7 @@ fn undo_puts_a_removed_dependency_edge_back() {
     e.dependency_remove(&edge).expect("dependency.remove");
     assert_eq!(e.task_get(&by_ref).unwrap()["depends_on"], json!([]));
 
-    let out = e
-        .event_revert_with(&json!({}))
-        .expect("undo the dependency removal");
+    let out = revert(&e, &json!({})).expect("undo the dependency removal");
     assert_eq!(out["reverted"]["op"], "dependency.remove");
     assert_eq!(out["restored"]["depends_on"], blocker["short_id"]);
     let got = e.task_get(&by_ref).unwrap();
@@ -259,9 +253,7 @@ fn undo_of_a_dependency_removal_refuses_when_the_edge_is_back_already() {
         .expect("re-attach the edge outside the log");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo must refuse an edge already present");
+    let err = revert(&e, &json!({})).expect_err("undo must refuse an edge already present");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("already depends on"),
@@ -280,7 +272,7 @@ fn undo_removes_an_added_annotation_and_shows_its_text() {
     e.annotation_add(&json!({ "ref": task["short_id"].clone(), "body": "wrong task" }))
         .expect("annotation.add");
 
-    let out = e.event_revert_with(&json!({})).expect("undo the note");
+    let out = revert(&e, &json!({})).expect("undo the note");
     assert_eq!(out["reverted"]["op"], "annotation.add");
     assert_eq!(
         out["restored"]["annotation"], "wrong task",
@@ -314,9 +306,7 @@ fn undo_of_an_annotation_add_refuses_when_the_note_is_already_gone() {
         .expect("delete the note outside the log");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo must refuse a missing note");
+    let err = revert(&e, &json!({})).expect_err("undo must refuse a missing note");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("already gone"),
@@ -366,8 +356,7 @@ fn undo_reverses_the_last_write_not_an_imported_event_whose_id_sorts_above_it() 
     e.annotation_add(&json!({ "ref": task["short_id"].clone(), "body": "call the printer" }))
         .expect("annotation.add");
 
-    let out = e
-        .event_revert_with(&json!({}))
+    let out = revert(&e, &json!({}))
         .expect("undo must reach the write made last, not a row imported before it");
     assert_eq!(
         out["reverted"]["op"], "annotation.add",
@@ -409,7 +398,7 @@ fn undo_reaches_past_a_command_that_answered_ok_without_recording_anything() {
         "precondition: the no-op recorded nothing — without that there is no cost to pin"
     );
 
-    let out = e.event_revert_with(&json!({})).expect("undo");
+    let out = revert(&e, &json!({})).expect("undo");
 
     assert_eq!(
         out["reverted"]["op"], "annotation.add",
@@ -444,8 +433,8 @@ fn event_revert_is_reachable_through_dispatch_and_takes_only_its_guard() {
     e.tag_remove(&json!({ "ref": task["short_id"].clone(), "tags": ["api"] }))
         .expect("tag.remove");
 
-    let out = dispatch(&e, "event.revert", &json!({}))
-        .expect("event.revert must be dispatchable, not just implemented");
+    let out =
+        revert(&e, &json!({})).expect("event.revert must be dispatchable, not just implemented");
     assert_eq!(out["reverted"]["op"], "tag.remove");
 
     let caps = tasqx_core::capabilities();

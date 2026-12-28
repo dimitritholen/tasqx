@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{count, engine, ok as call};
+use common::{count, engine, ok as call, revert};
 use rusqlite::params;
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine, ErrorCode};
@@ -14,13 +14,11 @@ fn fail(e: &Engine, method: &str, params: Value) -> tasqx_core::ApiError {
 }
 
 fn undo(e: &Engine) -> Value {
-    e.event_revert_with(&json!({})).expect("undo")
+    revert(e, &json!({})).expect("undo")
 }
 
 fn undo_err(e: &Engine) -> String {
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo must refuse");
+    let err = revert(e, &json!({})).expect_err("undo must refuse");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     err.message
 }
