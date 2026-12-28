@@ -22600,10 +22600,6 @@ tell it from work somebody did there.
 - *A refusal names a command only when every part of it is plain*: tasks as numbers, texts and values
   without a character that a shell or tasqx reads as more, and no `--`, `--socket` or `--no-daemon`
   in the call. Otherwise the way out is in words only.
-  tasks. Eight or more hex digits that begin the id of a task could also be a tag, so they are
-  refused and the task is named by its number.
-- *A refusal names a command only when it is whole*: it runs as it stands, with every flag that can
-  stay. Otherwise the way out is in words.
 - *In the CLI, words choose the tasks and flags make the change* when there are several. `done`,
   `cancel`, `modify`, `tag` and `untag` take several numbers. `modify 2 3 apples` is refused, and
   names `modify 2 "3 apples"`. A number after a flag, as in `modify 2 --priority L 3`, is refused
