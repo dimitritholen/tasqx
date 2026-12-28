@@ -8,15 +8,17 @@ where the binaries, checksums and installers are.
 
 ### Changed
 
-- `done`, `cancel`, `tag` and `untag` take several tasks: `tasqx done 1 3`. All of them change
+- `done`, `cancel`, `modify`, `tag` and `untag` take several tasks: `tasqx done 1 3`. All of them change
   as one step, or none does. A tag of only digits now needs its plus: `tasqx tag 2 +2026` (D393).
+- `modify` with a field and a tag is one step, so one `undo` takes both back. With `--json` its
+  `_rev` is then the last one, after the tag (D393).
 - `modify` prints the title it replaced, after `was`, and `task.modify` answers it as
   `previous_title`.
 
 ### Fixed
 
 - `tasqx modify 2 3` renamed task 2 to "3", and `tasqx modify 4 due:` renamed task 4 to
-  "due:". Both are refused now, name the right command and change nothing (D385).
+  "due:". Both are refused now and change nothing (D385).
 - `tasqx add "Call +31612345678 back"` took the phone number out of the title and made it
   a tag. It stays in the title, in `add` and in `modify`, also when it is written with
   spaces. `tasqx untag` still takes such a tag off (D385).

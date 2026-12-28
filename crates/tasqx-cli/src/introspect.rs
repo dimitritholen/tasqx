@@ -92,9 +92,9 @@ pub fn parse_argv(argv: &[String]) -> Result<(), clap::Error> {
     };
     let words = match cli.command {
         Some(Command::Add(Add { title, .. })) => title,
-        // Numbers at the front are more tasks, as `run_modify` reads them.
+        // Tasks at the front are no title, as `run_modify` reads them.
         Some(Command::Modify(Modify { mut rest, .. })) => {
-            rest.split_off(crate::verbs::leading_numbers(&rest))
+            rest.split_off(crate::verbs::tasks_in_front(&rest))
         }
         _ => return Ok(()),
     };

@@ -52,6 +52,7 @@ mod test_support;
 mod undone;
 
 pub use bulk::several;
+pub(crate) use bulk::SHOWN;
 pub use imported::imported;
 pub use lifecycle::{added, adjusted, claim_released, claimed, done, started, stopped};
 pub use links::{

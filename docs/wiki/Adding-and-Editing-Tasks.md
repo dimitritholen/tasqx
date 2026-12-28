@@ -74,7 +74,9 @@ To change several tasks, name their numbers and make the change with flags:
 tasqx modify 42 43 --priority L --due friday
 ```
 
-All of them change, or none does, and one `tasqx undo` takes it back. A title that
+All of them change, or none does, and one `tasqx undo` takes it back. Put the numbers
+together, before the flags. A due date with a sign, such as `+1w`, needs one task at a
+time, and so do `--expected-rev`, `--holder` and `--force-claim`. A title that
 starts with a number goes in quotes: `tasqx modify 42 "3 apples"`.
 
 `modify` refuses a detail without a value, such as `due:`. Nothing changes then.

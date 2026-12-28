@@ -6,13 +6,15 @@ use tasqx_core::{datetime, ApiError};
 use crate::backend::Backend;
 use crate::theme::Ctx;
 use crate::verbs::add::{cut_project_name, name_the_cut};
-use crate::verbs::bulk::{call_bulk, chosen, is_filter, leading_numbers, no_filter, run_bulk};
+use crate::verbs::bulk::pick::pick;
+use crate::verbs::bulk::suggest::{is_filter, no_filter};
+use crate::verbs::bulk::{call_bulk, run_bulk_shown};
 use crate::verbs::echo::read_back_or_self;
 use crate::verbs::lifecycle::claim_params;
 use crate::{now_ts, render, sugar, CmdOutcome};
 
 mod several;
-use several::{flags_of, refuse_for_several};
+use several::{flags_of, for_one_task, refuse, Typed};
 
 /// What `tasqx modify` was given: the task, its words and flags, the fields
 /// to clear, and the D236 write guards (`--expected-rev`, `--holder`,
@@ -20,6 +22,10 @@ use several::{flags_of, refuse_for_several};
 pub(crate) struct ModifyArgs {
     pub(crate) r#ref: String,
     pub(crate) rest: Vec<String>,
+    /// How many of `rest` follow the first task with no flag between.
+    pub(crate) together: usize,
+    /// The answer is JSON, so nothing is read that only the text shows.
+    pub(crate) json: bool,
     pub(crate) flags: sugar::AddFlags,
     pub(crate) clear: Vec<String>,
     pub(crate) expected_rev: Option<i64>,
@@ -44,44 +50,36 @@ struct Asked {
 /// `tags` field, so they are a change of their own: with another change, or on
 /// several tasks, all of it is one `task.bulk` and so one step.
 pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOutcome {
-    let (numbers, words) = args.rest.split_at(leading_numbers(&args.rest));
-    let named = [std::slice::from_ref(&args.r#ref), numbers].concat();
-    let parsed = match sugar::parse_add(words, args.flags, sugar::ParseContext::Modify) {
-        // The words that are no change were more of the filter.
-        Err(_) if is_filter(&args.r#ref) => {
-            let filter = [&named[..], words].concat();
-            return Err(no_filter(&filter, "tasqx modify <numbers> …"));
-        }
-        parsed => parsed?,
-    };
-    let mut asked = Asked {
-        parsed,
-        clear: args.clear,
-        expected_rev: args.expected_rev,
-        holder: args.holder,
-        force_claim: args.force_claim,
-    };
-    if is_filter(&args.r#ref) {
-        // Its other words are no title of several tasks, but more of the filter.
-        let more = asked.parsed.title.split_whitespace().map(str::to_string);
-        let filter: Vec<_> = std::iter::once(args.r#ref).chain(more).collect();
-        let then = format!("tasqx modify <numbers>{}", flags_of(&asked));
-        return Err(no_filter(&filter, &then));
+    let words = [std::slice::from_ref(&args.r#ref), &args.rest].concat();
+    if is_filter(&args.r#ref) && args.r#ref.parse::<i64>().is_err() {
+        return Err(filter_for_tasks(&words, args));
     }
-    let tasks = chosen("modify", &named)?;
-    if tasks.len() > 1 {
-        refuse_for_several(&asked, &tasks, (numbers, words))?;
-    }
+    let picked = pick(be, &words)?;
+    let (json, together) = (args.json, 1 + args.together);
+    let mut asked = asked_of(&words[picked.taken..], args)?;
+    let flags = flags_of(&asked);
     // Taken before the fields are moved into `set`; see `name_the_cut`.
     let cut = cut_project_name(&asked.parsed);
     let tags = sugar::checked_tags(std::mem::take(&mut asked.parsed.tags))?;
     let set = fields_of(&mut asked)?;
+    let typed = Typed {
+        words: &words,
+        picked: &picked,
+        together,
+    };
+    refuse(&typed, &asked, &flags)?;
     if set.is_empty() && tags.is_empty() {
-        return Err(nothing_to_change(&tasks));
+        return Err(nothing_to_change(typed.several()));
     }
+    let tasks = picked.tasks();
     let [task] = &tasks[..] else {
+        let before = match json || set.is_empty() {
+            true => Vec::new(),
+            false => as_they_are(be, &tasks),
+        };
         let changes = changes_of(&set, &tags, asked);
-        return run_bulk(be, ctx, &tasks, &changes).map_err(|e| name_the_cut(e, cut.as_deref()));
+        return run_bulk_shown(be, ctx, &tasks, &changes, &before)
+            .map_err(|e| name_the_cut(e, cut.as_deref()));
     };
     let result =
         save_one(be, task, (&set, &tags), asked).map_err(|e| name_the_cut(e, cut.as_deref()))?;
@@ -91,18 +89,51 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
     Ok((result, text))
 }
 
-fn nothing_to_change(tasks: &[String]) -> ApiError {
-    let [_] = tasks else {
-        return ApiError::bad_request(format!(
-            "modify needs something to change — add a flag, as `tasqx modify {} --priority H`. If \
-             the numbers after the first are its new title, add a word and put it in quotes",
-            tasks.join(" ")
-        ));
+fn asked_of(words: &[String], args: ModifyArgs) -> Result<Asked, ApiError> {
+    Ok(Asked {
+        parsed: sugar::parse_add(words, args.flags, sugar::ParseContext::Modify)?,
+        clear: args.clear,
+        expected_rev: args.expected_rev,
+        holder: args.holder,
+        force_claim: args.force_claim,
+    })
+}
+
+/// A filter stands where the task belongs. What reads as a change is one, and the
+/// other words are more of the filter.
+fn filter_for_tasks(words: &[String], args: ModifyArgs) -> ApiError {
+    let Ok(asked) = asked_of(&words[1..], args) else {
+        return no_filter(words, &[]);
     };
-    ApiError::bad_request(
-        "modify needs something to change — a title, inline sugar (due:friday, !high, \
-         +tag, est:4h), a flag, or --clear <field>",
-    )
+    let more = asked.parsed.title.split_whitespace().map(str::to_string);
+    let filter: Vec<_> = words[..1].iter().cloned().chain(more).collect();
+    let mut flags = flags_of(&asked);
+    // The filter can name several tasks.
+    match for_one_task(&mut flags) {
+        Ok(_) => no_filter(&filter, &flags),
+        Err(e) => e,
+    }
+}
+
+/// The tasks that get a line of their own, for the `was` in it. One that cannot
+/// be read is no error.
+fn as_they_are(be: &mut Backend, tasks: &[String]) -> Vec<Value> {
+    let read = |t: &String| be.call("task.get", &json!({ "ref": t })).ok();
+    tasks.iter().take(render::SHOWN).filter_map(read).collect()
+}
+
+fn nothing_to_change(several: bool) -> ApiError {
+    ApiError::bad_request(match several {
+        true => {
+            "modify needs something to change — with several tasks that is a flag, as \
+             `--priority H`. If the numbers after the first are its new title, add a word and put \
+             it in quotes"
+        }
+        false => {
+            "modify needs something to change — a title, inline sugar (due:friday, !high, \
+             +tag, est:4h), a flag, or --clear <field>"
+        }
+    })
 }
 
 /// The `set` of `task.modify`.

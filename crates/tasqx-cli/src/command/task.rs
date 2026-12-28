@@ -109,6 +109,10 @@ pub(crate) struct Modify {
     // is the other half of `sugar::SUGAR_POSITIONALS`.
     #[arg(add = crate::complete::candidates::sugar_words())]
     pub(crate) rest: Vec<String>,
+    // How many of `rest` follow the first task with no flag between. Clap puts
+    // all of them in one list, so `command::from_matches` counts them.
+    #[arg(skip)]
+    pub(crate) together: usize,
     /// Move the task to an existing project (see `tasqx projects`).
     #[arg(long, add = crate::complete::candidates::projects())]
     pub(crate) project: Option<String>,

@@ -68,4 +68,4 @@ pub use instant::{now, parse_ts};
 pub use names::month_abbrev;
 pub(crate) use names::{weekday, weekday_abbr, weekday_name};
 pub(crate) use when::parse_due_bound;
-pub use when::{parse_moment, parse_when, DueBound, Side};
+pub use when::{has_sign, parse_moment, parse_when, DueBound, Side};

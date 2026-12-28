@@ -62,6 +62,16 @@ pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiErro
     Ok(picked)
 }
 
+/// How many of `words` are tasks by themselves, without a look in the store.
+pub(crate) fn tasks_in_front(words: &[String]) -> usize {
+    words.iter().take_while(|w| named(w).is_some()).count()
+}
+
+/// The numbers in `word`, but for the first.
+pub(crate) fn after_the_first(word: &str) -> Vec<String> {
+    named(word).map_or(Vec::new(), |all| all[1..].to_vec())
+}
+
 /// The tasks one word names by itself.
 fn named(word: &str) -> Option<Vec<String>> {
     // One with a space in it was quoted, so it is a title.
