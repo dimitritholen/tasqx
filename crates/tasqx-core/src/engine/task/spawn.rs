@@ -66,12 +66,14 @@ impl Engine {
     /// `tx` with its dates advanced per the rule (missed slots collapse to one,
     /// D2). Returns the spawned instance's summary, or `None` when there is no
     /// rule. `ts` is the completion instant (RFC3339); it is the reference `now`
-    /// the collapse logic advances past.
+    /// the collapse logic advances past. `delivery_note` is the note that this
+    /// completion wrote.
     pub(super) fn spawn_next(
         &self,
         tx: &Transaction,
         template: &Task,
         template_tags: &[String],
+        delivery_note: Option<&str>,
         ts: &str,
     ) -> Result<Option<Value>, ApiError> {
         let Some(rule_str) = template.recurrence.as_deref() else {
@@ -143,39 +145,8 @@ impl Engine {
         for tag in template_tags {
             ensure_tag_link(tx, &new_id, tag)?;
         }
-        // D170 (finding #628): the next occurrence is the same work again, so
-        // it carries what describes the work — the OLDEST live note, verbatim,
-        // as a new note of its own — and what would prove it done: every
-        // check, reset to open with no evidence. Later notes are the history
-        // of the occurrence that just closed and stay with it. No events of
-        // their own: the spawn's `add` is the one event this spawn writes, so
-        // `undo` (which refuses `add`) cannot peel the copies off it.
-        tx.execute(
-            "INSERT INTO annotations (id, task_id, body, created) \
-             SELECT ?1, ?2, body, ?3 FROM annotations \
-             WHERE task_id = ?4 AND removed IS NULL ORDER BY id LIMIT 1",
-            params![crate::clock::uuid_v7().to_string(), new_id, ts, template.id],
-        )?;
-        let check_bodies: Vec<(String, i64)> = {
-            let mut stmt = tx.prepare(
-                "SELECT body, position FROM checks WHERE task_id = ?1 ORDER BY position",
-            )?;
-            let rows = stmt.query_map(params![template.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            rows.collect::<Result<_, _>>()?
-        };
-        for (body, position) in check_bodies {
-            tx.execute(
-                "INSERT INTO checks (id, task_id, body, state, evidence, position, created, \
-                 modified) VALUES (?1, ?2, ?3, 'open', NULL, ?4, ?5, ?5)",
-                params![
-                    crate::clock::uuid_v7().to_string(),
-                    new_id,
-                    body,
-                    position,
-                    ts
-                ],
-            )?;
-        }
+        copy_description(tx, &template.id, &new_id, delivery_note, ts)?;
+        copy_checks(tx, &template.id, &new_id, ts)?;
         insert_event(
             tx,
             Entity::Task,
@@ -197,4 +168,51 @@ impl Engine {
             "scheduled": dates.scheduled,
         })))
     }
+}
+
+/// D170 (finding #628): the next occurrence is the same work again, so it
+/// carries what describes the work — the OLDEST live note, verbatim, as a new
+/// note of its own — and what would prove it done ([`copy_checks`]). Later notes
+/// are the history of the occurrence that just closed and stay with it, and so
+/// does `delivery_note`, the one this completion wrote (D391). No events of
+/// their own: the spawn's `add` is the one event this spawn writes, so `undo`
+/// takes the copies back with it.
+fn copy_description(
+    tx: &Transaction,
+    from: &str,
+    to: &str,
+    delivery_note: Option<&str>,
+    ts: &str,
+) -> Result<(), ApiError> {
+    tx.execute(
+        "INSERT INTO annotations (id, task_id, body, created) \
+         SELECT ?1, ?2, body, ?3 FROM annotations \
+         WHERE task_id = ?4 AND removed IS NULL AND id IS NOT ?5 ORDER BY id LIMIT 1",
+        params![
+            crate::clock::uuid_v7().to_string(),
+            to,
+            ts,
+            from,
+            delivery_note
+        ],
+    )?;
+    Ok(())
+}
+
+/// Every check of `from`, open again and without evidence.
+fn copy_checks(tx: &Transaction, from: &str, to: &str, ts: &str) -> Result<(), ApiError> {
+    let check_bodies: Vec<(String, i64)> = {
+        let mut stmt =
+            tx.prepare("SELECT body, position FROM checks WHERE task_id = ?1 ORDER BY position")?;
+        let rows = stmt.query_map(params![from], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (body, position) in check_bodies {
+        tx.execute(
+            "INSERT INTO checks (id, task_id, body, state, evidence, position, created, \
+             modified) VALUES (?1, ?2, ?3, 'open', NULL, ?4, ?5, ?5)",
+            params![crate::clock::uuid_v7().to_string(), to, body, position, ts],
+        )?;
+    }
+    Ok(())
 }

@@ -89,5 +89,5 @@ pub(super) fn revert(e: &Engine, params: &Value) -> Result<Value, ApiError> {
     crate::dispatch(e, "event.revert", params)
 }
 
-pub(super) use completion::{delete_occurrence, UNLINKED};
+pub(super) use completion::delete_occurrence;
 pub use ops::{NOT_UNDOABLE, UNDOABLE_OPS};

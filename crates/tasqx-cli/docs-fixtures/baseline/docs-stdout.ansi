@@ -1803,7 +1803,8 @@ rules.</p>
 <span class="tm">▌</span> <span class="b">done today</span>   <span class="tp">work</span>   <span class="tm">due</span> today
   <span class="tm">#2</span>  <span class="ta">next, due Sat</span>
 </span></code></pre></div>
-<p>The new task gets the first note of the old one, and its checks, all open again.
+<p>The new task gets the first note of the old one, and its checks, all open again. A note
+that an agent writes in the call that completes the task stays on the old one.
 <code>tasqx brief</code> on the new task shows how the last one ended.</p>
 <p>Stop it like this:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx modify 42 <span class="nb">--clear</span> recurrence</span></code></pre></div></div><h3 id="wiki-dates-reminders-and-recurrence--missed-occurrences-collapse"><span id="h-missed-occurrences-collapse"></span>Missed occurrences collapse</h3>

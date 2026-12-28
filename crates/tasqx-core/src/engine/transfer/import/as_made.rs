@@ -23,60 +23,26 @@ const COPIED: [(&str, &str); 2] = [
 /// Whether completing `from` as it is now, at the instant `id` was made, gives
 /// `id` as it is now. When `from` was edited since, it does not, and nobody can
 /// tell which of the two moved.
-///
-/// `moved` is what an `undo` put back on `from` since (D391). There the log does
-/// tell: `from` moved, so a difference says nothing about `id`.
 pub(super) fn is_as_made(
     tx: &rusqlite::Transaction,
     id: &str,
     from: &str,
-    moved: &HashSet<&str>,
 ) -> Result<bool, ApiError> {
     let (Some(o), Some(r)) = (task(tx, id)?, task(tx, from)?) else {
         return Ok(false);
     };
-    let same_tags = moved.contains("tags") || task_tags(tx, id)? == task_tags(tx, from)?;
-    if !same_fields(&o, &r, moved) || !same_tags {
+    if !same_fields(&o, &r) || task_tags(tx, id)? != task_tags(tx, from)? {
         return Ok(false);
     }
-    let [note, checks] = COPIED;
-    let same = |(copied, held): (&str, &str)| -> Result<bool, ApiError> {
-        Ok(rows(tx, copied, from, &o.created)? == rows(tx, held, id, &o.created)?)
-    };
-    let same_note = match moved.contains("note") {
-        true => one_note_at_most(tx, &o)?,
-        false => same(note)?,
-    };
-    Ok(same_note && same(checks)?)
-}
-
-/// What `done` gives an occurrence, whatever the note said.
-fn one_note_at_most(tx: &rusqlite::Transaction, o: &Task) -> Result<bool, ApiError> {
-    let sql = "SELECT COUNT(*) <= 1 AND COUNT(*) FILTER (WHERE created <> ?2 \
-               OR removed IS NOT NULL) = 0 FROM annotations WHERE task_id = ?1";
-    Ok(tx.query_row(sql, params![o.id, o.created], |r| r.get(0))?)
-}
-
-fn same_fields(o: &Task, r: &Task, moved: &HashSet<&str>) -> bool {
-    let same = [
-        ("title", o.title == r.title),
-        ("priority", o.priority == r.priority),
-        ("project", o.project == r.project),
-        ("estimate", o.estimate == r.estimate),
-        ("recurrence", o.recurrence == r.recurrence),
-        ("budget_tokens", o.budget_tokens == r.budget_tokens),
-    ];
-    same.iter()
-        .all(|(column, same)| *same || moved.contains(column))
-        && same_dates(o, r, moved)
-}
-
-/// The rule moves the dates together, so one that moved leaves none to compare.
-fn same_dates(o: &Task, r: &Task, moved: &HashSet<&str>) -> bool {
-    let mut from = ["recurrence", "due", "scheduled", "wait", "remind"].iter();
-    if from.any(|column| moved.contains(column)) {
-        return true;
+    for (copied, held) in COPIED {
+        if rows(tx, copied, from, &o.created)? != rows(tx, held, id, &o.created)? {
+            return Ok(false);
+        }
     }
+    Ok(true)
+}
+
+fn same_fields(o: &Task, r: &Task) -> bool {
     let (Some(rule), Some(made)) = (r.recurrence.as_deref(), parse_ts(&o.created)) else {
         return false;
     };
@@ -84,7 +50,12 @@ fn same_dates(o: &Task, r: &Task, moved: &HashSet<&str>) -> bool {
     let Ok(dates) = NextDates::of(r, rule, made) else {
         return false;
     };
-    (&o.due, &o.scheduled) == (&dates.due, &dates.scheduled)
+    let copied = |t: &Task| {
+        let texts = [&t.project, &t.estimate, &t.recurrence].map(Clone::clone);
+        (t.title.clone(), t.priority, texts, t.budget_tokens)
+    };
+    copied(o) == copied(r)
+        && (&o.due, &o.scheduled) == (&dates.due, &dates.scheduled)
         && (&o.wait, &o.remind) == (&dates.wait, &dates.remind)
 }
 

@@ -242,7 +242,7 @@ impl Engine {
 
         // Spawn the next recurring instance in the SAME transaction: if this
         // fails, the whole completion rolls back — no orphan spawn, no event.
-        let spawned = self.spawn_next(&tx, &task, &template_tags, &ts)?;
+        let spawned = self.spawn_next(&tx, &task, &template_tags, noted.as_deref(), &ts)?;
 
         // Which dependents just became fully unblocked?
         let unblocked = Self::compute_unblocked(&tx, &task.id)?;

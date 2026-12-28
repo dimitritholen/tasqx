@@ -22522,7 +22522,7 @@ again, so the first sync after an undo would take the text a redo needs.
 **Where:** `crates/tasqx-core/src/storage/steps.rs`, `crates/tasqx-core/src/engine/undo/steps.rs`,
 `crates/tasqx-core/src/mcp/defaults.rs`, `crates/tasqx-cli/src/render/history/steps.rs`.
 
-### D391 — `undo` takes back a whole step, one after the other, and a named one from under later ones (task #744; replaces the single step of D54, amends D215 and D390)
+### D391 — `undo` takes back a whole step, one after the other, and a named one from under later ones (task #744; replaces the single step of D54, amends D170, D215 and D390)
 
 **Decision.**
 - *Without a number, `event.revert` takes your newest step* that is not undone and is no undo
@@ -22549,8 +22549,11 @@ again, so the first sync after an undo would take the text a redo needs.
 
 - *The next occurrence goes with its completion* only while nothing points to it or to its note, and
   no note on it was undone: another computer that has the note drops it only while the occurrence
-  is here to say so. A merge (D373) does not compare what a later `undo` put back on the task the
-  occurrence came from: title, tags, dates and note are then not what `done` copied.
+  is here to say so.
+- *A completion does not copy its own delivery note* to the next occurrence, which amends D170.
+  Without an older note it was the oldest, so it became the description of the next one. How this
+  time went does not describe the next time, and a copy would outlive the undo of the note. Every
+  older note is copied as before.
 
 **Why.** D54 allowed only the newest event, because a later one can have overwritten what an inverse
 puts back. That made a second `undo` a refusal, and one change by an agent or a sync blocked it. The
@@ -22563,8 +22566,9 @@ says so.
 other for nothing.
 
 **Limits.** `due`, `scheduled`, `wait` and `remind` are one group, as in the merge, so a later `wait`
-is in the way of an earlier `due`. Another change to the next occurrence, such as a tag, that a sync
-sent out before it was undone and before the completion was, keeps that occurrence on the other
-computer, which sends it back.
+is in the way of an earlier `due`. A change to a repeating task before its completion (a note, a title,
+a tag), or to the next occurrence after it, that a sync sent out and that is undone together with the
+completion, leaves that occurrence on the other computer, which sends it back. The merge (D373) cannot
+tell it from work somebody did there.
 
 **Where:** `crates/tasqx-core/src/engine/undo/{revert,log,touched,steps}.rs`.
