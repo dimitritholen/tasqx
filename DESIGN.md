@@ -22302,3 +22302,32 @@ commands on the selected task.
 
 **Where:** `apps/tasqx-desktop/src/screens/{useNewTaskForm.ts,NewTaskNews.tsx}`,
 `apps/tasqx-desktop/src/shell/shortcuts.ts`.
+
+### D389 — The undo of an added note and of `modify tracked:` also writes the ordinary event a merge already reads (task #744; amends D54, D113 and D215)
+
+**Decision.**
+
+- *Undoing `annotation.add` removes the note as `annotation.remove` does*: the row becomes a
+  tombstone, the text goes from its events, and an `annotation.remove` is logged. Only the
+  answer shows the text; the `undo` event does not, because no scrub reaches it.
+- *Undoing `modify tracked:` also logs an `adjust_tracked`* of the difference between the total
+  before and the total it set.
+- *Such an event carries `undoes`*, the id of the undone event, and stands before the `undo` in
+  the same transaction. The history marks it `undo`; the desktop's activity list leaves it out,
+  because the `undo` beside it says it. The charts read neither operation.
+- *The merge does not change*, so a computer that still runs 0.20.0 merges it right too.
+
+**Why.** A merge ignored both undos: the note came back from the other computer, and the total
+stayed the undone one on both.
+
+**Limits.** An edit made elsewhere before the undo arrives is lost, as with an ordinary removal.
+A `modify` that cancelled a running task keeps the limit D215 has. After the undo of a total that
+was set too low, a sync shows the time that came back as a correction in `tracked_adjustment`.
+The same undo made on two computers from copies of one store counts twice, as the undo of an
+`adjust` does.
+
+**Rejected: teach the merge what an undo means.** It has to know what the undone event did in
+each store, and each rule for that opened another case.
+
+**Where:** `crates/tasqx-core/src/engine/undo/{annotations,modify,revert}.rs`,
+`crates/tasqx-cli/src/render/history.rs`, `apps/tasqx-desktop/src/state/activity.ts`.

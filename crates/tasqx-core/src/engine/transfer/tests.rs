@@ -43,6 +43,8 @@ mod rev_guard;
 mod two_machines;
 #[cfg(test)]
 mod undone_occurrences;
+#[cfg(test)]
+mod undone_steps;
 
 fn exported_task_count(e: &Engine) -> usize {
     e.store_export(&json!({})).expect("export")["tasks"]

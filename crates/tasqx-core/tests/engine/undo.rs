@@ -292,9 +292,12 @@ fn undo_removes_an_added_annotation_and_shows_its_text() {
         "the note must be gone from the store"
     );
     assert_eq!(
-        count(&e, "SELECT COUNT(*) FROM annotations_fts"),
+        count(
+            &e,
+            "SELECT COUNT(*) FROM annotations_fts WHERE annotations_fts MATCH 'wrong'"
+        ),
         0,
-        "the FTS row must go with it, or `memory search` keeps finding a note that is not there"
+        "the FTS text must go with it, or `memory search` keeps finding a note that is not there"
     );
 }
 

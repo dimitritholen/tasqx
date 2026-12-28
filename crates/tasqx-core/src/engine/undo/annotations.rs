@@ -2,18 +2,20 @@
 
 use super::revert::event_field;
 use super::*;
+use crate::engine::relationships::scrub_annotation;
 
-/// Delete the annotation an `annotation.add` created.
+/// Remove the annotation an `annotation.add` created, as `annotation.remove`
+/// does: the same scrub (D113) and the same event, which a merge already reads,
+/// so a store that has the note drops it too (D389). `undoes` names the undone
+/// event, so a reader can tell it from a removal somebody asked for.
 ///
-/// This is the one inverse that removes user text, and it is still exact: the
-/// row it deletes is the whole of what the undone call created, named by the
-/// `id` in that call's own event, and the note's body is returned so the answer
-/// shows what went. The FTS5 delete trigger keeps `annotations_fts` in step, so
-/// `tasqx memory search` cannot go on finding a note that is no longer there.
+/// The answer carries the note's body, because it is the only copy left; the
+/// log does not (see `log_undo`).
 pub(super) fn revert_annotation_add(
     tx: &Transaction,
     task: &Task,
     payload: &Value,
+    event_id: &str,
 ) -> Result<Value, ApiError> {
     let id = event_field(opt_str(payload, "id"))?.ok_or_else(|| {
         ApiError::conflict(
@@ -24,7 +26,7 @@ pub(super) fn revert_annotation_add(
 
     let body: Option<String> = tx
         .query_row(
-            "SELECT body FROM annotations WHERE id = ?1",
+            "SELECT body FROM annotations WHERE id = ?1 AND removed IS NULL",
             params![id],
             |r| r.get(0),
         )
@@ -37,8 +39,15 @@ pub(super) fn revert_annotation_add(
         )));
     };
 
-    tx.execute("DELETE FROM annotations WHERE id = ?1", params![id])?;
-    Ok(json!({ "annotation": body }))
+    scrub_annotation(tx, &id, &now())?;
+    insert_event(
+        tx,
+        Entity::Task,
+        &task.id,
+        "annotation.remove",
+        &json!({ "id": id, "undoes": event_id }),
+    )?;
+    Ok(json!({ "annotation": body, "annotation_id": id, "removed": true }))
 }
 
 /// Put back the body an `annotation.update` replaced (D165).

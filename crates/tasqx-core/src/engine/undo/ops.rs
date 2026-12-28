@@ -26,7 +26,7 @@
 ///  * **`cancel`** (D215) — `from` and `interval` (the seconds folded into the
 ///    total) are in the payload.
 ///  * **`modify`** (D215) — the payload carries `before`, the value of every
-///    column the call wrote. An event from before that was recorded refuses.
+///    column the call wrote (D389). An event from before that refuses.
 ///  * **`tag.add`** (D215) — the payload carries `added`, the tags the call
 ///    really attached, as distinct from the ones it asked for. An event from
 ///    before that was recorded refuses.
@@ -38,7 +38,7 @@
 ///    really deleted (`if removed > 0`), so the payload's `depends_on` names an
 ///    edge that existed and is now gone.
 ///  * **`annotation.add`** — the payload carries the annotation's `id`, and the
-///    row it names is the whole of what the call created.
+///    row it names is the whole of what the call created (D389).
 ///  * **`annotation.update`** (D165) — the payload carries the body the edit
 ///    replaced as `previous`, and the edit touched nothing but that body (and
 ///    the task's `rev`, which undo bumps anyway).
