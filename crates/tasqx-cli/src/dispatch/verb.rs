@@ -7,7 +7,7 @@ use crate::config_cmd::run_config;
 use crate::dispatch::{capture, lifecycle, read, records, store};
 use crate::exit::Exit;
 use crate::theme::Ctx;
-use crate::verbs::{run_list, run_memory, run_undo, ListArgs};
+use crate::verbs::{run_list, run_memory, run_undo, run_undo_list, ListArgs};
 use crate::{work, CmdOutcome};
 
 pub(super) fn run(cli: Cli, be: &mut Backend, ctx: &Ctx) -> Exit {
@@ -41,6 +41,7 @@ fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
         C::Reopen { .. } => lifecycle::close(command, be, ctx),
         C::Triage(_) | C::Accept { .. } => lifecycle::triage(command, be, ctx),
         C::Decline { .. } | C::Duplicate { .. } => lifecycle::triage(command, be, ctx),
+        C::Undo(a) if a.list => run_undo_list(be, ctx, a.limit),
         C::Undo(_) => run_undo(be, ctx),
         C::List { .. } | C::Agenda { .. } => read::choose(command, be, ctx),
         C::Next { .. } | C::Pick { .. } => read::choose(command, be, ctx),

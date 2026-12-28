@@ -27,6 +27,14 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     })
 }
 
+/// `tasqx undo --list` (D390).
+pub(crate) fn run_undo_list(be: &mut Backend, ctx: &Ctx, limit: Option<u64>) -> CmdOutcome {
+    let limit = limit.unwrap_or(20);
+    let result = be.call("event.steps", &json!({ "limit": limit }))?;
+    let text = render::steps(ctx, &result, limit, crate::clock::now());
+    Ok((result, text))
+}
+
 /// `tasqx history <ref>` (D262): `event.list` scoped to the task, which
 /// `--json` prints as it came. The task is read first for the header, and so
 /// the ref resolves once; each task a dependency event names is read for its

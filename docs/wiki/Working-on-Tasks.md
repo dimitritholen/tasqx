@@ -160,6 +160,20 @@ an `add`. `undo` does not skip it to reach an older change.
   instead of `undo`.
 - The history keeps both the change and the undo. There is no redo.
 
+To look first, without undoing anything:
+
+```console
+tasqx undo --list
+```
+
+It shows the last 20 changes, the newest first. `--limit 50` shows more. Each has a
+number, who made it (`you`, or the name of an agent), and whether `undo` takes it back
+now. Only the last change can be taken back. `in part` means that one command made
+several changes, such as a new task with a note, and that `undo` takes back only the
+last of them. An agent that runs the `tasqx` command
+itself also shows as `you`. Changes that a sync or an import brought in, and those from
+before you updated tasqx, are not in the list.
+
 ## tasqx history
 
 Shows what happened to one task, the newest first.

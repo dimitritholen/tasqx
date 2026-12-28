@@ -117,6 +117,8 @@ screens![
     "why-slim",
     "history",
     "history-slim",
+    "undo-list",
+    "undo-list-slim",
     "projects",
     "projects-slim",
     "report",
