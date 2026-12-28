@@ -44,7 +44,8 @@ pub(super) fn call(tx: &Transaction, changes: &[Change]) -> Result<Again, ApiErr
         "annotation.move" => number_of(tx, &change.payload["from"])?,
         _ => number_of(tx, &json!(change.entity_id))?,
     };
-    if params["actor"].is_null() {
+    // The actor of a `start` has the clock, so its event says whether one was named.
+    if change.op != "start" {
         params["actor"] = json!(storage::current_actor());
     }
     Ok(Again { run, params })
@@ -92,7 +93,12 @@ fn plain(change: &Change) -> Result<Option<(&'static str, Run, Value)>, ApiError
             let set = json!({ "set": set_again(p)? });
             ("task.modify", Engine::task_modify, set)
         }
-        "tag.add" => ("tag.add", Engine::tag_add, json!({ "tags": p["added"] })),
+        "tag.add" => {
+            // It adds the tags that were new, or none again when all were there.
+            let none_new = p["added"].as_array().is_some_and(Vec::is_empty);
+            let tags = json!({ "tags": if none_new { &p["tags"] } else { &p["added"] } });
+            ("tag.add", Engine::tag_add, tags)
+        }
         "tag.remove" => ("tag.remove", Engine::tag_remove, named(p, &["tags"])),
         _ => return Ok(None),
     }))
@@ -103,7 +109,7 @@ fn plain(change: &Change) -> Result<Option<(&'static str, Run, Value)>, ApiError
 fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
     let forced = newest_first.iter().any(|c| c.payload["forced"] == true);
     let mut tasks: Vec<&str> = Vec::new();
-    let mut calls: HashMap<&str, Vec<Value>> = HashMap::new();
+    let mut calls: HashMap<&str, Vec<(&Value, Value)>> = HashMap::new();
     for change in newest_first.iter().rev() {
         let (method, params) = match plain(change)? {
             Some((method, _, params)) => (method, params),
@@ -115,12 +121,14 @@ fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
             tasks.push(id);
             Vec::new()
         });
-        of_task.push(json!({ "method": method, "params": params }));
+        let call = json!({ "method": method, "params": params });
+        of_task.push((&change.payload["added"], call));
     }
     let changes = &calls[tasks[0]];
     if calls.values().any(|other| other != changes) {
         return refused("it did not change all of its tasks in the same way");
     }
+    let changes: Vec<&Value> = changes.iter().map(|(_, call)| call).collect();
     let refs = tasks
         .iter()
         .map(|id| Ok(json!({ "ref": number_of(tx, &json!(id))? })));
@@ -176,7 +184,7 @@ fn alone(
             let how = json!({ "delta": delta, "reason": p["reason"] });
             (Engine::task_adjust_tracked, how)
         }
-        "token.correct" => (Engine::token_add, count(p)),
+        "token.correct" => return refused("a count is not redone; give the correction again"),
         op => return refused(&format!("`redo` does not know `{op}`")),
     })
 }
@@ -207,26 +215,6 @@ fn set_again(p: &Value) -> Result<Value, ApiError> {
         };
     }
     Ok(set)
-}
-
-/// The correction of a count, by whoever made it: a correction replaces the
-/// counts of its own reporter.
-fn count(p: &Value) -> Value {
-    let of_it = ["actor", "tool", "model", "source", "confidence"];
-    let split = [
-        "input_tokens",
-        "output_tokens",
-        "cache_read_tokens",
-        "cache_creation_tokens",
-    ];
-    // A row holds both, and a call names the one or the other.
-    let counts: &[&str] = match p["total_tokens"].as_i64() {
-        Some(1..) => &["total_tokens"],
-        _ => &split,
-    };
-    let mut params = named(p, &[&of_it, counts].concat());
-    params["correct"] = json!(true);
-    params
 }
 
 fn named(p: &Value, keys: &[&str]) -> Value {

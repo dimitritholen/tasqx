@@ -36,31 +36,29 @@ impl Engine {
         let next = next_redo(&tx)??;
         let plan = self.plan(&tx, &next)?;
         drop(tx);
-        let step = self.redo(&next, &plan, false)?;
-        let tx = self.conn.unchecked_transaction()?;
-        let events = events_of(&tx, step)?;
+        let mut wrote = self.redo(&next, &plan, false)?;
         Ok(json!({
-            "step": step,
+            "step": wrote["step"],
             "redone": next.step,
             "undo": next.undo,
             "op": plan.change.op,
-            "tasks": tasks_of(&tx, &events)?,
-            "events": events,
+            "tasks": wrote["tasks"].take(),
+            "events": wrote["events"].take(),
         }))
     }
 
-    /// Run the step again and answer its new number; `rehearse` keeps nothing of
+    /// Run the step again and answer what it wrote; `rehearse` keeps nothing of
     /// it. The first write checks that the log still ends where the plan saw it.
-    pub(super) fn redo(&self, next: &Next, plan: &Plan, rehearse: bool) -> Result<i64, ApiError> {
+    pub(super) fn redo(&self, next: &Next, plan: &Plan, rehearse: bool) -> Result<Value, ApiError> {
         let redo = Redo {
             step: next.step,
             seen: plan.seen,
             rehearse,
-            made: None,
+            wrote: None,
         };
-        let (done, made) = storage::redoing(redo, || (plan.again.run)(self, &plan.again.params));
-        let made = done.and_then(|_| made.ok_or_else(changes_nothing));
-        made.map_err(|e| self.on_the_task(&self.conn, &plan.change, next.step, e))
+        let run = || (plan.again.run)(self, &plan.again.params);
+        let wrote = storage::redoing(redo, run).and_then(|wrote| wrote.ok_or_else(changes_nothing));
+        wrote.map_err(|e| self.on_the_task(&self.conn, &plan.change, next.step, e))
     }
 
     /// What the step was and how to repeat it, unless somebody else changed the
@@ -102,13 +100,17 @@ fn changes_nothing() -> ApiError {
 }
 
 /// Before a write is kept: whether to keep it. A redo has to have written what the
-/// step had, and a rehearsal (`event.steps`) is never kept.
+/// step had, and a rehearsal (`event.steps`) is never kept. The answer is read here
+/// too, because nothing may fail once it is kept.
 pub(in crate::engine) fn may_keep(tx: &Transaction) -> Result<bool, ApiError> {
-    let Some((step, made, rehearse)) = storage::redone() else {
+    let Some((step, made)) = storage::redone() else {
         return Ok(true);
     };
-    require_same(tx, step, made.ok_or_else(changes_nothing)?)?;
-    Ok(!rehearse)
+    let made = made.ok_or_else(changes_nothing)?;
+    require_same(tx, step, made)?;
+    let events = events_of(tx, made)?;
+    let wrote = json!({ "step": made, "tasks": tasks_of(tx, &events)?, "events": events });
+    Ok(storage::keeps_redo(wrote))
 }
 
 /// The undo that a `redo` of the caller would take, or why there is none.
@@ -182,5 +184,27 @@ mod tests {
         assert_eq!(storage::end_of_log(&e.conn).unwrap(), end);
         let task = e.task_get(&json!({ "ref": 1 })).unwrap();
         assert_eq!(task["tracked"], "PT1H");
+    }
+
+    /// `task.done` reads its hints after its commit, and that can fail.
+    #[test]
+    fn a_failure_after_the_commit_does_not_say_that_nothing_was_redone() {
+        let e = Engine::open_in_memory().unwrap();
+        dispatch(&e, "task.add", &json!({ "title": "t" }));
+        dispatch(&e, "tag.add", &json!({ "ref": 1, "tags": ["x"] }));
+        dispatch(&e, "event.revert", &json!({}));
+
+        let tx = e.conn.unchecked_transaction().unwrap();
+        let next = next_redo(&tx).unwrap().unwrap();
+        let mut plan = e.plan(&tx, &next).unwrap();
+        drop(tx);
+        plan.again.run = |e, p| {
+            e.tag_add(p)?;
+            Err(ApiError::internal("after the commit"))
+        };
+        let wrote = e.redo(&next, &plan, false).unwrap();
+        assert_eq!(wrote["events"][0]["op"], "tag.add");
+        let task = e.task_get(&json!({ "ref": 1 })).unwrap();
+        assert_eq!(task["tags"], json!(["x"]));
     }
 }

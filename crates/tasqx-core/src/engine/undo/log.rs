@@ -98,7 +98,7 @@ impl Log {
                 let from = next.payload["spawned_from"].as_str();
                 change.op == "done" && next.op == "add" && from == Some(&change.entity_id)
             });
-            let spawn = made.map(|next| next.entity_id.clone());
+            let spawn = made.cloned().map(Box::new);
             if spawn.is_some() {
                 out.pop();
             }

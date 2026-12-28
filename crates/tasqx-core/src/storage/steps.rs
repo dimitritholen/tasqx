@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 
 use rusqlite::{params, Connection, Transaction};
+use serde_json::Value;
 
 use super::migrations::add_column_if_missing;
 use crate::error::ApiError;
@@ -31,8 +32,8 @@ pub(crate) struct Redo {
     pub(crate) seen: i64,
     /// Run it to see whether it goes, and keep nothing.
     pub(crate) rehearse: bool,
-    /// The step it wrote, once its transaction came to the end.
-    pub(crate) made: Option<i64>,
+    /// What it wrote, once its transaction came to the end.
+    pub(crate) wrote: Option<Value>,
 }
 
 impl Redo {
@@ -60,10 +61,12 @@ pub(crate) fn end_of_log(conn: &Connection) -> Result<i64, ApiError> {
     Ok(conn.query_row(sql, [], |r| r.get(0))?)
 }
 
-/// Run `run` as a call of its own, whose step is marked as a redo, and answer
-/// that step too: `None` when it wrote nothing. A call that is running goes on
-/// after it.
-pub(crate) fn redoing<T>(redo: Redo, run: impl FnOnce() -> T) -> (T, Option<i64>) {
+/// Run `run` as a call of its own, whose step is marked as a redo, and answer what
+/// it wrote: `None` when that is nothing. A call that is running goes on after it.
+pub(crate) fn redoing(
+    redo: Redo,
+    run: impl FnOnce() -> Result<Value, ApiError>,
+) -> Result<Option<Value>, ApiError> {
     let call = Call {
         actor: caller(),
         step: None,
@@ -71,18 +74,38 @@ pub(crate) fn redoing<T>(redo: Redo, run: impl FnOnce() -> T) -> (T, Option<i64>
     };
     let _outer = OneStep(CALL.replace(Some(call)));
     let out = run();
-    let made = CALL.with_borrow(|call| call.as_ref()?.redo.as_ref()?.made);
-    (out, made)
+    let wrote = CALL.with_borrow_mut(|call| {
+        let Call { step, redo, .. } = call.as_mut()?;
+        let redo = redo.as_mut()?;
+        // A step that is here is committed: what `run` failed at after that does not
+        // take it back.
+        redo.wrote
+            .take()
+            .filter(|_| step.is_some() || redo.rehearse)
+    });
+    match wrote {
+        Some(wrote) => Ok(Some(wrote)),
+        None => out.map(|_| None),
+    }
 }
 
-/// While the transaction of a redo comes to the end: the step it does again, the
-/// one it wrote, and whether it is a rehearsal.
-pub(crate) fn redone() -> Option<(i64, Option<i64>, bool)> {
+/// While the transaction of a redo comes to the end: the step it does again, and
+/// the one it wrote.
+pub(crate) fn redone() -> Option<(i64, Option<i64>)> {
+    CALL.with_borrow(|call| {
+        let call = call.as_ref()?;
+        Some((call.redo.as_ref()?.step, call.step))
+    })
+}
+
+/// Hold what the redo `wrote` for its answer, and say whether the store keeps it.
+pub(crate) fn keeps_redo(wrote: Value) -> bool {
     CALL.with_borrow_mut(|call| {
-        let call = call.as_mut()?;
-        let redo = call.redo.as_mut()?;
-        redo.made = call.step;
-        Some((redo.step, redo.made, redo.rehearse))
+        let redo = call.as_mut().and_then(|call| call.redo.as_mut());
+        redo.is_none_or(|redo| {
+            redo.wrote = Some(wrote);
+            !redo.rehearse
+        })
     })
 }
 

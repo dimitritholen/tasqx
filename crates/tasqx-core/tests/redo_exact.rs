@@ -323,6 +323,8 @@ fn a_direct_call_keeps_no_rehearsal_and_numbers_the_redo() {
     assert_eq!(stored(&e), before);
     let redone = e.event_redo().unwrap();
     assert_eq!((&redone["step"], &redone["redone"]), (&json!(4), &json!(2)));
+    let changed = &redone["events"][0]["entity_id"];
+    assert_eq!(&redone["tasks"][0]["id"], changed, "names it");
     assert_eq!(get(&e, 1)["tags"], json!(["x"]));
     assert!(e.event_redo().is_err(), "once");
 }
@@ -376,30 +378,72 @@ fn a_bulk_cancel_of_proposals_is_redone() {
     }
 }
 
-/// A correction replaces the counts of whoever makes it, and no others.
+/// The next task copies what this one is now.
 #[test]
-fn a_redone_correction_is_of_its_own_reporter() {
+fn a_completion_whose_next_task_would_be_another_is_refused() {
+    let e = engine();
+    let weekly = json!({ "title": "water", "due": "2030-01-01", "recurrence": "weekly" });
+    ok(&e, "task.add", weekly);
+    ok(&e, "task.done", json!({ "ref": 1 }));
+    undo(&e);
+    let monthly = json!({ "ref": 1, "set": { "recurrence": "monthly" } });
+    as_agent(&e, "task.modify", monthly);
+    refuses(&e, &["`done` on #1", "would come out differently"]);
+}
+
+/// Declined and opened again, a proposal is a proposal; accepted work is not one.
+#[test]
+fn an_add_that_would_come_back_as_a_proposal_is_refused() {
     let e = engine();
     add(&e, "a");
-    let count = |by: &str, input: i64| {
-        json!({ "ref": 1, "input_tokens": input, "tool": "t", "source": "self-report",
-                "confidence": "low", "actor": by })
-    };
-    ok(&e, "token.add", count("amy", 5));
-    ok(&e, "token.add", count("ben", 6));
-    let mut right = count("amy", 7);
-    right["correct"] = json!(true);
-    ok(&e, "token.add", right);
-    let counts = || {
-        let tokens = get(&e, 1)["tokens"].take();
-        let of = |t: &Value| t["input_tokens"].as_i64().unwrap();
-        let mut counts: Vec<i64> = tokens.as_array().unwrap().iter().map(of).collect();
-        counts.sort_unstable();
-        counts
-    };
-    assert_eq!(counts(), [6, 7]);
     undo(&e);
-    assert_eq!(counts(), [5, 6]);
-    redo(&e);
-    assert_eq!(counts(), [6, 7]);
+    let left = "UPDATE events SET payload = json_set(payload, '$.from', 'triage') \
+                WHERE op = 'cancel'";
+    sql(&e, left);
+    refuses(&e, &["on #1", "would come out differently"]);
+}
+
+/// Only the time of a clock may be another, not a total that somebody gave.
+#[test]
+fn a_tracked_total_has_to_come_out_the_same() {
+    let e = engine();
+    add(&e, "a");
+    let set = json!({ "ref": 1, "set": { "tracked": "1h" } });
+    ok(&e, "task.modify", set);
+    undo(&e);
+    let less = "UPDATE events SET payload = json_set(payload, '$.after.tracked_seconds', 60) \
+                WHERE op = 'modify'";
+    sql(&e, less);
+    refuses(&e, &["`modify` on #1", "would come out differently"]);
+}
+
+/// The redo of one step is what the next one stands on: a task that waits is
+/// stored under another name then, and a clock began at another time.
+#[test]
+fn a_whole_row_of_steps_comes_back() {
+    let e = engine();
+    let steps = [
+        ("task.add", json!({ "title": "a", "wait": "2099-01-01" })),
+        ("task.cancel", json!({ "ref": 1 })),
+        ("task.add", json!({ "title": "b" })),
+        ("task.start", json!({ "ref": 2 })),
+        ("task.stop", json!({ "ref": 2 })),
+        ("task.start", json!({ "ref": 2 })),
+        (
+            "task.modify",
+            json!({ "ref": 2, "set": { "status": "cancelled" } }),
+        ),
+    ];
+    for (method, params) in &steps {
+        ok(&e, method, params.clone());
+    }
+    for _ in 0..2 {
+        steps.iter().for_each(|_| undo(&e));
+        for _ in &steps {
+            redo(&e);
+        }
+        for n in [1, 2] {
+            assert_eq!(get(&e, n)["status"], "cancelled");
+        }
+    }
 }

@@ -14,7 +14,11 @@ struct Touched {
 /// Whether taking `change` back would take `later` along or overwrite it.
 pub(super) fn goes_with(change: &Change, later: &Change) -> bool {
     // The next occurrence that a completion made goes away with all it has.
-    if change.spawn.as_ref() == Some(&later.entity_id) {
+    if change
+        .spawn
+        .as_ref()
+        .is_some_and(|next| next.entity_id == later.entity_id)
+    {
         return !touched(later).parts.is_empty() || touched(later).whole;
     }
     // The undo of an `add` cancels the task and so loses nothing on it (D392).

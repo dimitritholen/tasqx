@@ -57,7 +57,7 @@ pub const R_EVENT_REDO: &[FieldDoc] = &[
     f("redone", "integer", "The step that was done again."),
     f("undo", "integer", "The step that had undone it."),
     f("op", "string", "The operation of the change that was written last in the redone step."),
-    f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
+    f("tasks", "array", "The tasks it wrote to, as `{id, short_id, title}`."),
     f("events", "array", "What it wrote, in that order, as `event.list` gives them. A redone `add` is a `reopen`: its undo had cancelled the task."),
 ];
 
@@ -76,7 +76,7 @@ pub const EVENT_STEP: &[FieldDoc] = &[
     f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent is `mcp:` with the name it gave, or with its client's name and its connection's id."),
     f("state", "string", "What `event.revert` with this `step` does now: `undoable`, when it takes the whole step back; `refused`, when it does not and `why` says why; `undone`, when it did already; `undo`, when the step is an undo itself, which is not undone; `redoable`, when it is the undo that `event.redo` takes next."),
     n("why", "string", "Why a `refused` step does not go back: the change in it that has no undo, with the command that does where one exists, or the later step that changed the same. On your newest `undo`, why `event.redo` would refuse it. Null everywhere else."),
-    f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
+    f("tasks", "array", "The tasks it wrote to, as `{id, short_id, title}`."),
     f("events", "array", "Its events in the order they were written, as `event.list` gives them."),
 ];
 
