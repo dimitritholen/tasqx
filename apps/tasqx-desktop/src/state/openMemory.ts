@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
-import type { GraphQueryResult, Link, LinkListResult, MemoryDoc, TaskDetail } from '../api/types';
+import type { Link, LinkListResult, MemoryDoc, TaskDetail } from '../api/types';
+import { annotationOwner } from './annotationOwner';
 import { idleMemoryDetail } from './initialState';
 import type { FilesDone, MemoryFiles, RefreshResult } from './memoryFiles';
 import { splitNodeId } from './nodeId';
@@ -45,9 +46,7 @@ async function readLinks(client: ApiClient, ref: string): Promise<Link[] | null>
 async function movedFrom(client: ApiClient, task: TaskDetail, annotation: string): Promise<MemoryDetail['movedTo']> {
   if (task.annotations.some(({ id }) => id === annotation) || !client.supports('graph.query')) return null;
   try {
-    const query = { root: `annotation:${annotation}`, depth: 1, relation_types: ['has_annotation'] };
-    const { nodes } = await client.request<GraphQueryResult>('graph.query', query);
-    const owner = nodes.find(({ type }) => type === 'task');
+    const owner = await annotationOwner(client, annotation);
     if (owner === undefined || owner.short_id === null || splitNodeId(owner.id)[1] === task.id) return null;
     return { shortId: owner.short_id, title: owner.label };
   } catch {

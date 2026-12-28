@@ -110,7 +110,7 @@ describe('what a task is tied to (#114)', () => {
     });
     const page = script['task.list'];
     script['task.list'] = (params: Record<string, unknown>) =>
-      params['filter'] === '"pricing"'
+      params['filter'] === 'title:pricing'
         ? taskList([taskRow({ short_id: 2, title: 'Ship the pricing page' }), taskRow({ short_id: 7, title: 'Old pricing' })], { total: 2 })
         : typeof page === 'function'
           ? (page as (params: Record<string, unknown>) => unknown)(params)

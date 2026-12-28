@@ -22309,15 +22309,17 @@ commands on the selected task.
 
 - *The palette searches with what the core has.* A number or a uuid is `task.get`, words are
   the title filter of `task.list`, and annotations are `memory.search` by words, where the last
-  letters of a word may still be missing. A task is listed once, with its project. One source
-  that fails is named, and the others still answer.
+  letters of a word may still be missing. Every word is literal, so `due.before:today` finds a
+  title that says that and no overdue task. Whose annotation it is, the graph says by its id, as
+  the number in a hit may be another task's by now. A task is listed once, with its project. One
+  source that fails is named, and the others still answer.
 - *The commands come first, then the tasks*, so a task that is found later moves no line under the
   cursor. What is typed as a number is only a task. An Enter before the answer picks its first
   line.
 - *One search is out at a time*, and of what was typed meanwhile only the last is asked. An
   answer is shown only under the words it is to.
 - *A task opens on Tasks, by its uuid (D329)*, and the filter there stays. The palette closes when
-  the task is there, so it can say that the task was removed.
+  the task is there, so it can say that the task was removed; typing on calls the opening off.
 - *Overdue and running over the list are counted under its filter*, by the daemon, and are left out
   until they are known, after every change again. The sidebar and the dashboard still count the store.
 - *The Sort menu offers `project` and `status` (D386) when the daemon takes them.* No capability

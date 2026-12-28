@@ -1,5 +1,6 @@
 import type { ApiClient } from '../api/client';
 import type { ApiError } from '../api/envelope';
+import { titleFilter } from '../api/filter';
 import type { GraphQueryResult, MemorySearchResult, Project, TaskDetail, TaskListResult } from '../api/types';
 import type { Match } from '../state/paneFields';
 import { taskRef } from '../state/taskRef';
@@ -24,12 +25,6 @@ const EACH = 5;
 type Part = { rows: Match[]; total: number };
 
 const none: Part = { rows: [], total: 0 };
-
-/** The words of a search, without the quotes that would end the ones put round them. */
-export const wordsOf = (text: string): string[] => text.replaceAll('"', ' ').split(/\s+/).filter((word) => word !== '');
-
-/** The tasks with each of the words in their title: quoted, so that none of them reads as a filter term. */
-export const titleFilter = (text: string): string => wordsOf(text).map((word) => `"${word}"`).join(' ');
 
 async function findTasks(client: ApiClient, words: string, self: string): Promise<Part> {
   const filter = titleFilter(words);
