@@ -11,6 +11,7 @@ import inspector from './inspector.css?raw';
 import pane from './pane.css?raw';
 import lists from './pane-lists.css?raw';
 import controls from './pane-controls.css?raw';
+import palette from './palette.css?raw';
 import shell from './shell.css?raw';
 import rail from './rail.css?raw';
 import keystrip from './keystrip.css?raw';
@@ -250,7 +251,7 @@ test('paper tells the selected row by its edge marker, and the row paints both',
 });
 
 test('no hover rule weakens a control border to a decorative one', () => {
-  const sheets = [screens, components, shell, base, inspector, pane, lists, controls, chartsScreen, dashboard, marks, viz];
+  const sheets = [screens, components, palette, shell, base, inspector, pane, lists, controls, chartsScreen, dashboard, marks, viz];
   for (const sheet of sheets) {
     for (const [, selector, block] of sheet.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
       expect(block, selector?.trim()).not.toMatch(/border-color:\s*var\(--border-(strong|subtle)\)/);
@@ -327,6 +328,7 @@ test('the unrestyled screens read the new palette through the old names', () => 
 test.each([
   ['base.css', base],
   ['components.css', components],
+  ['palette.css', palette],
   ['shell.css', shell],
   ['rail.css', rail],
   ['keystrip.css', keystrip],
