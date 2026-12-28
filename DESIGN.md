@@ -22610,7 +22610,6 @@ with a tag would still be two steps.
 **Rejected: a loop in the client.** It is not one step, and it stops halfway.
 
 **Where:** `crates/tasqx-core/src/engine/task/{bulk,bulk_refused}.rs`.
-### D392 — `undo` of an `add` cancels the task (task #744; extends D391)
 ### D392 — `undo` of an `add` cancels the task, and of a `start` turns its clock off (task #744; extends D391)
 
 **Decision.**
