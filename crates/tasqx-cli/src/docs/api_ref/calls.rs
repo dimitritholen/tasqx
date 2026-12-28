@@ -145,7 +145,7 @@ pub(in crate::docs) fn form_for(verb: &'static str, method: &str) -> (&'static s
     match (verb, method) {
         ("undo", "event.steps") => (
             "undo --list",
-            "Show the last changes and which one `undo` takes back. It only reads.",
+            "Show the last steps and which ones can be undone. It only reads.",
         ),
         _ => (verb, verb_summary(verb)),
     }

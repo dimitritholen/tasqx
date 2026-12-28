@@ -429,3 +429,39 @@ fn the_list_of_steps_names_the_blocker_that_came_off() {
     let row = row.unwrap_or_else(|| panic!("{list}"));
     assert!(row.trim_end().ends_with("yes"), "{list}");
 }
+
+/// The line is the reader's only check that it hit what they meant (D391): each
+/// change of the step, and the number of the step.
+#[test]
+fn undo_names_the_step_and_every_change_in_it() {
+    let store = Store::new("answer");
+    let done = json!({ "ref": 1, "annotation": "two coats" });
+    store.api("task.done", done);
+    let step = store.api("event.steps", json!({}))["next"].take();
+    let said = store.ok(&["undo"]);
+    assert!(said.contains("undid done"), "{said}");
+    assert!(said.contains("undid annotate"), "{said}");
+    assert!(said.contains("two coats"), "{said}");
+    let last = format!("\nStep {step} is undone, all 2 changes.\n");
+    assert!(said.ends_with(&last) && !said.contains("\n\n"), "{said:?}");
+}
+
+/// An import has no step, so `undo` looks past it, and says so.
+#[test]
+fn undo_says_that_it_passed_over_an_import() {
+    let store = Store::new("passed-over");
+    store.ok(&["tag", "1", "api"]);
+    let step = store.api("event.steps", json!({}))["next"].take();
+    let task = json!({
+        "id": "01900000-0000-7000-8000-000000000001", "short_id": 9, "title": "from elsewhere",
+        "status": "pending", "created": "2026-01-01T00:00:00Z", "modified": "2026-01-01T00:00:00Z",
+    });
+    store.api("store.import", json!({ "tasks": [task] }));
+    let said = store.ok(&["undo"]);
+    let last = said.lines().last().expect("a line");
+    let passed = format!(
+        "Step {step} is undone. It passed over 1 newer change that is not a step: a sync, an \
+         import or an older tasqx made it."
+    );
+    assert_eq!(last, passed, "{said}");
+}

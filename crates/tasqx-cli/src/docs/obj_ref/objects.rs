@@ -214,7 +214,7 @@ pub(in crate::docs) const OBJECTS: [Object; 12] = [
                <code>annotation.remove</code> redacts the body out of the \
                <code>annotation.add</code> event that wrote the note, so a removed note's text \
                does not survive in the log. <code>event.revert</code> rewrites nothing either: it \
-               undoes the newest event by appending its inverse, and refuses by name the ops it \
+               undoes a step by appending the inverse of each of its events, and refuses by name the ops it \
                cannot reverse.",
         namespaces: &["event"],
         linked: &[],

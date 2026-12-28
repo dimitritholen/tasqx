@@ -34,17 +34,20 @@ Options:
           Print version
 
 EXAMPLES
-  tasqx undo    # reverses the newest event, and says which one
+  tasqx undo    # takes back your last step, and says which one
   tasqx untag 42 api && tasqx undo    # the tag comes back off the shelf
-  tasqx undo --list    # the last changes, whose they are, and which one undo takes back
+  tasqx undo --list    # the last steps, whose they are, and which ones can go back
+  tasqx undo 412    # takes back step 412 and leaves the later ones
 
-NOTE  It takes no ref, and that is the design: only the NEWEST event can be reversed exactly, because nothing has happened since to have read or overwritten what the inverse puts back.
+NOTE  A step is everything one command changed, and it goes back as a whole or not at all. Run `undo` again to go one step further back. Only your own steps count: an agent's goes back when you name its number from `undo --list`.
       Thirteen operations are undoable — `done`, `cancel`, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and `tokens add --correct`. Every other one exits 5 naming itself and the verb that does take it back (`start` -> `tasqx stop`, `archive` -> `tasqx unarchive`).
       Undoing a `done` puts the task back in the status it left, takes a running interval back off the total, and reopens the criteria the completion proved. A recurring task's next instance is removed with it when nothing has touched that instance; if it was touched, or the completion recorded a token measurement, undo refuses and says which. Undoing a `cancel` restores the status it left. Undoing a `modify` puts back every field it changed, and the answer lists them; a `modify` or `tag` recorded by an older tasqx did not note what it replaced, so undo refuses those and says so.
       Undoing an `annotate` removes the note for good, as `tasqx unannotate` does: its text goes from the history and from every export, and the answer shows it one last time. Your own store keeps the text for a later redo, until `tasqx unannotate 42 <id>` with the note's full id, which `--json` prints. It goes from your other computers at the next sync.
       Undo APPENDS: the event it reverses stays in the log and a new `undo` event lands behind it, so `tasqx chart` and the audit trail read `X happened, then it was undone`.
-      There is no redo, so `tasqx undo` twice in a row exits 5: the second one would find the first undo as the newest event and the pair would toggle forever.
-      It reverses the newest RECORDED event, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the previous change. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.
-      A single event outside the undoable thirteen permanently blocks undo for everything BEFORE it, not just for itself: the newest event on an active store is often `add` or `start`, and once one of those lands, an annotation from ten seconds earlier can never be reached. This is a same-breath affordance — undo the thing you just did — not an undo stack.
+      A step does not go back when a later one changed the same field, tag, note or clock; exit 5 names the later step. A change that was itself undone is not in the way.
+      There is no redo, and `undo` never takes back an undo.
+      What a sync, an import or an older tasqx changed is not a step. `undo` looks past it, and the last line says that it did. If it changed the same field as your step, `undo` refuses.
+      It takes back the last RECORDED step, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the step before. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.
+      `undo` never skips a step by itself. When your last one is outside the undoable thirteen, such as an `add` or a `start`, it refuses and gives the number of your step before that one, if it can go back: `tasqx undo <that number>`.
 
 See also: untag · undep · reopen · chart · history        Full manual: tasqx manual

@@ -4,27 +4,29 @@ use serde_json::{json, Value};
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::echo::{echo_write, titles_of};
+use crate::verbs::echo::{read_back_or_self, titles_of};
 use crate::{render, CmdOutcome};
 
 /// `tasqx undo` — the safety net (DESIGN §5 example 12).
 ///
-/// The whole of this function is the call and the lines it prints — and those
-/// lines are the point, because
+/// A line for each change of the step, the one written last first, because
 /// "undone" with nothing after it is exactly the answer a user cannot check
 /// against what they actually did.
 pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOutcome {
     let params = step.map_or_else(|| json!({}), |step| json!({ "step": step }));
-    echo_write(be, "event.revert", &params, |be, result, task, now| {
-        let blocker: Vec<i64> = result
-            .get("restored")
-            .and_then(|r| r.get("depends_on"))
-            .and_then(Value::as_i64)
+    let result = be.call("event.revert", &params)?;
+    let mut text = String::new();
+    for change in result["changes"].as_array().into_iter().flatten() {
+        let blocker: Vec<i64> = change["restored"]["depends_on"]
+            .as_i64()
             .into_iter()
             .collect();
+        let task = read_back_or_self(be, change);
         let titles = titles_of(be, &blocker);
-        render::undone(ctx, result, task, &titles, now)
-    })
+        text += &render::undone(ctx, change, &task, &titles, crate::clock::now());
+    }
+    text += &render::undone_step(&result);
+    Ok((result, text))
 }
 
 /// `tasqx undo --list` (D390).

@@ -39,7 +39,7 @@
   accept       Accept a proposal from triage: it becomes pending.
   decline      Decline a proposal from triage: it is cancelled.
   duplicate    Mark a proposal in triage a duplicate of another task.
-  undo         Take back the last thing this store recorded.
+  undo         Take back your last step, and the one before it when you r…
   history      Show what happened to one task, newest first.
   annotate     Attach a timestamped note to a task, correct one, or move …
   unannotate   Permanently scrub one annotation's text.

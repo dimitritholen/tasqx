@@ -51,7 +51,7 @@ New here? [Install tasqx](Getting-Started.md), and then do your
 | `done` | Finishes a task | [Working on tasks](Working-on-Tasks.md#tasqx-done) |
 | `cancel` | Cancels a task | [Working on tasks](Working-on-Tasks.md#tasqx-cancel) |
 | `reopen` | Opens a finished or cancelled task again | [Working on tasks](Working-on-Tasks.md#tasqx-reopen) |
-| `undo` | Takes back the last change | [Working on tasks](Working-on-Tasks.md#tasqx-undo) |
+| `undo` | Takes back your last change, one step at a time | [Working on tasks](Working-on-Tasks.md#tasqx-undo) |
 | `history` | Shows what happened to a task | [Working on tasks](Working-on-Tasks.md#tasqx-history) |
 | `dep`, `undep` | Lets a task wait for another one | [Working on tasks](Working-on-Tasks.md#dependencies) |
 | `triage`, `accept`, `decline`, `duplicate` | Answers proposed tasks | [Working on tasks](Working-on-Tasks.md#tasqx-triage) |
@@ -117,8 +117,8 @@ New here? [Install tasqx](Getting-Started.md), and then do your
 
 ## Honest edges
 
-- `tasqx undo` takes back only the last change. If it cannot, it names the command that
-  can.
+- `tasqx undo` cannot take back everything, such as an `add` or a `start`. It then names
+  the command that can. There is no redo yet.
 - On the full screens you can start a task, but not edit or finish one. Use a command,
   the [board](Dashboard-and-Live-View.md#tasqx-board) or the
   [desktop app](Desktop-App.md) for that.
