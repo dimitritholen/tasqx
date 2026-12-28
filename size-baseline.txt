@@ -12,7 +12,7 @@ crates/tasqx-cli/src/argv.rs	lines	53	prepass_built
 crates/tasqx-cli/src/argv.rs	lines	42	tests::check_add_hides_a_body_that_opens_like_a_flag
 crates/tasqx-cli/src/argv.rs	nesting	4	escape_check_body
 crates/tasqx-cli/src/argv.rs	nesting	4	reorder_note
-crates/tasqx-cli/src/backend.rs	file	592
+crates/tasqx-cli/src/backend.rs	file	524
 crates/tasqx-cli/src/backend.rs	lines	52	store_location
 crates/tasqx-cli/src/backend.rs	args	6	ambient_socket_note
 crates/tasqx-cli/src/backend.rs	nesting	4	db_path_resolved
@@ -238,7 +238,7 @@ crates/tasqx-cli/src/tui/dashboard/tests/panel_text.rs	lines	71	a_project_name_i
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	lines	47	the_selected_task_shows_its_whole_title_deadline_and_context
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	args	6	tasks_body_in
 crates/tasqx-cli/src/tui/dashboard_screen/gate.rs	args	6	dashboard_active
-crates/tasqx-cli/src/tui/dashboard_screen/session.rs	lines	87	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen/session.rs	lines	76	dashboard_session
 crates/tasqx-cli/src/tui/dashboard_screen/session.rs	args	7	dashboard_session
 crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	57	moving_refreshing_and_returning_from_pick_write_no_tracking_event
 crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	49	pick_and_notes_open_on_the_dashboards_own_terminal

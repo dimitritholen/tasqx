@@ -8,12 +8,14 @@ mod key_strip;
 mod key_table;
 mod recording;
 mod script;
+mod slow;
 
 pub(crate) use ascii::{assert_ascii, assert_scrolled_ascii, ASCII, SIZES};
 pub(crate) use key_strip::{assert_strip_is_whole, strip};
 pub(crate) use key_table::{assert_table_agrees, Input};
 pub(crate) use recording::Recording;
 pub(crate) use script::Script;
+pub(crate) use slow::Slow;
 
 /// The slate ground a screen drawn in truecolor must show (D301): every
 /// cell on the canvas, the band or the strip and none on the terminal's

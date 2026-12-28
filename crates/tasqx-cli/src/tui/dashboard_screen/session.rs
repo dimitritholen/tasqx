@@ -78,6 +78,32 @@ fn read_open_again(be: &mut Backend, app: &mut tui::dashboard::App) -> Result<()
     Ok(())
 }
 
+/// Read everything on the screen again; the mark it was read at.
+///
+/// A read that fails mid-session ends the session rather than redrawing
+/// stale numbers under a live-looking screen. The error is carried out and
+/// reported on the normal terminal, because a message printed here is wiped
+/// by the restore that follows it.
+fn reload(be: &mut Backend, app: &mut tui::dashboard::App) -> Result<Option<String>, ApiError> {
+    let (data, mark) = marked_data(be, app.window_days())?;
+    app.replace(data);
+    read_open_again(be, app)?;
+    Ok(mark)
+}
+
+/// A tick that began at `now`: the screen read again when that is due.
+fn tick(
+    be: &mut Backend,
+    app: &mut tui::dashboard::App,
+    ticker: &mut Ticker,
+    now: std::time::Instant,
+) -> Result<(), ApiError> {
+    if ticker.due(be, now)?.is_some() {
+        ticker.read(reload(be, app)?, now);
+    }
+    Ok(())
+}
+
 /// Open the task `enter` asked for, read by its UUID. A row can be gone by
 /// now, done in another terminal: that is said in the footer, and anything
 /// else ends the session.
@@ -121,17 +147,6 @@ pub(crate) fn dashboard_session<T: tui::Term>(
     use tui::dashboard::Action;
 
     let mut ticker = Ticker::new(mark, input.now());
-    // A read that fails mid-session ends the session rather than redrawing
-    // stale numbers under a live-looking screen. The error is carried out and
-    // reported on the normal terminal, because a message printed here is wiped
-    // by the restore that follows it.
-    let reload =
-        |be: &mut Backend, app: &mut tui::dashboard::App| -> Result<Option<String>, ApiError> {
-            let (data, mark) = marked_data(be, app.window_days())?;
-            app.replace(data);
-            read_open_again(be, app)?;
-            Ok(mark)
-        };
     loop {
         let mut placed = Vec::new();
         let mut has_slot = false;
@@ -170,14 +185,10 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         };
         let Some(ev) = ev else {
             let now = input.now();
-            match ticker.due(be, now) {
-                Ok(false) => {}
-                Ok(true) => match reload(be, app) {
-                    Ok(mark) => ticker.read(mark, now),
-                    Err(e) => return Ok(Err(e)),
-                },
-                Err(e) => return Ok(Err(e)),
+            if let Err(e) = tick(be, app, &mut ticker, now) {
+                return Ok(Err(e));
             }
+            ticker.ended(input.now());
             continue;
         };
         // Resize and paste just redraw; only keys are decisions.

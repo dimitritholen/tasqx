@@ -81,7 +81,7 @@ impl KeyGate {
     pub(crate) const FIRST_REPEAT: Duration = Duration::from_millis(1200);
     /// Longer than the slowest repeat Windows offers (2 a second).
     pub(crate) const NEXT_REPEAT: Duration = Duration::from_millis(600);
-    const LET_GO: Duration = Duration::from_millis(20);
+    pub(crate) const LET_GO: Duration = Duration::from_millis(20);
 
     /// A gate for `key`, which is not down.
     pub fn new(key: KeyCode) -> Self {

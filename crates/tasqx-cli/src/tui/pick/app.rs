@@ -1,10 +1,13 @@
 //! What the browser remembers between two draws, and what it asks its loop for.
 
+use std::time::Duration;
+
 use jiff::Timestamp;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde_json::Value;
 use tasqx_core::markdown::TimeFormat;
 
+use super::blind::Blind;
 use super::row::Row;
 use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
@@ -54,6 +57,11 @@ pub struct App {
     /// A sentence for the bottom row in place of the key bar, until the next
     /// key: why a key did nothing (`s` on a task that cannot start).
     pub(super) status: Option<String>,
+    /// Why the last tick could not read the list, in the same place, until a
+    /// tick that can or the next key.
+    pub(crate) unread: Option<String>,
+    /// Which keys were sent before the reader saw what is selected now.
+    pub(super) blind: Blind,
     pub(super) theme: Theme,
     pub(super) caps: Caps,
     pub(super) time_format: TimeFormat,
@@ -95,6 +103,8 @@ impl App {
             detail: None,
             origin: Origin::default(),
             status: None,
+            unread: None,
+            blind: Blind::default(),
             theme: ctx.theme.clone(),
             caps: ctx.caps,
             time_format: ctx.time_format,
@@ -208,11 +218,6 @@ impl App {
         self.selected().filter(|_| open)
     }
 
-    /// Put `why` on the bottom row until the next key.
-    pub fn say(&mut self, why: String) {
-        self.status = Some(why);
-    }
-
     /// The answer the reader shows, when it is the selected task's.
     pub(super) fn card(&self) -> Option<&Card> {
         let id = &self.selected()?.id;
@@ -244,9 +249,11 @@ impl App {
     }
 
     /// Hear a key event before anything acts on it, `waited` being how long
-    /// the loop waited for it. Every event, also a release and a key the
-    /// screen does not answer: [`KeyGate`] tells a held Enter by them.
-    pub fn hear(&mut self, key: &KeyEvent, waited: std::time::Duration) {
+    /// the loop waited for it and `shown` how long of that the last frame was
+    /// there. Every event, also a release and a key the screen does not
+    /// answer: [`KeyGate`] tells a held Enter by them.
+    pub fn hear(&mut self, key: &KeyEvent, waited: Duration, shown: Duration) {
         self.enter.hear(key, waited);
+        self.blind.hear(key, waited, shown);
     }
 }

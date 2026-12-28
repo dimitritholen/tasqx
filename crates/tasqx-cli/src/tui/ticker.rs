@@ -39,9 +39,13 @@ pub(crate) fn data_mark(be: &mut Backend) -> Result<Option<String>, ApiError> {
 pub(crate) struct Ticker {
     seen: Option<String>,
     read_at: Instant,
-    /// The last tick, read or not.
+    /// The end of the last tick, whatever came of it.
     checked: Instant,
 }
+
+/// A read that is due, and the mark it will be at: read before the rows, so a
+/// write in between is read at the next tick.
+pub(crate) struct Due(Option<String>);
 
 impl Ticker {
     pub(crate) fn new(seen: Option<String>, now: Instant) -> Self {
@@ -61,9 +65,22 @@ impl Ticker {
 
     /// The tick: one small read, which says whether the big ones are due,
     /// because the store moved or the clock-driven text is a minute old (D286).
-    pub(crate) fn due(&mut self, be: &mut Backend, now: Instant) -> Result<bool, ApiError> {
+    pub(crate) fn due(&self, be: &mut Backend, now: Instant) -> Result<Option<Due>, ApiError> {
+        let mark = data_mark(be)?;
+        let due = mark != self.seen || now - self.read_at >= STALE_AFTER;
+        Ok(due.then_some(Due(mark)))
+    }
+
+    /// The tick ended at `now`, also when the store did not answer. Counted
+    /// from its start, one that took five seconds would be followed by the
+    /// next at once, and no key would be read again.
+    pub(crate) fn ended(&mut self, now: Instant) {
         self.checked = now;
-        Ok(data_mark(be)? != self.seen || now - self.read_at >= STALE_AFTER)
+    }
+
+    /// What was `due` is read, as of `now`.
+    pub(crate) fn caught_up(&mut self, due: Due, now: Instant) {
+        self.read(due.0, now);
     }
 
     /// The screen was read at `now`, `seen` being the mark read before it.

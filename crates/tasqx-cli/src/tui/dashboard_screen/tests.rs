@@ -440,3 +440,27 @@ fn a_restart_of_an_already_running_task_still_reaches_the_scrollback() {
         "the reader pressed `s` and got an answer; it may not be dropped: {picked:?}"
     );
 }
+
+/// A check that takes longer than a tick, with and without something to read
+/// again: the next one is a tick after its end, so the `q` is read.
+#[test]
+fn a_slow_store_does_not_take_the_keys() {
+    use crate::tui::testing::{Script, Slow};
+    use std::time::Duration;
+    for written in [false, true] {
+        let (mut be, ctx, mut app, mark, mut term) = refreshing();
+        if written {
+            be.call("task.add", &json!({ "title": "written elsewhere" }))
+                .unwrap();
+        }
+        let slow = Duration::from_secs(6);
+        let keys = Script::new().key(slow, ratatui::crossterm::event::KeyCode::Char('q'));
+        let (mut keys, mut be) = Slow::over(be, slow, keys);
+        let leave = dashboard_session(
+            &mut term, &mut keys, &mut be, &ctx, &mut app, mark, &mut None,
+        )
+        .expect("terminal")
+        .expect("store");
+        assert_eq!(leave, Leave::Quit);
+    }
+}

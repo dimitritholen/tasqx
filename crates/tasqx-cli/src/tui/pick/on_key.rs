@@ -22,7 +22,9 @@ impl App {
         } else {
             key.modifiers.contains(KeyModifiers::CONTROL)
         };
-        self.status = None;
+        // A key the reader sent before they could read what became of their
+        // task does not wipe it.
+        (self.status, self.unread) = (self.blind.why(), None);
         // Ctrl-C leaves from any state, mid-query included: a modal screen that
         // traps the conventional interrupt is how a TUI ends up killed from
         // another window with the terminal still in raw mode. From the

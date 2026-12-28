@@ -45,9 +45,14 @@ impl App {
         let Some((short_id, id)) = was else {
             return;
         };
-        if self.selected().is_none_or(|r| r.id != id) {
+        // A search that remembers another task puts the cursor on that one, or
+        // on the best match; the task the reader is on goes before both.
+        let still = |i: &usize| self.rows[*i].id == id;
+        if let Some(at) = self.ls.matches.iter().position(still) {
+            self.ls.cursor = at;
+        } else {
             self.ls.cursor = at.min(self.ls.matches.len().saturating_sub(1));
-            self.status = Some(format!("#{short_id} is no longer in this list"));
+            self.lost(format!("#{short_id} is no longer in this list"));
             self.detail = None;
             if self.ls.mode == Mode::Detail {
                 self.ls.mode = Mode::List;
@@ -75,10 +80,23 @@ impl App {
             (Mode::Detail, false) if self.wanted().is_some() => "opened",
             _ => "started",
         };
-        self.status = Some(gone(self.rows[at].short_id, what));
+        self.lost(gone(self.rows[at].short_id, what));
         self.ls.mode = Mode::List;
         self.detail = None;
         self.drop_row(at);
+    }
+
+    /// The selected task left, and another one is selected now: `why` says so,
+    /// and a key that was sent before it could be read starts nothing.
+    fn lost(&mut self, why: String) {
+        self.blind.since(why.clone());
+        self.status = Some(why);
+    }
+
+    /// Whether the key that asks to start a task was sent before the reader
+    /// could see which one is selected.
+    pub fn sent_blind(&self) -> bool {
+        self.blind.why().is_some()
     }
 
     /// Take row `at` out of the list, the cursor staying where it is.
