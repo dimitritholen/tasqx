@@ -22407,3 +22407,21 @@ longer has those of earlier today.
 
 **Rejected:** hours for a deadline of tomorrow that is near. It says more, and lets a task for
 tomorrow read as one for today.
+
+### D388 — In the desktop app the numbers over the task list are of that list (task #743; amends D307)
+
+**Decision.**
+
+- *Overdue and running over the list are counted under its filter*, by the daemon, and are left out
+  until they are known. The sidebar and the dashboard still count the store.
+- *The Sort menu offers `project` and `status` (D386) when the daemon takes them.* No capability
+  names the sort keys, so each connection is asked once. An address with a key that the daemon
+  refuses opens in the usual order, as one with an unknown key does.
+
+**Why.** Over the list of finished tasks stood
+"12 tasks, 22 overdue, 1 running".
+
+**Rejected: `report.summary` with the filter for the counts.** It reads the tokens of every task
+to answer two numbers that `task.list` has as a total.
+
+**Where:** `apps/tasqx-desktop/src/screens/{ListSummary.tsx,SortField.tsx}`.

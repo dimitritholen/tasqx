@@ -159,14 +159,15 @@ export function TasksSummary({
   total,
   loading,
   failed,
-  cards,
+  counts,
 }: {
   filter: string;
   total: number;
   loading: boolean;
   /** The read failed, or could not be made: `total` is then none, or that of the list before it. */
   failed: boolean;
-  cards: Cards;
+  /** Of the same list; null while they are not known. */
+  counts: { overdue: number; running: number } | null;
 }) {
   if (loading && total === 0) return <span>loading…</span>;
   const view = viewOf(filter);
@@ -178,12 +179,20 @@ export function TasksSummary({
           {total} {total === 1 ? 'task' : 'tasks'}
         </span>
       )}
-      {cards.overdue > 0 && (
+      {!failed && counts !== null && <LateAndRunning {...counts} />}
+    </>
+  );
+}
+
+function LateAndRunning({ overdue, running }: { overdue: number; running: number }) {
+  return (
+    <>
+      {overdue > 0 && (
         <span className="summary-drop">
-          <b>{cards.overdue} overdue</b>
+          <b>{overdue} overdue</b>
         </span>
       )}
-      {cards.active > 0 && <span className="summary-run summary-drop">▶ {cards.active} running</span>}
+      {running > 0 && <span className="summary-run summary-drop">▶ {running} running</span>}
     </>
   );
 }
@@ -193,12 +202,7 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
   return (
     <>
       <span>{cards.open} open</span>
-      {cards.overdue > 0 && (
-        <span className="summary-drop">
-          <b>{cards.overdue} overdue</b>
-        </span>
-      )}
-      {cards.active > 0 && <span className="summary-run summary-drop">▶ {cards.active} running</span>}
+      <LateAndRunning overdue={cards.overdue} running={cards.active} />
     </>
   );
 }

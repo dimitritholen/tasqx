@@ -23,7 +23,10 @@ const SCREENS = ['charts', 'activity', 'reports', 'memory', 'graph', 'triage', '
 /** What re-reads each thing an event can make out of date; the open task has its own rule. */
 function refreshers(controller: ConnectionController, store: DashboardStore): Record<Exclude<Stale, 'open' | 'detail'>, () => void> {
   return {
-    page: () => void refreshPage(controller.client, store),
+    page: () => {
+      void refreshPage(controller.client, store);
+      store.reads.stale('page');
+    },
     counts: () => void refreshCounts(controller.client, store),
     projects: () => void refreshProjects(controller.client, store),
     // A note's event carries no body, so the Notes list is re-read whole (D241).

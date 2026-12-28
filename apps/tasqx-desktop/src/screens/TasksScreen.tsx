@@ -10,11 +10,12 @@ import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { AppliesLater, isPageBehind } from './AppliesLater';
 import { FILTER_INPUT_ID, FilterField } from './FilterField';
-import { setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
+import { setFilter, setPage, setSelection, useScreenRoute } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
 import { NewTaskForm } from './NewTaskForm';
 import { NewTaskNews } from './NewTaskNews';
+import { SortField } from './SortField';
 import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
 import { NoMatch, StoreEmpty } from './TasksEmpty';
@@ -25,23 +26,6 @@ import { useNewTaskForm } from './useNewTaskForm';
  * hash query and nothing else, so a link to this screen is a link to exactly
  * these rows, and the store re-reads the page whenever one of them moves.
  */
-
-const SORT_LABELS: Record<(typeof SORT_KEYS)[number], string> = {
-  urgency: 'Urgency',
-  short_id: 'ID',
-  priority: 'Priority',
-  due: 'Due',
-  created: 'Created',
-  modified: 'Modified',
-  title: 'Title',
-  tokens: 'Tokens',
-};
-
-/** The eight sort keys, each way round. */
-const SORT_OPTIONS = SORT_KEYS.flatMap((key) => [
-  { value: key, label: `${SORT_LABELS[key]} ↑` },
-  { value: `-${key}`, label: `${SORT_LABELS[key]} ↓` },
-]);
 
 /** "1–50 of 312" — where this page sits in the result, in the server's numbers. */
 export function pageLabel(offset: number, count: number, total: number): string {
@@ -188,16 +172,7 @@ export function TasksScreen() {
     <div className="screen screen-wide tasks-screen">
       <div className="toolbar">
         <FilterField filter={target.filter} error={badFilter} />
-        <label className="sort-field">
-          <span className="sort-label">Sort</span>
-          <select aria-label="Sort" value={target.sort[0] ?? ''} onChange={(event) => setSort(event.target.value)}>
-            {SORT_OPTIONS.map((option) => (
-              <option value={option.value} key={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SortField sort={target.sort[0] ?? ''} />
         {canCreate && !creating && (
           <Button
             variant="primary"

@@ -22,7 +22,7 @@ src/screens/MemoryScreen.tsx	lines	73	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
 src/screens/TaskTable.tsx	lines	147	TaskTable
-src/screens/TasksScreen.tsx	lines	114	TasksScreen
+src/screens/TasksScreen.tsx	lines	105	TasksScreen
 src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell
 src/shell/CommandPalette.tsx	lines	87	CommandPalette

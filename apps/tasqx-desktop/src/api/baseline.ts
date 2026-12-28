@@ -197,11 +197,14 @@ async function nextDeadline(client: ApiClient): Promise<string | null | undefine
 const first = (moments: (string | null | undefined)[]): string | undefined =>
   moments.filter((at) => typeof at === 'string').sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 
+/** How many tasks a filter matches, on all its pages. */
+export async function countOf(client: ApiClient, filter: string): Promise<number> {
+  return (await client.request<TaskListResult>('task.list', { filter, limit: 1, fields: ['short_id'] })).total;
+}
+
 /** The counts as one read of six requests; a superseded one is dropped, as `readPage` drops one (D307). */
 async function readCounts(client: ApiClient, store: DashboardStore): Promise<void> {
   const seq = store.beginRead('summary');
-  const total = async (filter: string): Promise<number> =>
-    (await client.request<TaskListResult>('task.list', { filter, limit: 1, fields: ['short_id'] })).total;
   try {
     // What is still ahead first: a moment that passes while the rest are read is counted already.
     const [due, dated] = await Promise.all([
@@ -211,9 +214,9 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
     const triage = store.triageReads.begin();
     // The report last: it may take minutes, and the daemon answers a connection in order.
     const [blocked, completed, working, report] = await Promise.all([
-      total(BLOCKED_FILTER),
-      total(doneFilter()),
-      total(WORKING_FILTER),
+      countOf(client, BLOCKED_FILTER),
+      countOf(client, doneFilter()),
+      countOf(client, WORKING_FILTER),
       client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
     ]);
     const nextMoment = first([due, dated]) ?? null;
