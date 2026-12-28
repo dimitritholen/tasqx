@@ -196,3 +196,30 @@ fn a_spawn_does_not_get_the_delivery_note() {
         assert_eq!(bodies, Vec::from_iter(older));
     }
 }
+
+/// The hints only decorate the answer. One that cannot be read comes after the
+/// commit, so the completion stands, for a person and for a merge.
+#[test]
+fn a_hint_that_fails_takes_no_completion_back() {
+    let completions: [fn(&Engine, &str) -> bool; 2] = [
+        |e, _| e.task_done(&json!({ "ref": 1 })).is_err(),
+        |e, note| {
+            e.task_done_merged(&json!({ "ref": 1 }), Some(note))
+                .is_err()
+        },
+    ];
+    let statuses = completions.map(|complete| {
+        let e = Engine::open_in_memory().unwrap();
+        e.task_add(&json!({ "title": "one" })).unwrap();
+        let note = json!({ "ref": 1, "body": "delivered" });
+        let note = e.annotation_add(&note).unwrap()["annotation"]["id"].clone();
+        // Only the hints of a completion without a token count read this table.
+        let gone = "ALTER TABLE token_usage RENAME TO gone";
+        e.conn.execute_batch(gone).unwrap();
+        assert!(complete(&e, note.as_str().unwrap()), "the hint failed");
+        let status = "SELECT status FROM tasks WHERE short_id = 1";
+        let read = |r: &rusqlite::Row| r.get::<_, String>(0);
+        e.conn.query_row(status, [], read).unwrap()
+    });
+    assert_eq!(statuses, ["done", "done"]);
+}

@@ -1,5 +1,6 @@
 //! The hints in `task.done`'s answer.
 
+use super::done_ask::DoneAsk;
 use super::*;
 
 impl Engine {
@@ -7,9 +8,7 @@ impl Engine {
         &self,
         out: &mut Value,
         task: &Task,
-        usage_missing: bool,
-        named_tool: &Option<String>,
-        named_model: &Option<String>,
+        ask: &DoneAsk,
     ) -> Result<(), ApiError> {
         // D50: a completion with no self-report nudges the machine caller
         // toward the primary channel. Response key only — built after the
@@ -85,13 +84,13 @@ impl Engine {
                 ));
             }
         }
-        if usage_missing {
+        if ask.usage.is_none() {
             let already_self_reported: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM token_usage WHERE task_id = ?1 AND source = ?2)",
                 params![task.id, crate::tokens::SOURCE_SELF_REPORT],
                 |r| r.get(0),
             )?;
-            let recorded: Vec<&str> = [("tool", named_tool), ("model", named_model)]
+            let recorded: Vec<&str> = [("tool", &ask.named.0), ("model", &ask.named.1)]
                 .into_iter()
                 .filter_map(|(k, v)| v.as_ref().map(|_| k))
                 .collect();

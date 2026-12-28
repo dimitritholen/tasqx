@@ -634,7 +634,7 @@ crates/tasqx-core/src/engine/task/adjust_tracked.rs	lines	45	impl Engine::task_a
 crates/tasqx-core/src/engine/task/brief_memory.rs	lines	66	impl Engine::derived_memory
 crates/tasqx-core/src/engine/task/claim.rs	lines	45	impl Engine::task_release
 crates/tasqx-core/src/engine/task/claim_state.rs	args	6	write_claim
-crates/tasqx-core/src/engine/task/done.rs	lines	87	impl Engine::task_done_inner
+crates/tasqx-core/src/engine/task/done.rs	lines	80	impl Engine::task_done_inner
 crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
 crates/tasqx-core/src/engine/task/done_tests.rs	lines	70	a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
 crates/tasqx-core/src/engine/task/get.rs	lines	64	impl Engine::task_detail_within_snapshot

@@ -61,15 +61,22 @@ impl Engine {
     pub fn task_done(&self, p: &Value) -> Result<Value, ApiError> {
         let ask = done_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.done_within(&tx, &ask)?;
+        let (mut out, task) = self.done_within(&tx, &ask)?;
         tx.commit()?;
+        self.done_hints(&mut out, &task, &ask)?;
         Ok(out)
     }
 
-    /// `task.done` in the caller's transaction.
-    pub(super) fn done_within(&self, tx: &Transaction, ask: &DoneAsk) -> Result<Value, ApiError> {
+    /// `task.done` in the caller's transaction: its answer and the task as it
+    /// was. The hints are the caller's to add, after its commit: one that cannot
+    /// be read must not take the completion back.
+    pub(super) fn done_within(
+        &self,
+        tx: &Transaction,
+        ask: &DoneAsk,
+    ) -> Result<(Value, Task), ApiError> {
         match self.task_done_inner(tx, ask, None)? {
-            MergeDone::Completed(out) => Ok(out),
+            (MergeDone::Completed(out), task) => Ok((out, task)),
             _ => Err(ApiError::internal("task.done answered without completing")),
         }
     }
@@ -90,10 +97,11 @@ impl Engine {
     ) -> Result<MergeDone, ApiError> {
         let ask = done_ask(p)?;
         let tx = self.begin_mutation()?;
-        let done = self.task_done_inner(&tx, &ask, Some(pin))?;
+        let (mut done, task) = self.task_done_inner(&tx, &ask, Some(pin))?;
         // The other answers wrote nothing.
-        if matches!(done, MergeDone::Completed(_)) {
+        if let MergeDone::Completed(out) = &mut done {
             tx.commit()?;
+            self.done_hints(out, &task, &ask)?;
         }
         Ok(done)
     }
@@ -104,12 +112,12 @@ impl Engine {
         tx: &Transaction,
         ask: &DoneAsk,
         merge: Option<Option<&str>>,
-    ) -> Result<MergeDone, ApiError> {
+    ) -> Result<(MergeDone, Task), ApiError> {
         let task = self.resolve_ref_value_on(tx, &ask.target)?;
         guard_rev(ask.expected_rev, &task)?;
         if let Some(pin) = merge {
             if let Some(early) = self.merge_done_gate(tx, &task, pin)? {
-                return Ok(early);
+                return Ok((early, task));
             }
         }
         let pin = merge.flatten();
@@ -268,13 +276,6 @@ impl Engine {
         if let Some(sp) = spawned {
             out["spawned"] = sp;
         }
-        self.done_hints(
-            &mut out,
-            &task,
-            ask.usage.is_none(),
-            &ask.named.0,
-            &ask.named.1,
-        )?;
-        Ok(MergeDone::Completed(out))
+        Ok((MergeDone::Completed(out), task))
     }
 }
