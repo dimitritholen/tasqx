@@ -59,6 +59,8 @@ fn modify_refuses_a_title_of_only_task_numbers() {
     store.refuses(&["modify", "1", "3", "4", "+api"], "tasqx modify 3");
     store.refuses(&["modify", "1", "3,4"], "tasqx modify 3");
     store.refuses(&["modify", "1", "#3"], "tasqx modify 3");
+    store.refuses(&["modify", "1", "3\t4"], "tasqx modify 3");
+    store.refuses(&["modify", "1", " 3 "], "tasqx modify 3");
 
     store.ok(&["modify", "1", "3", "offertes", "sturen"]);
     assert_eq!(store.task("1")["title"], "3 offertes sturen");
@@ -77,6 +79,8 @@ fn modify_refuses_an_empty_field_and_names_the_command_that_clears_it() {
         ("Due:", "--clear due"),
         ("status:", "start/stop/done/cancel"),
         ("+", "tasqx untag"),
+        (" due:", "--clear due"),
+        (" status:done", "start/stop/done/cancel"),
     ] {
         store.refuses(&["modify", "1", word], clear);
     }
@@ -86,6 +90,31 @@ fn modify_refuses_an_empty_field_and_names_the_command_that_clears_it() {
 
     store.ok(&["modify", "1", "Betaling due: vrijdag"]);
     assert_eq!(store.task("1")["title"], "Betaling due: vrijdag");
+}
+
+/// `priority:` is no sugar key, so a value after the colon or quotes around the
+/// title do not help there.
+#[test]
+fn an_empty_field_that_only_has_an_option_names_that_option() {
+    let store = Store::with_task("title-option-field", "Bel de klant");
+    for (word, option) in [
+        ("priority:", "--priority"),
+        ("tracked:", "--tracked"),
+        ("budget_tokens:", "--budget-tokens"),
+        ("recurrence:", "--repeat"),
+    ] {
+        store.refuses(&["modify", "1", word], option);
+        let out = store.run(&["modify", "1", word]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains("colon") && !err.contains("quotes"), "{err}");
+    }
+}
+
+#[test]
+fn a_tag_that_is_refused_leaves_the_title_alone() {
+    let store = Store::with_task("title-bad-tag", "Bel de klant");
+    store.refuses(&["modify", "1", "Nieuw", "--tag", "two words"], "two-words");
+    store.refuses(&["modify", "1", "Nieuw", "--tag", ""], "empty tag");
 }
 
 #[test]
@@ -110,6 +139,7 @@ fn a_phone_number_stays_in_the_title_of_add_and_modify() {
         "Bel klant +31612345678 terug",
         "Bel +31 6 12345678 terug",
         "Bel +31 (0)20-123 45 67, dan mailen",
+        "Bel +31 6 20100314",
         "+31612345678 bellen",
     ]
     .iter()

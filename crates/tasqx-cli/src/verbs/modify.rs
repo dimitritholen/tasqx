@@ -32,7 +32,9 @@ pub(crate) struct ModifyArgs {
 /// `+tag` is the one exception to one-verb-one-method: tags do not live in the
 /// tasks row and `task.modify` has no `tags` field, so tags are applied with a
 /// follow-up `tag.add`. Dropping them silently to preserve the purity of the
-/// mapping would be the worse trade — the user typed `+tag` and meant it.
+/// mapping would be the worse trade — the user typed `+tag` and meant it. They
+/// are checked before the first of the two calls, so a tag that cannot be stored
+/// does not leave half a change behind.
 pub(crate) fn run_modify(
     be: &mut Backend,
     ctx: &Ctx,
@@ -49,6 +51,7 @@ pub(crate) fn run_modify(
     let parsed = sugar::parse_add(&rest, flags, sugar::ParseContext::Modify)?;
     // Taken before the fields are moved into `set`; see `name_the_cut`.
     let cut = cut_project_name(&parsed);
+    let tags = sugar::checked_tags(parsed.tags)?;
     let now = now_ts();
 
     let mut set = serde_json::Map::new();
@@ -118,7 +121,7 @@ pub(crate) fn run_modify(
         set.insert("budget_tokens".into(), json!(n));
     }
 
-    if set.is_empty() && parsed.tags.is_empty() {
+    if set.is_empty() && tags.is_empty() {
         return Err(ApiError::bad_request(
             "modify needs something to change — a title, inline sugar (due:friday, !high, \
              +tag, est:4h), a flag, or --clear <field>",
@@ -140,20 +143,63 @@ pub(crate) fn run_modify(
     // Tags: a second call, and deliberately AFTER the modify — if the modify is
     // rejected (bad value, or a lost `expected_rev` race) nothing at all should
     // have happened, and a tag applied first would survive the failure.
-    if !parsed.tags.is_empty() {
-        let tag_params = json!({ "ref": r#ref, "tags": parsed.tags.clone() });
-        let tag_result = be.call("tag.add", &tag_params)?;
-        if result.is_null() {
-            result = tag_result;
-        } else if let Some(tags) = tag_result.get("tags") {
-            result["tags"] = tags.clone();
-        }
+    if !tags.is_empty() {
+        result = add_tags(be, &r#ref, &tags, result)?;
     }
 
-    let task = read_back_or_self(be, &result);
-    let mut text = render::modified(ctx, &task, &set, &parsed.tags, crate::clock::now());
+    let task = with_saved_title(read_back_or_self(be, &result), &result);
+    let mut text = render::modified(ctx, &task, &set, &tags, crate::clock::now());
     text.push_str(&render::replaced_title(ctx, &result, &task));
     Ok((result, text))
+}
+
+/// Add `tags`, and put them in the `saved` result of the `task.modify` before it,
+/// which is null when there was none.
+fn add_tags(
+    be: &mut Backend,
+    task: &str,
+    tags: &[String],
+    mut saved: Value,
+) -> Result<Value, ApiError> {
+    let added = be
+        .call("tag.add", &json!({ "ref": task, "tags": tags }))
+        .map_err(|e| name_the_saved(e, &saved))?;
+    if saved.is_null() {
+        return Ok(added);
+    }
+    if let Some(tags) = added.get("tags") {
+        saved["tags"] = tags.clone();
+    }
+    Ok(saved)
+}
+
+/// `task` with the title this command stored. The read after the write can fail,
+/// or find the title that another writer gave the task since.
+fn with_saved_title(mut task: Value, result: &Value) -> Value {
+    if let Some(title) = result["set"].get("title") {
+        task["title"] = title.clone();
+    }
+    task
+}
+
+/// The error of a `tag.add` that came after a `task.modify` which was stored:
+/// it has to say so, because no card is printed.
+fn name_the_saved(e: ApiError, result: &Value) -> ApiError {
+    if result.is_null() {
+        return e;
+    }
+    let title = match (result["set"]["title"].as_str(), &result["previous_title"]) {
+        (Some(new), Value::String(old)) => format!(" The title is now {new:?}, it was {old:?}."),
+        _ => String::new(),
+    };
+    ApiError::new(
+        e.code,
+        format!(
+            "{} — the tags were not added, but the other changes were saved.{title}",
+            e.message
+        ),
+        e.data,
+    )
 }
 
 /// Reject "set X and clear X in one command". Both were typed on purpose and
@@ -170,3 +216,6 @@ pub(crate) fn guard_set_and_clear(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

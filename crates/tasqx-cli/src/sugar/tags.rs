@@ -12,7 +12,7 @@ use tasqx_core::ApiError;
 /// Three departures from the sugar path, all because there is no title here:
 ///
 ///  * A phone number after the `+` IS a tag. `untag` has to reach the ones that
-///    were stored before D384 kept them in the title.
+///    were stored before D385 kept them in the title.
 ///  * A bare `+` is **refused**, naming the word. C6's rule sends a token the
 ///    sugar declines to the TITLE, which is why `tasqx add "Display + Error"`
 ///    keeps its `+`. There is nowhere for it to go on this verb, so the choices
@@ -39,15 +39,20 @@ pub fn tag_arguments(words: &[String]) -> Result<Vec<String>, ApiError> {
                 })?,
             false => word.as_str(),
         };
-        if name.is_empty() {
-            return Err(ApiError::bad_request(
-                "an empty tag name was given — drop the argument rather than passing \"\"",
-            ));
-        }
         out.push(name.to_string());
     }
-    // D172: the core's spelling, so the echo marks the tag that was stored.
-    tasqx_core::storage::normalize_tags(out)
+    checked_tags(out)
+}
+
+/// `names` in the core's spelling (D172), so the echo marks the tag that was
+/// stored, or the refusal that `tag.add` would give.
+pub(crate) fn checked_tags(names: Vec<String>) -> Result<Vec<String>, ApiError> {
+    if names.iter().any(String::is_empty) {
+        return Err(ApiError::bad_request(
+            "an empty tag name was given — drop the argument rather than passing \"\"",
+        ));
+    }
+    tasqx_core::storage::normalize_tags(names)
 }
 
 #[cfg(test)]

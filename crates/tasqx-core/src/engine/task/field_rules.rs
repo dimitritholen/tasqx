@@ -71,7 +71,7 @@ pub(super) fn with_title_warning(out: &mut Value, title: &str) {
 }
 
 /// `task.modify`'s answer to a new title: the one it replaced, so a slip can be
-/// seen and typed back (D384), and the warning `task.add` gives.
+/// seen and typed back (D385), and the warning `task.add` gives.
 pub(super) fn with_title_change(out: &mut Value, previous: &str) {
     let Some(title) = out["set"]["title"].as_str().map(str::to_string) else {
         return;

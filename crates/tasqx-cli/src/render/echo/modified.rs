@@ -11,7 +11,7 @@ use crate::render::echo::context::{
 use crate::render::echo::fact::{exact_duration, plus, quiet, tag_list, Fact};
 use crate::render::echo::links::tag_set;
 use crate::render::echo::Titles;
-use crate::render::{field_ts, s, status_is_open, wrap_words};
+use crate::render::{field_ts, s, status_is_open, wrap_pieces};
 use crate::theme::Ctx;
 
 /// `tasqx cancel` / `tasqx reopen`. Cancelling releases dependents (D11) and
@@ -181,19 +181,38 @@ pub fn modified(
 }
 
 /// The line under `modify`'s card with the title it replaced, or nothing when
-/// the title is the same. Wrapped and never cut: it is what the user types back.
+/// the title is the same. Wrapped and never cut, and each line keeps the spaces
+/// it ends with: it is what the user types back.
 pub fn replaced_title(ctx: &Ctx, result: &Value, task: &Value) -> String {
     let old = s(result, "previous_title");
     if old.is_empty() || old == s(task, "title") {
         return String::new();
     }
     let lines = if on_terminal(ctx) {
-        wrap_words(&old, ctx.cols.saturating_sub(7).max(12))
+        let words = words_with_spaces(&old).into_iter().map(|word| ("", word));
+        wrap_pieces(words, ctx.cols.saturating_sub(7).max(12))
     } else {
         vec![old]
     };
     let label = quiet(ctx, "card.label", "was");
     format!("  {label}  {}\n", lines.join("\n       "))
+}
+
+/// `text` cut before each word but the first, so that the pieces together are
+/// `text` again.
+fn words_with_spaces(text: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut after_space = false;
+    for (i, c) in text.char_indices() {
+        if after_space && !c.is_whitespace() {
+            pieces.push(&text[start..i]);
+            start = i;
+        }
+        after_space = c.is_whitespace();
+    }
+    pieces.push(&text[start..]);
+    pieces
 }
 
 /// How a card names a field `modify` cleared: `list`'s word where it has one.

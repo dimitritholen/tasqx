@@ -22303,6 +22303,7 @@ commands on the selected task.
 **Where:** `apps/tasqx-desktop/src/screens/{useNewTaskForm.ts,NewTaskNews.tsx}`,
 `apps/tasqx-desktop/src/shell/shortcuts.ts`.
 ### D384 — `modify` refuses a title that is a slip and shows the one it replaced, and a phone number is no tag (task #739; extends D83, amends C6 and D172)
+### D385 — `modify` refuses a title that is a slip and shows the one it replaced, and a phone number is no tag (task #739; extends D83, amends C6 and D172)
 
 **Decision.** A word that no sugar takes becomes the title. On `modify` that replaces another
 title, so a few of those words are refused, before anything is written:
@@ -22311,7 +22312,7 @@ title, so a few of those words are refused, before anything is written:
   `modify` once for each task.
 - **A key without its value,** as an unquoted word anywhere: `due:`, and `due: friday`, where the
   space took the value away. The refusal names `--clear <field>`.
-- **A lone `name:` or a lone `+`** as the whole title. In a longer title they are prose, as D83
+- **A lone `name:` or a lone `+`** as the whole title, with or without spaces around it. In a longer title they are prose, as D83
   has it: `note: check this` is still a title.
 
 `add` refuses none of these: it has no title to lose.
@@ -22319,6 +22320,10 @@ title, so a few of those words are refused, before anything is written:
 **Every other new title shows the old one.** `task.modify` answers `previous_title`, read inside
 the write's own transaction, and the CLI prints it under the card after `was`. It is wrapped and
 never cut, because it is what the user types back.
+
+**The tags are checked before the first write.** `modify` stores them with a second call, so a tag
+that was refused there left the new title behind and showed neither. When that call fails for
+another reason, the error names both titles.
 
 **A `+` before a phone number is title text.** The number has 8 to 15 digits, in one word or with
 the usual spaces, dots, dashes and brackets. Below 8 digits it is a tag, so `+42` and `+2026` stay
