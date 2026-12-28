@@ -126,7 +126,7 @@ export function TasksScreen() {
   const { taskPage, tasks } = state;
   const { offers, writable } = useWrites();
   const canCreate = offers('task.add');
-  const { start: newTask, creating, news, form } = useNewTaskForm(target.filter);
+  const { start: newTask, creating, news, form } = useNewTaskForm(target);
 
   const page = target.page;
   const atStart = page === 0;

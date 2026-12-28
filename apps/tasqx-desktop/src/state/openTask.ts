@@ -35,7 +35,7 @@ export interface TaskHost extends PaneHost {
 }
 
 /** What `task.add` answers: where the task landed is the daemon's to say, as the default project is. */
-export type Created = Pick<TaskRow, 'short_id' | 'title' | 'project'>;
+export type Created = Pick<TaskRow, 'id' | 'short_id' | 'title' | 'project'>;
 
 export class OpenTask {
   private reads = 0;

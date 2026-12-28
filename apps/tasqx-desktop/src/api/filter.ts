@@ -3,3 +3,6 @@ const quoted = (value: string): string => (/^[\w./-]+$/.test(value) ? value : `"
 
 /** The one way a screen asks for a project's tasks, whatever it is called (D328). */
 export const projectFilter = (name: string): string => `project:${quoted(name)}`;
+
+/** `filter`, and of what it matches only the tasks with `title` in their title. The brackets keep an `or` in it whole. */
+export const withTitle = (filter: string, title: string): string => `${filter.trim() === '' ? '' : `(${filter}) `}title:${quoted(title)}`;
