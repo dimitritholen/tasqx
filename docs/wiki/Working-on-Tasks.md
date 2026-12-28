@@ -225,9 +225,14 @@ any more.
   a `start` starts the clock at this moment.
 - An agent that changes something else is not in the way. If it changed the same field, tag
   or note after your `undo`, `redo` refuses and names that change.
-- It repeats the step exactly, or it changes nothing and says why. So it refuses when it
-  would end a claim or stop another timer. It also refuses a `done` that passed checks,
-  because the history does not keep the evidence. Type that command again yourself.
+- It repeats the step exactly, or it changes nothing and says why. Then type the command
+  again yourself. It never repeats:
+  - a `done` that passed checks, because the history does not keep the evidence;
+  - a corrected token count;
+  - a change to several tasks that did not change each of them in the same way, such as a
+    tag that one of them had already.
+- It also refuses when something is in the way now: it would end a claim, stop another
+  timer, or make a different next task because you changed how often the task repeats.
 - A note comes back with its text, but as a new note with a new id.
 - Changed your mind again? `tasqx undo` takes the redo back.
 
