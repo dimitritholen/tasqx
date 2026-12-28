@@ -158,7 +158,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             "There is no redo, and `undo` never takes back an undo.",
             "What a sync, an import or an older tasqx changed is not a step. A plain `undo` looks past it, and the last line says that it did; `undo <number>` does not say so. If it changed the same field as your step, `undo` refuses, and an import can stop any step on the tasks it wrote.",
             "It takes back the last RECORDED step, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the step before. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.",
-            "Undoing a `start` stops the timer and counts no time. The timer that the start had stopped runs again; if you run another one since, undo refuses. It also refuses a `start` that took, renewed or ended a claim, and names `tasqx stop` and `tasqx release`, because undo changes no claim.",
+            "Undoing a `start` stops the timer and counts no time. The timer that the start had stopped runs again; if you run another one since, undo refuses. It also refuses a `start` that took, renewed or ended a claim, because undo changes no claim: run `tasqx stop`, and then `tasqx release`, or `tasqx claim` for a claim that `--force-claim` ended.",
             "`undo` never skips a step by itself. When your last one is outside the undoable fifteen, such as a `reopen`, it refuses and gives the number of your step before that one, if it can go back: `tasqx undo <that number>`.",
         ],
         see_also: &["untag", "undep", "reopen", "chart", "history"],

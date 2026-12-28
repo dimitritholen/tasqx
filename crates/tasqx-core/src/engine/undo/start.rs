@@ -37,7 +37,10 @@ pub(super) fn revert_start(
             "undoes": start.id,
         }),
     )?;
-    Ok(json!({ "status": Status::Pending.as_str() }))
+    let (wait, scheduled) = (task.wait.as_deref(), task.scheduled.as_deref());
+    let now = crate::clock::now();
+    let status = crate::types::effective_status(Status::Pending, wait, scheduled, now);
+    Ok(json!({ "status": status.as_str() }))
 }
 
 /// Refuse a `start` that also wrote a claim. Another agent may have read that
@@ -59,11 +62,11 @@ pub(super) fn require_no_claim_changed(
             "`tasqx stop <ref> --holder <holder>` and `tasqx release <ref> --holder <holder>` do it"
         }
     };
-    let why = format!(
-        "the `start` in step {step} also changed the claim of <holder> on #<ref> (`{}`), and \
-         `undo` changes no claim. Nothing was changed; {how}.",
-        claim.op
-    );
-    let why = way_back::fill(tx, &claim.entity_id, &claim.payload, &why);
-    Err(ApiError::conflict(why))
+    let fill = |text| way_back::fill(tx, &claim.entity_id, &claim.payload, text);
+    let (on, how) = (fill("#<ref>"), fill(how));
+    let (op, holder) = (&claim.op, claim.payload["holder"].as_str().unwrap_or(""));
+    Err(ApiError::conflict(format!(
+        "the `start` in step {step} also changed the claim of {holder} on {on} (`{op}`), and \
+         `undo` changes no claim. Nothing was changed; {how}."
+    )))
 }

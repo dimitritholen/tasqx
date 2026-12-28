@@ -23,7 +23,8 @@ pub(super) fn revert_stop(
     event_ts: &str,
 ) -> Result<Value, ApiError> {
     let (tracked, elapsed) = stopped_interval(payload)?;
-    if task.status != Status::Pending {
+    // A task that waits by now reads as backlog, and a timer runs there as well.
+    if !matches!(task.status, Status::Pending | Status::Backlog) {
         return Err(ApiError::conflict(format!(
             "#{} is {} — `undo` reopens the interval `stop` closed, which is only meaningful on \
              the pending task that stop left behind, and something has changed it since. Nothing \

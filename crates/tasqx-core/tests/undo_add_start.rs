@@ -242,12 +242,16 @@ fn a_start_that_changed_a_claim_is_refused_and_says_what_to_run() {
             ok(&e, "task.claim", held);
         }
         ok(&e, "task.start", start);
-        let before = get(&e, 1);
+        let stands = || {
+            let task = get(&e, 1);
+            ["_rev", "status", "claimed_by", "claim_expires"].map(|key| task[key].clone())
+        };
+        let before = stands();
         let why = refused(&e, last(&e));
         for part in ["the claim of bot on #1", says, how, "`tasqx stop 1"] {
             assert!(why.contains(part), "{part}: {why}");
         }
-        assert_eq!(get(&e, 1), before, "nothing was changed");
+        assert_eq!(stands(), before, "nothing was changed");
     }
 }
 
@@ -299,4 +303,67 @@ fn a_next_occurrence_with_an_undone_start_is_not_removed() {
     undo(&e).expect("the start");
     let why = refused(&e, done);
     assert!(why.contains("#2 had a start that was undone"), "{why}");
+}
+
+/// The stop beside an undone start ends no interval, so one that runs on over
+/// it counts whole.
+#[test]
+fn a_report_counts_an_interval_that_runs_on_over_an_undone_start() {
+    let e = engine();
+    add(&e, "one");
+    let on = json!({ "ref": 1 });
+    ok(&e, "task.start", on.clone());
+    ok(&e, "task.stop", on.clone());
+    ok(&e, "task.start", on.clone());
+    undo(&e).expect("the second start");
+    undo(&e).expect("the first stop");
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let since =
+        json!({ "since": "2020-01-01", "group_by": "project", "metrics": ["tracked_total"] });
+    let summary = ok(&e, "report.summary", since);
+    assert_ne!(summary["groups"][0]["tracked_total"], "PT0S", "{summary}");
+}
+
+/// A timer runs on a task that waits, so it can run there again, and a task that
+/// waits is in the backlog again when its own start is undone.
+#[test]
+fn a_task_that_waits_gets_its_timer_back() {
+    let e = engine();
+    add(&e, "one");
+    add(&e, "two");
+    ok(&e, "task.start", json!({ "ref": 1 }));
+    let wait = json!({ "ref": 1, "set": { "wait": "tomorrow" } });
+    ok(&e, "task.modify", wait);
+    ok(&e, "task.start", json!({ "ref": 2 }));
+    undo(&e).expect("the start of two");
+    assert_eq!(get(&e, 1)["status"], "active");
+}
+
+#[test]
+fn an_undone_start_of_a_task_that_waits_by_now_says_backlog() {
+    let e = engine();
+    add(&e, "one");
+    ok(&e, "task.start", json!({ "ref": 1 }));
+    let start = last(&e);
+    let wait = json!({ "ref": 1, "set": { "wait": "tomorrow" } });
+    ok(&e, "task.modify", wait);
+    let answer = call(&e, "event.revert", json!({ "step": start })).expect("the start");
+    assert_eq!(answer["restored"]["status"], "backlog");
+    assert_eq!(get(&e, 1)["status"], "backlog");
+}
+
+/// The sentence names the holder as they are; only a command must be one that a
+/// shell reads.
+#[test]
+fn the_refusal_names_a_holder_with_a_space() {
+    let e = engine();
+    add(&e, "one");
+    ok(
+        &e,
+        "task.start",
+        json!({ "ref": 1, "actor": "day bot", "claim": true }),
+    );
+    let why = refused(&e, last(&e));
+    assert!(why.contains("the claim of day bot on #1"), "{why}");
+    assert!(why.contains("--holder <holder>`"), "{why}");
 }

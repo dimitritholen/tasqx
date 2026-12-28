@@ -27,8 +27,9 @@ impl Engine {
     /// report resolves against — so time still on the clock counts toward a
     /// window that reaches the present, matching the dashboard's "now card".
     ///
-    /// An undone event is left out: an undone `stop` closed nothing, and after
-    /// an undone `start` the `stop` that its undo writes finds nothing open.
+    /// An undone event is left out, because an undone `stop` closed nothing. So
+    /// is the `stop` that the undo of a `start` writes: an interval from before
+    /// that start may run again by then.
     pub(super) fn task_tracked_intervals(
         &self,
         now_ts: Timestamp,
@@ -36,6 +37,7 @@ impl Engine {
         let mut stmt = self.conn().prepare(&format!(
             "SELECT entity_id, op, ts FROM events \
              WHERE entity = 'task' AND op IN ('start', 'stop', 'done', 'cancel') \
+               AND CASE WHEN json_valid(payload) THEN payload ->> 'undoes' END IS NULL \
                AND {NOT_UNDONE} ORDER BY id ASC"
         ))?;
         let rows = stmt.query_map([], |r| {
