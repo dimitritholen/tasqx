@@ -35,3 +35,9 @@
 - Cause: on Windows the connector of the killed sync lives a moment longer than its tasqx. It can take the lock again after the test deleted it and then die, and a left lock blocks pushes for 150 s.
 - Fix: ask `Tree::under(&child)` before the kill and call its `wait_until_gone` before the lock is removed.
 - Source: tasqx task #509, 2026-12-24, `crates/tasqx-cli/tests/sync/tree.rs`.
+
+## A changed help text makes two more captures stale, and the second only after a rebuild
+- Symptom: CI says the `manual` captures no longer match, although the `help-*` ones were regenerated; and when those are fixed, `docs-stdout` fails.
+- Cause: `manual` shows the summary of every command. The guide holds that capture with `include_str!`, so `docs-stdout` changes only in a binary that was built after `manual` was written.
+- Fix: run `scripts/docs-capture.sh`, build, run it with `--dir=crates/tasqx-cli/docs-fixtures/baseline`. Never run the two at once: they share `target/demo`, and history rows from the one end up in the other.
+- Source: tasqx task #745, PR 570, 2026-12-28.
