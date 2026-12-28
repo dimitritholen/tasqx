@@ -91,3 +91,39 @@ fn an_undone_note_goes_from_the_other_store_and_stays_away() {
         }
     });
 }
+
+/// The status in both stores, which must be the same.
+fn status(p: &Pair) -> Value {
+    p.both(|row| row["status"].clone())
+}
+
+/// D392: the other computer has the task, and somebody writes on it there
+/// before the undo arrives. The task stays cancelled, also after another sync,
+/// and what was written stays with it.
+#[test]
+fn an_undone_add_stays_cancelled_and_keeps_what_the_other_store_wrote() {
+    both_directions(|p, a_first| {
+        p.note("why");
+        undo(&p.a);
+        let there = json!({ "ref": p.task, "body": "from b" });
+        p.b.annotation_add(&there).unwrap();
+        undo(&p.a);
+        for _ in 0..2 {
+            p.sync(a_first);
+            assert_eq!(status(p), json!("cancelled"));
+            assert_eq!(p.live_notes(), json!(["from b"]));
+        }
+    });
+}
+
+/// Work that began there after the undo is the newest word on the task.
+#[test]
+fn an_undone_add_comes_back_when_somebody_starts_it_later() {
+    both_directions(|p, a_first| {
+        undo(&p.a);
+        tick(&[&p.a, &p.b]);
+        p.b.task_start(&json!({ "ref": p.task })).unwrap();
+        p.sync(a_first);
+        assert_eq!(status(p), json!("active"));
+    });
+}

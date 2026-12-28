@@ -193,8 +193,8 @@ fn a_completion_goes_back_after_the_changes_to_what_it_made() {
     assert_eq!(get(&e, 1)["status"], "pending");
     call(&e, "task.get", json!({ "ref": 2 })).expect_err("gone");
     // The occurrence went with its step, so the next undo is at the `add`.
-    let error = undo(&e, json!({})).expect_err("an add has no undo yet");
-    assert!(error.message.contains("holds `add`"), "{}", error.message);
+    undo(&e, json!({})).expect("the add");
+    assert_eq!(get(&e, 1)["status"], "cancelled");
 }
 
 /// Undo looks past what a sync or an import brought, and says so. What wrote the

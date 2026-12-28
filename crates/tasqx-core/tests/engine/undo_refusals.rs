@@ -49,32 +49,24 @@ fn undo_refuses_an_op_this_build_has_never_heard_of() {
 /// refusal that does not say which one leaves the user guessing at a store they
 /// have just changed by accident.
 ///
-/// The three chosen are the three whole classes of refusal: an operation whose
-/// event records the NEW values only (`modify`), one whose effect is compound
-/// (`done` — recurrence spawn plus token measurement), and one that cannot be
-/// reversed without deleting a row the log still names (`add`).
+/// Two kinds of refusal: an operation whose event does not hold what it cleared
+/// (`reopen`), and one that another agent may have acted on already (`claim`).
 #[test]
 fn undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back() {
     for (setup, op, way_back) in [
-        ("start", "start", "tasqx stop"),
         ("reopen", "reopen", "tasqx done"),
-        ("add", "add", "tasqx cancel"),
+        ("claim", "claim", "tasqx release"),
     ] {
         let e = engine();
         let (task, _) = undo_fixture(&e);
         let by_ref = json!({ "ref": task["short_id"].clone() });
         match setup {
-            "start" => {
-                e.task_start(&by_ref).expect("start");
-            }
             "reopen" => {
                 e.task_done(&by_ref).expect("done");
                 e.task_reopen(&by_ref).expect("reopen");
             }
-            // `add` needs no setup: the fixture's own last event is the tag.add,
-            // so add one more task and its `add` is the newest event.
             _ => {
-                e.task_add(&json!({ "title": "oops" })).expect("add");
+                e.task_claim(&by_ref).expect("claim");
             }
         }
         let events_before = count(&e, "SELECT COUNT(*) FROM events");

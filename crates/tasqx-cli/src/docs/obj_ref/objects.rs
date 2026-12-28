@@ -35,8 +35,8 @@ pub(in crate::docs) const OBJECTS: [Object; 12] = [
         lead: "A task is one piece of work: a title, the dates and priority that score its \
                urgency, the time tracked against it, and everything hung off it — notes, \
                acceptance criteria, dependencies and token spend, each documented on its own page. \
-               No method deletes a task, and <code>event.revert</code> refuses to undo its \
-               <code>add</code>: a finished task is <code>done</code>, an abandoned one \
+               No method deletes a task, and <code>event.revert</code> of its \
+               <code>add</code> cancels it (D392): a finished task is <code>done</code>, an abandoned one \
                <code>cancelled</code>, and <code>task.reopen</code> brings either back.",
         namespaces: &["task", "tag", "reminder"],
         linked: &[],

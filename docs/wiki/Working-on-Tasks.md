@@ -145,13 +145,12 @@ A step goes back as a whole or not at all. `undo` skips the steps of an agent an
 mention them. It also looks past changes that came from a sync, an import or an older
 tasqx. Those have no number, and a plain `undo` says when it passed over some.
 
-You can undo these thirteen: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
-`undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
+You can undo these fourteen: `add`, `done`, `cancel`, `modify`, `tag`, `untag`,
+`stop`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
 `tokens add --correct`.
 
 If your last step holds another change, `undo` refuses and names the command to use
-instead. For example, `tasqx stop` takes back a `start`, and `tasqx cancel` takes back
-an `add`. `undo` does not skip it by itself. If the step before it can go back, the message
+instead. For example, `tasqx stop` takes back a `start`. `undo` does not skip it by itself. If the step before it can go back, the message
 gives its number. If not, look in `tasqx undo --list` for one that can.
 
 ```console
@@ -163,6 +162,11 @@ the same thing, such as the same field, tag or note. The dates `due`, `scheduled
 `wait` and `remind` count as one, so a later `wait` stops an earlier `due`. An import can
 stop any step on a task that it changed. The message names what is in the way.
 
+- **After an `add`**, the task is cancelled. It is not deleted, because a computer you
+  sync with would send it back. Its notes, checks, tags and dependencies stay on it, and so
+  does its number. `tasqx list status:cancelled` finds it, and `tasqx reopen 42` brings
+  it back. `undo` refuses when somebody else runs a timer on the task or claims it, when
+  you accepted it from an agent, or when another task depends on it.
 - **After a `done`**, the task gets its old status back. If it was running, the clock
   runs again. If the task repeats, the new task is removed too. When you already
   changed that new task, linked something to it, or put a note on it, `undo` refuses. It

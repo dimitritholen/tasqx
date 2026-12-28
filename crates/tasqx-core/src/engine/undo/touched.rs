@@ -18,6 +18,12 @@ pub(super) fn collide(change: &Change, later: &Change) -> bool {
         return !touched(later).parts.is_empty() || touched(later).whole;
     }
     let (mine, theirs) = (touched(change), touched(later));
+    // The undo of an `add` cancels the task and so loses nothing on it (D392).
+    // `revert_add` looks at what others did with it.
+    if change.op == "add" {
+        let wrote = theirs.whole || !theirs.parts.is_empty();
+        return wrote && change.entity_id == later.entity_id && change.actor == later.actor;
+    }
     if theirs.whole || mine.whole {
         return change.entity_id == later.entity_id;
     }

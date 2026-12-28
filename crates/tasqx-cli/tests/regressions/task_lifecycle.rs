@@ -266,28 +266,27 @@ fn undo_reverses_the_last_change_and_refuses_the_operations_it_cannot() {
 
     // An operation outside the closed set refuses BY NAME and points at the
     // verb that does take it back — exit 5, and the store untouched.
-    ok(&["start", "1"]);
+    ok(&["claim", "1"]);
     let refused = run(&["undo"]);
     assert_eq!(
         refused.status.code(),
         Some(5),
-        "starting a task is not undoable; stdout was {}",
+        "claiming a task is not undoable; stdout was {}",
         String::from_utf8_lossy(&refused.stdout)
     );
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        stderr.contains("`start`") && stderr.contains("tasqx stop"),
+        stderr.contains("`claim`") && stderr.contains("tasqx release"),
         "the refusal must name the op and the way back: {stderr}"
     );
     let shown = ok(&["--json", "show", "1"]);
     assert!(
-        shown.contains(r#""status": "active""#) || shown.contains(r#""status":"active""#),
+        shown.contains("claimed_by"),
         "a refused undo must leave the task exactly as it was: {shown}"
     );
 
     // The alias DESIGN promised. A verb whose alias never routes is the shape
     // that let `tag`/`untag` sit in the spec unbuilt.
-    ok(&["stop", "1"]);
     ok(&["annotate", "1", "wrong task"]);
     let aliased = ok(&["u"]);
     assert!(
