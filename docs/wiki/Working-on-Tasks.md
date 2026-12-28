@@ -131,26 +131,40 @@ Open tasks that depend on it wait again. The command names them.
 
 Short name: `u`.
 
-Takes back the last change.
+Takes back your last step: everything that one command changed. Run it again to take back
+the step before it.
 
 ```console
 tasqx undo
 ```
 
-It prints what it took back. Read that line. A command that changed nothing is not
-recorded, so `undo` can reach further back than you think.
+It prints what it took back, and the number of the step. Read that. A command that changed
+nothing is not recorded, so `undo` can reach further back than you think.
+
+A step goes back as a whole or not at all. `undo` looks past the steps of an agent, and
+past changes that came from a sync, an import or an older tasqx. It says so when it passed
+over such changes.
 
 You can undo these thirteen: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
 `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
 `tokens add --correct`.
 
-If the last change is another one, `undo` refuses and names the command to use
+If your last step holds another change, `undo` refuses and names the command to use
 instead. For example, `tasqx stop` takes back a `start`, and `tasqx cancel` takes back
-an `add`. `undo` does not skip it to reach an older change.
+an `add`. `undo` does not skip it by itself. To take back the step before it, use the
+number that the message gives:
+
+```console
+tasqx undo 41
+```
+
+This also takes back a step of an agent. A step does not go back when a later one changed
+the same thing, such as the same field, tag or note. The message names that later step.
 
 - **After a `done`**, the task gets its old status back. If it was running, the clock
   runs again. If the task repeats, the new task is removed too. When you already
-  changed that new task, or when the `done` recorded tokens, `undo` refuses.
+  changed that new task, linked something to it, or put a note on it, `undo` refuses. It
+  also refuses when the `done` recorded tokens.
 - **After a `modify`**, every field gets its old value back.
 - **After an `annotate`**, the note is removed, and `undo` prints its text one last
   time. The text goes from the history and from exports, and other computers lose it at
@@ -158,7 +172,7 @@ an `add`. `undo` does not skip it to reach an older change.
   `tasqx unannotate 42 <id>` too, with the `annotation_id` from `tasqx undo --json`, or
   remove such a note [with `unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate)
   instead of `undo`.
-- The history keeps both the change and the undo. There is no redo.
+- The history keeps both the change and the undo. There is no redo yet.
 
 To look first, without undoing anything:
 
@@ -166,11 +180,10 @@ To look first, without undoing anything:
 tasqx undo --list
 ```
 
-It shows the last 20 changes, the newest first. `--limit 50` shows more. Each has a
-number, who made it (`you`, or the name of an agent), and whether `undo` takes it back
-now. Only the last change can be taken back. `in part` means that one command made
-several changes, such as a new task with a note, and that `undo` takes back only some of
-them: the line under the list names which. An agent that runs the `tasqx` command itself
+It shows the last 20 steps, the newest first. `--limit 50` shows more. Each has a
+number, who made it (`you`, or the name of an agent), and whether it can go back now
+(`yes`, `no` or `undone`). The line under the list says which step `tasqx undo` takes, and
+why when it cannot. An agent that runs the `tasqx` command itself
 also shows as `you`. Changes that a sync or an import brought in, and those from
 before you updated tasqx, are not in the list.
 

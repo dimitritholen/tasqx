@@ -64,7 +64,7 @@ pub(crate) use renumbered::not_kept;
 pub use renumbered::renumbered_words;
 pub use sync::{sync_set_up, sync_status, synced};
 pub use sync_automatic::sync_automatic;
-pub use undone::undone;
+pub use undone::{undone, undone_step};
 
 /// Titles of the other tasks a write moved, read back by the verb, keyed by
 /// short id. A missing entry prints the id alone.

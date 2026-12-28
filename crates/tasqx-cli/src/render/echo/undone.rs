@@ -14,9 +14,9 @@ use crate::render::reports::token_counts::figures_of;
 use crate::render::{field_ts, s, san};
 use crate::theme::Ctx;
 
-/// `tasqx undo`. Names the operation it reversed and what came back, because
-/// undo takes no argument and this line is the reader's only check that it
-/// reversed the thing they meant. The line is driven by the reverted op, not
+/// One change that `tasqx undo` took back. Names the operation and what came
+/// back, because this line is the reader's only check that undo reversed the
+/// thing they meant. The line is driven by the reverted op, not
 /// by which keys `restored` carries; an op this build has no words for still
 /// prints its `restored` object rather than nothing.
 pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Timestamp) -> String {
@@ -184,6 +184,27 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         }
     }
     draw(ctx, card, now)
+}
+
+/// The last line of `tasqx undo`: the step, which `tasqx undo --list` numbers,
+/// and what it looked past to get there (D391).
+pub fn undone_step(result: &Value) -> String {
+    let changes = result["changes"].as_array().map_or(0, Vec::len);
+    let whole = if changes > 1 {
+        format!(", all {changes} changes")
+    } else {
+        String::new()
+    };
+    let (what, them) = match result["passed_over"].as_u64() {
+        None | Some(0) => return format!("Step {} is undone{whole}.\n", result["step"]),
+        Some(1) => ("1 newer change that is not a step".to_string(), "it"),
+        Some(n) => (format!("{n} newer changes that are not steps"), "them"),
+    };
+    format!(
+        "Step {} is undone{whole}. It passed over {what}: a sync, an import or an older tasqx \
+         made {them}.\n",
+        result["step"]
+    )
 }
 
 /// The command a person typed for `op`, or `op` itself where they are the same

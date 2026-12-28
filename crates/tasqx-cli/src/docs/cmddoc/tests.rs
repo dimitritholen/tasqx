@@ -66,18 +66,14 @@ fn after_help_of_unknown_verb_is_empty() {
     assert_eq!(after_help("nope"), "");
 }
 
-/// #228.2: `undo --help` read as if it undid "the last thing" generally,
-/// but on any active store the newest event is almost always `add`,
-/// `done` or `modify` — none of the five undoable operations — so `undo`
-/// is unreachable in practice the moment one of those lands. The help
-/// must say so plainly rather than let the reader learn it from a
-/// `conflict` error every time.
+/// #228.2: on any active store the newest step is often an `add` or a `start`,
+/// which `undo` does not take back. The help must say so, and what to do then
+/// (D391), rather than let the reader learn it from a `conflict` every time.
 #[test]
-fn undo_help_says_one_blocking_event_walls_off_everything_before_it() {
+fn undo_help_says_how_to_get_past_a_step_that_cannot_go_back() {
     let h = after_help("undo");
     assert!(
-        h.contains("permanently blocks undo"),
-        "`undo --help` must say a non-undoable event permanently blocks \
-         reaching back further, not just refuse the newest one: {h}"
+        h.contains("never skips a step by itself") && h.contains("tasqx undo <that number>"),
+        "`undo --help` must say that it stops at such a step, and how to go on: {h}"
     );
 }
