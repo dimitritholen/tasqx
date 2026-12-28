@@ -47,15 +47,6 @@ pub enum FilterError {
         /// The date grammar's own refusal.
         message: String,
     },
-    /// A date bound that resolved to a string the instant parser rejects.
-    UnreadableInstant {
-        /// The predicate, such as `due.before`.
-        prefix: &'static str,
-        /// The bound as typed.
-        value: String,
-        /// What it resolved to.
-        resolved: String,
-    },
     /// A token that is no predicate this grammar knows.
     UnknownToken(String),
 }
@@ -110,14 +101,6 @@ impl std::fmt::Display for FilterError {
             FilterError::BadDate { prefix, message } => {
                 write!(f, "`{prefix}:` needs a date — {message}")
             }
-            FilterError::UnreadableInstant {
-                prefix,
-                value,
-                resolved,
-            } => write!(
-                f,
-                "`{prefix}:{value}` resolved to an unreadable instant {resolved:?}"
-            ),
             FilterError::UnknownToken(tok) => {
                 write!(f, "unknown filter token {tok:?} (expected {TOKEN_SHAPES})")
             }

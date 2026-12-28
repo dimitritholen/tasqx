@@ -67,5 +67,5 @@ pub(crate) use instant::{is_future_at, seconds_between};
 pub use instant::{now, parse_ts};
 pub use names::month_abbrev;
 pub(crate) use names::{weekday, weekday_abbr, weekday_name};
-pub(crate) use when::names_today;
-pub use when::{parse_moment, parse_when, Side};
+pub(crate) use when::parse_due_bound;
+pub use when::{parse_moment, parse_when, DueBound, Side};

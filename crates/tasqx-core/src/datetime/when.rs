@@ -7,7 +7,7 @@ use jiff::{Span, Timestamp};
 
 use super::calendar::{resolve_date, Weekdays};
 use super::clock_time::{end_of_day, is_time_token, midnight, parse_clock, to_the_second};
-use super::local_day::{clock, clock_instant, day_begins, ends_at, local_date};
+use super::local_day::{clock, clock_instant, day_begins, deadline_date, ends_at, local_date};
 use crate::error::ApiError;
 
 /// Leading words a human types that carry no date meaning: `--due "at 6pm"` and
@@ -135,9 +135,9 @@ pub enum Side {
     Start,
     /// `until`. What falls on it is outside the window.
     End,
-    /// `completed.after:`, which takes only what is later than its bound.
+    /// `completed.after:` and `due.after:`, which takes only what is later than its bound.
     After,
-    /// `completed.before:`.
+    /// `completed.before:` and `due.before:`.
     Before,
 }
 
@@ -169,6 +169,39 @@ pub fn parse_moment(input: &str, now: Timestamp, side: Side) -> Result<Timestamp
     })
 }
 
+/// What a bound on a deadline names. A type, because a time can fall on the second
+/// that stands for a date in the store, and an instant alone does not say which of
+/// the two was typed (D387).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DueBound {
+    /// `2026-07-17`, `friday`, and `today` in `due.before:`.
+    Day(Date),
+    /// `eom` and the like, which hold their day whole; so does `due.after:today`.
+    EndOf(Date),
+    /// A time, however it was written, or `now`.
+    Moment(Timestamp),
+}
+
+/// [`parse_when`] for a bound that is compared with deadlines. `today` is the end of
+/// its day in a deadline (D104), and what is due today is not before today.
+pub(crate) fn parse_due_bound(
+    input: &str,
+    now: Timestamp,
+    side: Side,
+) -> Result<DueBound, ApiError> {
+    let at = match read(input, now, Weekdays::Ahead)? {
+        When::Moment(at) | When::Stored(at) => return Ok(DueBound::Moment(at)),
+        When::Day(at) => at,
+    };
+    let day = deadline_date(at);
+    let begins = at == day_begins(at) || (side == Side::Before && names_today(input));
+    Ok(if begins {
+        DueBound::Day(day)
+    } else {
+        DueBound::EndOf(day)
+    })
+}
+
 /// Where a day divides what is before it from what is not: at its start, or for a
 /// period end once that day is over.
 fn edge(day: Timestamp) -> Timestamp {
@@ -181,7 +214,7 @@ fn edge(day: Timestamp) -> Timestamp {
 
 /// Whether the day in `input` is the word `today`, which is a day in a bound and
 /// the end of one in a deadline (D104).
-pub(crate) fn names_today(input: &str) -> bool {
+fn names_today(input: &str) -> bool {
     let last = input.split_whitespace().last();
     last.is_some_and(|word| word.eq_ignore_ascii_case("today"))
 }

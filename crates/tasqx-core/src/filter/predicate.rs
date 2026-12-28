@@ -2,7 +2,7 @@
 
 use super::tree::Expr;
 use super::*;
-use crate::datetime::local_day::day_begins;
+use crate::datetime::DueBound;
 
 /// Map a single token to a leaf predicate, or say why it is not one.
 ///
@@ -174,7 +174,7 @@ fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp
 
 /// Resolve a date bound against `now`, or say why it is not a date.
 ///
-/// It delegates to [`datetime::parse_when`] rather than restating what a date
+/// It delegates to the parser of [`datetime::parse_when`] rather than restating what a date
 /// may look like, which is the whole point: the bound accepts exactly what
 /// `due:` accepts because it is the same parser, so the two cannot drift and
 /// the tool cannot advertise a spelling its own filter rejects. That includes
@@ -185,23 +185,13 @@ fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp
 /// retypes. Matching nothing instead is a wrong answer shaped exactly like a
 /// right one. `parse_when`'s message already names the offending value and
 /// lists the accepted forms, so it is passed through rather than reworded.
-///
-/// `today` is the last second of its day in a deadline (D104), and what is due
-/// today is not before today, so there it is the day itself (D387).
-fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
-    let resolved = datetime::parse_when(value, now).map_err(|e| FilterError::BadDate {
+fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<DueBound, FilterError> {
+    let side = match prefix {
+        "due.after" => datetime::Side::After,
+        _ => datetime::Side::Before,
+    };
+    datetime::parse_due_bound(value, now, side).map_err(|e| FilterError::BadDate {
         prefix,
         message: e.message,
-    })?;
-    // `parse_when` promises an RFC3339 `…Z` string, so this cannot fail;
-    // it is an `Option` only because `parse_ts` is total for untrusted input.
-    let at = parse_ts(&resolved).ok_or_else(|| FilterError::UnreadableInstant {
-        prefix,
-        value: value.to_string(),
-        resolved: resolved.clone(),
-    })?;
-    if prefix == "due.before" && datetime::names_today(value) {
-        return Ok(day_begins(at));
-    }
-    Ok(at)
+    })
 }

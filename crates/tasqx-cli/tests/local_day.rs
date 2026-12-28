@@ -319,36 +319,43 @@ fn today_as_a_bound_on_stamps_is_the_whole_local_day() {
 /// asked on: also on the day of 23 hours and the one of 25 (D387).
 #[test]
 fn a_completed_filter_can_ask_for_exactly_yesterday() {
+    // The instants yesterday and today begin.
     let zones = [
-        ("EST5", "2026-12-28", "05:00:00Z"),
-        ("IST-5:30", "2026-12-28", "18:30:00Z"),
-        (CENTRAL_EUROPE, "2026-03-30", "22:00:00Z"),
-        (CENTRAL_EUROPE, "2026-10-26", "23:00:00Z"),
+        ("EST5", "2026-12-27T05:00:00Z", "2026-12-28T05:00:00Z"),
+        ("IST-5:30", "2026-12-26T18:30:00Z", "2026-12-27T18:30:00Z"),
+        (
+            CENTRAL_EUROPE,
+            "2026-03-28T23:00:00Z",
+            "2026-03-29T22:00:00Z",
+        ),
+        (
+            CENTRAL_EUROPE,
+            "2026-10-24T22:00:00Z",
+            "2026-10-25T23:00:00Z",
+        ),
     ];
-    for (i, (tz, today, ends)) in zones.into_iter().enumerate() {
-        // The instant today begins; it is on the UTC date before for zones ahead.
-        let utc = if tz == "EST5" { 0 } else { -1 };
-        let start: jiff::Timestamp = format!("{}T{ends}", days_after(today, utc))
-            .parse()
-            .expect("an instant");
+    for (i, (tz, yesterday, today)) in zones.into_iter().enumerate() {
         let mut at = At::new(&format!("yesterday-{i}"), tz, "2026-03-01T12:00:00Z");
-        let day = |n: i64| 86_400 * n;
-        for (title, secs) in [
-            ("before", -day(1) - 3_700),
-            ("late-yesterday", -1),
-            ("midnight", 0),
-            ("today", 60),
+        let after = |start: &str, secs: i64| {
+            let start: jiff::Timestamp = start.parse().expect("an instant");
+            (start + jiff::SignedDuration::from_secs(secs)).to_string()
+        };
+        for (title, now) in [
+            ("before", after(yesterday, -1)),
+            ("first", after(yesterday, 0)),
+            ("last", after(today, -1)),
+            ("midnight", after(today, 0)),
         ] {
             at.run(&["add", title]);
-            at.now = (start + jiff::SignedDuration::from_secs(secs)).to_string();
+            at.now = now;
             let id = at.json(&["list", title, "--json"])["tasks"][0]["short_id"].to_string();
             at.run(&["done", &id]);
         }
-        at.now = (start + jiff::SignedDuration::from_hours(10)).to_string();
+        at.now = after(today, 36_000);
         let ask = |bounds: &str| at.titles(&format!("status:done {bounds}"));
-        let yesterday = ask("completed.after:yesterday completed.before:today");
-        assert_eq!(yesterday, ["late-yesterday"], "{tz} on {today}");
-        assert_eq!(ask("completed.after:today"), ["midnight", "today"], "{tz}");
+        let found = ask("completed.after:yesterday completed.before:today");
+        assert_eq!(found, ["first", "last"], "{tz} at {today}");
+        assert_eq!(ask("completed.after:today"), ["midnight"], "{tz}");
     }
 }
 
@@ -462,6 +469,20 @@ fn the_standup_counts_the_days_since_the_date() {
     let html = at.run(&["report", "--html"]);
     assert!(html.contains("overdue by 1d"));
     assert!(!html.contains("overdue by 2h"));
+}
+
+/// Late today is hours or minutes, also on the day of 25 hours (D387).
+#[test]
+fn the_standup_never_calls_a_time_today_a_day_late() {
+    let mut at = At::new("standup-25", CENTRAL_EUROPE, "2026-10-24T22:00:00Z");
+    at.run(&["add", "long", "--due", "today 00:10"]);
+    at.run(&["add", "short", "--due", "today 23:20"]);
+    at.now = "2026-10-25T22:50:00Z".into();
+    let html = at.run(&["report", "--html"]);
+    for late in ["overdue by 25h", "overdue by 30m"] {
+        assert!(html.contains(late), "{late}");
+    }
+    assert!(!html.contains("overdue by 1d"));
 }
 
 /// A stamp is a moment also here: a task made on midnight UTC is as old as it is.

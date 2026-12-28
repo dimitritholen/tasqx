@@ -18,12 +18,25 @@ use crate::html::values::esc;
 use crate::html::words::{age_text, count, day_name, secs};
 use crate::html::STANDUP_ROWS;
 
+/// `40m`, `3h`: a time that is today, so also the 25 hours of the day the clock goes
+/// back stay hours (D387).
+fn today_text(secs: i64) -> String {
+    let rounded = |unit: i64| (secs + unit / 2) / unit;
+    if secs < 3_600 {
+        format!("{}m", rounded(60).max(1))
+    } else {
+        format!("{}h", rounded(3_600))
+    }
+}
+
 /// Why a deadline puts a task under Next: it is late, or less than four days off.
 fn due_reason(due: Timestamp, now: Timestamp) -> Option<String> {
     if overdue_at(due, now) {
         let late = match distance(due, now) {
             Distance::Days(days) => format!("{}d", days.abs()),
-            Distance::Today | Distance::Seconds(_) => age_text(secs(now, due)),
+            // A date without a time is not late on its own day.
+            Distance::Today => return None,
+            Distance::Seconds(secs) => today_text(secs.abs()),
         };
         Some(format!("overdue by {late}"))
     } else if secs(clock_instant(due), now) < 4 * 86_400 {
