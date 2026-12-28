@@ -55,8 +55,9 @@ test('typing filters the commands', async () => {
 
   await user.clear(screen.getByRole('combobox', { name: 'Command' }));
   await user.keyboard('z');
+  // No daemon here, so no task was looked for, and that no task matches would not be true.
+  expect(screen.getByText('Tasks can be searched once tasqx is back.')).toBeInTheDocument();
   expect(screen.queryAllByRole('option')).toHaveLength(0);
-  expect(screen.getByText('No matching command or task')).toBeInTheDocument();
 });
 
 test('the arrow keys move the active option and wrap', async () => {
