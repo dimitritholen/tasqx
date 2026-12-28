@@ -22603,6 +22603,17 @@ tell it from work somebody did there.
 - *A refusal names a command only when every part of it is plain*: tasks as numbers, texts and values
   without a character that a shell or tasqx reads as more, and no `--`, `--socket` or `--no-daemon`
   in the call. Otherwise the way out is in words only.
+  tasks. Eight or more hex digits that begin the id of a task could also be a tag, so they are
+  refused and the task is named by its number.
+- *A refusal names a command only when it is whole*: it runs as it stands, with every flag that can
+  stay. Otherwise the way out is in words.
+- *In the CLI, words choose the tasks and flags make the change* when there are several. `done`,
+  `cancel`, `modify`, `tag` and `untag` take several numbers. `modify 2 3 apples` is refused, and
+  names `modify 2 "3 apples"`. This replaces the one-task refusal of D385. `tag` and `untag` read
+  numbers before the first name as tasks, so a tag of digits needs its plus.
+- *Refused for several tasks:* a due date with a sign, which counts from today and so gives all of
+  them the same day, one `--expected-rev`, and the token and session flags of `done`.
+- *A field and a tag on one task* go through it too, so they are one step.
 - *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
   fall back to a call for each task, which stops halfway.
 - *MCP does not offer it.* An agent finishes a task with its own checks and note, and cannot undo.

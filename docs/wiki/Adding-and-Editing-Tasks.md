@@ -68,9 +68,16 @@ Changes a task. It takes the same details as `add`:
 
 When the title changes, the old one is printed under the task, after `was`.
 
-`modify` changes one task at a time. Give it two task numbers, and it refuses: the
-second one would become the title of the first. It also refuses a detail without a
-value, such as `due:`. Nothing changes then.
+To change several tasks, name their numbers and make the change with flags:
+
+```console
+tasqx modify 42 43 --priority L --due friday
+```
+
+All of them change, or none does, and one `tasqx undo` takes it back. A title that
+starts with a number goes in quotes: `tasqx modify 42 "3 apples"`.
+
+`modify` refuses a detail without a value, such as `due:`. Nothing changes then.
 
 To remove a value, use `--clear`. You can repeat it:
 

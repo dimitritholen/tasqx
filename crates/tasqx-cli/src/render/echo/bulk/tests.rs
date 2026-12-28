@@ -16,7 +16,7 @@ fn finished() -> Value {
 
 fn done(ctx: &Ctx) -> String {
     let changes = [("task.done", json!({}))];
-    several(ctx, &finished(), &changes, now())
+    several(ctx, &finished(), &changes, &[], now())
 }
 
 #[test]
@@ -47,6 +47,27 @@ fn a_narrow_screen_gets_the_facts_under_the_title_and_no_line_is_too_long() {
 }
 
 #[test]
+fn a_changed_field_shows_what_it_was() {
+    let row = |n: i64| json!({ "short_id": n, "title": "t", "results": [{ "set": { "priority": "L" } }, {}] });
+    let result = json!({ "tasks": [row(1), row(2), row(3)] });
+    let before = [
+        json!({ "short_id": 2, "priority": null }),
+        json!({ "short_id": 1, "priority": "M" }),
+    ];
+    let changes = [
+        ("task.modify", json!({ "set": { "priority": "L" } })),
+        ("tag.add", json!({ "tags": ["urgent"] })),
+    ];
+    let text = several(&plain(100), &result, &changes, &before, now());
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], "modified   3 tasks   priority L   +urgent");
+    assert_eq!(lines[1], "  #1  t   was M");
+    assert_eq!(lines[2], "  #2  t   was none");
+    // It could not be read before the change.
+    assert_eq!(lines[3], "  #3  t");
+}
+
+#[test]
 fn the_heading_names_the_tags_with_their_sign() {
     let result = json!({ "tasks": [{ "short_id": 1, "title": "t", "results": [{}] }] });
     for (method, heading) in [
@@ -54,7 +75,7 @@ fn the_heading_names_the_tags_with_their_sign() {
         ("tag.remove", "untagged   1 task   -c++ -api"),
     ] {
         let changes = [(method, json!({ "tags": ["c++", "api"] }))];
-        let text = several(&plain(100), &result, &changes, now());
+        let text = several(&plain(100), &result, &changes, &[], now());
         assert_eq!(text.lines().next(), Some(heading));
     }
 }
@@ -63,7 +84,13 @@ fn the_heading_names_the_tags_with_their_sign() {
 fn a_long_list_is_cut_and_says_how_many_are_left() {
     let row = |n: i64| json!({ "short_id": n, "title": "t", "results": [{}] });
     let result = json!({ "tasks": (1..=200).map(row).collect::<Vec<_>>() });
-    let text = several(&plain(100), &result, &[("task.done", json!({}))], now());
+    let text = several(
+        &plain(100),
+        &result,
+        &[("task.done", json!({}))],
+        &[],
+        now(),
+    );
     assert!(text.starts_with("done   200 tasks\n"), "{text}");
     assert_eq!(text.lines().count(), 1 + SHOWN + 2);
     assert!(text.contains("  #20  t\n  and 180 more\n"), "{text}");

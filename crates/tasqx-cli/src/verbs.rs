@@ -31,6 +31,7 @@ mod triage;
 
 pub(crate) use add::{run_add, Proposal};
 pub(crate) use annotate::{run_annotate, run_unannotate};
+pub(crate) use bulk::leading_numbers;
 pub(crate) use chart::run_chart;
 pub(crate) use check::{run_check, run_git};
 pub(crate) use echo::run_call;

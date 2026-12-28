@@ -18,7 +18,12 @@ fn each_verb_changes_the_named_tasks_and_one_undo_takes_all_back() {
         store.ok(&["tag", id, "old"]);
     }
     let all = |field: &str| ["1", "2", "3"].map(|id| store.task(id)[field].clone());
-    let cases: [(&[&str], &str, Value); 4] = [
+    let cases: [(&[&str], &str, Value); 5] = [
+        (
+            &["modify", "1", "3", "--priority", "L"],
+            "priority",
+            json!("L"),
+        ),
         (&["tag", "1,3", "+2026"], "tags", json!(["2026", "old"])),
         (&["untag", "1", "3", "old"], "tags", json!([])),
         (&["done", "#1", "3"], "status", json!("done")),
@@ -39,6 +44,59 @@ fn each_verb_changes_the_named_tasks_and_one_undo_takes_all_back() {
         store.ok(&["undo"]);
         assert_eq!(all(field), before, "undo of {args:?}");
     }
+}
+
+#[test]
+fn a_field_and_a_tag_on_one_task_are_one_step() {
+    let store = three("several-one-step");
+    let saved = store.ok(&["modify", "2", "-p", "H", "+x", "--json"]);
+    let saved: Value = serde_json::from_str(&saved).expect("JSON");
+    let task = store.task("2");
+    assert_eq!(
+        (&saved["set"]["priority"], &saved["tags"]),
+        (&json!("H"), &json!(["x"]))
+    );
+    assert_eq!(saved["_rev"], task["_rev"]);
+
+    store.ok(&["undo"]);
+    let task = store.task("2");
+    assert_eq!(
+        (&task["priority"], &task["tags"]),
+        (&json!("M"), &json!([]))
+    );
+}
+
+#[test]
+fn a_stale_revision_refuses_the_tag_too_and_reads_as_for_one_field() {
+    let store = three("several-stale");
+    let err = |args: &[&str]| String::from_utf8_lossy(&store.run(args).stderr).into_owned();
+    let field = err(&["modify", "2", "-p", "H", "--expected-rev", "7"]);
+    assert!(field.contains("expected_rev 7"), "{field}");
+    assert_eq!(
+        err(&["modify", "2", "-p", "H", "+x", "--expected-rev", "7"]),
+        field
+    );
+    assert_eq!(err(&["modify", "2", "+x", "--expected-rev", "7"]), field);
+    assert_eq!(store.task("2")["tags"], json!([]));
+}
+
+/// The day would be the same for all of them.
+#[test]
+fn a_date_that_counts_from_today_is_refused_for_several_tasks() {
+    let store = three("several-signed");
+    for due in ["+1w", "-1d"] {
+        let args = ["modify", "1", "3", "--due", due];
+        store.refuses(&args, "`tasqx modify 1 3 --due 2");
+        let err = String::from_utf8_lossy(&store.run(&args).stderr).into_owned();
+        let meant = err.rsplit_once("`tasqx ").expect("a command").1;
+        let meant: Vec<_> = meant.trim_end().trim_end_matches('`').split(' ').collect();
+        store.ok(&meant);
+        assert_eq!(store.task("1")["due"], store.task("3")["due"]);
+        assert!(store.task("1")["due"].is_string());
+        store.ok(&["undo"]);
+    }
+    store.ok(&["modify", "1", "3", "--due", "in 3 days"]);
+    store.ok(&["modify", "1", "--due", "+1w"]);
 }
 
 #[test]
