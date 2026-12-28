@@ -20,7 +20,7 @@ pub(super) struct Change {
     /// The step that this one did again (D394).
     pub(super) redoes: Option<i64>,
     /// The next occurrence that this `done` made.
-    pub(super) spawn: Option<String>,
+    pub(super) spawn: Option<Box<Change>>,
 }
 
 impl Change {

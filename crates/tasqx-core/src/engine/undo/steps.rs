@@ -126,9 +126,10 @@ pub(super) fn tasks_of<'a>(tx: &Transaction, events: &'a [Value]) -> Result<Vec<
             continue;
         }
         let task = tx
-            .prepare_cached("SELECT short_id, title FROM tasks WHERE id = ?1")?
+            .prepare_cached("SELECT id, short_id, title FROM tasks WHERE id = ?1")?
             .query_row([id], |r| {
-                Ok(json!({ "short_id": r.get::<_, i64>(0)?, "title": r.get::<_, String>(1)? }))
+                let (id, short_id): (String, i64) = (r.get(0)?, r.get(1)?);
+                Ok(json!({ "id": id, "short_id": short_id, "title": r.get::<_, String>(2)? }))
             })
             .optional()?;
         tasks.extend(task);

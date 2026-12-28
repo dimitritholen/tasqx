@@ -224,7 +224,10 @@ impl Change {
             "add" => revert_add(tx, task, self),
             "start" => revert_start(tx, task, self),
             "stop" => revert_stop(tx, task, &self.payload, &self.ts),
-            "done" => revert_done(tx, task, &self.payload, self.spawn.as_deref()),
+            "done" => {
+                let next = self.spawn.as_ref().map(|next| next.entity_id.as_str());
+                revert_done(tx, task, &self.payload, next)
+            }
             "cancel" => revert_cancel(tx, task, &self.payload, &self.ts),
             "modify" => revert_modify(tx, task, &self.payload),
             "tag.add" => revert_tag_add(tx, task, &self.payload),
