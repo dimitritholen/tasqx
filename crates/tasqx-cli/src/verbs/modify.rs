@@ -174,16 +174,22 @@ fn add_tags(
 }
 
 /// `task` with the title this command stored. The read after the write can fail,
-/// or find the title that another writer gave the task since.
+/// or find the title that another writer gave the task since. Then the revision
+/// is that of this command's write too: with the newer one, `--expected-rev`
+/// would overwrite an edit that the card did not show.
 fn with_saved_title(mut task: Value, result: &Value) -> Value {
     if let Some(title) = result["set"].get("title") {
+        if task["title"] != *title {
+            task["_rev"] = result["_rev"].clone();
+        }
         task["title"] = title.clone();
     }
     task
 }
 
 /// The error of a `tag.add` that came after a `task.modify` which was stored:
-/// it has to say so, because no card is printed.
+/// it has to say so, because no card is printed. A daemon that did not answer in
+/// time can have stored the tags, so it does not say that they are missing.
 fn name_the_saved(e: ApiError, result: &Value) -> ApiError {
     if result.is_null() {
         return e;
@@ -195,7 +201,7 @@ fn name_the_saved(e: ApiError, result: &Value) -> ApiError {
     ApiError::new(
         e.code,
         format!(
-            "{} — the tags were not added, but the other changes were saved.{title}",
+            "{} — the tag update could not be confirmed, but the other changes were saved.{title}",
             e.message
         ),
         e.data,
