@@ -248,7 +248,7 @@ fn value(v: &Value, now: Option<Timestamp>) -> Option<String> {
 }
 
 /// The 8-4-4-4-12 hex shape every id in the store has.
-fn is_uuid(t: &str) -> bool {
+pub(crate) fn is_uuid(t: &str) -> bool {
     t.len() == 36
         && t.char_indices().all(|(i, c)| {
             if matches!(i, 8 | 13 | 18 | 23) {

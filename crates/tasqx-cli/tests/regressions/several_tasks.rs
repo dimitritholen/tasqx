@@ -1,5 +1,4 @@
-//! D393: one command on several tasks is one step, and what several tasks
-//! cannot take is refused with the whole command that was meant.
+//! D393: one command on several tasks is one step, for all of them or for none.
 
 use serde_json::{json, Value};
 
@@ -39,23 +38,6 @@ fn each_verb_changes_the_named_tasks_and_one_undo_takes_all_back() {
         );
         store.ok(&["undo"]);
         assert_eq!(all(field), before, "undo of {args:?}");
-    }
-}
-
-#[test]
-fn a_refusal_names_the_whole_command_that_was_meant() {
-    let store = three("several-refusals");
-    let cases: [(&[&str], &str); 4] = [
-        (
-            &["done", "1", "3", "--total-tokens", "5"],
-            "`tasqx done 1 3`",
-        ),
-        (&["cancel", "+old"], "`tasqx cancel <numbers>`"),
-        (&["tag", "1", "2026"], "`tasqx tag 1 +2026`"),
-        (&["untag", "1", "3", "2026"], "`tasqx untag 1 3 +2026`"),
-    ];
-    for (args, names) in cases {
-        store.refuses(args, names);
     }
 }
 

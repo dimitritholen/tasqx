@@ -101,7 +101,8 @@ one `tasqx undo` takes it back:
 tasqx done 42 43
 ```
 
-`tasqx cancel` takes several numbers too.
+`tasqx cancel` takes several numbers too. The answer shows the first 20 tasks and how many
+more there are. The flags for tokens and for a session, below, are for one task at a time.
 
 An agent can say how many tokens the work took:
 
