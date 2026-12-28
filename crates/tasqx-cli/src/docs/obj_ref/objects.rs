@@ -210,12 +210,13 @@ pub(in crate::docs) const OBJECTS: [Object; 12] = [
         name: "Event",
         lead: "An event is one row of the audit log. Writes to tasks — their notes, checks, \
                dependencies and measurements included — to projects and to memory documents \
-               append one. Events are not edited, with one narrow exception: \
+               append one. Events are not edited, with one exception: \
                <code>annotation.remove</code> redacts the body out of the \
                <code>annotation.add</code> event that wrote the note, so a removed note's text \
-               does not survive in the log. <code>event.revert</code> rewrites nothing either: it \
-               undoes a step by appending the inverse of each of its events, and refuses by name the ops it \
-               cannot reverse.",
+               does not survive in the log. <code>event.revert</code> does the \
+               same when it undoes a note. For the rest it rewrites nothing: it undoes a step by \
+               appending one <code>undo</code> event for each change in it, and refuses by name \
+               the ops it cannot reverse.",
         namespaces: &["event"],
         linked: &[],
         groups: &[("", "", d::EVENT_ROW), ("", "", d::EVENT_STATUSES)],

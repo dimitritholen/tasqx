@@ -16,9 +16,9 @@ use std::process::exit;
 use tasqx_core::ApiError;
 
 use crate::backend::open_backend;
-use crate::code_str;
 use crate::command::{Cli, Command, Mcp, McpAction, Report};
 use crate::context::build_ctx;
+use crate::entry::complain;
 use crate::exit::Exit;
 
 /// Run the parsed command, yielding whatever the terminal in `run` should do
@@ -58,7 +58,7 @@ pub(crate) fn execute(cli: Cli) -> Exit {
             // unreachable" from a clap parse failure by either the code or
             // the message shape. An unopenable store is `internal` (exit 1);
             // D204's `$TASQX_DB`-versus-socket refusal is `bad_request`.
-            eprintln!("error [{}]: {}", code_str(&err), err.message);
+            complain(&err);
             exit(err.exit_code());
         }
     };

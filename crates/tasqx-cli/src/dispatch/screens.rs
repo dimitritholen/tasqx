@@ -7,6 +7,7 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::command::{Cli, Command, Memory, MemoryAction, Notes, Sync, Work};
+use crate::entry::complain;
 use crate::exit::Exit;
 use crate::output::emit;
 use crate::theme::Ctx;
@@ -16,7 +17,7 @@ use crate::tui::dashboard_screen::{
 use crate::tui::memory_screen::{memory_screen_active, run_memory_screen};
 use crate::tui::notes_screen::run_notes_screen;
 use crate::tui::pick_screen::PICK_NEEDS_A_TERMINAL;
-use crate::{code_str, sync, tui, work};
+use crate::{sync, tui, work};
 
 /// The terminal facts, read ONCE for both gates that consult them: the
 /// explicit refusal (which must stay ABOVE the store-open — see the pick
@@ -121,7 +122,7 @@ pub(super) fn open(cli: &Cli, be: &mut Backend, ctx: &Ctx, window: &Window) -> b
         return false;
     };
     if let Err(e) = ran {
-        eprintln!("error [{}]: {}", code_str(&e), e.message);
+        complain(&e);
         exit(e.exit_code());
     }
     true

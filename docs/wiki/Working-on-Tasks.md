@@ -141,9 +141,9 @@ tasqx undo
 It prints what it took back, and the number of the step. Read that. A command that changed
 nothing is not recorded, so `undo` can reach further back than you think.
 
-A step goes back as a whole or not at all. `undo` looks past the steps of an agent, and
-past changes that came from a sync, an import or an older tasqx. It says so when it passed
-over such changes.
+A step goes back as a whole or not at all. `undo` skips the steps of an agent and does not
+mention them. It also looks past changes that came from a sync, an import or an older
+tasqx. Those have no number, and a plain `undo` says when it passed over some.
 
 You can undo these thirteen: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
 `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept` and
@@ -151,15 +151,17 @@ You can undo these thirteen: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
 
 If your last step holds another change, `undo` refuses and names the command to use
 instead. For example, `tasqx stop` takes back a `start`, and `tasqx cancel` takes back
-an `add`. `undo` does not skip it by itself. To take back the step before it, use the
-number that the message gives:
+an `add`. `undo` does not skip it by itself. If the step before it can go back, the message
+gives its number. If not, look in `tasqx undo --list` for one that can.
 
 ```console
 tasqx undo 41
 ```
 
 This also takes back a step of an agent. A step does not go back when a later one changed
-the same thing, such as the same field, tag or note. The message names that later step.
+the same thing, such as the same field, tag or note. The dates `due`, `scheduled`,
+`wait` and `remind` count as one, so a later `wait` stops an earlier `due`. An import can
+stop any step on a task that it changed. The message names what is in the way.
 
 - **After a `done`**, the task gets its old status back. If it was running, the clock
   runs again. If the task repeats, the new task is removed too. When you already
@@ -182,8 +184,9 @@ tasqx undo --list
 
 It shows the last 20 steps, the newest first. `--limit 50` shows more. Each has a
 number, who made it (`you`, or the name of an agent), and whether it can go back now
-(`yes`, `no` or `undone`). The line under the list says which step `tasqx undo` takes, and
-why when it cannot. An agent that runs the `tasqx` command itself
+(`yes`, `no` or `undone`). It is empty for an undo, which does not go back. The line under
+the list says which step `tasqx undo` takes, and why when it cannot. If that step is not
+among those shown, a higher `--limit` shows the reason. An agent that runs the `tasqx` command itself
 also shows as `you`. Changes that a sync or an import brought in, and those from
 before you updated tasqx, are not in the list.
 

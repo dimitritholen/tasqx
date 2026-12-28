@@ -16,7 +16,9 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
     let params = step.map_or_else(|| json!({}), |step| json!({ "step": step }));
     let result = be.call("event.revert", &params)?;
     let mut text = String::new();
-    for change in result["changes"].as_array().into_iter().flatten() {
+    // A daemon from before the steps answers with its one change and no list.
+    let changes = result["changes"].as_array();
+    for change in changes.map_or(std::slice::from_ref(&result), Vec::as_slice) {
         let blocker: Vec<i64> = change["restored"]["depends_on"]
             .as_i64()
             .into_iter()
@@ -25,7 +27,9 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
         let titles = titles_of(be, &blocker);
         text += &render::undone(ctx, change, &task, &titles, crate::clock::now());
     }
-    text += &render::undone_step(&result);
+    if changes.is_some() {
+        text += &render::undone_step(ctx, &result);
+    }
     Ok((result, text))
 }
 
@@ -70,4 +74,27 @@ pub(crate) fn run_history(
     let ids = named_tasks(be, result["events"].as_array().into_iter().flatten());
     let text = render::history(ctx, &task, &result, &ids, limit, crate::clock::now());
     Ok((result, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{self, Caps};
+
+    /// A daemon from before the steps still runs after an update, and answers
+    /// with the one change it took back.
+    #[test]
+    fn undo_reads_the_answer_of_an_older_daemon() {
+        let mut be = Backend::Played(Box::new(|method, _| match method {
+            "event.revert" => Ok(json!({
+                "reverted": { "event": "e", "op": "accept", "ts": "2026-01-01T00:00:00Z" },
+                "short_id": 5, "title": "paint", "restored": { "status": "triage" }, "_rev": 3,
+            })),
+            _ => Ok(json!({ "short_id": 5, "title": "paint", "status": "triage" })),
+        }));
+        let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+        let (_, text) = run_undo(&mut be, &ctx, None).expect("undone");
+        assert!(text.contains("undid accept"), "{text}");
+        assert!(!text.contains("Step"), "{text}");
+    }
 }
