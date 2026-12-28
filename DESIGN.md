@@ -22607,6 +22607,7 @@ tell it from work somebody did there.
   task that was not shown is no obstacle and stays as it is. The id goes to `task.bulk`, not the number,
   unless it is an imported one that is no UUID. The question gives no number and no date to a
   next occurrence.
+  A date, and a reminder on a day, is read once and before the question: it can stand past midnight.
 - *What can be read in two ways is refused in words:* an empty filter, a filter with numbers, a
   bare word, which `tasqx list` takes as a part of the title, and a range from high to low. The words are
   those of the filter's own parser. `-old` in front is a filter, as in `tasqx list`; `-2` stays an error.

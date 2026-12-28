@@ -66,11 +66,17 @@ fn only_numbers(verb: &str, first: &String, tags: &[String]) -> ApiError {
         let name = tag.strip_prefix('+').unwrap_or(tag);
         ("tag".to_string(), Some(name.to_string()))
     };
-    let tags: Vec<_> = tags.iter().map(flag).collect();
+    let names: Vec<_> = tags.iter().map(flag).collect();
+    // In `tag +old +new` the second can be a part of the filter or the tag.
+    let filters = std::iter::once(first).chain(tags);
+    let unclear = filters.filter(|word| is_filter(word)).count() > 1;
     let way = match verb {
+        "tag" if unclear => ". `modify` can tag the tasks of a filter: the filter first, and then \
+             `--tag` with each new tag"
+            .to_string(),
         "tag" => format!(
             ". `modify` can tag the tasks of a filter or a range{}",
-            filtered("modify", std::slice::from_ref(first), &tags)
+            filtered("modify", std::slice::from_ref(first), &names)
         ),
         _ => String::new(),
     };

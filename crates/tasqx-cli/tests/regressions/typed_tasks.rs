@@ -88,6 +88,7 @@ const TAGS: &[Typed] = &[
     ("tag 2 ID3", "name the tag after them", ""),
     ("tag 2 007", "`tasqx tag 2 +007`", "2.tags=007"),
     ("tag 2 -- 007", "A tag of digits needs its plus", ""),
+    ("tag +old +new", "the filter first, and then `--tag`", ""),
     (
         "tag +old x",
         "`tasqx modify +old --tag x`",
@@ -201,6 +202,11 @@ const MODIFY: &[Typed] = &[
         "modify 2 3 +x !low",
         "`tasqx modify 2 3 --priority L --tag x`",
         "2.priority=L 2.tags=x 3.priority=L 3.tags=old,x",
+    ),
+    (
+        "modify 2 2 --expected-rev 99 --priority L",
+        "re-read with `tasqx show 2 --json`",
+        "",
     ),
     (
         "modify 2 3 --expected-rev 4",
@@ -372,6 +378,7 @@ const CHOSEN: &[Typed] = &[
     ("modify +old --yes", "needs something to change", ""),
     ("modify 1-3 apples --yes", "a title is for one task", ""),
     ("modify +old apples --yes", "write `title:` before it", ""),
+    ("modify -old --priority L --yes", "modified", "2.priority=L"),
     (
         "modify +old --due +1w --yes",
         "`tasqx modify +old --due 2027-01-04 --yes`",

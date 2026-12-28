@@ -61,6 +61,10 @@ fn exit_on_parse_error(e: &clap::Error, filter_command: bool) -> ! {
 /// `every_filter_command_gets_its_dashes_back` calls THIS function — not a copy
 /// of its body — for every name in `FILTER_COMMANDS`.
 fn unescape_filter_tail(cli: &mut Cli) {
+    if let Some(Command::Modify(modify)) = &mut cli.command {
+        // Its first word is an argument of its own, and can be `-tag` too.
+        argv::unescape(std::slice::from_mut(&mut modify.r#ref));
+    }
     if let Some(tail) = cli.command.as_mut().and_then(Command::filter_tail_mut) {
         argv::unescape(tail);
     }
