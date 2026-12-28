@@ -203,6 +203,7 @@ screens![
     "api-report-outcomes",
     "api-store-import",
     "api-event-list",
+    "api-event-steps",
     "api-reminder-fire",
     "api-otlp-status",
 ];

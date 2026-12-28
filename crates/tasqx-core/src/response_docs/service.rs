@@ -44,8 +44,26 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
     f("reverted", "object", "The event that was undone."),
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("title", "string", "The title of the task the undo touched."),
-    f("restored", "object", "What the inverse put back — per-op: `done` and `cancel` answer `{status, tracked?, interval_started?, checks?, removed_spawn?}`, `modify` answers `{fields}` (each restored column and its value), `tag.add` answers `{removed}`, `annotation.add` answers `{annotation, annotation_id, removed}`: the text of the note, which is removed for good."),
+    f("restored", "object", "What the inverse put back — per-op: `done` and `cancel` answer `{status, tracked?, interval_started?, checks?, removed_spawn?}`, `modify` answers `{fields}` (each restored column and its value), `tag.add` answers `{removed}`, `annotation.add` answers `{annotation, annotation_id, removed}`: the text of the note, which is removed."),
     f("_rev", "integer", "The task's revision counter. The methods that change the task or its tags, notes, checks and dependencies bump it; `token.add`, `token.remove` and `reminder.fire` leave it alone. Send it back as `expected_rev` to make a change conditional."),
+];
+
+/// `event.steps`'s result.
+pub const R_EVENT_STEPS: &[FieldDoc] = &[
+    f("count", "integer", "How many steps came back."),
+    f("last_is_a_step", "boolean", "Whether one of these steps wrote last. `false` when a sync, an import or an older tasqx did; `event.revert` starts there."),
+    f("steps", "array", "The steps, newest first."),
+];
+
+/// One row of `event.steps`.
+pub const EVENT_STEP: &[FieldDoc] = &[
+    f("step", "integer", "The step's number. It counts up in this store and means nothing in another."),
+    f("ts", "string", "When its last event was written."),
+    f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent has a name of its own."),
+    f("state", "string", "`undoable`, when `event.revert` takes it back now; `older`, when something was written after it; `refused`, when it is the last but has no undo; `undone`; `undo`, when it is an undo itself. `undoable_in_part` and `undone_in_part` are a step of several changes, of which `event.revert` takes back only the last."),
+    n("why", "string", "Why `event.revert` does not take it back, with the command that does where one exists, or null on an `undoable` and an `undone` step."),
+    f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
+    f("events", "array", "Its events in the order they were written, as `event.list` gives them."),
 ];
 
 /// The event an undo reversed.
@@ -113,6 +131,14 @@ pub(super) const SHAPES: &[MethodShape] = &[
         &[
             ("result", R_EVENT_REVERT),
             ("result.reverted", REVERTED_EVENT),
+        ],
+    ),
+    (
+        "event.steps",
+        &[
+            ("result", R_EVENT_STEPS),
+            ("result.steps[]", EVENT_STEP),
+            ("result.steps[].events[]", EVENT_ROW),
         ],
     ),
     ("reminder.fire", &[("result", R_REMINDER_FIRE)]),

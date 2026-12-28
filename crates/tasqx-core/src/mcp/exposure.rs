@@ -39,6 +39,11 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "It takes back the last change, and an agent cannot see beforehand which one \
          that is.",
     ),
+    // D390
+    (
+        "event.steps",
+        "It lists what `event.revert` can take back, and no agent can call that.",
+    ),
     // D239
     (
         "git.event",

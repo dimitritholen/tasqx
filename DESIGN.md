@@ -22469,3 +22469,35 @@ each store, and each rule for that opened another case.
 
 **Where:** `crates/tasqx-core/src/engine/undo/{annotations,revert}.rs`,
 `crates/tasqx-cli/src/render/history.rs`, `apps/tasqx-desktop/src/state/activity.ts`.
+
+### D390 — Every call that writes is a numbered step with who made it (task #744; amends D54, D113, D215 and D389)
+
+**Decision.**
+
+- *A step is one API call that wrote something.* Its events share a number in the new column
+  `events.step`, and the table `steps` holds who made it. A call that wrote nothing takes no
+  number. A sync, an import and what the daemon does by itself have no step.
+- *Who made it.* The CLI, the TUI, the desktop app and the board are one person, `user`. An MCP
+  agent is the `actor` it names, or its client's name with the end of its connection's id, such
+  as `claude-code:3f2a`. Its events carry that name too, where they said `user`. An agent that
+  runs the `tasqx` command counts as the person: nothing tells the two apart.
+- *`event.steps` lists them*, newest first, each with its events, its tasks and whether
+  `event.revert` takes it back now. MCP does not offer it.
+- *`event.revert` does not change.* It still reverses only the newest event of the log, so at most
+  one step can be undone, and of a step with several events, such as `add` with a note, only the
+  last one: `event.steps` calls that `undoable_in_part`. Undo of more steps and redo come later and build on this.
+- *A `modify` event also holds `after`*, what each column it wrote held afterwards.
+- *The text of a note that `undo` took back stays in this store*, in `undone_notes`, for a redo.
+  Nothing exports it, and `annotation.remove` with the note's id deletes it. A merge leaves it.
+- *Schema version 3 only adds.* A 0.20.0 program keeps working on the store, and what it writes
+  has no step.
+
+**Why.** Undoing several changes needs to know which events belong together and whose they are.
+The log had neither: nearly every event said `user`, those of agents included.
+
+**Rejected: export the step.** The number counts one store's calls and means nothing in another.
+**Rejected: scrub `undone_notes` with the rest of a note.** A merge scrubs every removed note
+again, so the first sync after an undo would take the text a redo needs.
+
+**Where:** `crates/tasqx-core/src/storage/steps.rs`, `crates/tasqx-core/src/engine/undo/steps.rs`,
+`crates/tasqx-core/src/mcp/defaults.rs`.

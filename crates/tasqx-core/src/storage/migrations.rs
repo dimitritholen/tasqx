@@ -5,6 +5,7 @@ use rusqlite::{Connection, Transaction};
 use super::config::repair_stale_default_project;
 use super::memory_index::migrate_memory;
 use super::schema::SCHEMA;
+use super::steps::migrate_steps;
 use super::tags::fold_stale_tags;
 use super::vector_index::migrate_vectors;
 use crate::error::ApiError;
@@ -50,6 +51,18 @@ fn reconcile_task_git_refs(conn: &Connection) -> Result<(), ApiError> {
         .map_err(|e| ApiError::internal(format!("cannot recreate task_git_refs: {e}")))
 }
 
+/// D236: a closed task holds no claim. One trigger rather than a clause on
+/// every write that can close a task (`done`, `cancel`, a `modify` to
+/// cancelled, an import, an undo), so none of them can forget it.
+const CLAIM_ENDS_ON_CLOSE: &str = "CREATE TRIGGER IF NOT EXISTS tasks_claim_ends_on_close \
+     AFTER UPDATE OF status ON tasks \
+     WHEN NEW.status IN ('done', 'cancelled') AND NEW.claimed_by IS NOT NULL \
+     BEGIN UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = NEW.id; END; \
+     CREATE TRIGGER IF NOT EXISTS tasks_claim_ends_on_closed_insert \
+     AFTER INSERT ON tasks \
+     WHEN NEW.status IN ('done', 'cancelled') AND NEW.claimed_by IS NOT NULL \
+     BEGIN UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = NEW.id; END;";
+
 /// Idempotent schema migration. Creates all MVP entity tables plus the
 /// append-only event log and the `meta` counter table, with indices sized for
 /// the §5 list filters (status, project, due, tag).
@@ -76,19 +89,7 @@ pub(super) fn migrate(tx: &Transaction) -> Result<(), ApiError> {
     add_column_if_missing(conn, "tasks", "spawned_from", "TEXT")?;
     add_column_if_missing(conn, "tasks", "claimed_by", "TEXT")?;
     add_column_if_missing(conn, "tasks", "claim_expires", "TEXT")?;
-    // D236: a closed task holds no claim. One trigger rather than a clause
-    // on every write that can close a task (`done`, `cancel`, a `modify` to
-    // cancelled, an import, an undo), so none of them can forget it.
-    conn.execute_batch(
-        "CREATE TRIGGER IF NOT EXISTS tasks_claim_ends_on_close \
-         AFTER UPDATE OF status ON tasks \
-         WHEN NEW.status IN ('done', 'cancelled') AND NEW.claimed_by IS NOT NULL \
-         BEGIN UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = NEW.id; END; \
-         CREATE TRIGGER IF NOT EXISTS tasks_claim_ends_on_closed_insert \
-         AFTER INSERT ON tasks \
-         WHEN NEW.status IN ('done', 'cancelled') AND NEW.claimed_by IS NOT NULL \
-         BEGIN UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = NEW.id; END;",
-    )?;
+    conn.execute_batch(CLAIM_ENDS_ON_CLOSE)?;
 
     // Must follow the ALTER: on an upgraded store the column does not exist
     // until the statement above runs. Partial, because the scheduler only ever
@@ -121,7 +122,7 @@ pub(super) fn migrate(tx: &Transaction) -> Result<(), ApiError> {
     fold_stale_tags(tx)?;
     // After the `removed` ALTER above: the annotation trigger reads it.
     migrate_vectors(tx)?;
-    Ok(())
+    migrate_steps(conn)
 }
 
 /// Rebuild `dependencies` with the two FOREIGN KEYs on a store created before

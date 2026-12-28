@@ -214,6 +214,20 @@ impl McpServer<'_> {
         (actor != self.connection_id).then_some(actor)
     }
 
+    /// Who this call's events and step are by (D390): the actor it names, or
+    /// this connection. The client's name is for the reader; the end of the
+    /// connection's id tells two sessions of one client apart.
+    pub(super) fn caller(&self, args: &Value) -> String {
+        if let Some(named) = self.named_actor(args) {
+            return named.to_string();
+        }
+        let info = self.client_info.borrow();
+        let name = info.as_ref().and_then(|i| i.get("name")?.as_str());
+        let name = name.map(str::trim).filter(|n| !n.is_empty());
+        let session = &self.connection_id[self.connection_id.len() - 4..];
+        format!("{}:{session}", name.unwrap_or("mcp"))
+    }
+
     /// The captured clientInfo as one display string, `"<name> <version>"`
     /// (or just the name when the version is absent/empty). `None` until a
     /// client introduces itself with a non-empty name — injecting an empty

@@ -79,7 +79,7 @@ impl Engine {
                 None,
             ));
         };
-        if removed.is_some() {
+        if removed.is_some() && !forget_undone(&tx, &annotation_id)? {
             return Err(ApiError::not_found(
                 format!(
                     "annotation {annotation_id} on #{} was already removed — its body is \
@@ -110,6 +110,15 @@ impl Engine {
             "removed": { "id": annotation_id, "removed": ts },
         }))
     }
+}
+
+/// Drop the text of a note `undo` took back, and say whether there was any. The
+/// note is a tombstone already, but its text is still here for a redo (D390).
+/// A merge scrubs every tombstone again, so the text goes here, where somebody
+/// asked for it, and not in the scrub.
+fn forget_undone(tx: &rusqlite::Transaction, annotation_id: &str) -> Result<bool, ApiError> {
+    let sql = "DELETE FROM undone_notes WHERE annotation_id = ?1";
+    Ok(tx.execute(sql, params![annotation_id])? > 0)
 }
 
 /// Tombstone annotation `annotation_id` of task `task_id` at `ts` and redact

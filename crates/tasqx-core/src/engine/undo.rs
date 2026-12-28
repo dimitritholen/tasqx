@@ -97,6 +97,7 @@ mod ops;
 mod relations;
 mod revert;
 mod status;
+mod steps;
 mod way_back;
 
 pub(super) use completion::delete_occurrence;

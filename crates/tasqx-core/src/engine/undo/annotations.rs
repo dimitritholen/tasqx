@@ -9,8 +9,8 @@ use crate::engine::relationships::scrub_annotation;
 /// so a store that has the note drops it too (D389). `undoes` names the undone
 /// event, so a reader can tell it from a removal somebody asked for.
 ///
-/// The answer carries the note's body, because it is the only copy left; the
-/// log does not (see `log_undo`).
+/// The answer carries the note's body, and `undone_notes` keeps it in this
+/// store alone, for a redo; the log does not have it (see `log_undo`).
 pub(super) fn revert_annotation_add(
     tx: &Transaction,
     task: &Task,
@@ -40,6 +40,10 @@ pub(super) fn revert_annotation_add(
     };
 
     scrub_annotation(tx, &id, &now())?;
+    tx.execute(
+        "INSERT OR REPLACE INTO undone_notes(annotation_id, body) VALUES (?1, ?2)",
+        params![id, body],
+    )?;
     insert_event(
         tx,
         Entity::Task,

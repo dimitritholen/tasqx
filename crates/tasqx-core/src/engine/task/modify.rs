@@ -115,8 +115,7 @@ impl Engine {
         }
         // D215: what every column this call writes held before it, for `undo`.
         // `tracked` and a cancellation of a running task write columns that
-        // are not in `assignments`, so they are named here too. First reading
-        // wins: the original value, whichever branch writes it first.
+        // are not in `assignments`, so they are named here too.
         // D236: one read — the check, and the claim the cancellation's write
         // clears, so `undo` can put it back.
         let (claim_forced, ended_claim) = if cancelling {
@@ -125,7 +124,6 @@ impl Engine {
         } else {
             (None, None)
         };
-        let mut before = serde_json::Map::new();
         let mut wrote: Vec<&str> = assignments.iter().map(|(c, _)| *c).collect();
         if new_tracked_seconds.is_some() {
             wrote.extend(["tracked_seconds", "tracked_adjustment_seconds"]);
@@ -133,11 +131,7 @@ impl Engine {
         if cancelling && task.status == Status::Active {
             wrote.extend(["active_since", "tracked_seconds"]);
         }
-        for col in wrote {
-            if !before.contains_key(col) {
-                before.insert(col.to_string(), column_json(&tx, &task.id, col)?);
-            }
-        }
+        let before = columns_json(&tx, &task.id, &wrote)?;
         for (col, val) in &assignments {
             update_column(&tx, &task.id, col, val)?;
         }
@@ -183,7 +177,10 @@ impl Engine {
         )?;
         insert_event(&tx, Entity::Task, &task.id, "modify", &{
             let mut payload = set.clone();
-            payload.insert("before".to_string(), Value::Object(before));
+            payload.insert("before".to_string(), before);
+            // D390: what `undo` finds when nothing changed them since.
+            let after = columns_json(&tx, &task.id, &wrote)?;
+            payload.insert("after".to_string(), after);
             if let Some(by) = &claim_forced {
                 payload.insert("claim_forced".to_string(), json!(by));
             }

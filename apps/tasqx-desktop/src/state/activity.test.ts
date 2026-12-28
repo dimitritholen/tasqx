@@ -17,7 +17,7 @@ describe('activityLine', () => {
     ['done', null, 'Done #6'],
     ['start', null, 'Started #6'],
     ['annotation.add', { body: 'x' }, 'Annotated #6'],
-    ['modify', { due: null, title: 'x', before: { title: 'y' } }, 'Changed #6: due, title'],
+    ['modify', { due: null, title: 'x', before: { title: 'y' }, after: { title: 'x' } }, 'Changed #6: due, title'],
     ['cancel', { from: 'pending' }, 'Cancelled #6'],
   ])('%s reads as a sentence that names the task by its short id', (op, payload, line) => {
     expect(activityLine(ev(op, payload), NAMES).text).toBe(line);

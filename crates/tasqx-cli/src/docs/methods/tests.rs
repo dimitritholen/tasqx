@@ -152,11 +152,12 @@ fn documented_return_shapes_match_the_real_response_where_checkable() {
     // `report.outcomes` (D137) did, 11 -> 12 when `link.list` (D160) did,
     // 12 -> 13 when `memory.refresh` (#789) did, 13 -> 14 when `task.next`
     // (D213) did, 14 -> 15 when `task.triage_list` (D238) did, 15 -> 16 when
-    // `note.list` (D241) did, 16 -> 17 when `memory.rulings` (D332) did, and a floor that drifts
+    // `note.list` (D241) did, 16 -> 17 when `memory.rulings` (D332) did, 17 -> 18 when
+    // `event.steps` (D390) did, and a floor that drifts
     // below the truth is a guard that has stopped guarding.
     assert_eq!(
-        checked, 17,
-        "expected to check all 17 bare-callable return shapes; a row that stopped being \
+        checked, 18,
+        "expected to check all 18 bare-callable return shapes; a row that stopped being \
          checkable is coverage lost silently"
     );
 }

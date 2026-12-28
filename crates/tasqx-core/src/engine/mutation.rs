@@ -7,6 +7,7 @@ use super::*;
 /// type makes lock ownership visible in every mutating handler signature.
 pub(super) struct MutationContext<'conn> {
     transaction: Transaction<'conn>,
+    step: storage::Uncommitted,
 }
 
 impl<'conn> std::ops::Deref for MutationContext<'conn> {
@@ -19,7 +20,9 @@ impl<'conn> std::ops::Deref for MutationContext<'conn> {
 
 impl MutationContext<'_> {
     pub(super) fn commit(self) -> Result<(), ApiError> {
-        self.transaction.commit().map_err(ApiError::from)
+        self.transaction.commit()?;
+        self.step.commit();
+        Ok(())
     }
 
     /// `store.import`'s `dry_run` (D184): every write ran, nothing is kept.
@@ -37,6 +40,7 @@ impl Engine {
     pub(super) fn begin_mutation(&self) -> Result<MutationContext<'_>, ApiError> {
         Ok(MutationContext {
             transaction: Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?,
+            step: storage::Uncommitted::begin(),
         })
     }
 }

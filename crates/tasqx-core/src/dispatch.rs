@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::storage;
 
 mod envelope;
 mod params;
@@ -32,6 +33,7 @@ pub const DAEMON_METHODS: [&str; 3] = ["sync.status", "sync.start", "sync.automa
 /// This is the load-bearing seam every surface shares.
 pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
     check_params(method, params)?;
+    let _step = storage::one_step(method);
     match method {
         "project.create" => engine.project_create(params),
         "task.add" => engine.task_add(params),
@@ -71,7 +73,6 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
         "link.add" => engine.link_add(params),
         "link.remove" => engine.link_remove(params),
         "link.list" => engine.link_list(params),
-        "graph.query" => engine.graph_query(params),
         "memory.add" => engine.memory_add(params),
         "memory.search" => engine.memory_search(params),
         "memory.get" => engine.memory_get(params),
@@ -98,9 +99,11 @@ fn dispatch_whole_store(engine: &Engine, method: &str, params: &Value) -> Result
         "report.outcomes" => engine.report_outcomes(params),
         "store.export" => engine.store_export(params),
         "store.import" => engine.store_import(params),
+        "graph.query" => engine.graph_query(params),
+        "event.revert" => engine.event_revert_with(params),
+        "event.steps" => engine.event_steps(params),
         "git.event" => engine.git_event(params),
         "event.list" => engine.event_list(params),
-        "event.revert" => engine.event_revert_with(params),
         "reminder.fire" => engine.reminder_fire(params),
         "core.capabilities" => engine.capabilities(),
         "otlp.status" => engine.otlp_status(),
