@@ -239,7 +239,7 @@ pub(super) const STORE: &[ParamDoc] = &[
         "ref",
         "integer or string",
         "",
-        "Undo only if your newest step changed this task; otherwise <code>conflict</code>, and nothing is undone (#638).",
+        "Undo only if your newest step changed this task; otherwise <code>conflict</code>, and nothing is undone (#638). Not together with <code>step</code>.",
     ),
     (
         "event.revert",

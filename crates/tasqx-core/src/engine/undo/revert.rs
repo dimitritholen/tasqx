@@ -7,11 +7,10 @@ use super::completion::revert_done;
 use super::counts::revert_token_correct;
 use super::log::{newest_own, Log, Stands};
 use super::modify::revert_modify;
-use super::refusals::{in_the_way, nothing_left};
+use super::refusals::{in_the_way, naming, not_undoable, nothing_left};
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
-use crate::datetime::local_day::clock::stamp_said;
 use crate::engine::mutation::MutationContext;
 
 impl Engine {
@@ -33,11 +32,7 @@ impl Engine {
         let expected_rev = opt_i64(p, "expected_rev")?;
         let named = opt_i64(p, "step")?;
         let guarded = p.get("ref").is_some_and(|r| !r.is_null());
-        if expected_rev.is_some() && !guarded {
-            return Err(ApiError::bad_request(
-                "`expected_rev` names a task's rev, so it needs that task's `ref`",
-            ));
-        }
+        require_guard_alone(expected_rev, named, guarded)?;
         // The step and every later change are read under the write lock, or a
         // racing writer could add the change that is in the way after the look.
         let tx = self.begin_mutation()?;
@@ -137,6 +132,25 @@ impl Engine {
     }
 }
 
+/// `ref` and `expected_rev` guard the newest step together, and no named one.
+fn require_guard_alone(
+    expected_rev: Option<i64>,
+    named: Option<i64>,
+    guarded: bool,
+) -> Result<(), ApiError> {
+    if expected_rev.is_some() && !guarded {
+        return Err(ApiError::bad_request(
+            "`expected_rev` names a task's rev, so it needs that task's `ref`",
+        ));
+    }
+    if named.is_some() && guarded {
+        return Err(ApiError::bad_request(
+            "`ref` is a guard on your newest step, so it does not go with a named `step`",
+        ));
+    }
+    Ok(())
+}
+
 /// The guard of a client that undoes its own last write (#638).
 fn guard_step(
     changes: &[Change],
@@ -177,9 +191,10 @@ impl Change {
         // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
         // reached with a project or doc id.
         let task = engine.task_by_id_on(tx, &self.entity_id)?;
-        let restored = self.revert(tx, &task).map_err(|e| ApiError {
-            message: way_back::fill(tx, &self.entity_id, &self.payload, &e.message),
-            ..e
+        let restored = self.revert(tx, &task).map_err(|e| {
+            let why = way_back::fill(tx, &self.entity_id, &self.payload, &e.message);
+            let message = naming(&task, why);
+            ApiError { message, ..e }
         })?;
         // D236: a done, cancel or modify to cancelled cleared the task's claim
         // (the close trigger) and recorded it; undoing it puts back a lease
@@ -253,36 +268,6 @@ impl Change {
         )?;
         Ok(())
     }
-}
-
-/// The refusal for an op outside [`UNDOABLE_OPS`], carrying the op's own reason
-/// and the set that IS undoable.
-///
-/// `conflict` (exit 5) and not `bad_request`: the caller's request was
-/// well-formed — `tasqx undo` takes no arguments and there is nothing they could
-/// have spelled differently. What refuses it is the state the store happens to
-/// be in, which is exactly what exit 5 means here.
-fn not_undoable(op: &str, event_ts: &str, step: i64) -> String {
-    let reason = NOT_UNDOABLE
-        .iter()
-        .find(|(known, _)| *known == op)
-        .map(|(_, why)| (*why).to_string())
-        // Reachable on a store written by a NEWER tasqx (D12: a newer export
-        // must stay readable), which can carry ops this build has never seen.
-        // Inventing an inverse for one of those is the corruption this whole
-        // closed set exists to prevent, so an unknown op refuses and says so.
-        .unwrap_or_else(|| {
-            format!(
-                "`{op}` is not an operation this build knows how to reverse at all — a store \
-                 written by a newer tasqx can carry ops this one has never seen, and guessing an \
-                 inverse for one is how an undo corrupts a store."
-            )
-        });
-    format!(
-        "step {step} holds `{op}` (at {}), and `undo` will not reverse it. {reason} `undo` reverses exactly these operations and nothing else: {}.",
-        stamp_said(event_ts),
-        UNDOABLE_OPS.join(", ")
-    )
 }
 
 /// A typed read of a logged event field. The util layer refuses a wrong-typed
