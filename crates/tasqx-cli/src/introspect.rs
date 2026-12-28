@@ -92,7 +92,10 @@ pub fn parse_argv(argv: &[String]) -> Result<(), clap::Error> {
     };
     let words = match cli.command {
         Some(Command::Add(Add { title, .. })) => title,
-        Some(Command::Modify(Modify { rest, .. })) => rest,
+        // Numbers at the front are more tasks, as `run_modify` reads them.
+        Some(Command::Modify(Modify { mut rest, .. })) => {
+            rest.split_off(crate::verbs::leading_numbers(&rest))
+        }
         _ => return Ok(()),
     };
     sugar::parse_add(

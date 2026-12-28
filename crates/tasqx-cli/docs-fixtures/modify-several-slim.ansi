@@ -1,0 +1,8 @@
+[1mmodified[0m   3 tasks   [1mdue Fri[0m   [1mpriority L[0m
+  [38;2;167;186;197m#55[0m  Add OpenAPI examples for every endpoint
+       [38;2;167;186;197mwas due none, priority M[0m
+  [38;2;167;186;197m#50[0m  Rate-limit the /search endpoint
+       [38;2;167;186;197mwas due Sat, priority H[0m
+  [38;2;167;186;197m#51[0m  Write the migration guide for SDK 3.0
+       [38;2;167;186;197mwas due Mon, priority M[0m
+[38;2;167;186;197mtake it back with tasqx undo[0m

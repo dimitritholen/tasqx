@@ -341,7 +341,7 @@ crates/tasqx-cli/src/verbs/memory_import.rs	lines	63	run_memory_import
 crates/tasqx-cli/src/verbs/memory_superseded.rs	lines	46	superseded_report
 crates/tasqx-cli/src/verbs/memory_verify.rs	lines	51	run_memory_refresh
 crates/tasqx-cli/src/verbs/memory_verify.rs	lines	96	run_memory_verify
-crates/tasqx-cli/src/verbs/modify.rs	lines	79	run_modify
+crates/tasqx-cli/src/verbs/modify.rs	lines	42	run_modify
 crates/tasqx-cli/src/verbs/note.rs	lines	100	run_note
 crates/tasqx-cli/src/verbs/note.rs	nesting	4	run_note
 crates/tasqx-cli/src/verbs/report.rs	args	6	run_html_report

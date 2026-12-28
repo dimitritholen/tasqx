@@ -30,6 +30,7 @@ pub(super) const EXAMPLE_SCREENS: &[(&str, &str, &str)] = &[
         "tasqx modify 42 due:friday !high est:4h",
         "modify-echo",
     ),
+    ("modify", "tasqx modify 42 43 --priority L", "modify-several"),
     ("list", "tasqx list", "list"),
     ("agenda", "tasqx agenda", "agenda"),
     ("next", "tasqx next", "next"),

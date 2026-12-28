@@ -55,14 +55,26 @@ impl Store {
 #[test]
 fn modify_refuses_a_title_of_only_task_numbers() {
     let store = Store::with_task("title-numbers", "Bel de klant");
-    store.refuses(&["modify", "1", "3", "--priority", "L"], "tasqx modify 3");
-    store.refuses(&["modify", "1", "3", "4", "+api"], "tasqx modify 3");
-    store.refuses(&["modify", "1", "3,4"], "tasqx modify 3");
-    store.refuses(&["modify", "1", "#3"], "tasqx modify 3");
-    store.refuses(&["modify", "1", "3\t4"], "tasqx modify 3");
-    store.refuses(&["modify", "1", " 3 "], "tasqx modify 3");
+    let hint = "without quotes: `tasqx modify <ref> 3";
+    store.refuses(&["modify", "1", "3\t4"], "`tasqx modify <ref> 3 4 …`");
+    store.refuses(&["modify", "1", " 3 "], hint);
+    store.refuses(&["modify", "1", "!high", "#3"], hint);
 
-    store.ok(&["modify", "1", "3", "offertes", "sturen"]);
+    // Apart, the numbers are tasks (D393) and never the title.
+    store.refuses(
+        &["modify", "1", "3", "4", "+api"],
+        "`tasqx modify 1 3 4 --tag api`",
+    );
+    store.refuses(&["modify", "1", "3,4"], "`tasqx modify 1 3 4 --priority H`");
+    store.refuses(
+        &["modify", "1", "3", "offertes", "sturen"],
+        "`tasqx modify 1 \"3 offertes sturen\"`",
+    );
+    let out = store.run(&["modify", "1", "3", "--priority", "L"]);
+    assert_eq!(out.status.code(), Some(4), "there is no task 3");
+    assert_eq!(store.task("1")["title"], "Bel de klant");
+
+    store.ok(&["modify", "1", "3 offertes sturen"]);
     assert_eq!(store.task("1")["title"], "3 offertes sturen");
 }
 

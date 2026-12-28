@@ -36,11 +36,11 @@ fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
 pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
     let title = title.trim();
     if let Some(numbers) = task_numbers(title) {
+        let numbers = numbers.join(" ");
         return Err(ApiError::bad_request(format!(
-            "modify changes one task at a time, and `{title}` would become its title — run it \
-             once for each task, the next one as `tasqx modify {} …`. If this was meant as \
-             the new title, add a word to it.",
-            numbers[0]
+            "`{title}` would become the title — to change those tasks too, write the numbers \
+             right after the first one and without quotes: `tasqx modify <ref> {numbers} …`. If \
+             this was meant as the new title, add a word to it."
         )));
     }
     if title == "+" {

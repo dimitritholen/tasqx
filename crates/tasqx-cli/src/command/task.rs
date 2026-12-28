@@ -103,7 +103,8 @@ pub(crate) struct Modify {
     pub(crate) r#ref: String,
     /// New title words and/or inline sugar (due:friday, +tag, project:p,
     /// !high, est:4h, repeat:"every week", remind:-1h). Bare words become the
-    /// new title; omit them to leave the title alone.
+    /// new title; omit them to leave the title alone. Numbers right after the
+    /// first are more tasks, and then the change is made with flags.
     // The same dispatcher `add`'s title carries, for the same reason: this
     // is the other half of `sugar::SUGAR_POSITIONALS`.
     #[arg(add = crate::complete::candidates::sugar_words())]

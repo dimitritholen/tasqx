@@ -2,9 +2,10 @@
 
 use jiff::Timestamp;
 use serde_json::Value;
+use tasqx_core::markdown::dur_compact;
 
 use crate::render::echo::card::{on_terminal, outcome};
-use crate::render::echo::fact::{sid, tag_list, Fact};
+use crate::render::echo::fact::{secs, sid, tag_list, Fact};
 use crate::render::echo::fit::{join, pack};
 use crate::render::{due_cell, field_ts, pad, s, san, truncate, width, wrap_words};
 use crate::theme::Ctx;
@@ -17,8 +18,14 @@ const LEAST_TITLE: usize = 16;
 pub(crate) const SHOWN: usize = 20;
 
 /// The answer of `task.bulk`: what was done, and a line for each task with what
-/// is its own.
-pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timestamp) -> String {
+/// is its own. `before` holds the tasks as they were, for a `modify`.
+pub fn several(
+    ctx: &Ctx,
+    result: &Value,
+    changes: &[(&str, Value)],
+    before: &[Value],
+    now: Timestamp,
+) -> String {
     let none = Vec::new();
     let tasks = result["tasks"].as_array().unwrap_or(&none);
     let ids: Vec<i64> = tasks.iter().map(sid).collect();
@@ -26,7 +33,8 @@ pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timest
         .iter()
         .take(SHOWN)
         .map(|task| {
-            let own = consequences(task, &ids, now);
+            let was = before.iter().find(|b| sid(b) == sid(task));
+            let own = [was_before(task, was, now), consequences(task, &ids, now)].concat();
             [
                 format!("#{}", sid(task)),
                 san(&s(task, "title")),
@@ -34,7 +42,7 @@ pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timest
             ]
         })
         .collect();
-    let mut out = heading(ctx, tasks, changes);
+    let mut out = heading(ctx, tasks, changes, now);
     out.push_str(&lines(ctx, &rows));
     if tasks.len() > SHOWN {
         let more = format!("and {} more", tasks.len() - SHOWN);
@@ -46,20 +54,26 @@ pub fn several(ctx: &Ctx, result: &Value, changes: &[(&str, Value)], now: Timest
     out
 }
 
-fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)]) -> String {
+fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)], now: Timestamp) -> String {
     let word = match changes.first().map(|(method, _)| *method) {
         Some("task.done") => "done",
         Some("task.cancel") => "cancelled",
         Some("tag.add") => "tagged",
         Some("tag.remove") => "untagged",
-        _ => "changed",
+        _ => "modified",
     };
     let count = match tasks.len() {
         1 => "1 task".to_string(),
         n => format!("{n} tasks"),
     };
     let mut facts = vec![outcome(ctx, word), Fact::new(count.clone(), count)];
-    for (method, params) in changes {
+    for (i, (method, params)) in changes.iter().enumerate() {
+        // As stored, so `due:friday` shows the day it became.
+        let stored = tasks.first().map(|t| &t["results"][i]["set"]);
+        for (field, value) in stored.and_then(Value::as_object).into_iter().flatten() {
+            let text = format!("{} {}", name_of(field), shown(field, value, now));
+            facts.push(Fact::changed(ctx, "card.strong", &text));
+        }
         let sign = if *method == "tag.remove" { "-" } else { "+" };
         let tags = tag_list(params, "tags");
         let tags: Vec<_> = tags.iter().map(|t| format!("{sign}{t}")).collect();
@@ -76,7 +90,7 @@ fn heading(ctx: &Ctx, tasks: &[Value], changes: &[(&str, Value)]) -> String {
     format!("{}\n", packed.join(&format!("\n{}", " ".repeat(INDENT))))
 }
 
-/// `#3  Call the bank   next is #9`, the last part under the title when the
+/// `#3  Call the bank   was none`, the last part under the title when the
 /// screen is too narrow for both.
 fn lines(ctx: &Ctx, rows: &[[String; 3]]) -> String {
     let widest = |i: usize| rows.iter().map(|r| width(&r[i])).max().unwrap_or(0);
@@ -117,6 +131,23 @@ fn lines(ctx: &Ctx, rows: &[[String; 3]]) -> String {
     out
 }
 
+/// `was M`, or with the names when more than one field changed. Empty when the
+/// task was not read.
+fn was_before(task: &Value, was: Option<&Value>, now: Timestamp) -> Vec<String> {
+    let (Some(was), Some(set)) = (was, task["results"][0]["set"].as_object()) else {
+        return Vec::new();
+    };
+    let old = |field: &String| shown(field, &was[field], now);
+    let all: Vec<_> = match set.len() {
+        1 => set.keys().map(old).collect(),
+        _ => set
+            .keys()
+            .map(|f| format!("{} {}", name_of(f), old(f)))
+            .collect(),
+    };
+    vec![format!("was {}", all.join(", "))]
+}
+
 /// What finishing or cancelling a task moved outside this command.
 fn consequences(task: &Value, ids: &[i64], now: Timestamp) -> Vec<String> {
     let mut out = Vec::new();
@@ -145,6 +176,27 @@ fn consequences(task: &Value, ids: &[i64], now: Timestamp) -> Vec<String> {
         }
     }
     out
+}
+
+fn name_of(field: &str) -> &str {
+    match field {
+        "recurrence" => "repeat",
+        "budget_tokens" => "budget",
+        other => other,
+    }
+}
+
+fn shown(field: &str, value: &Value, now: Timestamp) -> String {
+    match (field, value) {
+        (_, Value::Null) => "none".to_string(),
+        ("due" | "scheduled" | "wait", Value::String(ts)) => match ts.parse() {
+            Ok(at) => due_cell(at, now),
+            Err(_) => san(ts),
+        },
+        ("estimate" | "tracked", Value::String(d)) => dur_compact(secs(d)),
+        (_, Value::String(text)) => san(text),
+        (_, other) => other.to_string(),
+    }
 }
 
 #[cfg(test)]
