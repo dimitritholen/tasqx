@@ -160,6 +160,9 @@ fn change(ctx: &Ctx, op: &str, p: &Value, ids: &ShortIds, now: Timestamp) -> Str
         "annotation.add" | "annotation.update" => san(note_first_line(
             p.get("body").and_then(Value::as_str).unwrap_or(""),
         )),
+        // A step of the `undo` in the row above it, not a removal somebody
+        // asked for (D389). An `adjust_tracked` says so in its reason.
+        "annotation.remove" if p.get("undoes").is_some() => "undo".to_string(),
         "stop" => format!("tracked {}", dur_compact(iso_secs(&s(p, "tracked")))),
         "adjust_tracked" => {
             let d = p.get("delta_seconds").and_then(Value::as_i64).unwrap_or(0);
@@ -242,4 +245,50 @@ fn is_uuid(t: &str) -> bool {
 
 fn iso_secs(iso: &str) -> i64 {
     tasqx_core::datetime::duration_secs(iso).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tasqx_core::Engine;
+
+    /// D389: what an undo writes beside itself says that it is that undo.
+    #[test]
+    fn the_steps_of_an_undo_read_as_part_of_it() {
+        let ctx = Ctx::new(
+            crate::theme::builtin("mono").unwrap(),
+            crate::theme::Caps {
+                depth: crate::theme::ColorDepth::Truecolor,
+                ansi: false,
+                unicode: true,
+            },
+        );
+        let e = Engine::open_in_memory().unwrap();
+        e.task_add(&json!({ "title": "t" })).unwrap();
+        e.annotation_add(&json!({ "ref": 1, "body": "wrong" }))
+            .unwrap();
+        e.event_revert_with(&json!({})).unwrap();
+        e.task_modify(&json!({ "ref": 1, "set": { "tracked": "2h" } }))
+            .unwrap();
+        e.event_revert_with(&json!({})).unwrap();
+
+        let steps: Vec<String> = e.event_list(&json!({ "limit": 10 })).unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|ev| ev["payload"].get("undoes").is_some())
+            .map(|ev| {
+                let op = s(ev, "op");
+                change(
+                    &ctx,
+                    &op,
+                    &ev["payload"],
+                    &ShortIds::new(),
+                    crate::clock::now(),
+                )
+            })
+            .collect();
+        assert_eq!(steps, ["-2h undo", "undo"]);
+    }
 }

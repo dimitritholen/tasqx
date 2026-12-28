@@ -44,7 +44,7 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
     f("reverted", "object", "The event that was undone."),
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("title", "string", "The title of the task the undo touched."),
-    f("restored", "object", "What the inverse put back — per-op: `done` and `cancel` answer `{status, tracked?, interval_started?, checks?, removed_spawn?}`, `modify` answers `{fields}` (each restored column and its value), `tag.add` answers `{removed}`."),
+    f("restored", "object", "What the inverse put back — per-op: `done` and `cancel` answer `{status, tracked?, interval_started?, checks?, removed_spawn?}`, `modify` answers `{fields}` (each restored column and its value), `tag.add` answers `{removed}`, `annotation.add` answers `{annotation, annotation_id, removed}`: the text of the note, which is removed for good."),
     f("_rev", "integer", "The task's revision counter. The methods that change the task or its tags, notes, checks and dependencies bump it; `token.add`, `token.remove` and `reminder.fire` leave it alone. Send it back as `expected_rev` to make a change conditional."),
 ];
 

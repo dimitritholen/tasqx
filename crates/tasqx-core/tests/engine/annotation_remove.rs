@@ -178,12 +178,10 @@ fn annotation_remove_redacts_the_original_add_event_so_event_list_and_export_sto
     );
 }
 
-/// A LIVE annotation — never removed — must undo exactly as before: this
-/// change only touches the event payload inside `annotation_remove`'s own
-/// transaction, so a mistaken `annotation.add` with nothing else having
-/// happened since must still be fully restorable by `undo`.
+/// Undoing an `annotation.add` removes the note as `annotation.remove` does
+/// (D389), and leaves its text in the answer only, not in the store or the log.
 #[test]
-fn undo_still_restores_a_live_annotation_unaffected_by_the_remove_redaction() {
+fn undo_of_an_added_annotation_scrubs_it_as_a_removal_does() {
     let e = engine();
     let task = e.task_add(&json!({ "title": "t" })).expect("add");
     let sid = task["short_id"].clone();
@@ -194,31 +192,23 @@ fn undo_still_restores_a_live_annotation_unaffected_by_the_remove_redaction() {
 
     let out = e
         .event_revert_with(&json!({}))
-        .expect("a live annotation.add must still be undoable");
+        .expect("a live annotation.add must be undoable");
     assert_eq!(out["reverted"]["op"], "annotation.add");
     assert_eq!(out["restored"]["annotation"], "typed this by mistake");
 
-    let got = e.task_get(&json!({ "ref": sid })).unwrap();
-    assert_eq!(
-        got["annotations"],
-        json!([]),
-        "undo must still remove the mistaken annotation entirely"
-    );
+    assert_eq!(out["restored"]["removed"], true);
 
-    // The row is gone outright (undo's own inverse, DELETE FROM annotations),
-    // not merely tombstoned — confirm no redaction machinery from
-    // annotation.remove ran on this path.
-    let row_count: i64 = e
-        .conn()
-        .query_row(
-            "SELECT COUNT(*) FROM annotations WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
-        )
-        .unwrap();
+    let got = e.task_get(&json!({ "ref": sid })).unwrap();
+    assert_eq!(got["annotations"], json!([]));
+    let whole = e.store_export(&json!({})).unwrap().to_string();
+    assert!(!whole.contains("typed this by mistake"), "{whole}");
+
+    let events = e.event_list(&json!({ "limit": 2 })).unwrap();
+    assert_eq!(events["events"][0]["op"], "undo");
     assert_eq!(
-        row_count, 0,
-        "undo deletes the row; it does not tombstone it"
+        events["events"][1]["payload"],
+        json!({ "id": id, "undoes": out["reverted"]["event"] }),
+        "the removal must say which event it undoes"
     );
 }
 

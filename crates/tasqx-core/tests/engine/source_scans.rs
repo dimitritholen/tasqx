@@ -214,7 +214,7 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// D370: `land_refresh` does the same through `land_found` and `write_found`.
 /// D366: `store.import` writes the `import` of each task through `finish_tasks`
 /// and `log_tasks` (D373).
-const EVENT_VIA_HELPER: [&str; 12] = [
+const EVENT_VIA_HELPER: [&str; 13] = [
     "finish_tasks(",
     "log_tasks(",
     "land_found(",
@@ -227,6 +227,7 @@ const EVENT_VIA_HELPER: [&str; 12] = [
     "write_note(",
     "insert_link(",
     "insert_new_doc(",
+    "log_undo(",
 ];
 
 /// The production roster, each source read through `support/rust_source.rs`:

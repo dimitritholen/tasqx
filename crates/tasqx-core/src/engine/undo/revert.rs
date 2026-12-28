@@ -4,7 +4,7 @@ use super::annotations::{revert_annotation_add, revert_annotation_move, revert_a
 use super::clock::{revert_adjust_tracked, revert_stop};
 use super::completion::revert_done;
 use super::counts::revert_token_correct;
-use super::modify::revert_modify;
+use super::modify::{log_total_back, revert_modify};
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
@@ -157,6 +157,7 @@ impl Engine {
         let task = self.task_by_id_on(&tx, &entity_id)?;
 
         let newest = Newest {
+            id: &event_id,
             op: &op,
             payload: &payload,
             ts: &event_ts,
@@ -173,29 +174,7 @@ impl Engine {
             restore_claim(&tx, &task.id, &payload)?;
         }
 
-        // Rule 1, in one call: the compensating mutation APPENDS. The original
-        // event is untouched, so `tasqx history` reads "the tag came off, then
-        // that was undone" — which is what happened — and any consumer that
-        // already replicated the original row stays consistent with this one.
-        //
-        // `rev` moves with it because a client's `expected_rev` has to mean "the
-        // task really changed", and this changed it.
-        let ts = now();
-        tx.execute(
-            "UPDATE tasks SET rev=?1, modified=?2 WHERE id=?3",
-            params![task.rev + 1, ts, task.id],
-        )?;
-        insert_event(
-            &tx,
-            Entity::Task,
-            &task.id,
-            "undo",
-            &json!({
-                "reverted": event_id,
-                "reverted_op": op,
-                "restored": restored,
-            }),
-        )?;
+        newest.log_undo(&tx, &task, &restored)?;
         tx.commit()?;
 
         Ok(json!({
@@ -213,6 +192,7 @@ impl Engine {
 
 /// The event being undone, as its inverse reads it.
 struct Newest<'a> {
+    id: &'a str,
     op: &'a str,
     payload: &'a Value,
     ts: &'a str,
@@ -226,11 +206,15 @@ impl Newest<'_> {
             "stop" => revert_stop(tx, task, self.payload, self.ts),
             "done" => revert_done(tx, task, self.payload, self.spawn),
             "cancel" => revert_cancel(tx, task, self.payload, self.ts),
-            "modify" => revert_modify(tx, task, self.payload),
+            "modify" => {
+                let restored = revert_modify(tx, task, self.payload)?;
+                log_total_back(tx, task, self.payload, self.id)?;
+                Ok(restored)
+            }
             "tag.add" => revert_tag_add(tx, task, self.payload),
             "tag.remove" => revert_tag_remove(tx, task, self.payload),
             "dependency.remove" => revert_dependency_remove(tx, task, self.payload),
-            "annotation.add" => revert_annotation_add(tx, task, self.payload),
+            "annotation.add" => revert_annotation_add(tx, task, self.payload, self.id),
             "annotation.update" => revert_annotation_update(tx, task, self.payload),
             "annotation.move" => revert_annotation_move(tx, task, self.payload),
             "adjust_tracked" => revert_adjust_tracked(tx, task, self.payload),
@@ -244,6 +228,34 @@ impl Newest<'_> {
                      the match have drifted, and nothing was undone"
             ))),
         }
+    }
+
+    /// Rule 1, in one call: the compensating mutation APPENDS. The original
+    /// event stays, so `tasqx history` reads "the tag came off, then that was
+    /// undone" — which is what happened — and any consumer that already
+    /// replicated the original row stays consistent with this one.
+    ///
+    /// `rev` moves with it because a client's `expected_rev` has to mean "the
+    /// task really changed", and this changed it.
+    fn log_undo(&self, tx: &Transaction, task: &Task, restored: &Value) -> Result<(), ApiError> {
+        tx.execute(
+            "UPDATE tasks SET rev=?1, modified=?2 WHERE id=?3",
+            params![task.rev + 1, now(), task.id],
+        )?;
+        // No scrub reaches an `undo` event, so a note's text in one would
+        // outlive the note (D113).
+        let mut logged = restored.clone();
+        if let Some(fields) = logged.as_object_mut() {
+            fields.remove("annotation");
+        }
+        insert_event(
+            tx,
+            Entity::Task,
+            &task.id,
+            "undo",
+            &json!({ "reverted": self.id, "reverted_op": self.op, "restored": logged }),
+        )?;
+        Ok(())
     }
 }
 

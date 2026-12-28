@@ -154,10 +154,14 @@ export function tasksToAsk(events: EventRow[], tasks: Names['tasks'], doubted: R
 /** One line of the panel: an event, or several imports in a row. `more`: the run may go on before the oldest event read. */
 export type ActivityItem = { events: EventRow[]; more: boolean };
 
-/** The tail with every run of imports as one item: an import is one thing the user did (D328). */
+/**
+ * The tail as things the user did: a run of imports is one item (D328), and
+ * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389).
+ */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
   for (const event of events) {
+    if (word(event.payload, 'undoes') !== undefined) continue;
     const last = items.at(-1)?.events;
     if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
     else items.push({ events: [event], more: false });
