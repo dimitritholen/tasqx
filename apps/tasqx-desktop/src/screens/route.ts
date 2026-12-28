@@ -18,7 +18,10 @@ import { filterOf, filterQuery } from './views';
  * whatever the change invalidated.
  */
 
-/** The keys `task.list` sorts by (list_sort.rs); `-` descends. A daemon may be too old for the last two (`useSortKeys`). */
+/** The keys of D386. No capability names them, so whether a daemon has them is only known by asking (`SortField`). */
+export const NEWER_SORT_KEYS: readonly string[] = ['project', 'status'];
+
+/** The keys `task.list` sorts by (list_sort.rs); `-` descends. */
 export const SORT_KEYS = [
   'urgency',
   'short_id',
@@ -86,8 +89,11 @@ export function routeStateOf(query: Query, fixed: Partial<RouteState> = {}): Rou
  */
 export function screenRouteState(route: Route): RouteState | null {
   if (route.screen === 'tasks') return routeStateOf(route.query);
-  if (route.screen === 'dashboard') return routeStateOf(route.query, { filter: '@working', page: 0 });
-  return null;
+  if (route.screen !== 'dashboard') return null;
+  const working = routeStateOf(route.query, { filter: '@working', page: 0 });
+  // Only Tasks asks whether the daemon takes these; here a refusal would leave the screen without rows.
+  const isNewer = NEWER_SORT_KEYS.includes(sortKeyOf(working.sort[0]!));
+  return isNewer ? { ...working, sort: DEFAULT_ROUTE.sort } : working;
 }
 
 /** What a new task may take from the filter in view (D307). */

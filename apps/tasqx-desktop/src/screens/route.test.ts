@@ -49,6 +49,13 @@ describe('screenRouteState', () => {
     });
     expect(screenRouteState({ screen: 'notes', query: {} })).toBeNull();
   });
+
+  it('leaves the keys that an older daemon refuses to Tasks, which has the menu that knows', () => {
+    for (const sort of ['project', '-status']) {
+      expect(screenRouteState({ screen: 'dashboard', query: { sort } })?.sort).toEqual(['-urgency']);
+      expect(screenRouteState({ screen: 'tasks', query: { sort } })?.sort).toEqual([sort]);
+    }
+  });
 });
 
 describe('prefillOf', () => {
