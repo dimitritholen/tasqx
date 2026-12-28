@@ -56,7 +56,7 @@ pub(super) fn revert_annotation_add(
 
 /// Put back the body an `annotation.update` replaced (D165).
 ///
-/// Exact for the reason the other inverses are: nothing has happened since, and
+/// Exact for the reason the other inverses are: nothing later wrote it, and
 /// the payload carries the replaced text as `previous`. Refuses when the note
 /// no longer holds the body the edit wrote — removed, or changed outside the
 /// log — because writing `previous` over some other text would restore a

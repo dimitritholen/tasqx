@@ -437,7 +437,7 @@ crates/tasqx-cli/tests/regressions/tables.rs	lines	56	the_task_table_stays_align
 crates/tasqx-cli/tests/regressions/tables.rs	lines	46	the_truncation_hedge_only_fires_when_a_word_could_have_been_cut
 crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	59	stop_reports_the_same_tracked_total_show_does
 crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	82	the_completion_timestamp_reaches_every_human_surface
-crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	74	undo_reverses_the_last_change_and_refuses_the_operations_it_cannot
+crates/tasqx-cli/tests/regressions/task_lifecycle.rs	lines	68	undo_reverses_the_last_change_and_refuses_the_operations_it_cannot
 crates/tasqx-cli/tests/regressions/theme_resolution.rs	lines	55	a_broken_user_theme_file_is_marked_and_never_silently_substituted
 crates/tasqx-cli/tests/regressions/theme_resolution.rs	lines	60	an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used
 crates/tasqx-cli/tests/regressions/theme_screens.rs	lines	44	theme_show_paints_a_sample_and_leaves_the_name_readable
@@ -725,8 +725,8 @@ crates/tasqx-core/src/engine/transfer/tests/rev_guard.rs	lines	60	store_import_m
 crates/tasqx-core/src/engine/transfer/tests/rev_guard.rs	lines	51	store_import_without_merge_still_replaces_wholesale_and_guards_rev
 crates/tasqx-core/src/engine/undo/clock.rs	lines	41	revert_stop
 crates/tasqx-core/src/engine/undo/completion.rs	lines	47	revert_done
-crates/tasqx-core/src/engine/undo/modify.rs	lines	63	revert_modify
-crates/tasqx-core/src/engine/undo/relations.rs	lines	45	revert_dependency_remove
+crates/tasqx-core/src/engine/undo/modify.rs	lines	54	revert_modify
+crates/tasqx-core/src/engine/undo/relations.rs	lines	44	revert_dependency_remove
 crates/tasqx-core/src/engine/vectors/embedding.rs	lines	53	embed_missing
 crates/tasqx-core/src/engine/vectors/persist.rs	lines	44	write_guarded
 crates/tasqx-core/src/engine/vectors/reconcile.rs	lines	96	impl Engine::try_reconcile

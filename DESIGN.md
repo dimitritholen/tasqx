@@ -550,7 +550,7 @@ tasqx [GLOBAL-FLAGS] [VERB] [REF...] [ARGS / FILTER] [--flags]
 | `tag`/`untag` | — | `tasqx tag 42 blocking` / `tasqx untag 42 blocking`. A tag is written the same way as in `add`/`modify` sugar — `+api` and `api` name one tag — and untagging a tag the task does not have is exit 4 that removes nothing (D52). The bare-ref form `tasqx 42 +blocking` is deferred with ref-first dispatch (**D260**). |
 | `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first; typed and applied read differently, **D320**), enter to read a task under its own row (**D341**), and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
 | `agenda` | `ag`, `cal` | `tasqx agenda [filter] [--days N]` — `list` ordered by time and grouped by day. Each task sits on the EARLIER of its `due` and `scheduled`; overdue first, always; 14 days ahead by default. Tasks with neither date, and tasks past the horizon, are counted under the table rather than dropped (D53). |
-| `undo` | `u` | Reverses the newest event by appending a compensating one — the log is never rewritten. Thirteen operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`, `tokens add --correct`; D215, D238, D375); every other one exits 5 naming itself and the verb that does take it back. No ref, and no redo (D54). |
+| `undo` | `u` | Takes back your newest step as a whole, and the step before it when you run it again, by appending compensating events — the log is never rewritten. Thirteen operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`, `tokens add --correct`; D215, D238, D375); every other one exits 5 naming itself and the verb that does take it back. No redo yet (D391). |
 
 **A mistyped verb** is refused, and the refusal names the similar subcommands (`tasqx stat` → *"tip:
 some similar subcommands exist: 'tag', 's', 'st', 'start'"*).
@@ -583,7 +583,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx report <name>` | `report.summary` | Feeds charts (§8) and HTML export. |
 | `tasqx docs` | *(none — no store)* | Generates the §8a user guide and opens it. Pure static content; never touches the store (D15). |
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
-| `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of thirteen ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept`, `token.correct` (D54, D165, D166, D211, D215, D238, D375); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
+| `tasqx undo` | `event.revert` | `step?`, `ref?`, `expected_rev?`. Appends the inverse of each change in the step, over the closed set of thirteen ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept`, `token.correct` (D54, D165, D166, D211, D215, D238, D375); anything else is `conflict` (exit 5) naming the way back, as is a later change of the same field, naming its step; nothing left to undo is exit 4 (D54, D391). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
 | `tasqx sync` / `sync --status` / `sync setup [<connector>]` / `sync join [<join-code>]` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `setup` without a connector asks, and offers the cloud folders it finds (D352). `join` sets up R2 with another computer's join code, and without one shows this computer's (D354). `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock`, each store with connector settings of its own (D374), and a setup keeps the journal `<store>.sync.setup` (D337). With `sync.automatic` on, a running daemon starts `sync` by itself and `--status` shows how that goes, from `<store>.sync.auto.json` (D366). A daemon answers the same as `sync.status`, and starts one with `sync.start` (D379). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
@@ -813,13 +813,13 @@ $ tasqx undo
 ▌ #47  Ship the release
 ▌ undid untag   +blocking +release +api   M ▄▄▃▁ 7.2   work.tasqx
 ```
-`event.revert` appends the inverse of the **newest** event — the reversed event stays in the log, so
+`event.revert` appends the inverse of each change in one step — the reversed events stay in the log, so
 `tasqx chart` reads "the tag came off, then that was undone". Thirteen operations are undoable
 (D215, D238, D375); every other one exits 5 naming itself and what does take it back (`start` →
 `tasqx stop`,
-`archive` → `tasqx unarchive`). There is no redo, and no ref to aim it with: only the newest
-event can be reversed exactly, because nothing has happened since to have overwritten what the
-inverse puts back. D54.
+`archive` → `tasqx unarchive`). The step is your newest that is not undone, or the one `step` names.
+It goes back only while no later step wrote the same field, because the inverse is exact only then.
+There is no redo yet. D54, D391.
 
 ---
 
@@ -22521,3 +22521,42 @@ again, so the first sync after an undo would take the text a redo needs.
 
 **Where:** `crates/tasqx-core/src/storage/steps.rs`, `crates/tasqx-core/src/engine/undo/steps.rs`,
 `crates/tasqx-core/src/mcp/defaults.rs`, `crates/tasqx-cli/src/render/history/steps.rs`.
+
+### D391 — `undo` takes back a whole step, one after the other, and a named one from under later ones (task #744; replaces the single step of D54, amends D215 and D390)
+
+**Decision.**
+- *Without a number, `event.revert` takes your newest step* that is not undone and is no undo
+  itself. Yours is by the actor of the step (D390): the person on every screen, or one agent.
+  Another's step goes back only when `step` names it.
+- *A step goes back as a whole or not at all.* The answer has `step`, and each change in
+  `changes`. The older fields repeat the change that was written last.
+- *A later change in the way refuses it*, whoever made it, and the refusal names that step. In the
+  way is what wrote the same: a field group of the merge (D189), a tag, a note, an edge, the
+  checks, the tracked time or the token count. An op this build does not know, and an `import`,
+  count as the whole task. A change that was undone is not in the way, and neither is its undo.
+- *Nothing is skipped by itself.* When your newest step has no undo, the refusal gives the number
+  of your step before it, if that one can go back.
+- *What has no step stays*: a sync, an import, a tasqx from before D390. `undo` looks past it and
+  `passed_over` counts it. The log cannot tell an import that you ran from a sync.
+- *`ref` and `expected_rev` keep their meaning* for the board: your newest step has to be on that
+  task, at that revision. An agent's step on another task no longer refuses it.
+- *`event.steps` tries each row.* It runs the undo of each step and rolls it back, so a row says
+  what `event.revert` does with that step now. `next` is where an undo without a number starts;
+  it replaces `last_is_a_step`. The states `older`, `undoable_in_part` and `undone_in_part` are gone.
+- *A `modify` also compares its columns* with the `after` of its event, for a store that another
+  program changed.
+
+**Why.** D54 allowed only the newest event, because a later one can have overwritten what an inverse
+puts back. That made a second `undo` a refusal, and one change by an agent or a sync blocked it. The
+risk is real and small: it is only there when a later change wrote the same field, and the log
+says so.
+
+**Rejected: skip what has no undo.** `undo` after `add` would quietly take back something older.
+**Rejected: take back what can go, and leave the rest of the step.** Nobody asked for that state.
+**Rejected: refuse on any later change to the same task.** Two agents on one task would block each
+other for nothing.
+
+**Limit.** `due`, `scheduled`, `wait` and `remind` are one group, as in the merge, so a later `wait`
+is in the way of an earlier `due`.
+
+**Where:** `crates/tasqx-core/src/engine/undo/{revert,log,touched,steps}.rs`.

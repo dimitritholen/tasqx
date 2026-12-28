@@ -86,7 +86,7 @@ impl Scalars {
 
 /// The group a `task.modify` key belongs to. `tracked` is none of them: an
 /// absolute total is a reset in [`merged_tracked`], not a chosen value.
-fn group_of(field: &str) -> Option<&'static str> {
+pub(super) fn group_of(field: &str) -> Option<&'static str> {
     GROUPS
         .iter()
         .find(|(_, fields)| fields.contains(&field))

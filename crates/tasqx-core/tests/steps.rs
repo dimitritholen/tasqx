@@ -145,27 +145,36 @@ fn a_step_says_whether_undo_takes_it_back_now() {
 
     call(&e, "tag.add", json!({ "ref": a, "tags": ["x"] })).expect("tag");
     assert_eq!(state(0), (json!("undoable"), Value::Null));
-    assert_eq!(state(1).0, "older");
+    let state_of = |step: i64| {
+        let all = steps(&e);
+        let row = all.iter().find(|s| s["step"] == step);
+        row.expect("listed")["state"].clone()
+    };
+    assert_eq!(state_of(1), "refused");
 
     call(&e, "event.revert", json!({})).expect("undo");
     assert_eq!(state(0).0, "undo");
     assert_eq!(state(1).0, "undone");
 }
 
-/// `event.revert` takes back the note alone, and the task stays.
+/// `add` has no undo, so its note stays too.
 #[test]
-fn a_step_that_is_only_partly_undone_says_so() {
+fn a_step_goes_back_as_a_whole_or_not_at_all() {
     let e = engine();
     let params = json!({ "title": "first", "annotation": "a note" });
     call(&e, "task.add", params).expect("add");
     let step = &steps(&e)[0];
     assert_eq!(ops(step), ["add", "annotation.add"]);
-    assert_eq!(step["state"], "undoable_in_part");
-    let why = "it made 2 changes, and `undo` takes back only `annotation.add`";
-    assert_eq!(step["why"], why);
+    assert_eq!(step["state"], "refused");
 
-    call(&e, "event.revert", json!({})).expect("undo");
-    assert_eq!(steps(&e)[1]["state"], "undone_in_part");
+    let before = whole(&e);
+    let error = call(&e, "event.revert", json!({})).expect_err("add");
+    assert!(
+        error.message.contains("tasqx cancel 1"),
+        "{}",
+        error.message
+    );
+    assert_eq!(whole(&e), before);
 }
 
 #[test]
@@ -183,8 +192,19 @@ fn a_done_and_the_next_task_it_made_are_undone_as_one_step() {
     call(&e, "task.done", noted).expect("done with a note");
     let step = &steps(&e)[0];
     assert_eq!(ops(step), ["annotation.add", "done", "add"]);
-    let why = "it made 3 changes, and `undo` takes back only `done` and `add`";
-    assert_eq!(step["why"], why);
+    assert_eq!(step["state"], "undoable");
+    let undone = call(&e, "event.revert", json!({})).expect("the whole step");
+    let gone: Vec<_> = undone["changes"]
+        .as_array()
+        .expect("changes")
+        .iter()
+        .collect();
+    assert_eq!(gone[0]["reverted"]["op"], "done");
+    assert_eq!(gone[1]["reverted"]["op"], "annotation.add");
+    let task = call(&e, "task.get", json!({ "ref": 1 })).expect("get");
+    assert_eq!(task["status"], "pending");
+    assert_eq!(task["annotations"], json!([]));
+    assert_eq!(undone["_rev"], task["_rev"], "after the whole step");
 }
 
 #[test]
@@ -196,10 +216,7 @@ fn an_import_makes_no_step_and_no_step_leaves_the_store() {
     doc["merge"] = json!(true);
     call(&into, "store.import", doc).expect("import");
     let answer = call(&into, "event.steps", json!({})).expect("event.steps");
-    assert_eq!(
-        answer,
-        json!({ "count": 0, "last_is_a_step": false, "steps": [] })
-    );
+    assert_eq!(answer, json!({ "count": 0, "next": null, "steps": [] }));
 }
 
 /// D113: the text a redo needs is in this store alone, and a merge leaves it,
@@ -319,11 +336,11 @@ fn the_step_that_wrote_last_is_the_newest() {
         .expect("the second write of step 2");
     let newest = call(&e, "event.steps", json!({ "limit": 1 })).expect("event.steps");
     assert_eq!(newest["steps"][0]["step"], 2);
-    assert_eq!(newest["steps"][0]["state"], "undoable_in_part");
+    assert_eq!(newest["steps"][0]["state"], "undoable");
     let order: Vec<_> = steps(&e).iter().map(|s| s["step"].clone()).collect();
     assert_eq!(order, [2, 3, 1]);
     call(&e, "event.revert", json!({})).expect("undo");
-    assert_eq!(steps(&e)[1]["state"], "undone_in_part");
+    assert_eq!(steps(&e)[1]["state"], "undone");
 }
 
 /// `event.steps` asks what `event.revert` asks, so it promises no undo that is
@@ -333,7 +350,8 @@ fn a_step_that_undo_refuses_now_is_not_undoable() {
     let e = engine();
     let refused = |why: &str| {
         let step = &steps(&e)[0];
-        let error = call(&e, "event.revert", json!({})).expect_err("refused");
+        let this = json!({ "step": step["step"] });
+        let error = call(&e, "event.revert", this).expect_err("refused");
         assert_eq!(step["state"], "refused", "{step}");
         assert_eq!(step["why"], error.message);
         assert!(error.message.contains(why), "{}", error.message);
@@ -427,7 +445,8 @@ fn a_completion_whose_next_task_was_touched_is_not_undoable() {
     let before = whole(&e);
     let step = &steps(&e)[0];
     assert_eq!(whole(&e), before, "a refusal halfway leaves nothing either");
-    let error = call(&e, "event.revert", json!({})).expect_err("touched");
+    let this = json!({ "step": step["step"] });
+    let error = call(&e, "event.revert", this).expect_err("touched");
     assert!(error.message.contains("spawned #2"), "{}", error.message);
     assert_eq!(step["state"], "refused", "{step}");
     assert_eq!(step["why"], error.message);
@@ -452,13 +471,13 @@ fn a_project_name_cannot_pass_for_an_undo_that_works() {
     assert_eq!(steps(&e)[0]["state"], "refused");
 }
 
-/// `last_is_a_step` is about the store and not about the page.
+/// `next` is about the store and not about the page.
 #[test]
-fn a_page_of_no_steps_still_says_whether_the_last_change_is_one() {
+fn a_page_of_no_steps_still_says_where_undo_starts() {
     let e = engine();
     add(&e, "first");
     let none = call(&e, "event.steps", json!({ "limit": 0 })).expect("event.steps");
-    let all = json!({ "count": 0, "last_is_a_step": true, "steps": [] });
+    let all = json!({ "count": 0, "next": 1, "steps": [] });
     assert_eq!(none, all);
 }
 

@@ -422,12 +422,8 @@ fn undo_reaches_past_a_command_that_answered_ok_without_recording_anything() {
 /// existing is not the same as the method being callable: `event.revert` needs a
 /// `PARAMS` row (or the D33 gate refuses it) *and* a match arm (or it is
 /// `unknown method`), and each half fails differently.
-///
-/// The empty accepted set is asserted too, because it is the scoping decision in
-/// machine-readable form: a `ref` here would silently reach past whatever
-/// happened elsewhere, so the published contract has to say there is none.
 #[test]
-fn event_revert_is_reachable_through_dispatch_and_takes_only_its_guard() {
+fn event_revert_is_reachable_through_dispatch_and_names_its_params() {
     let e = engine();
     let (task, _) = undo_fixture(&e);
     e.tag_remove(&json!({ "ref": task["short_id"].clone(), "tags": ["api"] }))
@@ -446,10 +442,10 @@ fn event_revert_is_reachable_through_dispatch_and_takes_only_its_guard() {
         "a method a client cannot feature-detect is a method it will not call: {}",
         caps["methods"]
     );
-    // #638: the optional guard, and nothing else.
+    // #638: the optional guard. D391: the step.
     assert_eq!(
         caps["params"]["event.revert"],
-        json!(["ref", "expected_rev"])
+        json!(["ref", "expected_rev", "step"])
     );
 
     let err = dispatch(&e, "event.revert", &json!({ "limit": 1 })).unwrap_err();

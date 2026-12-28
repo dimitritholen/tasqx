@@ -42,7 +42,7 @@ fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
         C::Triage(_) | C::Accept { .. } => lifecycle::triage(command, be, ctx),
         C::Decline { .. } | C::Duplicate { .. } => lifecycle::triage(command, be, ctx),
         C::Undo(a) if a.list => run_undo_list(be, ctx, a.limit),
-        C::Undo(_) => run_undo(be, ctx),
+        C::Undo(a) => run_undo(be, ctx, a.step),
         C::List { .. } | C::Agenda { .. } => read::choose(command, be, ctx),
         C::Next { .. } | C::Pick { .. } => read::choose(command, be, ctx),
         C::Show { .. } | C::Brief { .. } => read::one_task(command, be, ctx),

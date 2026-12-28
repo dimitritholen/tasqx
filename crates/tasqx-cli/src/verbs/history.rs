@@ -9,13 +9,13 @@ use crate::{render, CmdOutcome};
 
 /// `tasqx undo` — the safety net (DESIGN §5 example 12).
 ///
-/// No params on the wire, and none to collect: `event.revert` reverses the
-/// newest event in the log or refuses. The whole of this function is therefore
-/// the call and the line it prints — and that line is the point, because
+/// The whole of this function is the call and the lines it prints — and those
+/// lines are the point, because
 /// "undone" with nothing after it is exactly the answer a user cannot check
 /// against what they actually did.
-pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
-    echo_write(be, "event.revert", &json!({}), |be, result, task, now| {
+pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOutcome {
+    let params = step.map_or_else(|| json!({}), |step| json!({ "step": step }));
+    echo_write(be, "event.revert", &params, |be, result, task, now| {
         let blocker: Vec<i64> = result
             .get("restored")
             .and_then(|r| r.get("depends_on"))

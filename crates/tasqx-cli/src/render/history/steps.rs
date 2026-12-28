@@ -42,11 +42,9 @@ fn row(ctx: &Ctx, step: &Value, ids: &ShortIds, now: Timestamp) -> [String; 6] {
     };
     let undo = match step["state"].as_str() {
         Some("undoable") => "yes",
-        Some("undoable_in_part") => "in part",
         Some("undone") => "undone",
-        Some("undone_in_part") => "partly undone",
         Some("refused") => "no",
-        // An older step or an undo: the line under the table says what is next.
+        // An undo, which the CHANGE column says.
         _ => "",
     };
     let number = step["step"].to_string();
@@ -145,30 +143,18 @@ fn draw<const N: usize>(ctx: &Ctx, w: &[usize], row: &[String; 6], shown: [usize
     row_cells(ctx, w, &cells) + "\n"
 }
 
-/// Only the newest change of the store can be undone, so one line says it all.
+/// What `tasqx undo` does when it names no step.
 fn outcome(result: &Value, steps: &[Value]) -> String {
-    if result["last_is_a_step"] == false {
-        return "The last change has no step number: a sync, an import or an older tasqx made \
-                it. `tasqx undo` starts there.\n"
+    let Some(next) = result["next"].as_i64() else {
+        return "Nothing of yours is left to undo. What a sync, an import or an older tasqx \
+                changed has no number.\n"
             .to_string();
-    }
-    let by_state = |state: &str| steps.iter().find(|step| step["state"] == state);
-    if let Some(step) = by_state("undoable") {
-        return format!("`tasqx undo` takes back step {}.\n", step["step"]);
-    }
-    if let Some(step) = by_state("undoable_in_part") {
-        return format!(
-            "`tasqx undo` takes back part of step {}: {}.\n",
-            step["step"],
-            san(step["why"].as_str().unwrap_or(""))
-        );
-    }
-    match by_state("refused") {
-        Some(step) => format!(
-            "`tasqx undo` cannot take back step {}: {}\n",
-            step["step"],
-            san(step["why"].as_str().unwrap_or(""))
-        ),
-        None => "The last change is an undo, and there is no redo.\n".to_string(),
+    };
+    let Some(step) = steps.iter().find(|step| step["step"] == next) else {
+        return format!("`tasqx undo` starts at step {next}, which is further back.\n");
+    };
+    match step["why"].as_str() {
+        None => format!("`tasqx undo` takes back step {next}.\n"),
+        Some(why) => format!("`tasqx undo` cannot take back step {next}: {}\n", san(why)),
     }
 }

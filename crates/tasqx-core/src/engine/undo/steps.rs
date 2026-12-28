@@ -2,65 +2,53 @@
 
 use std::collections::HashSet;
 
-use super::newest::Newest;
+use super::log::{first_step, newest_own, Log, Stands};
 use super::*;
 use crate::engine::event_log::event_row;
 
-const NOT_THE_LAST: &str =
-    "something was written after it, and `undo` takes back only the last change";
-
 impl Engine {
-    /// The newest steps with their events (D390). `undo` still reverses only
-    /// the newest event of the log, so at most one step can be undone.
+    /// The newest steps with their events (D390), each with what
+    /// `event.revert {step}` does with it now (D391).
     pub fn event_steps(&self, p: &Value) -> Result<Value, ApiError> {
         let limit = opt_u64(p, "limit")?
             .unwrap_or(20)
             .try_into()
             .unwrap_or(usize::MAX);
         let Some(first) = first_step(&self.conn)? else {
-            return Ok(json!({ "count": 0, "last_is_a_step": false, "steps": [] }));
+            return Ok(json!({ "count": 0, "next": null, "steps": [] }));
         };
         // The write lock, for the undo that `refusal` runs. It also makes this
-        // one snapshot: a step written between two of these reads would name
-        // the wrong one as the last.
+        // one snapshot. Never committed.
         let tx = self.begin_mutation()?;
         let steps = newest_steps(&tx, first, limit)?;
         // A step takes its number at its first write, so the lowest number
         // wrote first.
-        let oldest = steps.iter().map(|s| s.0).min().unwrap_or(i64::MAX);
-        let undone = undone_events(&tx, oldest)?;
-        let last = Newest::read(&tx)?.filter(|last| last.step.is_some());
-        let mut found = Vec::with_capacity(steps.len());
-        for (step, actor) in steps {
+        let oldest = steps.iter().map(|s| s.0).min();
+        let log = oldest.map(|oldest| Log::since(&tx, oldest)).transpose()?;
+        let mut out = Vec::with_capacity(steps.len());
+        for (log, (step, actor)) in log.iter().cycle().zip(steps) {
             let events = events_of(&tx, step)?;
-            let tasks = tasks_of(&tx, &events)?;
-            found.push((step, actor, events, tasks));
-        }
-        // After every read, because it changes the rows until it rolls back.
-        let refusal = last.as_ref().and_then(|last| last.refusal(self, tx));
-        let mut out = Vec::with_capacity(found.len());
-        for (step, actor, events, tasks) in found {
-            let mine = last.as_ref().filter(|last| last.step == Some(step));
-            let (state, why) = state_of(&events, &undone, mine.map(|_| refusal.clone()));
+            let (state, why) = match log.stands(step) {
+                Stands::Undone => ("undone", None),
+                Stands::IsAnUndo => ("undo", None),
+                Stands::Yes => match self.refusal(&tx, log, step)? {
+                    None => ("undoable", None),
+                    why => ("refused", why),
+                },
+            };
             out.push(json!({
                 "step": step,
                 "ts": events.last().map_or(Value::Null, |e| e["ts"].clone()),
                 "actor": actor,
                 "state": state,
                 "why": why,
-                "tasks": tasks,
+                "tasks": tasks_of(&tx, &events)?,
                 "events": events,
             }));
         }
-        Ok(json!({ "count": out.len(), "last_is_a_step": last.is_some(), "steps": out }))
+        let next = newest_own(&tx, &storage::caller(), None)?;
+        Ok(json!({ "count": out.len(), "next": next, "steps": out }))
     }
-}
-
-/// The event that wrote the first step, by `rowid`. The log before it has no
-/// numbers, and can be long. Steps take their numbers in the order they write.
-fn first_step(conn: &Connection) -> Result<Option<i64>, ApiError> {
-    let sql = "SELECT rowid FROM events WHERE step IS NOT NULL ORDER BY step, rowid LIMIT 1";
-    Ok(conn.query_row(sql, [], |r| r.get(0)).optional()?)
 }
 
 /// `CROSS JOIN` keeps SQLite on the log, from its end; it may not start from
@@ -100,21 +88,6 @@ fn events_of(tx: &Transaction, step: i64) -> Result<Vec<Value>, ApiError> {
         .collect::<Result<_, _>>()?)
 }
 
-/// The events an `undo` took back, of the steps from `oldest` on.
-fn undone_events(tx: &Transaction, oldest: i64) -> Result<HashSet<String>, ApiError> {
-    let sql = "SELECT payload FROM events WHERE op = 'undo' \
-               AND rowid > (SELECT MIN(rowid) FROM events WHERE step = ?1)";
-    let payloads: Vec<String> = tx
-        .prepare(sql)?
-        .query_map([oldest], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(payloads
-        .iter()
-        .filter_map(|p| serde_json::from_str::<Value>(p).ok())
-        .filter_map(|p| p["reverted"].as_str().map(String::from))
-        .collect())
-}
-
 fn tasks_of<'a>(tx: &Transaction, events: &'a [Value]) -> Result<Vec<Value>, ApiError> {
     let mut seen = HashSet::new();
     let mut tasks = Vec::new();
@@ -136,49 +109,6 @@ fn tasks_of<'a>(tx: &Transaction, events: &'a [Value]) -> Result<Vec<Value>, Api
         tasks.extend(task);
     }
     Ok(tasks)
-}
-
-/// Where a step stands, and the reason when `undo` does not take it back.
-/// `refusal` is `None` for a step that is not the last, else what `undo` says.
-fn state_of(
-    events: &[Value],
-    undone: &HashSet<String>,
-    refusal: Option<Option<String>>,
-) -> (&'static str, Option<String>) {
-    let events: Vec<&Value> = events.iter().filter(|e| e["op"] != "git.ref").collect();
-    let is_undone = |e: &&Value| e["id"].as_str().is_some_and(|id| undone.contains(id));
-    let taken = &events[events.len().saturating_sub(taken_back(&events))..];
-    let in_part = taken.len() < events.len();
-    let only_these = || {
-        let ops: Vec<_> = taken.iter().filter_map(|e| e["op"].as_str()).collect();
-        let (made, taken) = (events.len(), ops.join("` and `"));
-        Some(format!(
-            "it made {made} changes, and `undo` takes back only `{taken}`"
-        ))
-    };
-    if events.last().is_some_and(|e| e["op"] == "undo") {
-        let why = "an undo is not undone; there is no redo";
-        return ("undo", Some(why.to_string()));
-    }
-    match (events.iter().any(is_undone), refusal) {
-        (true, _) if in_part => ("undone_in_part", only_these()),
-        (true, _) => ("undone", None),
-        (false, None) => ("older", Some(NOT_THE_LAST.to_string())),
-        (false, Some(Some(why))) => ("refused", Some(why)),
-        (false, Some(None)) if in_part => ("undoable_in_part", only_these()),
-        (false, Some(None)) => ("undoable", None),
-    }
-}
-
-/// How many events one `undo` reverses: the last, with the `done` before it when
-/// the last is the next occurrence that `done` made (D215).
-fn taken_back(events: &[&Value]) -> usize {
-    if let [.., done, next] = events {
-        let from = &next["payload"]["spawned_from"];
-        let made = next["op"] == "add" && !from.is_null() && done["entity_id"] == *from;
-        return if made && done["op"] == "done" { 2 } else { 1 };
-    }
-    1
 }
 
 #[cfg(test)]

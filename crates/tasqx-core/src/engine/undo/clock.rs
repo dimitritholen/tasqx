@@ -11,8 +11,8 @@ use super::*;
 /// carries the very figure that was added. `active_since` is what
 /// [`reopened_start`] says.
 ///
-/// Refuses when the task is not `pending`. Nothing can have happened since (this
-/// is the newest event), so a task in any other state means the store was
+/// Refuses when the task is not `pending`. No later change in the log is in the
+/// way (D391), so a task in any other state means the store was
 /// changed underneath the log — by an external SQLite writer, a restore, a
 /// half-migrated file — and reopening an interval on it would be inventing
 /// tracked time on a row this event says nothing about.
@@ -88,9 +88,7 @@ fn reopened_start(payload: &Value, event_ts: &str, elapsed: i64) -> Result<Strin
     Ok(computed.to_string())
 }
 
-/// Refuse to reopen an interval while another task is running (D6): nothing can
-/// have started since, so a running task means the store was changed outside
-/// the log.
+/// Refuse to reopen an interval while another task is running (D6).
 pub(super) fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(), ApiError> {
     // D236 amends D6: single-active is per holder, so only another running
     // clock of the SAME holder stands in the way.
@@ -118,7 +116,7 @@ pub(super) fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(
 /// from both the total and the net adjustment it was added to (D166).
 ///
 /// Any status, as the adjustment itself allows. Refuses when the subtraction
-/// would leave a negative total — nothing can have happened since, so that
+/// would leave a negative total — the log has nothing later, so that
 /// means the row was edited outside the log.
 pub(super) fn revert_adjust_tracked(
     tx: &Transaction,

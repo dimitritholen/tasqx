@@ -140,17 +140,18 @@ pub(crate) struct Reopen {
     pub(crate) r#ref: String,
 }
 
-/// Undo the last thing this store recorded (maps to event.revert).
+/// Undo your last step, and the one before it when you run it again (maps to
+/// event.revert).
 ///
-/// Deliberately without a ref. The core undoes the NEWEST event and nothing
-/// else, because that is the only position from which its inverses are exact
-/// rather than plausible (see `engine/undo.rs`); a `<ref>` here would look
-/// like a courtesy and would silently reach past whatever happened
-/// elsewhere. Thirteen operations are undoable and every other one refuses by
-/// name, saying what does take it back.
+/// A step is everything one command changed. It goes back as a whole, and only
+/// while no later step changed the same. Thirteen operations are undoable and
+/// every other one refuses by name, saying what does take it back.
 #[derive(Args)]
 #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]
 pub(crate) struct Undo {
+    /// The step to undo, by its number in `--list`; your last one without it.
+    #[arg(conflicts_with = "list")]
+    pub(crate) step: Option<i64>,
     /// Show the last steps and whether each can be undone; undo nothing.
     /// Maps to event.steps.
     #[arg(long)]

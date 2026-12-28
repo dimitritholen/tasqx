@@ -106,31 +106,22 @@ fn undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back() {
     }
 }
 
-/// There is no redo, and the reason is not squeamishness: `undo` reaches only
-/// the newest event, so undoing an undo would toggle one change back and forth
-/// forever. The refusal has to say that, because a second `tasqx undo` is
-/// exactly what a user reaches for when the first one was not enough.
+/// A second `undo` never takes back the first: it goes one step further back, and
+/// the undo named by its number is refused (D391).
 #[test]
-fn undoing_an_undo_refuses_rather_than_toggling_forever() {
+fn an_undo_is_not_undone() {
     let e = engine();
     let (task, _) = undo_fixture(&e);
     e.tag_remove(&json!({ "ref": task["short_id"].clone(), "tags": ["api"] }))
         .expect("tag.remove");
-    revert(&e, &json!({})).expect("the first undo");
+    let first = revert(&e, &json!({})).expect("the first undo");
+    let undo = first["step"].as_i64().unwrap() + 1;
 
-    let err = revert(&e, &json!({})).expect_err("undo of an undo must refuse");
+    let err = revert(&e, &json!({ "step": undo })).expect_err("undo of an undo");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
-    assert!(
-        err.message.contains("`undo`") && err.message.contains("no redo"),
-        "the refusal must name the op and say there is no redo: {}",
-        err.message
-    );
-    assert_eq!(
-        e.task_get(&json!({ "ref": task["short_id"].clone() }))
-            .unwrap()["tags"],
-        json!(["api", "release"]),
-        "the refused second undo must have changed nothing"
-    );
+    assert!(err.message.contains("is an undo"), "{}", err.message);
+    let second = revert(&e, &json!({})).expect("one step further");
+    assert!(second["step"].as_i64() < first["step"].as_i64());
 }
 
 /// An empty log is `not_found`, not a silent success. "There was nothing to

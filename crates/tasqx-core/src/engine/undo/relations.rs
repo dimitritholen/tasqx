@@ -51,7 +51,7 @@ pub(super) fn revert_tag_add(
 /// is no "was it already there?" ambiguity to guess at — the ambiguity that
 /// keeps `tag.add` out of the closed set.
 ///
-/// Refuses if any of them is attached again. Nothing can have happened since, so
+/// Refuses if any of them is attached again. The log has nothing later on it, so
 /// that means an external writer put it back, and re-attaching silently would
 /// report a restoration that did not happen.
 pub(super) fn revert_tag_remove(
@@ -142,14 +142,12 @@ pub(super) fn revert_dependency_remove(
     // The same read `dependency.add` makes before the same INSERT, under the
     // same held write lock: the edge task -> blocker closes a cycle exactly when
     // the blocker already reaches the task. Skipping it on the strength of
-    // "nothing has happened since" would be trusting a premise the three
-    // siblings above each refuse to trust, on the one inverse where being wrong
-    // costs a graph no verb can repair.
+    // "nothing later touched this edge" would miss the edge the other way, which
+    // somebody can have added since.
     if reaches(tx, &dep_id, &task.id)? {
         return Err(ApiError::conflict(format!(
             "putting this edge back would make #{} and #{blocker_short} block each other: \
-             #{blocker_short} now depends on #{}, which it cannot have done when the edge came \
-             off, so something other than the log has changed the graph. Restoring it would \
+             #{blocker_short} now depends on #{}. Restoring it would \
              leave both tasks blocked with no verb that unblocks them. Nothing was changed; \
              `tasqx undep {blocker_short} {}` breaks the other side first.",
             task.short_id, task.short_id, task.short_id

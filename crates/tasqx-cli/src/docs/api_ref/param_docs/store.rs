@@ -239,7 +239,7 @@ pub(super) const STORE: &[ParamDoc] = &[
         "ref",
         "integer or string",
         "",
-        "Undo only if the newest event is this task's; otherwise <code>conflict</code>, and nothing is undone (#638).",
+        "Undo only if your newest step changed this task; otherwise <code>conflict</code>, and nothing is undone (#638).",
     ),
     (
         "event.revert",
@@ -247,6 +247,13 @@ pub(super) const STORE: &[ParamDoc] = &[
         "integer",
         "",
         "With <code>ref</code>: undo only if the task is still at this rev, so undoing your own last write cannot take back a later one. Needs <code>ref</code>.",
+    ),
+    (
+        "event.revert",
+        "step",
+        "integer",
+        "",
+        "The step to take back, by its number in <code>event.steps</code>. Without it: your newest step that is not undone.",
     ),
     (
         "event.steps",

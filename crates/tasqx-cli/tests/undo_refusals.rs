@@ -394,7 +394,7 @@ fn the_refusal_of_a_completion_with_tokens_names_commands_that_run() {
     let store = Store::new("tokens");
     store.ok(&["done", "1", "--input-tokens", "9", "--tool", "codex"]);
     let ran = refusal_holds(&store, "done");
-    assert_eq!(ran, 2);
+    assert_eq!(ran, 3, "its own two and `tasqx undo --list`");
 }
 
 /// A note that became a task is taken back by cancelling that task.

@@ -41,6 +41,9 @@ pub const R_EVENT_LIST: &[FieldDoc] = &[
 
 /// `event.revert`'s result.
 pub const R_EVENT_REVERT: &[FieldDoc] = &[
+    f("step", "integer", "The step that was undone, as `event.steps` numbers it."),
+    f("changes", "array", "Every change of the step, the one written last first, each as `{reverted, short_id, title, restored, _rev}`. The fields beside it repeat the first."),
+    f("passed_over", "integer", "How many changes without a step came after this one and stay: a sync, an import or an older tasqx made them. 0 when you named the `step`."),
     f("reverted", "object", "The event that was undone."),
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("title", "string", "The title of the task the undo touched."),
@@ -51,7 +54,7 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
 /// `event.steps`'s result.
 pub const R_EVENT_STEPS: &[FieldDoc] = &[
     f("count", "integer", "How many steps came back."),
-    f("last_is_a_step", "boolean", "Whether a step made the last change in the store, whatever the `limit`. `false` when a sync, an import or an older tasqx did; `event.revert` starts there."),
+    n("next", "integer", "The step that `event.revert` starts at when you name none: your newest that is not undone and is no undo. Null when you have none left. It can be older than this page."),
     f("steps", "array", "The steps, newest first."),
 ];
 
@@ -60,8 +63,8 @@ pub const EVENT_STEP: &[FieldDoc] = &[
     f("step", "integer", "The step's number. It counts up in this store and means nothing in another."),
     f("ts", "string", "When its last event was written."),
     f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent is `mcp:` with the name it gave, or with its client's name and its connection's id."),
-    f("state", "string", "`undoable`, when `event.revert` takes it back now; `older`, when something was written after it; `refused`, when it is the last but has no undo; `undone`; `undo`, when it is an undo itself. `undoable_in_part` and `undone_in_part` are a step of several changes, of which `event.revert` takes back only the ones that `why` names."),
-    n("why", "string", "Why `event.revert` does not take it back, with the command that does where one exists, or null on an `undoable` and an `undone` step."),
+    f("state", "string", "What `event.revert` with this `step` does now: `undoable`, when it takes the whole step back; `refused`, when it does not and `why` says why; `undone`, when it did already; `undo`, when the step is an undo itself, which is not undone."),
+    n("why", "string", "Why a `refused` step does not go back: the change in it that has no undo, with the command that does where one exists, or the later step that changed the same. Null in every other state."),
     f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),
     f("events", "array", "Its events in the order they were written, as `event.list` gives them."),
 ];
