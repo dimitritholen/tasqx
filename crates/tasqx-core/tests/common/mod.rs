@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+#[path = "../support/steps.rs"]
+mod steps;
+
 use tasqx_scratch as _;
 
 use serde_json::{json, Value};
@@ -11,6 +14,12 @@ pub fn engine() -> Engine {
 
 pub fn call(e: &Engine, method: &str, params: Value) -> Result<Value, ApiError> {
     dispatch(e, method, &params)
+}
+
+/// `event.revert` after writes that did not go through [`call`].
+pub fn revert(e: &Engine, params: &Value) -> Result<Value, ApiError> {
+    steps::number_steps(e.conn());
+    dispatch(e, "event.revert", params)
 }
 
 pub fn ok(e: &Engine, method: &str, params: Value) -> Value {

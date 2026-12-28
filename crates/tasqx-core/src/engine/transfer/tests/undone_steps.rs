@@ -61,7 +61,7 @@ impl Pair {
 }
 
 fn undo(e: &Engine) {
-    e.event_revert_with(&json!({})).unwrap();
+    revert(e, &json!({})).unwrap();
 }
 
 /// Runs `check` with the store of the undo merged first, and merged last.

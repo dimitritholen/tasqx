@@ -1,7 +1,7 @@
 //! What `event.revert` refuses whatever the op: one it does not know or does not
 //! take back, an empty log, and a store that has moved on.
 
-use crate::common::{count, engine};
+use crate::common::{count, engine, revert};
 use crate::support::undo_fixture;
 use rusqlite::params;
 use serde_json::json;
@@ -24,9 +24,7 @@ fn undo_refuses_an_op_this_build_has_never_heard_of() {
         .expect("seed an event from a newer tasqx");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("an unknown op must refuse, not guess an inverse");
+    let err = revert(&e, &json!({})).expect_err("an unknown op must refuse, not guess an inverse");
 
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -81,8 +79,7 @@ fn undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back() {
         }
         let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-        let err = e
-            .event_revert_with(&json!({}))
+        let err = revert(&e, &json!({}))
             .expect_err("an op outside the closed set must refuse, not guess an inverse");
 
         assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
@@ -119,11 +116,9 @@ fn undoing_an_undo_refuses_rather_than_toggling_forever() {
     let (task, _) = undo_fixture(&e);
     e.tag_remove(&json!({ "ref": task["short_id"].clone(), "tags": ["api"] }))
         .expect("tag.remove");
-    e.event_revert_with(&json!({})).expect("the first undo");
+    revert(&e, &json!({})).expect("the first undo");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("undo of an undo must refuse");
+    let err = revert(&e, &json!({})).expect_err("undo of an undo must refuse");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("`undo`") && err.message.contains("no redo"),
@@ -144,9 +139,7 @@ fn undoing_an_undo_refuses_rather_than_toggling_forever() {
 #[test]
 fn undo_on_an_empty_log_is_not_found() {
     let e = engine();
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("an empty log has nothing to undo");
+    let err = revert(&e, &json!({})).expect_err("an empty log has nothing to undo");
     assert_eq!(err.code, ErrorCode::NotFound, "{}", err.message);
     assert!(err.message.contains("nothing to undo"), "{}", err.message);
 }
@@ -177,8 +170,7 @@ fn undo_refuses_when_the_effect_it_would_reverse_is_already_gone() {
         .expect("drop the event so `tag.remove` is newest again");
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
+    let err = revert(&e, &json!({}))
         .expect_err("undo must not report restoring a tag that is already attached");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -236,8 +228,7 @@ fn undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle() {
     assert_eq!(refused.code, ErrorCode::Conflict, "{}", refused.message);
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let err = e
-        .event_revert_with(&json!({}))
+    let err = revert(&e, &json!({}))
         .expect_err("undo must not insert an edge the API refuses as a cycle");
 
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);

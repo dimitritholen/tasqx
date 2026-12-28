@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{engine, ok as call};
+use common::{engine, ok as call, revert};
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine};
 
@@ -204,9 +204,7 @@ fn undo_moves_the_note_back() {
         "annotation.move",
         json!({ "ref": 1, "annotation_id": &id, "to": 2 }),
     );
-    let undone = e
-        .event_revert_with(&json!({}))
-        .expect("undo covers annotation.move");
+    let undone = revert(&e, &json!({})).expect("undo covers annotation.move");
     assert_eq!(undone["reverted"]["op"], "annotation.move");
     assert_eq!(bodies(&e, 1), ["wandering"]);
     assert!(bodies(&e, 2).is_empty());

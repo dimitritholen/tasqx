@@ -1,7 +1,7 @@
 //! `annotation.remove` scrubs the body from storage and from the event that added
 //! it, so undo cannot bring it back (D113).
 
-use crate::common::{count, engine};
+use crate::common::{count, engine, revert};
 use rusqlite::params;
 use serde_json::json;
 use tasqx_core::ErrorCode;
@@ -190,9 +190,7 @@ fn undo_of_an_added_annotation_scrubs_it_as_a_removal_does() {
         .expect("annotation.add");
     let id = added["annotation"]["id"].as_str().unwrap().to_string();
 
-    let out = e
-        .event_revert_with(&json!({}))
-        .expect("a live annotation.add must be undoable");
+    let out = revert(&e, &json!({})).expect("a live annotation.add must be undoable");
     assert_eq!(out["reverted"]["op"], "annotation.add");
     assert_eq!(out["restored"]["annotation"], "typed this by mistake");
 
@@ -244,9 +242,7 @@ fn undo_never_reaches_a_redacted_add_event_through_the_now_newer_remove_event() 
         .unwrap();
     assert_eq!(newest_op, "annotation.remove");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("must refuse, not attempt a corrupted restore");
+    let err = revert(&e, &json!({})).expect_err("must refuse, not attempt a corrupted restore");
     assert!(
         err.message.contains("annotation.remove"),
         "the refusal names annotation.remove, never annotation.add: {}",
@@ -285,9 +281,7 @@ fn undo_refuses_annotation_remove_because_the_body_is_already_gone() {
     e.annotation_remove(&json!({ "ref": sid.clone(), "annotation_id": id }))
         .expect("annotation.remove");
 
-    let err = e
-        .event_revert_with(&json!({}))
-        .expect_err("annotation.remove must not be undoable");
+    let err = revert(&e, &json!({})).expect_err("annotation.remove must not be undoable");
     assert_eq!(err.code, ErrorCode::Conflict);
     assert!(
         err.message.contains("annotation.remove"),

@@ -20,9 +20,9 @@ fn an_undone_note_is_one_row_and_a_full_page_keeps_its_footer() {
     let ctx = mono().with_time_format(TimeFormat::Iso);
     let e = Engine::open_in_memory().unwrap();
     e.task_add(&json!({ "title": "t" })).unwrap();
-    e.annotation_add(&json!({ "ref": 1, "body": "wrong" }))
-        .unwrap();
-    e.event_revert_with(&json!({})).unwrap();
+    let note = json!({ "ref": 1, "body": "wrong" });
+    tasqx_core::dispatch(&e, "annotation.add", &note).unwrap();
+    tasqx_core::dispatch(&e, "event.revert", &json!({})).unwrap();
 
     let shown = |limit: u64| {
         let task = e.task_get(&json!({ "ref": 1 })).unwrap();

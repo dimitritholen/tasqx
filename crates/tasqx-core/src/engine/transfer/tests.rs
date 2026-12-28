@@ -5,6 +5,7 @@
 //! engine's sources take a file for test code only where its parent says so.
 
 use super::*;
+use crate::engine::undo::revert;
 use crate::error::ErrorCode;
 
 #[cfg(test)]

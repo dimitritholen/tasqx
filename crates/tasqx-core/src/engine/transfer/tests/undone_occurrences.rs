@@ -30,7 +30,7 @@ fn done(e: &Engine, task: &str) {
 }
 
 fn undo(e: &Engine) {
-    e.event_revert_with(&json!({})).unwrap();
+    revert(e, &json!({})).unwrap();
 }
 
 /// Both have R with a note and a check; A has completed it and B knows.
@@ -422,7 +422,7 @@ fn a_local_undo_does_not_reach_past_an_edited_restore() {
     for how in EDITS {
         let Pair { a, b, o, .. } = both_have_the_next_one();
         restore(&a, &edited(&exported_row(&b, &o), how));
-        let refused = a.event_revert_with(&json!({})).unwrap_err();
+        let refused = revert(&a, &json!({})).unwrap_err();
         assert!(refused.message.contains("import"), "{}", refused.message);
         assert_eq!(ids(&a), [o], "{how}");
     }

@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::{add_with as add, call, engine};
+use common::{add_with as add, call, engine, revert};
 use rusqlite::params;
 use serde_json::{json, Value};
 use tasqx_core::datetime::duration_secs;
@@ -164,9 +164,7 @@ fn adjust_on_a_done_task_moves_calibration_and_undo_takes_it_back() {
         "calibration reads the adjusted total"
     );
 
-    let undone = e
-        .event_revert_with(&json!({}))
-        .expect("undo the adjustment");
+    let undone = revert(&e, &json!({})).expect("undo the adjustment");
     assert_eq!(undone["reverted"]["op"], "adjust_tracked");
     let got = call(&e, "task.get", json!({ "ref": sid })).unwrap();
     assert_eq!(got["tracked"], "PT4H");

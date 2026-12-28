@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{engine, ok as call};
+use common::{engine, ok as call, revert};
 use serde_json::{json, Value};
 use tasqx_core::markdown::{task_card, Borders, CardOpts, DetailOpts, TimeFormat};
 use tasqx_core::{dispatch, Engine};
@@ -188,9 +188,7 @@ fn undo_puts_the_previous_body_back() {
         "annotation.update",
         json!({ "ref": 1, "annotation_id": id, "body": "the edited words" }),
     );
-    let undone = e
-        .event_revert_with(&json!({}))
-        .expect("undo covers annotation.update");
+    let undone = revert(&e, &json!({})).expect("undo covers annotation.update");
     assert_eq!(undone["reverted"]["op"], "annotation.update");
     let got = call(&e, "task.get", json!({ "ref": 1 }));
     assert_eq!(got["annotations"][0]["body"], "the original words");

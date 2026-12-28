@@ -1,7 +1,7 @@
 //! `expected_rev` on the writes the board sends: lifecycle verbs, undo and the card
 //! panel (#638, #639).
 
-use crate::common::{count, engine};
+use crate::common::{count, engine, revert};
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine, ErrorCode};
 
@@ -60,15 +60,13 @@ fn a_guarded_undo_refuses_when_anything_happened_since() {
         .unwrap();
     let mine = rev(&e, a.as_i64().unwrap());
 
-    let stale = e
-        .event_revert_with(&json!({ "ref": a, "expected_rev": mine - 1 }))
+    let stale = revert(&e, &json!({ "ref": a, "expected_rev": mine - 1 }))
         .expect_err("a stale rev refuses");
     assert_eq!(stale.code, ErrorCode::Conflict);
 
     e.task_modify(&json!({ "ref": b, "set": { "priority": "L" } }))
         .unwrap();
-    let other = e
-        .event_revert_with(&json!({ "ref": a, "expected_rev": mine }))
+    let other = revert(&e, &json!({ "ref": a, "expected_rev": mine }))
         .expect_err("the newest event is another task's");
     assert_eq!(other.code, ErrorCode::Conflict);
     assert_eq!(
@@ -77,17 +75,15 @@ fn a_guarded_undo_refuses_when_anything_happened_since() {
         "the other task's write stands"
     );
 
-    let lone = e
-        .event_revert_with(&json!({ "expected_rev": mine }))
-        .expect_err("expected_rev needs its ref");
+    let lone =
+        revert(&e, &json!({ "expected_rev": mine })).expect_err("expected_rev needs its ref");
     assert_eq!(lone.code, ErrorCode::BadRequest);
 
     let fresh = e.task_add(&json!({ "title": "undo me" })).unwrap()["short_id"].clone();
     e.task_modify(&json!({ "ref": fresh, "set": { "priority": "M" } }))
         .unwrap();
     let at = rev(&e, fresh.as_i64().unwrap());
-    let out = e
-        .event_revert_with(&json!({ "ref": fresh, "expected_rev": at }))
+    let out = revert(&e, &json!({ "ref": fresh, "expected_rev": at }))
         .expect("the newest event is this task's, at this rev");
     assert_eq!(out["reverted"]["op"], "modify");
     assert!(e.task_get(&json!({ "ref": fresh })).unwrap()["priority"].is_null());
