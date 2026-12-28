@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { CommandPalette, shellCommands } from './CommandPalette';
 import type { Command } from './CommandPalette';
+import { Unconnected } from '../test/harness';
 
 function Harness({ commands }: { commands: Command[] }) {
   const [open, setOpen] = useState(false);
@@ -27,7 +28,7 @@ function makeCommands(run = vi.fn()): Command[] {
 
 async function openPalette(commands: Command[]) {
   const user = userEvent.setup();
-  render(<Harness commands={commands} />);
+  render(<Harness commands={commands} />, { wrapper: Unconnected });
   await user.click(screen.getByRole('button', { name: 'Open palette' }));
   return user;
 }
@@ -53,9 +54,9 @@ test('typing filters the commands', async () => {
   expect(filtered[0]).toHaveTextContent('Go to Memory');
 
   await user.clear(screen.getByRole('combobox', { name: 'Command' }));
-  await user.keyboard('zzz');
+  await user.keyboard('z');
   expect(screen.queryAllByRole('option')).toHaveLength(0);
-  expect(screen.getByText('No matching command')).toBeInTheDocument();
+  expect(screen.getByText('No matching command or task')).toBeInTheDocument();
 });
 
 test('the arrow keys move the active option and wrap', async () => {
