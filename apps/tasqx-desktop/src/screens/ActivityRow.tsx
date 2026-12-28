@@ -21,9 +21,9 @@ export type OpenActivityTask = (task: Task, link: HTMLElement) => Promise<void>;
 /**
  * Opens the task a row names in the pane beside it, by its uuid: the number on
  * the row may be another task's by now (D329), so the daemon is asked
- * for the task at the press, and that very answer is what the pane shows. `gone` hears of a task that is not there any more.
+ * for the task at the press, and that very answer is what `show` puts in the pane. `gone` hears of a task that is not there any more.
  */
-export function useOpenTask(gone: (id: string) => void): { said: string; open: OpenActivityTask } {
+export function useOpenTask(gone: (id: string) => void, show = selectFound): { said: string; open: OpenActivityTask } {
   const { store } = useStore();
   const pane = usePane();
   const [said, say] = useState('');
@@ -40,7 +40,7 @@ export function useOpenTask(gone: (id: string) => void): { said: string; open: O
       const task = await store.task.find(id);
       if (late()) return;
       pane.open(link);
-      selectFound(store, task);
+      show(store, task);
     } catch (err) {
       if (late()) return;
       const { code, message } = toApiError(err);

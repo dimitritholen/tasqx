@@ -36,6 +36,13 @@ names the one that has gone longest without it. The app does not stop or close i
 
 Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
 
+## Finding a task
+
+Press `Ctrl K` on any screen and type words of the title, the number (with
+or without a `#`) or words of an annotation. The list shows the project of each task, and what the
+annotation says when the task was found by that. Finished tasks are found too. Press `Enter`
+to open the task on Tasks. The filter you have there stays.
+
 The numbers at the top of Tasks are of the list below it, with its filter and all its
 pages.
 
@@ -151,7 +158,7 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 
 | Key | What it does |
 |---|---|
-| `Ctrl K` | Search, and run a command |
+| `Ctrl K` | Find a task, or run a command |
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
 | `r` | Load again. When offline, try to connect now |

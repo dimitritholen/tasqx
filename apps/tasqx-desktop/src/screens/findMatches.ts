@@ -25,14 +25,14 @@ type Part = { rows: Match[]; total: number };
 
 const none: Part = { rows: [], total: 0 };
 
+/** The words of a search, without the quotes that would end the ones put round them. */
+export const wordsOf = (text: string): string[] => text.replaceAll('"', ' ').split(/\s+/).filter((word) => word !== '');
+
+/** The tasks with each of the words in their title: quoted, so that none of them reads as a filter term. */
+export const titleFilter = (text: string): string => wordsOf(text).map((word) => `"${word}"`).join(' ');
+
 async function findTasks(client: ApiClient, words: string, self: string): Promise<Part> {
-  // Each word quoted, so that none of them reads as a filter term.
-  const filter = words
-    .replaceAll('"', ' ')
-    .split(/\s+/)
-    .filter((word) => word !== '')
-    .map((word) => `"${word}"`)
-    .join(' ');
+  const filter = titleFilter(words);
   if (filter === '') return none;
   const { tasks, total } = await client.request<TaskListResult>('task.list', { filter, limit: EACH + 1 });
   const others = tasks.filter(({ id }) => id !== self);
