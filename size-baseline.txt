@@ -562,8 +562,8 @@ crates/tasqx-core/src/dispatch/tests.rs	lines	51	keys_read_per_fn_in
 crates/tasqx-core/src/dispatch/tests.rs	nesting	4	keys_read_per_fn_in
 crates/tasqx-core/src/embed/chunk.rs	file	724
 crates/tasqx-core/src/engine/event_log.rs	lines	55	impl Engine::event_list
-crates/tasqx-core/src/engine/field_merge.rs	file	467
-crates/tasqx-core/src/engine/field_merge.rs	lines	117	count
+crates/tasqx-core/src/engine/field_merge.rs	file	464
+crates/tasqx-core/src/engine/field_merge.rs	lines	114	count
 crates/tasqx-core/src/engine/field_merge.rs	nesting	4	count
 crates/tasqx-core/src/engine/git.rs	file	687
 crates/tasqx-core/src/engine/git.rs	lines	254	impl Engine::git_event_as_git

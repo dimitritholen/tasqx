@@ -107,7 +107,10 @@ impl ImportState {
         depends_on.retain(|d| !removed(merge_removals::dependency_key(d)));
         self.edges.push((id.to_string(), depends_on));
         let removals_applied = match &removals {
-            Some(ledger) => Engine::apply_task_removals(tx, id, ledger, &mut self.gone)?,
+            Some(ledger) => {
+                Engine::apply_task_removals(tx, id, ledger, &mut self.gone)?
+                    | Engine::write_edited_notes(tx, id, ledger)?
+            }
             None => false,
         };
         let removed_or_corrected = removals_applied || counts_corrected;

@@ -376,6 +376,9 @@ and choose the same place again.
   too, unless you had edited it on the other computer.
 - **Tracked time** of both sides is added up. If you took back a change of it with
   `tasqx undo`, that change no longer counts on any computer.
+  For these two, install the new version on every computer first. One with an older
+  version keeps the note, and it can make the tracked time wrong again. That time then
+  stays wrong until you correct it with `tasqx adjust`.
 - **Token counts** of both sides are kept. If you corrected or removed one, the old one
   is gone everywhere. If you corrected the same one on both, the last correction stays.
 - **You archived a project,** or brought one back. The last change wins. Tasks that you

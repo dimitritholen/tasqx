@@ -99,4 +99,24 @@ impl Engine {
         }
         Ok(())
     }
+
+    /// Give each note of task `id` the text of its latest edit in either log
+    /// (D389). The rows went by the later `modified` of the whole task, which a
+    /// new title moves too, so an older text could win. Answers whether a note
+    /// changed.
+    pub(super) fn write_edited_notes(
+        tx: &rusqlite::Transaction,
+        id: &str,
+        ledger: &merge_removals::Ledger,
+    ) -> Result<bool, ApiError> {
+        let mut changed = false;
+        for (note, text) in ledger.edited_notes() {
+            changed |= tx.execute(
+                "UPDATE annotations SET body = ?1 \
+                 WHERE id = ?2 AND task_id = ?3 AND removed IS NULL AND body <> ?1",
+                params![text, note, id],
+            )? > 0;
+        }
+        Ok(changed)
+    }
 }

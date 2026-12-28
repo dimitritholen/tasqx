@@ -22283,11 +22283,16 @@ The note stays when an `annotation.update` of it stands that was not undone: `un
 past an edit, so the edit was written in a store that did not have the undo yet, and its text is work.
 The row is deleted, with the links to it.
 Its text stays in the log, because D113's scrub is for `annotation.remove` alone.
-A note that was also removed with `annotation.remove` is scrubbed as before.
-(2) The count of tracked time (D189) leaves out every `modify` that an `undo` took back, as if it was
-never there.
-A `modify` that cancelled a running task closes the interval in `before.active_since`, as `cancel`
-closes the one it names.
+When any store removes the note with `annotation.remove`, the scrub reaches the log of each store,
+also where the undo already took the row, and it includes the text in the `undo` event (amends D113).
+(2) A note that both stores hold gets the text of its latest edit that stands, in either log.
+D185 took it from the copy whose task was changed last, so a new title brought an older text back.
+Without such an edit in the log, D185's rule still decides.
+(3) The count of tracked time (D189) does not set a total that an `undo` took back.
+A `modify` that cancelled a running task closes the interval in `before.active_since`, and its undo
+opens it again, as with `cancel`: also when the other store cancelled the same interval.
+The `modify` stays in the log that is counted, because its instant still bounds an interval that
+nobody closed.
 
 **Why.**
 A merge knew neither undo.

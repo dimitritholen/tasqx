@@ -3590,8 +3590,13 @@ and choose the same place again.</p>
 <li><strong>You changed the same field,</strong> for example the title of one task. The last change
 wins, field by field.</li>
 <li><strong>Notes, checks, tags and dependencies</strong> of both sides are kept. If you removed one,
-it is removed everywhere.</li>
-<li><strong>Tracked time</strong> of both sides is added up.</li>
+it is removed everywhere. A note that you took back with <code>tasqx undo</code> goes everywhere
+too, unless you had edited it on the other computer.</li>
+<li><strong>Tracked time</strong> of both sides is added up. If you took back a change of it with
+<code>tasqx undo</code>, that change no longer counts on any computer.
+For these two, install the new version on every computer first. One with an older
+version keeps the note, and it can make the tracked time wrong again. That time then
+stays wrong until you correct it with <code>tasqx adjust</code>.</li>
 <li><strong>Token counts</strong> of both sides are kept. If you corrected or removed one, the old one
 is gone everywhere. If you corrected the same one on both, the last correction stays.</li>
 <li><strong>You archived a project,</strong> or brought one back. The last change wins. Tasks that you

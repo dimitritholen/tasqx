@@ -143,6 +143,10 @@ impl Engine {
 /// D165: every `annotation.update` event for the note is redacted by the same
 /// rule, because each carries a body (the new one and the one it replaced —
 /// the latter is what makes the edit undoable).
+///
+/// D389: so is the `undo` of an `annotation.add`, which answered with the text of
+/// the note it took. That one can be all that is left of the note: the row need
+/// not be here.
 pub(in crate::engine) fn scrub_annotation(
     tx: &rusqlite::Transaction,
     annotation_id: &str,
@@ -152,34 +156,28 @@ pub(in crate::engine) fn scrub_annotation(
         "UPDATE annotations SET body = '', removed = COALESCE(removed, ?1) WHERE id = ?2",
         params![ts, annotation_id],
     )?;
-    let mut stmt = tx.prepare(
-        "SELECT id, op, payload FROM events \
-         WHERE op IN ('annotation.add', 'annotation.update') AND instr(payload, ?1) > 0",
-    )?;
-    let rows = stmt.query_map(params![annotation_id], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Option<String>>(2)?,
-        ))
-    })?;
     let mut redact = Vec::new();
-    for row in rows {
-        let (event_id, op, payload) = row?;
-        let Some(payload) = payload else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&payload) else {
+    for (event_id, op, v) in
+        events_with(tx, &["annotation.add", "annotation.update"], annotation_id)?
+    {
+        if opt_str(&v, "id").ok().flatten().as_deref() != Some(annotation_id) {
             continue;
-        };
-        if opt_str(&v, "id").ok().flatten().as_deref() == Some(annotation_id) {
-            let scrubbed = if op == "annotation.add" {
-                json!({ "id": annotation_id, "body": null, "redacted": true })
-            } else {
-                json!({ "id": annotation_id, "body": null, "previous": null, "redacted": true })
-            };
-            redact.push((event_id, scrubbed));
         }
+        if op == "annotation.update" {
+            let bare =
+                json!({ "id": annotation_id, "body": null, "previous": null, "redacted": true });
+            redact.push((event_id, bare));
+            continue;
+        }
+        for (undo, _, mut v) in events_with(tx, &["undo"], &event_id)? {
+            if v["reverted"] == event_id.as_str() {
+                v["restored"] = json!({ "annotation": null, "redacted": true });
+                redact.push((undo, v));
+            }
+        }
+        let bare = json!({ "id": annotation_id, "body": null, "redacted": true });
+        redact.push((event_id, bare));
     }
-    drop(stmt);
     for (event_id, scrubbed) in redact {
         tx.execute(
             "UPDATE events SET payload = ?1 WHERE id = ?2",
@@ -187,4 +185,32 @@ pub(in crate::engine) fn scrub_annotation(
         )?;
     }
     Ok(())
+}
+
+/// Every event with one of `ops` and `text` in its payload, as
+/// `(id, op, payload)`. One whose payload does not parse is skipped.
+fn events_with(
+    tx: &rusqlite::Transaction,
+    ops: &[&str],
+    text: &str,
+) -> Result<Vec<(String, String, Value)>, ApiError> {
+    let mut stmt = tx.prepare(
+        "SELECT id, op, payload FROM events \
+         WHERE op IN (SELECT value FROM json_each(?1)) AND instr(payload, ?2) > 0",
+    )?;
+    let rows = stmt.query_map(params![json!(ops).to_string(), text], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut found = Vec::new();
+    for row in rows {
+        let (id, op, payload) = row?;
+        if let Ok(v) = serde_json::from_str(&payload) {
+            found.push((id, op, v));
+        }
+    }
+    Ok(found)
 }

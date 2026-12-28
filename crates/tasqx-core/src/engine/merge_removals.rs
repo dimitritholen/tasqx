@@ -23,7 +23,7 @@
 //! `store_import` calls this only on a merge; a plain restore keeps D185's
 //! contract and applies no removal.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use jiff::Timestamp;
 use serde_json::Value;
@@ -48,8 +48,8 @@ pub(super) struct Ledger {
     /// Key -> the latest removal's place in the order and its `ts`.
     removed: HashMap<String, (Stamp, String)>,
     written: HashMap<String, Stamp>,
-    /// Notes that only an `undo` took away, never an `annotation.remove`.
-    undone_notes: HashSet<String>,
+    /// What the log says of a task's notes, beside their removals.
+    notes: task_rows::Notes,
 }
 
 impl Ledger {

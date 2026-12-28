@@ -281,7 +281,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
     let mut ordered: Vec<&LoggedEvent> = logs.concat();
     ordered.sort_by_key(|e| order(e));
     ordered.dedup_by_key(|e| e.id.as_str());
-    modify_time::drop_undone(&mut ordered);
+    let undone = modify_time::undone(&ordered);
     let by_id: HashMap<&str, &LoggedEvent> = ordered.iter().map(|e| (e.id.as_str(), *e)).collect();
 
     let mut base = (0i64, 0i64);
@@ -320,7 +320,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
                 others.insert(&ev.id, (d, d));
             }
             "undo" => match ev.payload["reverted_op"].as_str() {
-                Some("stop" | "done" | "cancel") => {
+                Some("stop" | "done" | "cancel" | "modify") => {
                     let reverted = ev.payload["reverted"].as_str();
                     match reverted.and_then(|id| t.closed_by.get(id)).copied() {
                         Some(since) => {
@@ -332,10 +332,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
                             others.insert(&ev.id, (-back, 0));
                         }
                     }
-                    let since = ev.payload["restored"]["interval_started"]
-                        .as_str()
-                        .and_then(parse_ts);
-                    if let Some(since) = since {
+                    if let Some(since) = modify_time::interval_reopened(ev) {
                         opened.push((since, at));
                         open = Some(since);
                     }
@@ -351,7 +348,7 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
                 _ => {}
             },
             _ => {
-                if let Some(set) = modify_time::reset_to(ev) {
+                if let Some(set) = modify_time::reset_to(ev, &undone) {
                     base = (set, 0);
                     reset = Some(order(ev));
                     t.intervals.clear();

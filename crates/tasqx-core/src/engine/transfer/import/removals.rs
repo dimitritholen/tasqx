@@ -134,27 +134,39 @@ impl Engine {
     }
 }
 
-/// D113's scrub of a note on task `id`. Answers whether the note was live.
+/// D113's scrub of a note of task `id`. Answers whether the note was live.
 fn scrub_removed_note(
     tx: &rusqlite::Transaction,
     id: &str,
     note: &str,
     ts: &str,
 ) -> Result<bool, ApiError> {
-    let live: Option<bool> = tx
+    let row: Option<(String, bool)> = tx
         .query_row(
-            "SELECT removed IS NULL FROM annotations WHERE id = ?1 AND task_id = ?2",
-            params![note, id],
-            |r| r.get(0),
+            "SELECT task_id, removed IS NULL FROM annotations WHERE id = ?1",
+            params![note],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
+    // An undo takes the row and leaves the text in the log, so a note without a
+    // row is this task's when its log says that it was made here.
+    let (here, live) = match row {
+        Some((task, live)) => (task == id, live),
+        None => (was_made_on(tx, id, note)?, false),
+    };
     // A tombstone already here is scrubbed again all the same: the
     // events pass may just have written an older copy's `add` or
     // `update` carrying the text.
-    if live.is_some() {
+    if here {
         super::relationships::scrub_annotation(tx, note, ts)?;
     }
-    Ok(live == Some(true))
+    Ok(here && live)
+}
+
+fn was_made_on(tx: &rusqlite::Transaction, id: &str, note: &str) -> Result<bool, ApiError> {
+    let log = Engine::stored_task_events(tx, id, &HashSet::new())?;
+    let made = |op: &str| matches!(op, "annotation.add" | "annotation.move");
+    Ok(log.iter().any(|e| made(&e.op) && e.payload["id"] == note))
 }
 
 /// D389: take off task `id` a note whose `annotation.add` was undone, with the

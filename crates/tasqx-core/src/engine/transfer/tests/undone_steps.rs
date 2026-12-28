@@ -230,3 +230,166 @@ fn a_note_whose_edit_was_undone_too_is_gone() {
     log.push(undo("3", "2", "annotation.update"));
     assert!(gone(&log), "nobody's text is left");
 }
+
+/// How often a text is in the file of a store, in the notes or the log.
+fn held(e: &Engine, text: &str) -> i64 {
+    let count = "SELECT (SELECT COUNT(*) FROM events WHERE instr(payload, ?1) > 0) \
+                 + (SELECT COUNT(*) FROM annotations WHERE instr(body, ?1) > 0)";
+    e.conn.query_row(count, [text], |r| r.get(0)).unwrap()
+}
+
+/// D113: a removed note may hold a secret, so the text goes from every store,
+/// also from one that has no row of it any more.
+#[test]
+fn a_removal_scrubs_the_text_of_a_note_that_an_undo_already_took() {
+    let p = Pair::new();
+    let note = p.note(&p.a, "hunter2");
+    p.sync();
+    let c = Engine::open_in_memory().unwrap();
+    merge_into(&c, &p.a);
+    p.pause();
+    undo(&p.a);
+    p.sync();
+    c.annotation_remove(&json!({ "ref": p.task, "annotation_id": note }))
+        .unwrap();
+    p.pause();
+
+    merge_into(&p.b, &c);
+    merge_into(&p.a, &p.b);
+    merge_into(&c, &p.a);
+    for (store, e) in [("a", &p.a), ("b", &p.b), ("c", &c)] {
+        assert_eq!(held(e, "hunter2"), 0, "{store} still has the text");
+    }
+}
+
+#[test]
+fn a_later_change_of_the_title_does_not_bring_the_old_text_of_a_note_back() {
+    let p = Pair::new();
+    let note = p.note(&p.a, "a draft");
+    p.sync();
+    let c = Engine::open_in_memory().unwrap();
+    merge_into(&c, &p.a);
+    p.pause();
+    p.b.annotation_update(&json!({
+        "ref": p.task, "annotation_id": note, "body": "worked out on b"
+    }))
+    .unwrap();
+    p.pause();
+    undo(&p.a);
+    p.sync();
+    p.modify(&c, json!({ "title": "renamed on c" }));
+    p.pause();
+
+    merge_into(&p.b, &c);
+    merge_into(&p.a, &p.b);
+    assert_eq!(p.both(|row| row["title"].clone()), json!("renamed on c"));
+    assert_eq!(p.notes(), json!(["worked out on b"]));
+    merge_into(&c, &p.a);
+    assert_eq!(
+        exported_row(&c, &p.task)["annotations"][0]["body"],
+        json!("worked out on b")
+    );
+}
+
+/// Move the newest event with `op`, and what it wrote, to `ago` minutes ago.
+fn date_back(e: &Engine, op: &str, ago: i64) -> String {
+    let at = (crate::clock::now() - jiff::SignedDuration::from_mins(ago)).to_string();
+    let newest = "SELECT MAX(rowid) FROM events WHERE op = ?2";
+    let sql = format!("UPDATE events SET ts = ?1 WHERE rowid = ({newest})");
+    e.conn.execute(&sql, [&at, op]).unwrap();
+    at
+}
+
+fn start(p: &Pair, e: &Engine, ago: i64) {
+    e.task_start(&json!({ "ref": p.task })).unwrap();
+    let at = date_back(e, "start", ago);
+    let sql = "UPDATE tasks SET active_since = ?1 WHERE status = 'active'";
+    e.conn.execute(sql, [&at]).unwrap();
+    let sql = "UPDATE events SET payload = json_set(payload, '$.interval_started', ?1) \
+               WHERE op = 'start'";
+    e.conn.execute(sql, [&at]).unwrap();
+}
+
+/// A cancel by `modify` at `ago` minutes ago, with the total it had then.
+fn cancel(p: &Pair, e: &Engine, ago: i64, minutes: i64) {
+    p.modify(e, json!({ "status": "cancelled" }));
+    date_back(e, "modify", ago);
+    let sql = "UPDATE tasks SET tracked_seconds = ?1";
+    e.conn.execute(sql, [minutes * 60]).unwrap();
+}
+
+/// Both cancelled one interval and one took that back: the clock runs from the
+/// start again, so what the other cancel folded in is in it already.
+#[test]
+fn an_interval_that_runs_again_is_not_counted_from_the_other_cancel_too() {
+    let p = Pair::new();
+    start(&p, &p.a, 30);
+    p.sync();
+    cancel(&p, &p.a, 20, 10);
+    cancel(&p, &p.b, 10, 20);
+
+    undo(&p.a);
+    p.sync();
+    assert_eq!(p.both(|row| row["status"].clone()), json!("active"));
+    assert_eq!(p.tracked(), json!([0, 0]));
+}
+
+/// D189 banks an interval that nobody closed up to the first event after it. An
+/// undone change is still a sign of when that store was at work.
+#[test]
+fn an_undone_change_still_bounds_the_time_of_an_interval_left_open() {
+    let p = Pair::new();
+    start(&p, &p.a, 60);
+    p.modify(&p.a, json!({ "title": "wrong" }));
+    date_back(&p.a, "modify", 50);
+    undo(&p.a);
+    date_back(&p.a, "undo", 30);
+    p.b.task_done(&json!({ "ref": p.task })).unwrap();
+
+    p.sync();
+    assert_eq!(p.both(|row| row["status"].clone()), json!("done"));
+    assert_eq!(p.tracked(), json!([600, 0]));
+}
+
+/// A document cannot name a note of another task in a removal and scrub it,
+/// with a row or without one.
+#[test]
+fn a_removal_does_not_scrub_the_undone_note_of_another_task() {
+    let p = Pair::new();
+    let note = p.note(&p.a, "of the first task");
+    undo(&p.a);
+    let other = p.a.task_add(&json!({ "title": "other" })).unwrap();
+    let mut doc = p.a.store_export(&json!({})).unwrap();
+    doc["merge"] = json!(true);
+    doc["events"].as_array_mut().unwrap().push(json!({
+        "id": crate::clock::uuid_v7().to_string(), "entity": "task", "entity_id": other["id"],
+        "op": "annotation.remove", "payload": { "id": note },
+        "ts": crate::clock::now().to_string()
+    }));
+    p.a.store_import(&doc).unwrap();
+    assert_eq!(held(&p.a, "of the first task"), 2, "the add and its undo");
+}
+
+/// This log does not have the edits that a note got on another task, so an edit
+/// from before it came back is not its latest text.
+#[test]
+fn a_note_that_was_away_does_not_get_an_older_edit_back() {
+    let event = |n: u8, op: &str, body: &str| field_merge::LoggedEvent {
+        id: n.to_string(),
+        op: op.to_string(),
+        payload: json!({ "id": "n", "body": body }),
+        ts: format!("2026-09-0{n}T00:00:00Z"),
+    };
+    let mut log = vec![
+        event(1, "annotation.update", "old"),
+        event(2, "annotation.move", ""),
+    ];
+    let texts = |log: &[field_merge::LoggedEvent]| {
+        let ledger = merge_removals::task_ledger(log);
+        let texts = ledger.edited_notes().map(|(_, text)| text.to_string());
+        texts.collect::<Vec<_>>()
+    };
+    assert!(texts(&log).is_empty());
+    log.push(event(3, "annotation.update", "new"));
+    assert_eq!(texts(&log), ["new"]);
+}
