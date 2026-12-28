@@ -163,7 +163,7 @@ crates/tasqx-cli/src/serve/watch/tests.rs	lines	63	between_two_frames_only_half_
 crates/tasqx-cli/src/serve/watch/tests.rs	nesting	5	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
 crates/tasqx-cli/src/setup/register.rs	lines	47	register_mcp
 crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
-crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
+crates/tasqx-cli/src/sugar.rs	lines	69	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
 crates/tasqx-cli/src/sync/connector.rs	lines	42	without_secrets
 crates/tasqx-cli/src/sync/connector.rs	nesting	4	without_secrets
@@ -343,7 +343,7 @@ crates/tasqx-cli/src/verbs/memory_import.rs	lines	63	run_memory_import
 crates/tasqx-cli/src/verbs/memory_superseded.rs	lines	46	superseded_report
 crates/tasqx-cli/src/verbs/memory_verify.rs	lines	51	run_memory_refresh
 crates/tasqx-cli/src/verbs/memory_verify.rs	lines	96	run_memory_verify
-crates/tasqx-cli/src/verbs/modify.rs	lines	88	run_modify
+crates/tasqx-cli/src/verbs/modify.rs	lines	84	run_modify
 crates/tasqx-cli/src/verbs/note.rs	lines	100	run_note
 crates/tasqx-cli/src/verbs/note.rs	nesting	4	run_note
 crates/tasqx-cli/src/verbs/report.rs	args	6	run_html_report
@@ -649,7 +649,7 @@ crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	77	a_projected_row_is
 crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	54	working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_and_projects_by_token_spend
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_by_estimate_and_tracked_with_untracked_last
-crates/tasqx-core/src/engine/task/modify.rs	lines	105	impl Engine::task_modify
+crates/tasqx-core/src/engine/task/modify.rs	lines	103	impl Engine::task_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	lines	156	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen

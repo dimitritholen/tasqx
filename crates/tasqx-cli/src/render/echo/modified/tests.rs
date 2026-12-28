@@ -134,3 +134,22 @@ fn modify_spells_an_absolute_reminder_as_a_day() {
         "an offset stays an offset: {out}"
     );
 }
+
+/// D384: the replaced title is what the user types back, so a narrow terminal
+/// wraps it and cuts nothing.
+#[test]
+fn the_replaced_title_wraps_and_is_never_cut() {
+    let old = "Call the customer about the offer that was sent in the second week of May";
+    let result = json!({ "previous_title": old });
+    let out = replaced_title(&no_color(44), &result, &task());
+    assert!(out.starts_with("  was  Call the customer"), "{out}");
+    assert!(out.lines().count() > 1, "{out}");
+    for line in out.lines() {
+        assert!(width(line) <= 44, "{} cells: {line:?}", width(line));
+    }
+    let words: Vec<&str> = out.split_whitespace().skip(1).collect();
+    assert_eq!(words.join(" "), old);
+
+    let same = json!({ "previous_title": task()["title"] });
+    assert_eq!(replaced_title(&plain(100), &same, &task()), "");
+}

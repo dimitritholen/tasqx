@@ -42,7 +42,9 @@
 //! also a plausible first segment of a module path, which is the vocabulary this
 //! project's own tasks are written in. A `+` naming no tag is likewise the
 //! character `+`, as in `Display + Error`. Sugar that declines a token LEAVES
-//! it, in the title, spelled as typed; it never consumes and discards one.
+//! it, in the title, spelled as typed; it never consumes and discards one. On
+//! `modify` that title replaces another, so there `refusals` refuses the words
+//! that are more likely a slip (D83, D384).
 //!
 //! Explicit flags win over inline sugar. Date/recurrence/reminder/estimate
 //! *values* are carried out verbatim (unparsed); the caller resolves them through
@@ -62,9 +64,7 @@ mod tokenize;
 use tasqx_core::sugar::{split_key, tag_of};
 use tasqx_core::{ApiError, Priority};
 
-use crate::sugar::refusals::{
-    bad_priority, declined_key_shape, declined_key_warning, unrecognised_modify_field,
-};
+use crate::sugar::refusals::{bad_priority, check_title_word, refuse_mistaken_title};
 use crate::sugar::tokenize::{tokenize_argv, SugarTok};
 
 pub(crate) use parsed::ParseContext;
@@ -213,29 +213,17 @@ pub fn parse_add(
                 priority = Some(v);
             }
         } else {
-            // #156: on `modify` a leftover word shaped exactly like a declined
-            // sugar key does not get to become the title — see
-            // `declined_key_shape` for what "exactly like" means.
-            if ctx == ParseContext::Modify {
-                if let Some(ident) = declined_key_shape(&tok) {
-                    return Err(unrecognised_modify_field(&tok, ident));
-                }
-            } else if let Some(ident) = declined_key_shape(&tok) {
-                // #139/D108: `add` keeps D45's fall-through — the same word is
-                // harmless prose here (there is no prior title a typo could
-                // destroy, unlike `modify`) — but silence cost nothing to fix:
-                // a stderr warning names what looked like sugar without
-                // refusing the command or changing its exit code, so
-                // `recur::advance_once`, `note:`, a Windows path or a ratio
-                // typed as a title word still store exactly as typed.
-                eprintln!("{}", declined_key_warning(&tok, ident));
-            }
+            check_title_word(ctx, &tok)?;
             title_words.push(tok);
         }
     }
 
+    let title = title_words.join(" ");
+    if ctx == ParseContext::Modify {
+        refuse_mistaken_title(&title)?;
+    }
     Ok(ParsedAdd {
-        title: title_words.join(" "),
+        title,
         project,
         priority,
         tags,

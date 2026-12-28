@@ -172,6 +172,7 @@ pub const R_TASK_MODIFY: &[FieldDoc] = &[
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("_rev", "integer", "The task's revision counter. The methods that change the task or its tags, notes, checks and dependencies bump it; `token.add`, `token.remove` and `reminder.fire` leave it alone. Send it back as `expected_rev` to make a change conditional."),
     f("set", "object", "The RESOLVED value stored for each field this call named — `due: \"friday\"` comes back as its instant."),
+    o("previous_title", "string", "Present only when `set` named `title`: the title it replaced."),
     o("warnings", "array", "Present only when `set.title` carries CLI inline sugar, stored verbatim: one line naming those words, as on `task.add`."),
 ];
 
