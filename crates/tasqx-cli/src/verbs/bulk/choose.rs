@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 use tasqx_core::engine::task::MAX_TASK_LIST_LIMIT;
-use tasqx_core::filter::{from_argv, split_words, Filter};
+use tasqx_core::filter::{bare_words, from_argv, Filter};
 use tasqx_core::types::Status;
 use tasqx_core::ApiError;
 
@@ -22,38 +22,69 @@ pub(crate) struct Found {
     pub(crate) unused: u64,
 }
 
+/// What the words of a command choose. It can be read again after the question.
+pub(crate) enum Choice {
+    Filter(String),
+    Numbers(Picked),
+}
+
+impl Choice {
+    /// The chosen tasks in the order of their numbers, or why there are none.
+    pub(crate) fn find(&self, be: &mut Backend) -> Result<Found, ApiError> {
+        let found = self.read(be)?;
+        match found.rows.len() as u64 {
+            0 => Err(self.none(found.closed)),
+            total if total > MAX_TASK_LIST_LIMIT => Err(ApiError::bad_request(format!(
+                "that is {total} tasks, and one command changes at most {MAX_TASK_LIST_LIMIT}"
+            ))),
+            _ => Ok(found),
+        }
+    }
+
+    /// The tasks it chooses now, however many.
+    pub(crate) fn read(&self, be: &mut Backend) -> Result<Found, ApiError> {
+        match self {
+            Choice::Filter(filter) => by_filter(be, filter),
+            Choice::Numbers(picked) => by_number(be, picked),
+        }
+    }
+
+    fn none(&self, closed: u64) -> ApiError {
+        let named = match self {
+            Choice::Filter(filter) => format!("`{filter}`"),
+            Choice::Numbers(_) => "the range".to_string(),
+        };
+        let closed = match closed {
+            0 => String::new(),
+            n => format!(" — not open: {n}"),
+        };
+        let message = format!("there is no task to change in {named}{closed}");
+        ApiError::not_found(message, None)
+    }
+}
+
 /// The filter in `words`. Everything it could mean by accident is refused.
-pub(crate) fn filter_of(words: &[String]) -> Result<String, ApiError> {
+pub(crate) fn filter_of(words: &[String]) -> Result<Choice, ApiError> {
     let text = from_argv(words);
-    let parts = split_words(&text, "filter").map_err(refused)?;
-    if parts.is_empty() {
+    if text.trim().is_empty() {
         return Err(ApiError::bad_request(
             "an empty filter would choose every task — say what they have in common, as `+urgent`",
         ));
     }
-    if parts.iter().any(|part| is_task(&part.text)) {
+    let bare = bare_words(&text, now_ts()).map_err(refused)?;
+    if bare.iter().any(|word| is_task(word)) {
         return Err(ApiError::bad_request(
             "choose the tasks by their numbers or with a filter, not with both",
         ));
     }
-    if let Some(bare) = parts.iter().find(|part| is_bare(&part.text)) {
+    if let Some(word) = bare.first() {
         return Err(ApiError::bad_request(format!(
-            "`{}` is not the number of a task — to choose by a word in the title, write `title:` \
-             before it",
-            bare.text
+            "`{word}` is not the number of a task — to choose by a word in the title, write \
+             `title:` before it"
         )));
     }
     Filter::parse(&text, now_ts()).map_err(refused)?;
-    Ok(text)
-}
-
-/// A word that `tasqx list` would look for in the titles.
-fn is_bare(word: &str) -> bool {
-    let word = word.trim_matches(['(', ')']);
-    !(word.is_empty()
-        || word.contains(':')
-        || word.starts_with(['+', '-', '@'])
-        || ["and", "or"].contains(&word))
+    Ok(Choice::Filter(text))
 }
 
 fn refused(e: tasqx_core::filter::FilterError) -> ApiError {
@@ -61,35 +92,29 @@ fn refused(e: tasqx_core::filter::FilterError) -> ApiError {
 }
 
 /// The tasks of `filter`; without a status in it, only the open ones.
-pub(crate) fn by_filter(be: &mut Backend, filter: &str) -> Result<Found, ApiError> {
+fn by_filter(be: &mut Backend, filter: &str) -> Result<Found, ApiError> {
     let any = Filter::parse(filter, now_ts())
         .map_err(refused)?
         .constrains_status();
     let (asked, closed) = match any {
         true => (filter.to_string(), 0),
         false => {
-            let shut = format!("({filter}) and (status:done or status:cancelled)");
+            let shut = format!("({filter}) and (status:done or status:cancelled or status:triage)");
             let shut = page(be, &shut, 1, 0)?["total"].as_u64().unwrap_or(0);
             (format!("({filter}) and ({})", open_statuses_filter()), shut)
         }
     };
-    let listed = page(be, &asked, MAX_TASK_LIST_LIMIT, 0)?;
-    let total = listed["total"].as_u64().unwrap_or(0);
-    if total > MAX_TASK_LIST_LIMIT {
-        return Err(too_many(total));
-    }
-    let found = Found {
-        rows: listed["tasks"].as_array().cloned().unwrap_or_default(),
+    Ok(Found {
+        rows: every_task(be, &asked)?,
         closed,
         unused: 0,
-    };
-    found.or_none(&format!("`{filter}`"))
+    })
 }
 
 /// The tasks of numbers and ranges. A range takes only the open ones in it; a
 /// number that stands by itself is taken as it was typed.
-pub(crate) fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiError> {
-    let all = every_task(be)?;
+fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiError> {
+    let all = every_task(be, "status:any")?;
     let number = |row: &Value| row["short_id"].as_i64().unwrap_or_default();
     let (mut ranges, mut alone) = (Vec::new(), Vec::new());
     for task in picked.tasks() {
@@ -119,21 +144,19 @@ pub(crate) fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiE
             closed += 1;
         }
     }
-    if rows.len() as u64 > MAX_TASK_LIST_LIMIT {
-        return Err(too_many(rows.len() as u64));
-    }
-    let found = Found {
+    Ok(Found {
         rows,
         closed,
         unused: size(ranges).saturating_sub(used),
-    };
-    found.or_none("the range")
+    })
 }
 
-fn every_task(be: &mut Backend) -> Result<Vec<Value>, ApiError> {
+/// Every task of `filter`, in the order of the numbers: that one stays the same
+/// from page to page.
+fn every_task(be: &mut Backend, filter: &str) -> Result<Vec<Value>, ApiError> {
     let mut all = Vec::new();
     loop {
-        let rows = page(be, "status:any", MAX_TASK_LIST_LIMIT, all.len())?;
+        let rows = page(be, filter, MAX_TASK_LIST_LIMIT, all.len())?;
         let rows = rows["tasks"].as_array().cloned().unwrap_or_default();
         let last = (rows.len() as u64) < MAX_TASK_LIST_LIMIT;
         all.extend(rows);
@@ -169,25 +192,6 @@ impl Found {
     pub(crate) fn first(&self) -> &[Value] {
         &self.rows[..self.rows.len().min(render::SHOWN)]
     }
-
-    fn or_none(mut self, named: &str) -> Result<Found, ApiError> {
-        self.rows.sort_by_key(|row| row["short_id"].as_i64());
-        if !self.rows.is_empty() {
-            return Ok(self);
-        }
-        let closed = match self.closed {
-            0 => String::new(),
-            n => format!(" — not open: {n}"),
-        };
-        let message = format!("there is no task to change in {named}{closed}");
-        Err(ApiError::not_found(message, None))
-    }
-}
-
-fn too_many(total: u64) -> ApiError {
-    ApiError::bad_request(format!(
-        "that is {total} tasks, and one command changes at most {MAX_TASK_LIST_LIMIT}"
-    ))
 }
 
 /// What a line of the question can show as the old value, and the revision.
@@ -209,6 +213,8 @@ fn page(be: &mut Backend, filter: &str, limit: u64, offset: usize) -> Result<Val
         "tracked",
         "budget_tokens",
     ];
-    let ask = json!({ "filter": filter, "fields": fields, "limit": limit, "offset": offset });
+    let ask = json!({
+        "filter": filter, "fields": fields, "sort": ["short_id"], "limit": limit, "offset": offset
+    });
     be.call("task.list", &ask)
 }

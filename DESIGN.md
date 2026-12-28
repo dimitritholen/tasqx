@@ -22596,10 +22596,17 @@ tell it from work somebody did there.
   revisions, so what was shown is what changes.
 - *In the CLI a range or a filter chooses the tasks, and asks.* `done` and `cancel` read
   `3-6` and the filter of `tasqx list`. A range takes the open tasks in it, and so does a filter that
-  names no status; the question says how many others there are. Only a typed `y` or `yes` is a yes.
-  Without a terminal, or with `--json`, `--yes` is needed and stdin is not read.
+  names no status; the question says how many others there are, proposals in triage among them. Only a
+  typed `y` or `yes` is a yes. Without a terminal for the input and both outputs, or with `--json`,
+  `--yes` is needed and stdin is not read.
+- *What changes after a yes is what the question showed.* The same words are read again after the yes,
+  and each task that was shown must still be there with its id, number, revision and title: an import
+  can change a title or a tag and leave the revision. If one differs, nothing changes and it is named. A
+  task that was not shown is no obstacle and stays as it is. The id goes to `task.bulk`, not the number,
+  unless it is an imported one that is no UUID. The question gives no number to a next occurrence.
 - *What can be read in two ways is refused in words:* an empty filter, a filter with numbers, a
-  bare word, which `tasqx list` takes as a part of the title, and a range from high to low.
+  bare word, which `tasqx list` takes as a part of the title, and a range from high to low. The words are
+  those of the filter's own parser. `-old` in front is a filter, as in `tasqx list`; `-2` stays an error.
 - *One selector reads the words of all these commands.* Numbers and full ids at the front are
   tasks. An id of a task in any other place, or eight or more digits that begin one, is refused
   with the number of that task, so it never becomes a tag or a title.

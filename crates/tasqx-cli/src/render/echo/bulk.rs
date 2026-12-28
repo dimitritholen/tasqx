@@ -30,7 +30,7 @@ pub fn several(
     now: Timestamp,
 ) -> String {
     let mut out = heading(ctx, result, changes, now);
-    out.push_str(&listed(ctx, result, changes, (before, "was"), now));
+    out.push_str(&listed(ctx, result, changes, (before, Told::After), now));
     let undo = Fact::role(ctx, "muted", "take it back with tasqx undo");
     out.push_str(&format!("{}\n", undo.painted));
     out
@@ -48,13 +48,19 @@ pub fn tasks(count: usize) -> String {
     }
 }
 
-/// A line for each task, and the number of those that get none. `word` stands
-/// before the old value of a field.
+/// Whether the lines are for the question or for what was done.
+#[derive(Clone, Copy)]
+enum Told {
+    Before,
+    After,
+}
+
+/// A line for each task, and the number of those that get none.
 fn listed(
     ctx: &Ctx,
     result: &Value,
     changes: &[(&str, Value)],
-    (before, word): (&[Value], &str),
+    (before, told): (&[Value], Told),
     now: Timestamp,
 ) -> String {
     let tasks = tasks_of(result);
@@ -66,10 +72,18 @@ fn listed(
     }
     let asked = changes.iter().find(|(method, _)| *method == "task.modify");
     let asked = asked.and_then(|(_, params)| params["set"].as_object());
+    let word = match told {
+        Told::Before => "now",
+        Told::After => "was",
+    };
     let row = |task: &Value| {
         let old = before.iter().find(|b| sid(b) == sid(task));
         let old = old_values(task, old, asked, now).map(|old| format!("{word} {old}"));
-        let own = [old.into_iter().collect(), consequences(task, &ids, now)].concat();
+        let own = [
+            old.into_iter().collect(),
+            consequences(task, &ids, (told, now)),
+        ]
+        .concat();
         let title = san(&s(task, "title"));
         [format!("#{}", sid(task)), title, own.join(", ")]
     };
@@ -199,12 +213,17 @@ fn old_values(
 }
 
 /// What finishing or cancelling a task moved outside this command.
-fn consequences(task: &Value, ids: &[i64], now: Timestamp) -> Vec<String> {
+fn consequences(task: &Value, ids: &[i64], (told, now): (Told, Timestamp)) -> Vec<String> {
     let mut out = Vec::new();
     for result in task["results"].as_array().into_iter().flatten() {
         if let Some(next) = result.get("spawned") {
             let due = field_ts(next, "due").map(|d| format!(", due {}", due_cell(d, now)));
-            out.push(format!("next is #{}{}", sid(next), due.unwrap_or_default()));
+            let next = match told {
+                // Its number is only known once it is made.
+                Told::Before => "comes back".to_string(),
+                Told::After => format!("next is #{}", sid(next)),
+            };
+            out.push(format!("{next}{}", due.unwrap_or_default()));
         }
         let numbers = |key: &str| {
             let all = result[key].as_array().into_iter().flatten();

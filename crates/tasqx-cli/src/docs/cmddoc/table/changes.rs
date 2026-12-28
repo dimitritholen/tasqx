@@ -32,7 +32,7 @@ pub(super) const CHANGES: &[CmdDoc] = &[
             ),
         ],
         notes: &[
-            "`3-6` and a filter take the open tasks in them; a filter that names a status takes those. The tasks are shown first, and only a `y` changes them. `--yes` leaves out the question; without a terminal or with `--json` it is needed. A task that changed while the question was open stops all of it.",
+            "`3-6` and a filter take the open tasks in them; a filter that names a status takes those. The tasks are shown first, and only a `y` changes them. `--yes` leaves out the question; without a terminal or with `--json` it is needed. A task that changed while the question was open stops all of it. `done +2` is task 2, and `done '(+2)'` is every task with the tag `2`.",
             "A task whose dependencies are still open is refused, naming them. \
              --force completes it anyway; the override lands on the done event and \
              `tasqx report --outcomes` counts it under FORCED. Cancelling a \

@@ -126,5 +126,6 @@ pub use grammar::{
 pub use matching::{ClaimCtx, MatchCtx};
 pub use overdue::{is_overdue, overdue_at};
 pub use parsed::Filter;
+pub use predicate::bare_words;
 pub use tree::Pred;
 pub use words::{from_argv, quote, split_words, Word};
