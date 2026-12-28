@@ -9,7 +9,7 @@ use tasqx_core::{ApiError, ErrorCode};
 use super::{pick_candidates, pick_rows, Chosen};
 use crate::backend::Backend;
 use crate::tui;
-use crate::tui::ticker::{data_mark, Ticker};
+use crate::tui::ticker::Ticker;
 use crate::work::work_candidates;
 
 /// Draw, serve the one read the screen asks for, read one key, fold it in.
@@ -53,9 +53,12 @@ pub(super) fn pick_loop_at<T: tui::Term>(
         let warned = tui::drew_warning(term.draw(|f| tui::pick::render(app, f))?.area);
         let asked = input.now();
         let event = event_within(ticker.left(asked), input)?;
-        waited += input.now().saturating_duration_since(asked);
+        // How long the frame was there before the event came.
+        let shown = input.now().saturating_duration_since(asked);
+        waited += shown;
         let Some(event) = event else {
             refresh(be, app, &mut ticker, input.now(), clock());
+            ticker.ended(input.now());
             continue;
         };
         let waited = std::mem::take(&mut waited);
@@ -63,7 +66,7 @@ pub(super) fn pick_loop_at<T: tui::Term>(
         let Event::Key(key) = event else {
             continue;
         };
-        app.hear(&key, waited);
+        app.hear(&key, waited, shown);
         // Under the floor only the warning is drawn, so only the way out is
         // answered: any other key would act on rows nobody can see. Decided
         // by the frame that was drawn, not by a size read before it: a resize
@@ -109,24 +112,21 @@ fn refresh(
     at: jiff::Timestamp,
 ) {
     let read = ticker.due(be, now).and_then(|due| {
-        if !due {
+        let Some(due) = due else {
             return Ok(());
-        }
-        // Before the rows: a write in between is read at the next tick.
-        let mark = data_mark(be)?;
+        };
         let listed = if app.choose {
             work_candidates(be)?
         } else {
             pick_candidates(be, &app.asked, Some(&app.me))?
         };
         app.replace(pick_rows(&listed), at);
-        ticker.read(mark, now);
+        ticker.caught_up(due, now);
         read_text(be, app);
         Ok(())
     });
-    if let Err(e) = read {
-        app.say(format!("the list could not be read again: {}", e.message));
-    }
+    let failed = |e: ApiError| format!("the list could not be read again: {}", e.message);
+    app.unread = read.err().map(failed);
 }
 
 /// Read the open task, if one is open: the card `tasqx show` prints (D122). A task that
@@ -147,6 +147,9 @@ fn read_text(be: &mut Backend, app: &mut tui::pick::App) {
 
 /// Whether the task `s` asked for can start, by an answer read now.
 fn still_starts(be: &mut Backend, app: &mut tui::pick::App, id: &str) -> bool {
+    if app.sent_blind() {
+        return false;
+    }
     match read(be, id) {
         Err(e) if e.code == ErrorCode::NotFound => {
             app.gone();

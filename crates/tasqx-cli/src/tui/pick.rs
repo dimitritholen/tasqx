@@ -33,6 +33,7 @@
 
 mod app;
 mod ask;
+mod blind;
 mod choose_keys;
 mod detail_keys;
 mod draw;
