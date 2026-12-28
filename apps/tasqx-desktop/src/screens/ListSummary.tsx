@@ -24,14 +24,14 @@ async function loadCounts(client: ApiClient, filter: string): Promise<ListCounts
 export function ListSummary() {
   const { route, taskPage, tasks } = useStore().state;
   const { filter } = route;
-  const { data, error } = useLiveRead('list-counts', filter, 'page', (client) => loadCounts(client, filter));
+  const { data, fresh } = useLiveRead('list-counts', filter, 'page', (client) => loadCounts(client, filter));
   return (
     <TasksSummary
       filter={filter}
       total={taskPage.total}
       loading={tasks.loading}
       failed={tasks.error !== null || (!tasks.loading && taskPage.query !== pageKey(route))}
-      counts={error === null && data?.filter === filter ? data : null}
+      counts={fresh && data?.filter === filter ? data : null}
     />
   );
 }

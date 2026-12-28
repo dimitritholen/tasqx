@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { baselineScript, live } from '../test/harness';
-import { fails, taskList, taskRow } from '../test/scripted';
+import { goOffline, held } from '../test/pane';
+import { fails, SCRIPTED_CAPABILITIES, taskList, taskRow } from '../test/scripted';
 
 /** The Sort menu offers what the daemon can sort by (task #743, D388). */
 
@@ -41,4 +42,32 @@ it('goes to the usual order from an address with a key that the daemon refuses',
   await waitFor(() => expect(menu()).toHaveValue('-urgency'));
   await waitFor(() => expect(screen.getByRole('grid')).toBeInTheDocument());
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('replaces only the refused sort in the address: the page stays, and Back leaves', async () => {
+  const before = window.history.length;
+  const it = await live(old(), '#/tasks?filter=%2Bpaint&sort=-project&page=2&sel=1');
+  const opened = window.history.length;
+  await waitFor(() => expect(menu()).toHaveValue('-urgency'));
+  expect(window.location.hash).toBe('#/tasks?filter=%2Bpaint&page=2&sel=1');
+  expect(window.history.length).toBe(opened);
+  expect(opened).toBeGreaterThan(before);
+  await waitFor(() => expect(it.transport.calls.map(({ params }) => params)).toContainEqual(expect.objectContaining({ sort: ['-urgency'], offset: 100 })));
+});
+
+it('does not reset a sort on what the daemon of an earlier connection said', async () => {
+  const slow = held();
+  const it = await live(old(), '#/tasks');
+  await waitFor(() => expect(it.transport.calls.some(({ params }) => isNew(params['sort']))).toBe(true));
+  await goOffline(it);
+  await act(async () => void (window.location.hash = '#/tasks?sort=project'));
+  const list = baselineScript(PAGE)['task.list'] as (params: Record<string, unknown>) => unknown;
+  it.transport.script['core.capabilities'] = SCRIPTED_CAPABILITIES;
+  it.transport.script['task.list'] = (params: Record<string, unknown>) => (Array.isArray(params['sort']) && params['sort'].length === 2 ? slow.answer() : list(params));
+  await act(async () => void (await it.controller.start()));
+  await waitFor(() => expect(slow.waiting()).toBe(1));
+  expect(window.location.hash).toBe('#/tasks?sort=project');
+  await slow.release(PAGE);
+  expect(menu()).toHaveValue('project');
+  expect(window.location.hash).toBe('#/tasks?sort=project');
 });
