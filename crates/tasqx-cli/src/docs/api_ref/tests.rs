@@ -198,6 +198,7 @@ fn only_the_expected_methods_have_no_command() {
     let orphans: BTreeSet<&str> = methods.filter(|m| verbs_for(m).is_empty()).collect();
     let expected = [
         "core.capabilities",
+        "event.redo",
         "graph.query",
         "link.add",
         "link.list",

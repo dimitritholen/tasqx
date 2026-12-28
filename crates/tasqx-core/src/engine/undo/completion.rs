@@ -58,14 +58,8 @@ pub(super) fn revert_done(
     Ok(restored)
 }
 
-/// The evidence that goes is kept for a redo (D394).
 fn put_back_check(tx: &Transaction, before: &Value) -> Result<(), ApiError> {
     let (id, evidence) = (before["id"].as_str(), before["evidence"].as_str());
-    tx.execute(
-        "INSERT OR REPLACE INTO undone_notes(annotation_id, body) \
-         SELECT id, evidence FROM checks WHERE id = ?1 AND evidence IS NOT ?2",
-        params![id, evidence],
-    )?;
     tx.execute(
         "UPDATE checks SET state=?1, evidence=?2, modified=?3 WHERE id=?4",
         params![before["state"].as_str(), evidence, now(), id],

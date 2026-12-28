@@ -173,10 +173,22 @@ pub(super) const STORE: &[Row] = &[
          it is always refused.",
     ),
     (
+        "event.redo",
+        &[],
+        "<code>{step, redone, undo, op, tasks, events}</code> — does again what your newest undo \
+         took back (D394). It runs the operation now, with the values it had, so it is a new \
+         <code>step</code> that <code>event.revert</code> takes back; <code>redone</code> is the step \
+         it did again. The next call brings back the undo before that one. A step of your own that \
+         is no undo and no redo ends it (<code>not_found</code>). It repeats the step exactly or \
+         answers <code>conflict</code> and writes nothing: for instance when somebody else changed \
+         the same field since, when it would end a claim or stop another timer, or when the step \
+         passed checks, whose evidence the log does not keep.",
+    ),
+    (
         "event.steps",
         &[],
-        "<code>{count, next, steps}</code> — the newest steps, each with its events and \
-         with what <code>event.revert</code> would do with it now. <code>next</code> is the step it starts at when you name none. A step is one call that wrote \
+        "<code>{count, next, redo, steps}</code> — the newest steps, each with its events and \
+         with what <code>event.revert</code> would do with it now. <code>next</code> is the step it starts at when you name none, and <code>redo</code> the one that <code>event.redo</code> brings back. A step is one call that wrote \
          something, and its number counts up in this store only (D390). What a sync, an import or \
          an older tasqx wrote has no step.",
     ),

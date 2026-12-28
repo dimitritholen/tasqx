@@ -235,13 +235,11 @@ fn calls(e: &Engine) -> Vec<(&'static str, &'static str, Value)> {
 fn calls_on_the_task(e: &Engine) -> Vec<(&'static str, &'static str, Value)> {
     let work = get(e, 1);
     let note = &work["annotations"][0]["id"];
-    let check = &work["checks"][0]["id"];
     let mut right = count(7);
     right["correct"] = json!(true);
     let set = json!({ "due": "tomorrow", "estimate": "2h", "priority": "H" });
     let adjusted = json!({ "ref": 1, "delta": "30m", "reason": "forgot" });
-    let finished = json!({ "ref": 1, "force": true, "checks_passed": [check],
-                           "evidence": "seen", "annotation": "why" });
+    let finished = json!({ "ref": 1, "force": true, "annotation": "why" });
     let edited = json!({ "ref": 1, "annotation_id": note, "body": "new" });
     let moved = json!({ "ref": 1, "annotation_id": note, "to": 2 });
     let off = json!({ "ref": 1, "depends_on": 2 });

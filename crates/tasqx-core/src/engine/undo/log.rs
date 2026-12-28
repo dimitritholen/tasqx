@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::change::Change;
-use super::touched::collide;
+use super::touched::{collide, goes_with};
 use super::*;
 
 /// What reads past in every walk: these two change nothing.
@@ -118,7 +118,7 @@ impl Log {
         let later = self.changes.iter().take_while(|c| c.id != change.id);
         later
             .filter(|c| c.step.is_none() || c.step != change.step)
-            .find(|c| self.undone.stands(c) && collide(change, c))
+            .find(|c| self.undone.stands(c) && goes_with(change, c))
     }
 
     /// The newest change after the step `undo` that somebody else than `caller`

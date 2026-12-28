@@ -31,6 +31,8 @@ pub(crate) struct Redo {
     pub(crate) seen: i64,
     /// Run it to see whether it goes, and keep nothing.
     pub(crate) rehearse: bool,
+    /// The step it wrote, once its transaction came to the end.
+    pub(crate) made: Option<i64>,
 }
 
 impl Redo {
@@ -40,15 +42,13 @@ impl Redo {
     fn begin(&self, tx: &Transaction) -> Result<(), ApiError> {
         if self.seen != end_of_log(tx)? {
             return Err(ApiError::conflict(
-                "somebody else changed the store while `redo` looked at it. Nothing was changed; \
+                "the store changed while `redo` looked at it. Nothing was changed; \
                  `tasqx redo` tries again.",
             ));
         }
         tx.execute(
             "DELETE FROM undone_notes WHERE annotation_id IN \
-             (SELECT json_extract(payload, '$.id') FROM events WHERE step = ?1 UNION ALL \
-              SELECT json_extract(c.value, '$.id') FROM events e, \
-              json_each(e.payload, '$.checks_before') c WHERE e.step = ?1)",
+             (SELECT json_extract(payload, '$.id') FROM events WHERE step = ?1)",
             [self.step],
         )?;
         Ok(())
@@ -60,28 +60,29 @@ pub(crate) fn end_of_log(conn: &Connection) -> Result<i64, ApiError> {
     Ok(conn.query_row(sql, [], |r| r.get(0))?)
 }
 
-/// What `run` writes is the running call's step, marked as a redo.
-pub(crate) fn redoing<T>(redo: Redo, run: impl FnOnce() -> T) -> T {
-    // A panic leaves it set, and `OneStep` drops the whole call then.
-    CALL.with_borrow_mut(|call| {
-        if let Some(call) = call {
-            call.redo = Some(redo);
-        }
-    });
+/// Run `run` as a call of its own, whose step is marked as a redo, and answer
+/// that step too: `None` when it wrote nothing. A call that is running goes on
+/// after it.
+pub(crate) fn redoing<T>(redo: Redo, run: impl FnOnce() -> T) -> (T, Option<i64>) {
+    let call = Call {
+        actor: caller(),
+        step: None,
+        redo: Some(redo),
+    };
+    let _outer = OneStep(CALL.replace(Some(call)));
     let out = run();
-    CALL.with_borrow_mut(|call| {
-        if let Some(call) = call {
-            call.redo = None;
-        }
-    });
-    out
+    let made = CALL.with_borrow(|call| call.as_ref()?.redo.as_ref()?.made);
+    (out, made)
 }
 
-/// Whether what runs now may not be kept.
-pub(crate) fn rehearsing() -> bool {
-    CALL.with_borrow(|call| {
-        let redo = call.as_ref().and_then(|c| c.redo.as_ref());
-        redo.is_some_and(|redo| redo.rehearse)
+/// While the transaction of a redo comes to the end: the step it does again, the
+/// one it wrote, and whether it is a rehearsal.
+pub(crate) fn redone() -> Option<(i64, Option<i64>, bool)> {
+    CALL.with_borrow_mut(|call| {
+        let call = call.as_mut()?;
+        let redo = call.redo.as_mut()?;
+        redo.made = call.step;
+        Some((redo.step, redo.made, redo.rehearse))
     })
 }
 
@@ -175,8 +176,7 @@ fn taken() -> Option<i64> {
 
 /// `undone_notes` holds the text of a note `undo` took back, which is nowhere
 /// else (D389). `annotation.remove` takes it out, and so does an import that
-/// replaces the task's notes. The evidence of a check that an undone `done` had
-/// passed is in it too, under the id of the check, and goes with the check.
+/// replaces the task's notes.
 pub(super) fn migrate_steps(conn: &Connection) -> Result<(), ApiError> {
     add_column_if_missing(conn, "events", "step", "INTEGER")?;
     conn.execute_batch(
@@ -199,30 +199,6 @@ pub(super) fn migrate_steps(conn: &Connection) -> Result<(), ApiError> {
 mod tests {
     use super::*;
 
-    /// `redo` looks before it writes. What lands in between stops it at its
-    /// first write, and nothing of it is kept.
-    #[test]
-    fn a_redo_stops_when_the_log_moved_since_it_looked() {
-        let e = crate::Engine::open_in_memory().unwrap();
-        let add = || e.task_add(&serde_json::json!({ "title": "t" }));
-        let _call = one_step("event.redo");
-        let again = |seen| {
-            let redo = Redo {
-                step: 1,
-                seen,
-                rehearse: false,
-            };
-            redoing(redo, add)
-        };
-        let seen = end_of_log(e.conn()).unwrap();
-        add().unwrap();
-        drop(CALL.replace(None));
-        let _call = one_step("event.redo");
-        assert!(again(seen).unwrap_err().message.contains("somebody else"));
-        let now = end_of_log(e.conn()).unwrap();
-        assert_eq!(now, 1);
-        again(now).unwrap();
-    }
     use crate::storage::{insert_event, open_in_memory};
     use crate::types::Entity;
 

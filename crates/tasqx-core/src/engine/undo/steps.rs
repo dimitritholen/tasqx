@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::log::{first_step, newest_own, Log, Stands};
+use super::redo::{next_redo, Next, Plan};
 use super::*;
 use crate::engine::event_log::event_row;
 
@@ -47,25 +48,31 @@ impl Engine {
             }));
         }
         let next = newest_own(&tx, &storage::caller(), None)?;
+        // The same look as the list; what lands after it is found at the write.
+        let redo = next_redo(&tx)?.ok();
+        let plan = redo.map(|next| (self.plan(&tx, &next), next));
         tx.rollback()?;
-        let redo = self.mark_redoable(&mut out)?;
+        let redo = plan.and_then(|(plan, next)| self.mark_redoable(&mut out, plan, &next));
         Ok(json!({ "count": out.len(), "next": next, "redo": redo, "steps": out }))
     }
 
     /// Say at the undo that `event.redo` takes next whether it goes, and answer
     /// which step that brings back. It runs the redo and keeps nothing.
-    fn mark_redoable(&self, steps: &mut [Value]) -> Result<Option<i64>, ApiError> {
-        let Ok(next) = self.next_redo()? else {
-            return Ok(None);
-        };
-        let refused = self.redo(&next, true).err().map(|e| e.message);
+    fn mark_redoable(
+        &self,
+        steps: &mut [Value],
+        plan: Result<Plan, ApiError>,
+        next: &Next,
+    ) -> Option<i64> {
+        let ran = plan.and_then(|plan| self.redo(next, &plan, true));
+        let refused = ran.err().map(|e| e.message);
         if let Some(row) = steps.iter_mut().find(|row| row["step"] == next.undo) {
             row["why"] = json!(refused);
             if refused.is_none() {
                 row["state"] = json!("redoable");
             }
         }
-        Ok(refused.is_none().then_some(next.step))
+        refused.is_none().then_some(next.step)
     }
 }
 

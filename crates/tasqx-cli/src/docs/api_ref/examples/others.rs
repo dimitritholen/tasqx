@@ -235,6 +235,13 @@ pub(super) const OTHERS: &[Example] = &[
         why: "it undoes your newest step, so its answer depends on store state a fixture cannot pin.",
     },
     Example {
+        method: "event.redo",
+        request: r#"{"tasqx":"1","id":"re1","method":"event.redo"}"#,
+        fixture: "",
+        response: r#"{"id":"re1","ok":true,"result":{"events":[{"actor":"user","entity":"task","entity_id":"01932f4e-7c10-7a53-9b1f-0d3c5e8a2b64","id":"0193304a-11d2-7e08-8c45-6f1b9a7d3e20","op":"tag.remove","payload":{"tags":["ops"]},"ts":"2026-09-16T09:02:00Z"}],"op":"tag.remove","redone":412,"step":414,"tasks":[{"short_id":53,"title":"Move nightly backups to object storage"}],"undo":413},"tasqx":"1"}"#,
+        why: "it does again what your newest undo took back, so its answer depends on store state a fixture cannot pin.",
+    },
+    Example {
         method: "event.steps",
         request: r#"{"tasqx":"1","id":"st1","method":"event.steps","params":{"limit":1}}"#,
         fixture: "api-event-steps",

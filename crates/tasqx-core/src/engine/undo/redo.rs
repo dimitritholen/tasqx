@@ -6,6 +6,7 @@ use super::again::{call, Again};
 use super::change::Change;
 use super::log::{first_step, Log, Undone, CHANGES};
 use super::refusals::{later_change, naming};
+use super::same::require_same;
 use super::steps::{events_of, tasks_of};
 use super::*;
 use crate::storage::Redo;
@@ -17,71 +18,78 @@ pub(super) struct Next {
     pub(super) step: i64,
 }
 
+/// How to do a step again, decided in one look at the store.
+pub(super) struct Plan {
+    /// The change that speaks for the step.
+    change: Change,
+    again: Again,
+    /// The end of the log at the look.
+    seen: i64,
+}
+
 impl Engine {
     /// `event.redo` — do again what the caller's newest `undo` took back, unless
     /// they did something new since. It is one call of the operation that made
     /// the step, so it happens now, as a new step that `undo` takes back again.
     pub fn event_redo(&self) -> Result<Value, ApiError> {
-        let next = self.next_redo()??;
-        let op = self.redo(&next, false)?;
         let tx = self.conn.unchecked_transaction()?;
-        let newest = "SELECT MAX(id) FROM steps WHERE redoes = ?1";
-        let step: i64 = tx.query_row(newest, [next.step], |r| r.get(0))?;
+        let next = next_redo(&tx)??;
+        let plan = self.plan(&tx, &next)?;
+        drop(tx);
+        let step = self.redo(&next, &plan, false)?;
+        let tx = self.conn.unchecked_transaction()?;
         let events = events_of(&tx, step)?;
         Ok(json!({
             "step": step,
             "redone": next.step,
             "undo": next.undo,
-            "op": op,
+            "op": plan.change.op,
             "tasks": tasks_of(&tx, &events)?,
             "events": events,
         }))
     }
 
-    /// The undo that a `redo` of the caller would take, or why there is none.
-    pub(super) fn next_redo(&self) -> Result<Result<Next, ApiError>, ApiError> {
-        newest_undo(&self.conn, &storage::caller())
-    }
-
-    /// Run the step again and answer its operation; `rehearse` keeps nothing of
-    /// it. The first write checks that the log still ends where it did here.
-    pub(super) fn redo(&self, next: &Next, rehearse: bool) -> Result<String, ApiError> {
-        let (change, again, seen) = self.look(next)?;
+    /// Run the step again and answer its new number; `rehearse` keeps nothing of
+    /// it. The first write checks that the log still ends where the plan saw it.
+    pub(super) fn redo(&self, next: &Next, plan: &Plan, rehearse: bool) -> Result<i64, ApiError> {
         let redo = Redo {
             step: next.step,
-            seen,
+            seen: plan.seen,
             rehearse,
+            made: None,
         };
-        let done = storage::redoing(redo, || (again.run)(self, &again.params));
-        done.map_err(|e| self.on_the_task(&change, next.step, e))?;
-        Ok(change.op)
+        let (done, made) = storage::redoing(redo, || (plan.again.run)(self, &plan.again.params));
+        let made = done.and_then(|_| made.ok_or_else(changes_nothing));
+        made.map_err(|e| self.on_the_task(&self.conn, &plan.change, next.step, e))
     }
 
-    /// What the step was, and whether somebody else changed the same since the
-    /// undo. The caller's own later steps are redos of what was undone before.
-    fn look(&self, next: &Next) -> Result<(Change, Again, i64), ApiError> {
-        let tx = self.conn.unchecked_transaction()?;
-        let seen = storage::end_of_log(&tx)?;
-        let log = Log::since(&tx, next.step)?;
+    /// What the step was and how to repeat it, unless somebody else changed the
+    /// same since the undo. The caller's own later steps are redos of what was
+    /// undone before.
+    pub(super) fn plan(&self, tx: &Transaction, next: &Next) -> Result<Plan, ApiError> {
+        let log = Log::since(tx, next.step)?;
         let changes = log.of(next.step);
         let caller = storage::caller();
         for change in &changes {
             if let Some(later) = log.changed_since(next.undo, change, &caller) {
-                return Err(later_change(&tx, change, next.step, later));
+                return Err(later_change(tx, change, next.step, later));
             }
         }
         let first = changes.first().cloned();
-        let first = first.ok_or_else(|| ApiError::conflict("this step wrote nothing."))?;
-        let again = call(&tx, &changes).map_err(|e| self.on_the_task(&first, next.step, e))?;
-        Ok((first, again, seen))
+        let change = first.ok_or_else(|| ApiError::conflict("this step wrote nothing."))?;
+        let again = call(tx, &changes).map_err(|e| self.on_the_task(tx, &change, next.step, e))?;
+        Ok(Plan {
+            change,
+            again,
+            seen: storage::end_of_log(tx)?,
+        })
     }
 
-    fn on_the_task(&self, change: &Change, step: i64, e: ApiError) -> ApiError {
-        let Ok(task) = self.task_by_id_on(&self.conn, &change.entity_id) else {
-            return e;
+    fn on_the_task(&self, conn: &Connection, change: &Change, step: i64, e: ApiError) -> ApiError {
+        let why = match self.task_by_id_on(conn, &change.entity_id) {
+            Ok(task) => naming(&task, e.message),
+            Err(_) => e.message,
         };
-        let why = e.message.replace("<ref>", &task.short_id.to_string());
-        let why = naming(&task, why);
         ApiError {
             message: format!("step {step} (`{}`) cannot be redone: {why}", change.op),
             ..e
@@ -89,10 +97,26 @@ impl Engine {
     }
 }
 
+fn changes_nothing() -> ApiError {
+    ApiError::conflict("it would change nothing now.")
+}
+
+/// Before a write is kept: whether to keep it. A redo has to have written what the
+/// step had, and a rehearsal (`event.steps`) is never kept.
+pub(in crate::engine) fn may_keep(tx: &Transaction) -> Result<bool, ApiError> {
+    let Some((step, made, rehearse)) = storage::redone() else {
+        return Ok(true);
+    };
+    require_same(tx, step, made.ok_or_else(changes_nothing)?)?;
+    Ok(!rehearse)
+}
+
+/// The undo that a `redo` of the caller would take, or why there is none.
 /// From the end of the log back, over what `caller` did: a redo uses up the undo
 /// of the step it did again, and the first undo that is left is the next one. A
 /// change that is neither ends the walk.
-fn newest_undo(conn: &Connection, caller: &str) -> Result<Result<Next, ApiError>, ApiError> {
+pub(super) fn next_redo(conn: &Connection) -> Result<Result<Next, ApiError>, ApiError> {
+    let caller = storage::caller();
     let none = |why: String| ApiError::not_found(format!("there is nothing to redo: {why}"), None);
     let Some(first) = first_step(conn)? else {
         return Ok(Err(none("you have undone nothing".to_string())));
@@ -106,7 +130,7 @@ fn newest_undo(conn: &Connection, caller: &str) -> Result<Result<Next, ApiError>
         undone.see(&change);
         let Some(step) = change
             .step
-            .filter(|_| change.actor.as_deref() == Some(caller))
+            .filter(|_| change.actor.as_deref() == Some(caller.as_str()))
         else {
             continue;
         };
@@ -127,4 +151,36 @@ fn newest_undo(conn: &Connection, caller: &str) -> Result<Result<Next, ApiError>
         }
     }
     Ok(Err(none("you have undone nothing".to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dispatch(e: &Engine, method: &str, params: &Value) {
+        crate::dispatch(e, method, params).unwrap();
+    }
+
+    /// Two shells of one person both choose the same undo. The second finds at
+    /// its write that the log moved.
+    #[test]
+    fn one_undo_is_redone_once() {
+        let e = Engine::open_in_memory().unwrap();
+        dispatch(&e, "task.add", &json!({ "title": "t" }));
+        let more = json!({ "ref": 1, "delta": "1h", "reason": "r" });
+        dispatch(&e, "task.adjust_tracked", &more);
+        dispatch(&e, "event.revert", &json!({}));
+
+        let tx = e.conn.unchecked_transaction().unwrap();
+        let next = next_redo(&tx).unwrap().unwrap();
+        let plan = e.plan(&tx, &next).unwrap();
+        drop(tx);
+        e.event_redo().unwrap();
+        let end = storage::end_of_log(&e.conn).unwrap();
+        let refused = e.redo(&next, &plan, false).unwrap_err().message;
+        assert!(refused.contains("the store changed while"), "{refused}");
+        assert_eq!(storage::end_of_log(&e.conn).unwrap(), end);
+        let task = e.task_get(&json!({ "ref": 1 })).unwrap();
+        assert_eq!(task["tracked"], "PT1H");
+    }
 }

@@ -188,6 +188,21 @@ fn a_redone_add_is_open_again_in_both_stores() {
     });
 }
 
+/// What the other computer did with the task arrives without a step.
+#[test]
+fn an_add_that_was_taken_up_in_the_other_store_is_not_redone() {
+    both_directions(|p, a_first| {
+        undo(&p.a);
+        p.sync(a_first);
+        p.b.task_reopen(&json!({ "ref": p.task })).unwrap();
+        p.b.task_done(&json!({ "ref": p.task })).unwrap();
+        p.sync(a_first);
+        let refused = crate::dispatch(&p.a, "event.redo", &json!({})).unwrap_err();
+        assert!(refused.message.contains("a sync, an import"), "{refused:?}");
+        assert_eq!(status(p), json!("done"));
+    });
+}
+
 /// The first next occurrence went with the undo, in both stores. The redo makes
 /// another one, and that is the only one.
 #[test]
