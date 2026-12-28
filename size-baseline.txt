@@ -614,7 +614,6 @@ crates/tasqx-core/src/engine/relationships/annotation_removal.rs	lines	68	impl E
 crates/tasqx-core/src/engine/relationships/annotations.rs	lines	65	impl Engine::annotation_move
 crates/tasqx-core/src/engine/relationships/annotations.rs	lines	65	impl Engine::annotation_update
 crates/tasqx-core/src/engine/relationships/dependencies.rs	lines	43	impl Engine::dependency_add
-crates/tasqx-core/src/engine/relationships/tags.rs	lines	59	impl Engine::tag_remove
 crates/tasqx-core/src/engine/reports/closing_history.rs	lines	58	impl Engine::task_closing_history
 crates/tasqx-core/src/engine/reports/outcome_agg.rs	lines	82	impl OutcomeAgg::add_close
 crates/tasqx-core/src/engine/reports/outcome_agg.rs	args	6	impl OutcomeAgg::add_close
@@ -633,10 +632,9 @@ crates/tasqx-core/src/engine/task/add.rs	lines	168	impl Engine::task_add_within
 crates/tasqx-core/src/engine/task/add_params.rs	lines	74	parse_add_params
 crates/tasqx-core/src/engine/task/adjust_tracked.rs	lines	45	impl Engine::task_adjust_tracked
 crates/tasqx-core/src/engine/task/brief_memory.rs	lines	66	impl Engine::derived_memory
-crates/tasqx-core/src/engine/task/cancel.rs	lines	51	impl Engine::task_cancel
 crates/tasqx-core/src/engine/task/claim.rs	lines	45	impl Engine::task_release
 crates/tasqx-core/src/engine/task/claim_state.rs	args	6	write_claim
-crates/tasqx-core/src/engine/task/done.rs	lines	94	impl Engine::task_done_inner
+crates/tasqx-core/src/engine/task/done.rs	lines	87	impl Engine::task_done_inner
 crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
 crates/tasqx-core/src/engine/task/done_tests.rs	lines	70	a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
 crates/tasqx-core/src/engine/task/get.rs	lines	64	impl Engine::task_detail_within_snapshot
@@ -647,7 +645,6 @@ crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	77	a_projected_row_is
 crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	54	working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_and_projects_by_token_spend
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_by_estimate_and_tracked_with_untracked_last
-crates/tasqx-core/src/engine/task/modify.rs	lines	100	impl Engine::task_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	lines	156	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen

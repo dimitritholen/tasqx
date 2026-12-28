@@ -45,6 +45,7 @@ pub(super) fn live_claim_on(
 /// What [`claim_close_guard`] found: the holder a `force_claim` overrode,
 /// and the claim as stored (live or not), which a close records so `undo`
 /// can put it back.
+#[derive(Default)]
 pub(super) struct ClosedClaim {
     pub(super) forced: Option<String>,
     pub(super) stored: Option<(String, String)>,

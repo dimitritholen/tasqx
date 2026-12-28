@@ -17,6 +17,7 @@ mod claim;
 mod claim_state;
 mod dependencies;
 mod done;
+mod done_ask;
 mod done_gates;
 mod done_hints;
 mod field_rules;
