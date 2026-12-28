@@ -191,6 +191,32 @@ fn a_key_sent_at_a_task_that_left_does_not_act_on_the_next_one() {
     }
 }
 
+/// A search that found nothing gets its first match in a refresh: a key from
+/// before that was sent at no task at all.
+#[test]
+fn a_key_sent_at_an_empty_search_does_not_act_on_its_first_match() {
+    for (choose, act) in [(false, Char('s')), (true, Enter)] {
+        for (wait, starts) in [(QUEUED, false), (QUEUED + FRESH, true)] {
+            let mut be = harbor();
+            let mut app = open_pick(&mut be, &plain(), &[], None, crate::clock::now()).unwrap();
+            if choose {
+                app = app.choosing(None);
+            }
+            let search = "/zeppelin".chars().fold(Script::new(), Script::ch);
+            drive(&mut be, &mut app, search.key(FRESH, Enter));
+            assert_eq!(app.mode(), tui::list::Mode::List);
+            assert!(app.selected().is_none());
+            let added = json!({ "title": "Moor the zeppelin", "project": "harbor" });
+            call(&mut be, "task.add", added);
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            let mut keys = Script::new().key(wait, act);
+            let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
+            assert_eq!(app.selected().unwrap().title, "Moor the zeppelin");
+            assert_eq!(end.is_ok(), starts, "{act:?} after {wait:?}: {end:?}");
+        }
+    }
+}
+
 /// The same when `s` itself finds that the task is gone: the second press of
 /// two quick ones was meant for that task too.
 #[test]
@@ -264,6 +290,23 @@ fn a_read_that_works_again_takes_its_warning_away() {
     keys.down.set(false);
     keys.then(resize());
     assert_eq!(drive(&mut be, &mut app, keys), bar);
+}
+
+/// Why a key did nothing does not hide that the list is no longer read.
+#[test]
+fn a_failed_read_shows_over_an_earlier_refusal() {
+    let (keys, mut be) = Slow::over(harbor(), Duration::ZERO, Script::new().ch('s'));
+    let mut app = open_pick(&mut be, &plain(), &[], None, crate::clock::now()).unwrap();
+    let on = app.selected().unwrap().short_id;
+    call(&mut be, "task.done", json!({ "ref": on }));
+    let refused = drive(&mut be, &mut app, keys.clone());
+    assert!(!refused.contains("could not be read again"), "{refused}");
+    keys.down.set(true);
+    let resize = ratatui::crossterm::event::Event::Resize(80, 24);
+    keys.then(Script::new().event(TICK, resize));
+    let shown = drive(&mut be, &mut app, keys);
+    assert_ne!(refused.lines().last(), shown.lines().last());
+    assert!(shown.contains("could not be read again"), "{shown}");
 }
 
 /// One read says whether the store moved and is what the list is kept at.

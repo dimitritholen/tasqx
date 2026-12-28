@@ -47,7 +47,7 @@ fn draw_bar(app: &App, warn: Style, surface: &tui::Surface, frame: &mut Frame) {
         height: 1,
         ..area
     };
-    if let Some(why) = app.status.as_ref().or(app.unread.as_ref()) {
+    if let Some(why) = app.unread.as_ref().or(app.status.as_ref()) {
         // Why the last key did nothing, in place of the bar until the next key.
         let room = (area.width as usize).saturating_sub(1);
         let why = render::truncate(why, room, app.caps.unicode);

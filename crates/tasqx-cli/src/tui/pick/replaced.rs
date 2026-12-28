@@ -43,6 +43,10 @@ impl App {
         self.search_again();
 
         let Some((short_id, id)) = was else {
+            // A first match is selected by the refresh, not by the reader.
+            if let Some(short_id) = self.selected().map(|r| r.short_id) {
+                self.lost(format!("#{short_id} is new in this list"));
+            }
             return;
         };
         // A search that remembers another task puts the cursor on that one, or
@@ -86,7 +90,7 @@ impl App {
         self.drop_row(at);
     }
 
-    /// The selected task left, and another one is selected now: `why` says so,
+    /// A task is selected now that the reader did not choose: `why` says so,
     /// and a key that was sent before it could be read starts nothing.
     fn lost(&mut self, why: String) {
         self.blind.since(why.clone());
