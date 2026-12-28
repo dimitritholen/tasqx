@@ -190,7 +190,11 @@ pub fn reminded_keys(conn: &Connection) -> Result<HashSet<(String, String)>, Api
 /// work, a start or the end of an interval, has to stand. A payload that will not
 /// parse undoes nothing, rather than failing the whole report, and neither does
 /// an `undo` that names an event of another task.
-pub(crate) const NOT_UNDONE: &str = "(entity, entity_id, id) NOT IN \
-     (SELECT entity, entity_id, reverted FROM (SELECT entity, entity_id, \
-     CASE WHEN json_valid(payload) THEN payload ->> 'reverted' END AS reverted \
-     FROM events WHERE op = 'undo') WHERE reverted IS NOT NULL)";
+///
+/// The set of undone ids is made once, from each `undo` to its event by primary
+/// key (`CROSS JOIN` keeps that order), so a log of many undos stays quick. The
+/// join leaves out a NULL, which would make every `NOT IN` false.
+pub(crate) const NOT_UNDONE: &str = "id NOT IN \
+     (SELECT o.id FROM events u CROSS JOIN events o \
+     ON o.id = CASE WHEN json_valid(u.payload) THEN u.payload ->> 'reverted' END \
+     AND o.entity = u.entity AND o.entity_id = u.entity_id WHERE u.op = 'undo')";
