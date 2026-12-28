@@ -442,7 +442,7 @@ fn undo_names_the_step_and_every_change_in_it() {
     assert!(said.contains("undid done"), "{said}");
     assert!(said.contains("undid annotate"), "{said}");
     assert!(said.contains("two coats"), "{said}");
-    let last = format!("\nStep {step} is undone, all 2 changes.\n");
+    let last = format!("\nStep {step} is undone, all 2 changes. `tasqx redo` brings it back.\n");
     assert!(said.ends_with(&last) && !said.contains("\n\n"), "{said:?}");
 }
 
@@ -461,7 +461,7 @@ fn undo_says_that_it_passed_over_an_import() {
     let last = said.lines().last().expect("a line");
     let passed = format!(
         "Step {step} is undone. It passed over 1 newer change that is not a step: a sync, an \
-         import or an older tasqx made it."
+         import or an older tasqx made it. `tasqx redo` brings it back."
     );
     assert_eq!(last, passed, "{said}");
 }
@@ -488,6 +488,48 @@ fn a_refusal_cannot_write_to_the_terminal() {
         raw.contains("by bot\u{1b}[2J\n\tStep 1 is undone,"),
         "{raw:?}"
     );
+}
+
+/// The list promises the redo, and the redo names what it did in the words of
+/// the history.
+#[test]
+fn redo_says_what_it_did_and_which_step_that_is_now() {
+    let store = Store::new("redo");
+    let done = json!({ "ref": 1, "annotation": "two coats" });
+    store.api("task.done", done);
+    let step = store.api("event.steps", json!({}))["next"]
+        .as_i64()
+        .unwrap();
+    store.ok(&["undo"]);
+    let list = store.ok(&["undo", "--list"]);
+    let row = list.lines().nth(1).expect("a row");
+    assert!(row.trim_end().ends_with("redo"), "{list}");
+    let promised = format!("`tasqx redo` brings back step {step}.");
+    assert!(list.contains(&promised), "{list}");
+
+    let said = store.ok(&["redo"]);
+    assert!(said.contains("redid done"), "{said}");
+    assert!(said.contains("redid annotate - two coats"), "{said}");
+    let new = step + 2;
+    let last =
+        format!("\nStep {step} is done again, now, as step {new}. `tasqx undo` takes it back.\n");
+    assert!(said.ends_with(&last), "{said}");
+
+    let refused = store.run(&["redo"]);
+    assert_eq!(refused.status.code(), Some(4));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    let line = why.trim_end().lines().last().expect("a line");
+    assert!(line.contains("there is nothing to redo: every"), "{why}");
+}
+
+/// It is the `add` that comes back, whatever the log calls it.
+#[test]
+fn redo_of_an_add_says_add() {
+    let store = Store::new("redo-add");
+    store.ok(&["undo"]);
+    let said = store.ok(&["redo"]);
+    assert!(said.contains("redid add"), "{said}");
+    assert!(store.ok(&["list"]).contains("sand"));
 }
 
 /// An undone `add` is not gone, so the line says where it is and what brings it

@@ -43,6 +43,7 @@ fn row(ctx: &Ctx, step: &Value, ids: &ShortIds, now: Timestamp) -> [String; 6] {
     let undo = match step["state"].as_str() {
         Some("undoable") => "yes",
         Some("undone") => "undone",
+        Some("redoable") => "redo",
         Some("refused") => "no",
         // An undo, which the CHANGE column says.
         _ => "",
@@ -92,7 +93,12 @@ fn tasks(step: &Value) -> String {
         [task] => format!("#{} {}", task["short_id"], s(task, "title")),
         many => {
             let ids = many.iter().map(|t| format!("#{}", t["short_id"]));
-            ids.collect::<Vec<_>>().join(" ")
+            let ids = ids.collect::<Vec<_>>().join(" ");
+            // The column may cut the numbers off, so how many they are goes first.
+            match many.len() {
+                ..=3 => ids,
+                n => format!("{n} tasks: {ids}"),
+            }
         }
     }
 }
@@ -143,8 +149,16 @@ fn draw<const N: usize>(ctx: &Ctx, w: &[usize], row: &[String; 6], shown: [usize
     row_cells(ctx, w, &cells) + "\n"
 }
 
-/// What `tasqx undo` does when it names no step.
+/// What `tasqx redo` does, and `tasqx undo` when it names no step.
 fn outcome(result: &Value, steps: &[Value]) -> String {
+    let redo = match result["redo"].as_i64() {
+        Some(step) => format!("`tasqx redo` brings back step {step}.\n"),
+        None => String::new(),
+    };
+    redo + &next_undo(result, steps)
+}
+
+fn next_undo(result: &Value, steps: &[Value]) -> String {
     let Some(next) = result["next"].as_i64() else {
         return "Nothing of yours is left to undo. What a sync, an import or an older tasqx \
                 changed has no number.\n"

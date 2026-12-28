@@ -197,7 +197,8 @@ fn say_add(ctx: &Ctx, card: &mut Card, task: &Value) {
 }
 
 /// The last line of `tasqx undo`: the step, which `tasqx undo --list` numbers,
-/// and what it looked past to get there (D391). A pipe gets it on one line.
+/// what it looked past to get there (D391), and how it comes back (D394). A pipe
+/// gets it on one line.
 pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
     let changes = result["changes"].as_array().map_or(0, Vec::len);
     let whole = if changes > 1 {
@@ -205,16 +206,17 @@ pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
     } else {
         String::new()
     };
+    let mut said = format!("Step {} is undone{whole}.", result["step"]);
     let (what, them) = match result["passed_over"].as_u64() {
-        None | Some(0) => return format!("Step {} is undone{whole}.\n", result["step"]),
+        None | Some(0) => (String::new(), ""),
         Some(1) => ("1 newer change that is not a step".to_string(), "it"),
         Some(n) => (format!("{n} newer changes that are not steps"), "them"),
     };
-    let said = format!(
-        "Step {} is undone{whole}. It passed over {what}: a sync, an import or an older tasqx \
-         made {them}.",
-        result["step"]
-    );
+    if !what.is_empty() {
+        said +=
+            &format!(" It passed over {what}: a sync, an import or an older tasqx made {them}.");
+    }
+    said += " `tasqx redo` brings it back.";
     match on_terminal(ctx) {
         true => wrap_words(&said, ctx.cols).join("\n") + "\n",
         false => said + "\n",
@@ -223,7 +225,7 @@ pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
 
 /// The command a person typed for `op`, or `op` itself where they are the same
 /// word.
-fn verb_of(op: &str) -> &str {
+pub(super) fn verb_of(op: &str) -> &str {
     match op {
         "tag.remove" => "untag",
         "dependency.remove" => "undep",

@@ -22,7 +22,7 @@ mod tests;
 /// which is unassertable prose-equivalence. So the column is gone and the page
 /// renders [`crate::docs::cmddoc`]'s summary instead. One string per verb, used by
 /// both surfaces, with no second copy left to drift.
-pub(super) const VERBS: [(&str, &str, &str); 60] = [
+pub(super) const VERBS: [(&str, &str, &str); 61] = [
     ("init", "—", "project.create"),
     ("use", "—", "project.use"),
     ("archive", "—", "project.archive"),
@@ -75,6 +75,7 @@ pub(super) const VERBS: [(&str, &str, &str); 60] = [
     ("decline", "—", "task.triage"),
     ("duplicate", "—", "task.triage"),
     ("undo", "<code>u</code>", "event.revert + event.steps"),
+    ("redo", "—", "event.redo"),
     ("history", "—", "event.list"),
     (
         "annotate",

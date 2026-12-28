@@ -378,7 +378,7 @@ crates/tasqx-cli/tests/export_document.rs	lines	48	an_import_with_no_docs_sectio
 crates/tasqx-cli/tests/export_document.rs	lines	48	the_export_verb_scopes_docs_to_the_named_project_and_include_unscoped_widens_it
 crates/tasqx-cli/tests/export_document.rs	lines	55	the_import_verb_merge_unions_both_sides_and_previews_with_dry_run
 crates/tasqx-cli/tests/help.rs	lines	54	pick_refuses_a_piped_stdout_with_a_nonzero_exit
-crates/tasqx-cli/tests/json_contract.rs	lines	102	cases
+crates/tasqx-cli/tests/json_contract.rs	lines	90	cases
 crates/tasqx-cli/tests/json_contract.rs	lines	42	every_carve_out_states_its_reason
 crates/tasqx-cli/tests/json_contract.rs	lines	79	every_non_carved_command_emits_json
 crates/tasqx-cli/tests/json_contract.rs	nesting	4	every_non_carved_command_emits_json

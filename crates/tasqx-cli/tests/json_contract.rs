@@ -151,8 +151,10 @@ fn cases(tmp: &str) -> Vec<(Case, Vec<String>)> {
         // no arguments and reverses whatever the newest event happens to be, so
         // the only way to drive it deterministically is to run it where the
         // preceding case has just written something undoable. It puts
-        // `guardtag` back, which no later case reads.
+        // `guardtag` back.
         c("undo", &["undo"]),
+        // The same goes for `redo`: it does the `untag` again.
+        c("redo", &["redo"]),
         c("history", &["history", "1"]),
         c("dep", &["dep", "1", "2"]),
         c("undep", &["undep", "1", "2"]),
@@ -218,20 +220,17 @@ fn cases(tmp: &str) -> Vec<(Case, Vec<String>)> {
         // for real is `tests/sync.rs`'s business.
         c("sync", &["sync", "--status"]),
     ];
-    raw.into_iter()
-        .map(|case| {
-            let args = case
-                .args
-                .iter()
-                .map(|a| match *a {
-                    "IMPORT_FILE" => format!("{tmp}/roundtrip.json"),
-                    "SETUP_HOME" => format!("{tmp}/home"),
-                    other => other.to_string(),
-                })
-                .collect();
-            (case, args)
-        })
-        .collect()
+    raw.into_iter().map(|case| with_paths(case, tmp)).collect()
+}
+
+fn with_paths(case: Case, tmp: &str) -> (Case, Vec<String>) {
+    let path = |arg: &&str| match *arg {
+        "IMPORT_FILE" => format!("{tmp}/roundtrip.json"),
+        "SETUP_HOME" => format!("{tmp}/home"),
+        other => other.to_string(),
+    };
+    let args = case.args.iter().map(path).collect();
+    (case, args)
 }
 
 /// The list of commands this file must cover comes from clap itself.

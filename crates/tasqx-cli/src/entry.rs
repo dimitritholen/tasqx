@@ -143,11 +143,11 @@ pub fn run() {
 }
 
 /// How the message of a failed command is cleaned for a person. A refusal of
-/// `undo` is one line that quotes names and titles, so a line break in it is
+/// `undo` or `redo` is one line that quotes names and titles, so a line break in it is
 /// never ours. Other errors have lines on purpose.
 fn cleaner(cli: &Cli) -> fn(&str) -> String {
     match &cli.command {
-        Some(Command::Undo(_)) => san,
+        Some(Command::Undo(_) | Command::Redo) => san,
         _ => san_multiline,
     }
 }
