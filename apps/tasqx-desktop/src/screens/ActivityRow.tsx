@@ -23,7 +23,7 @@ export type OpenActivityTask = (task: Task, link: HTMLElement) => Promise<void>;
  * the row may be another task's by now (D329), so the daemon is asked
  * for the task at the press, and that very answer is what `show` puts in the pane. `gone` hears of a task that is not there any more.
  */
-export function useOpenTask(gone: (id: string) => void, show = selectFound): { said: string; open: OpenActivityTask } {
+export function useOpenTask(gone: (id: string) => void, show = selectFound): { said: string; open: OpenActivityTask; cancel: () => void } {
   const { store } = useStore();
   const pane = usePane();
   const [said, say] = useState('');
@@ -51,7 +51,12 @@ export function useOpenTask(gone: (id: string) => void, show = selectFound): { s
       gone(id);
     }
   }
-  return { said, open };
+  /** What is still opening is not wanted any more, and what was said of the last one is over. */
+  function cancel(): void {
+    press.current += 1;
+    say('');
+  }
+  return { said, open, cancel };
 }
 
 /** `12m`, `3h`, `14:05` earlier today, `2d ago`: short, because the sentence needs the room. */
