@@ -376,6 +376,30 @@ fn a_projected_list_names_the_field_it_has_no_room_for() {
     );
 }
 
+/// The one field asked for has no room: the reader gets a sentence, not a
+/// table that is wider than the terminal.
+#[test]
+fn a_projected_list_with_no_room_for_its_only_field_says_so() {
+    let long = "x".repeat(60);
+    let dir = fresh_config_dir("fields-only");
+    let run = |args: &[&str]| {
+        let mut cmd = bin("fields-only", &dir);
+        let out = cmd.env("COLUMNS", "40").args(args).output().expect("run");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {err}");
+        String::from_utf8(out.stdout).expect("UTF-8")
+    };
+    run(&["init", "work"]);
+    run(&["add", "one"]);
+    run(&["claim", "1", "--holder", &long]);
+    let shown = run(&["list", "--fields", "claimed_by"]);
+    assert!(shown.contains("No room for `claimed_by`"), "{shown}");
+    assert!(
+        !shown.contains("CLAIMED BY") && !shown.contains(&long),
+        "{shown}"
+    );
+}
+
 /// The next page has the columns of this one.
 #[test]
 fn a_cut_projected_list_names_its_fields_in_the_next_page() {

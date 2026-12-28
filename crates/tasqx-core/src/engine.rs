@@ -91,7 +91,7 @@ use columns::{
 use dependency_path::reaches;
 use import_fields::{import_field, import_keys, import_shape};
 use list_fields::{fields_want_depends_on, fields_want_tokens, parse_fields};
-use list_sort::{cmp_text, compare_by, parse_sort, SortKey};
+use list_sort::{by_name, compare_by, parse_sort, SortKey};
 use project_lookup::{require_live_project, validate_filter_projects};
 use project_upsert::{upsert_project, UpsertedProject};
 use resolve::ref_param;
