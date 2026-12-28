@@ -1,6 +1,7 @@
 //! How each task closed, read from the event log.
 
 use super::*;
+use crate::storage::NOT_UNDONE;
 
 impl Engine {
     /// Every task's closing history, read from the event log in one pass.
@@ -21,13 +22,13 @@ impl Engine {
     /// close: a task done, reopened and done again came back, and the report
     /// says so on the completion that is in scope.
     pub(super) fn task_closing_history(&self) -> Result<HashMap<String, TaskClose>, ApiError> {
-        let mut stmt = self.conn().prepare(
+        let mut stmt = self.conn().prepare(&format!(
             "SELECT entity_id, op, ts, payload FROM events \
              WHERE entity = 'task' \
                AND op IN ('done', 'cancel', 'reopen', 'start', 'modify') \
                AND (op <> 'modify' OR payload LIKE '%\"status\"%') \
-             ORDER BY id ASC",
-        )?;
+               AND {NOT_UNDONE} ORDER BY id ASC"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,

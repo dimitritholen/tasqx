@@ -77,7 +77,7 @@ crates/tasqx-cli/src/html/guard.rs	lines	62	parse_tag
 crates/tasqx-cli/src/html/guard.rs	lines	62	violations
 crates/tasqx-cli/src/html/guard.rs	nesting	4	parse_tag
 crates/tasqx-cli/src/html/guard.rs	nesting	4	violations
-crates/tasqx-cli/src/html/model.rs	lines	126	impl<'a> Model<'a>::new
+crates/tasqx-cli/src/html/model.rs	lines	105	impl<'a> Model<'a>::new
 crates/tasqx-cli/src/html/model.rs	args	6	impl<'a> Model<'a>::new
 crates/tasqx-cli/src/html/net_flow.rs	lines	161	net_flow
 crates/tasqx-cli/src/html/outcomes.rs	lines	118	impl<'a> Page<'a>::outcomes
@@ -484,7 +484,7 @@ crates/tasqx-core/src/attribution/discovery/tests.rs	lines	41	claude_discovery_g
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	71	claude_discovery_widens_only_when_no_transcript_matches_a_completions_session
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	44	contested_discovery_samples_stay_terminal_rather_than_retrying
 crates/tasqx-core/src/attribution/discovery/tests.rs	lines	55	location_is_not_starved_by_thousands_of_ineligible_files
-crates/tasqx-core/src/attribution/done_scan.rs	lines	51	add_open_windows
+crates/tasqx-core/src/attribution/done_scan.rs	lines	45	add_open_windows
 crates/tasqx-core/src/attribution/done_scan.rs	lines	83	correlated_done_scan
 crates/tasqx-core/src/attribution/done_scan.rs	nesting	6	correlated_done_scan
 crates/tasqx-core/src/attribution/event_log/tests.rs	lines	118	a_claimed_sample_id_is_refused_store_wide_even_when_its_source_path_dissolves
@@ -515,7 +515,7 @@ crates/tasqx-core/src/attribution/sources.rs	nesting	4	log_parse_samples
 crates/tasqx-core/src/attribution/sources/tests.rs	lines	47	buffered_otel_wins_only_once_log_parse_conclusively_has_nothing
 crates/tasqx-core/src/attribution/window.rs	lines	42	totals_in_window_refusing
 crates/tasqx-core/src/attribution/window.rs	nesting	4	totals_in_window_refusing
-crates/tasqx-core/src/attribution/window_scan.rs	lines	79	impl WindowScan::finish
+crates/tasqx-core/src/attribution/window_scan.rs	lines	51	impl WindowScan::finish
 crates/tasqx-core/src/attribution/window_scan/tests.rs	lines	75	a_pending_task_carries_the_windows_of_attributed_neighbours_on_the_same_transcript
 crates/tasqx-core/src/attribution/window_scan/tests.rs	lines	85	an_aliased_transcript_path_still_contests_the_same_file
 crates/tasqx-core/src/attribution/window_scan/tests.rs	lines	43	neighbour_contests_one_session

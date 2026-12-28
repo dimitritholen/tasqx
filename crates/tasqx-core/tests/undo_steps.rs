@@ -355,3 +355,18 @@ fn a_refusal_for_an_archived_project_names_the_task() {
         error.message
     );
 }
+
+/// An undone `stop` closed nothing, so the time since then is on the clock in a
+/// report over a window too.
+#[test]
+fn a_report_counts_on_after_an_undone_stop() {
+    let e = engine();
+    let a = add(&e, "first");
+    ok(&e, "task.start", json!({ "ref": a }));
+    ok(&e, "task.stop", json!({ "ref": a }));
+    undo(&e, json!({})).expect("the stop");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let ask = json!({ "since": "2020-01-01", "metrics": ["tracked_total"] });
+    let summary = ok(&e, "report.summary", ask);
+    assert_ne!(summary["groups"][0]["tracked_total"], "PT0S", "{summary}");
+}

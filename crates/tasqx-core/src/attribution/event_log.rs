@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::storage::NOT_UNDONE;
 use crate::tokens::SOURCE_SELF_REPORT;
 
 #[cfg(test)]
@@ -90,10 +91,10 @@ pub(super) fn session_starts_by_task(
     conn: &rusqlite::Connection,
 ) -> Result<HashMap<String, Vec<SessionStart>>, ApiError> {
     let mut session_starts: HashMap<String, Vec<SessionStart>> = HashMap::new();
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT entity_id, payload, rowid, ts FROM events \
-         WHERE op = 'start' AND payload LIKE '%session_id%' ORDER BY rowid",
-    )?;
+         WHERE op = 'start' AND payload LIKE '%session_id%' AND {NOT_UNDONE} ORDER BY rowid"
+    ))?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
