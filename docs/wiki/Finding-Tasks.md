@@ -177,8 +177,8 @@ tasqx list "project:work and (+api or +ui)"
 ```
 
 **A day in a filter is the whole day.** What is due or finished today is not before
-`today`, and `due.after:today` starts tomorrow. A weekday is the next one for `due.`, and the last one for `completed.`: on a
-Monday, `completed.after:monday` starts a week ago. What you finished yesterday:
+`today`, and `due.after:today` starts tomorrow. A weekday is the next one for `due.`,
+and the last one for `completed.`: on a Monday, `completed.after:monday` starts a week ago. What you finished yesterday:
 
 ```console
 tasqx list "status:done completed.after:yesterday completed.before:today"

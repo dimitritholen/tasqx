@@ -21,8 +21,8 @@ filters.
 | `@blocked` | Are open and wait for a task that is not finished. `+blocked` and `status:blocked` are the same |
 | `@claimed` | Are claimed by someone now |
 | `@stalled` | Are active, and [without progress](../wiki/Finding-Tasks.md#tasks-without-progress) for longer than `tasks.stalled_after` |
-| `due.before:<date>` | Are due before this day or moment |
-| `due.after:<date>` | Are due after this day or moment, or at a time on this day |
+| `due.before:<date>` | Are due before this day or moment. Before `eod`, `eow`, `eom` or `eoy` includes that day |
+| `due.after:<date>` | Are due after this day or moment, or at a time on this day. After `today`, `eod`, `eow`, `eom` or `eoy`, nothing on that day |
 | `completed.before:<date>` | Were finished before this day or moment |
 | `completed.after:<date>` | Were finished on this day or later, or after this moment |
 
@@ -86,7 +86,8 @@ An unknown tag is not refused. It matches no task.
 
 A day, such as `today` or `2026-07-17`, is the whole day on your computer. What is due or
 finished today is not before `today`. A weekday is the next one for `due.`, and the last
-one before today for `completed.`.
+one before today for `completed.`. With a time it is a moment, also at midnight:
+`2026-07-17T00:00:00Z` is not the day `2026-07-17`.
 
 ## The grammar
 

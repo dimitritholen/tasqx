@@ -1396,8 +1396,8 @@ date comes closer.</p>
 <p>Put a space between two filters to ask for both. Use <code>or</code> and brackets for a choice:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx list &quot;project:work and (+api or +ui)&quot;</span></code></pre></div></div>
 <p><strong>A day in a filter is the whole day.</strong> What is due or finished today is not before
-<code>today</code>, and <code>due.after:today</code> starts tomorrow. A weekday is the next one for <code>due.</code>, and the last one for <code>completed.</code>: on a
-Monday, <code>completed.after:monday</code> starts a week ago. What you finished yesterday:</p>
+<code>today</code>, and <code>due.after:today</code> starts tomorrow. A weekday is the next one for <code>due.</code>,
+and the last one for <code>completed.</code>: on a Monday, <code>completed.after:monday</code> starts a week ago. What you finished yesterday:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx list &quot;status:done completed.after:yesterday completed.before:today&quot;</span></code></pre></div></div>
 <p><strong>A name with a space</strong> needs double quotes, and single quotes around the whole
 filter. The single quotes keep your shell from removing the double ones:</p>
@@ -4699,8 +4699,8 @@ filters.</p><h2 id="h-predicates">Predicates</h2>
 <tr><td><code>@blocked</code></td><td>Are open and wait for a task that is not finished. <code>+blocked</code> and <code>status:blocked</code> are the same</td></tr>
 <tr><td><code>@claimed</code></td><td>Are claimed by someone now</td></tr>
 <tr><td><code>@stalled</code></td><td>Are active, and <a href="#wiki-finding-tasks--tasks-without-progress">without progress</a> for longer than <code>tasks.stalled_after</code></td></tr>
-<tr><td><code>due.before:&lt;date&gt;</code></td><td>Are due before this day or moment</td></tr>
-<tr><td><code>due.after:&lt;date&gt;</code></td><td>Are due after this day or moment, or at a time on this day</td></tr>
+<tr><td><code>due.before:&lt;date&gt;</code></td><td>Are due before this day or moment. Before <code>eod</code>, <code>eow</code>, <code>eom</code> or <code>eoy</code> includes that day</td></tr>
+<tr><td><code>due.after:&lt;date&gt;</code></td><td>Are due after this day or moment, or at a time on this day. After <code>today</code>, <code>eod</code>, <code>eow</code>, <code>eom</code> or <code>eoy</code>, nothing on that day</td></tr>
 <tr><td><code class="long">completed.before:&lt;date&gt;</code></td><td>Were finished before this day or moment</td></tr>
 <tr><td><code class="long">completed.after:&lt;date&gt;</code></td><td>Were finished on this day or later, or after this moment</td></tr>
 </tbody></table>
@@ -4756,7 +4756,8 @@ tasks.</li>
 <code>2026-07-17T02:00:00+02:00</code> are the same moment.</p>
 <p>A day, such as <code>today</code> or <code>2026-07-17</code>, is the whole day on your computer. What is due or
 finished today is not before <code>today</code>. A weekday is the next one for <code>due.</code>, and the last
-one before today for <code>completed.</code>.</p>
+one before today for <code>completed.</code>. With a time it is a moment, also at midnight:
+<code>2026-07-17T00:00:00Z</code> is not the day <code>2026-07-17</code>.</p>
 <h2 id="h-the-grammar">The grammar</h2>
 <div class="term"><pre class="out"><code>filter     := or_expr
 or_expr    := and_expr ( &quot;or&quot; and_expr )*

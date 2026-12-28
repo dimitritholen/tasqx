@@ -22292,7 +22292,9 @@ today; it took a date typed as `2026-12-28` and left out the same day typed as `
   `due.after:today` has nothing of today (D377).
 - Against a day the dates are compared, each as the reader has it. A deadline with a time was
   compared with midnight UTC, so 23:30 in New York was a deadline of tomorrow.
-- An instant that is written out is compared as an instant.
+- With a time a bound is a moment, however it is written: `2026-07-17T00:00:00Z` is the same
+  bound as `2026-07-17T02:00:00+02:00`. Only a day word or a bare date is a day. This ends the
+  known limit of D377, that `due.*` read an explicit `T00:00:00Z` as the day.
 
 **2. A weekday in a bound on stamps looks back:** `completed.*`, `since`, `until`, and `from` of
 `event.list`. Nothing was finished next Monday. It is the last one before today, so on a Monday
