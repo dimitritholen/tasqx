@@ -22302,7 +22302,7 @@ commands on the selected task.
 
 **Where:** `apps/tasqx-desktop/src/screens/{useNewTaskForm.ts,NewTaskNews.tsx}`,
 `apps/tasqx-desktop/src/shell/shortcuts.ts`.
-### D384 — `modify` refuses a title that is a slip and shows the one it replaced, and a phone number is no tag (task #739; extends D83, amends C6 and D172)
+
 ### D385 — `modify` refuses a title that is a slip and shows the one it replaced, and a phone number is no tag (task #739; extends D83, amends C6 and D172)
 
 **Decision.** A word that no sugar takes becomes the title. On `modify` that replaces another
@@ -22338,6 +22338,7 @@ such as `+2026` away without a word.
 
 **Where:** `crates/tasqx-core/src/sugar.rs`, `crates/tasqx-cli/src/sugar/{refusals,tokenize,tags}.rs`,
 `crates/tasqx-cli/src/render/echo/modified.rs`.
+
 ### D386 — `list --fields` is a table of the fields asked for, and text sorts by its letters (task #741; amends D51 and D173)
 
 **The defect.** The table of `list` was made for a whole task. A row cut down with `--fields` lacks
@@ -22362,6 +22363,7 @@ ones that were asked for, and `--json` would have to hide what was read. **Rejec
 language.** It needs a library and a language setting for an order that differs in few letters.
 
 **Where:** `crates/tasqx-cli/src/render/table/projected.rs`, `crates/tasqx-core/src/engine/list_sort.rs`.
+
 ### D387 — A day in a filter is that whole day, a weekday in a bound on the past is the last one, and how far off a deadline is, is counted in calendar days everywhere (task #740; amends D104, D214, D328 and D377)
 
 **Decision.** Three rules, each in one place.
