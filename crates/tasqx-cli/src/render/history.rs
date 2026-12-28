@@ -41,11 +41,11 @@ pub fn history(
         ctx.paint("card.strong", &s(task, "title"))
     );
     let empty = Vec::new();
-    let events = result
+    let page = result
         .get("events")
         .and_then(Value::as_array)
         .unwrap_or(&empty);
-    let mut events: Vec<&Value> = events.iter().collect();
+    let mut events: Vec<&Value> = page.iter().filter(|e| !part_of_an_undo(e)).collect();
     events.sort_by_key(|e| {
         std::cmp::Reverse(
             e.get("ts")
@@ -112,13 +112,19 @@ pub fn history(
         ));
         out.push('\n');
     }
-    if events.len() as u64 >= limit {
+    if page.len() as u64 >= limit {
         out.push_str(&ctx.paint(
             "muted",
             &format!("\nthe newest {limit}; `--limit` shows more\n"),
         ));
     }
     out
+}
+
+/// An event the `undo` beside it wrote as well (D389): one thing the user did,
+/// so one row.
+fn part_of_an_undo(event: &Value) -> bool {
+    event["payload"].get("undoes").is_some()
 }
 
 /// `today 16:19`, `yesterday 09:02`, `12 Dec 16:19`: the day [`day_ago`] would
@@ -160,9 +166,6 @@ fn change(ctx: &Ctx, op: &str, p: &Value, ids: &ShortIds, now: Timestamp) -> Str
         "annotation.add" | "annotation.update" => san(note_first_line(
             p.get("body").and_then(Value::as_str).unwrap_or(""),
         )),
-        // A step of the `undo` in the row above it, not a removal somebody
-        // asked for (D389). An `adjust_tracked` says so in its reason.
-        "annotation.remove" if p.get("undoes").is_some() => "undo".to_string(),
         "stop" => format!("tracked {}", dur_compact(iso_secs(&s(p, "tracked")))),
         "adjust_tracked" => {
             let d = p.get("delta_seconds").and_then(Value::as_i64).unwrap_or(0);
@@ -253,42 +256,42 @@ mod tests {
     use serde_json::json;
     use tasqx_core::Engine;
 
-    /// D389: what an undo writes beside itself says that it is that undo.
+    /// D389: an undone note is one row, and a full page still says that older
+    /// events may exist, although a row of it is left out.
     #[test]
-    fn the_steps_of_an_undo_read_as_part_of_it() {
-        let ctx = Ctx::new(
-            crate::theme::builtin("mono").unwrap(),
-            crate::theme::Caps {
-                depth: crate::theme::ColorDepth::Truecolor,
-                ansi: false,
-                unicode: true,
-            },
-        );
+    fn an_undone_note_is_one_row_and_a_full_page_keeps_its_footer() {
+        let mono = crate::theme::builtin("mono").unwrap();
+        let caps = crate::theme::Caps {
+            depth: crate::theme::ColorDepth::Truecolor,
+            ansi: false,
+            unicode: true,
+        };
+        let ctx = Ctx::new(mono, caps).with_time_format(TimeFormat::Iso);
         let e = Engine::open_in_memory().unwrap();
         e.task_add(&json!({ "title": "t" })).unwrap();
         e.annotation_add(&json!({ "ref": 1, "body": "wrong" }))
             .unwrap();
         e.event_revert_with(&json!({})).unwrap();
-        e.task_modify(&json!({ "ref": 1, "set": { "tracked": "2h" } }))
-            .unwrap();
-        e.event_revert_with(&json!({})).unwrap();
 
-        let steps: Vec<String> = e.event_list(&json!({ "limit": 10 })).unwrap()["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|ev| ev["payload"].get("undoes").is_some())
-            .map(|ev| {
-                let op = s(ev, "op");
-                change(
-                    &ctx,
-                    &op,
-                    &ev["payload"],
-                    &ShortIds::new(),
-                    crate::clock::now(),
-                )
-            })
-            .collect();
-        assert_eq!(steps, ["-2h undo", "undo"]);
+        let shown = |limit: u64| {
+            let task = e.task_get(&json!({ "ref": 1 })).unwrap();
+            let mut page = e
+                .event_list(&json!({ "ref": task["id"], "limit": limit }))
+                .unwrap();
+            for event in page["events"].as_array_mut().unwrap() {
+                event["ts"] = json!("2026-01-02T03:04:05Z");
+                event["actor"] = Value::Null;
+            }
+            let now = crate::clock::now();
+            history(&ctx, &task, &page, &ShortIds::new(), limit, now)
+        };
+        let newest = "#1  t\n\n\
+            WHEN                  OP              CHANGE\n\
+            2026-01-02T03:04:05Z  undo            reverted annotation.add\n\
+            2026-01-02T03:04:05Z  annotation.add\n";
+        let first = "2026-01-02T03:04:05Z  add             t\n";
+        assert_eq!(shown(50), format!("{newest}{first}"));
+        let footer = "\nthe newest 3; `--limit` shows more\n";
+        assert_eq!(shown(3), format!("{newest}{footer}"));
     }
 }

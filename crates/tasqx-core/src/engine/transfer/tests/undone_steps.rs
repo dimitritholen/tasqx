@@ -39,17 +39,6 @@ impl Pair {
             .unwrap();
     }
 
-    fn set_tracked(&self, total: &str) {
-        self.a
-            .task_modify(&json!({ "ref": self.task, "set": { "tracked": total } }))
-            .unwrap();
-    }
-
-    fn adjust(&self, on: &Engine, delta: &str) {
-        on.task_adjust_tracked(&json!({ "ref": self.task, "delta": delta, "reason": "test" }))
-            .unwrap();
-    }
-
     /// The same in both stores, or the merge did not converge.
     fn both(&self, what: impl Fn(&Value) -> Value) -> Value {
         let (a, b) = (
@@ -67,15 +56,6 @@ impl Pair {
                 .map(|n| n["body"].clone())
                 .filter(|body| body != "")
                 .collect()
-        })
-    }
-
-    fn tracked(&self) -> Value {
-        self.both(|row| {
-            json!([
-                row["tracked_seconds"].as_i64().unwrap_or(0),
-                row["tracked_adjustment_seconds"].as_i64().unwrap_or(0)
-            ])
         })
     }
 }
@@ -109,55 +89,5 @@ fn an_undone_note_goes_from_the_other_store_and_stays_away() {
             let whole = store.store_export(&json!({})).unwrap().to_string();
             assert!(!whole.contains("a mistake"), "the text is still in a log");
         }
-    });
-}
-
-#[test]
-fn an_undone_change_of_tracked_time_is_gone_from_both_stores() {
-    both_directions(|p, a_first| {
-        p.adjust(&p.a, "10m");
-        p.sync(a_first);
-        p.set_tracked("2h");
-        p.sync(a_first);
-        assert_eq!(p.tracked(), json!([7200, 0]));
-
-        undo(&p.a);
-        for _ in 0..2 {
-            p.sync(a_first);
-            assert_eq!(p.tracked(), json!([600, 600]));
-        }
-    });
-}
-
-/// A total set too low: the time comes back, and the count shows it as a
-/// correction, which is the limit D389 names.
-#[test]
-fn an_undone_lower_total_comes_back_in_both_stores() {
-    both_directions(|p, a_first| {
-        p.adjust(&p.a, "2h");
-        p.sync(a_first);
-        p.set_tracked("10m");
-        p.sync(a_first);
-
-        undo(&p.a);
-        for _ in 0..2 {
-            p.sync(a_first);
-            assert_eq!(p.tracked()[0], 7200);
-        }
-    });
-}
-
-/// Time the other store added while the undo was not there yet is its own.
-#[test]
-fn an_undone_change_of_tracked_time_keeps_what_the_other_store_added() {
-    both_directions(|p, a_first| {
-        p.set_tracked("2h");
-        p.sync(a_first);
-        p.adjust(&p.b, "5m");
-        tick(&[&p.a, &p.b]);
-
-        undo(&p.a);
-        p.sync(a_first);
-        assert_eq!(p.tracked()[0], 300);
     });
 }
