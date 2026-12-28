@@ -208,6 +208,25 @@ describe('the task the notice is about', () => {
     expect(news()).toBeNull();
   });
 
+  it('stays the newest one when the lookup of the one before it answers later', async () => {
+    const slow = held();
+    const added = [MADE, { ...MADE, short_id: 62, id: 'uuid-62', title: 'Tape the lids' }];
+    const it = await open(
+      filing('website', [], {
+        'task.add': () => added.shift(),
+        'task.list': (params: Record<string, unknown>) => (isLookup(params) && String(params['filter']).includes(MADE.title) ? slow.answer() : PAGE),
+      }),
+      IN_MOVE,
+    );
+    await make(it);
+    await it.user.click(screen.getByRole('button', { name: 'New task' }));
+    await it.user.type(field('Title'), 'Tape the lids');
+    await it.user.click(within(form()).getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText(/^Created #62/)).toBeInTheDocument();
+    await slow.release(taskList([taskRow(MADE)]));
+    expect(screen.getByText(/^Created #62/)).toBeInTheDocument();
+  });
+
   it('is still said to be hidden after a look at a list that has it', async () => {
     const it = await open(filing('website', ['@working']), IN_MOVE);
     await make(it);

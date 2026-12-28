@@ -51,6 +51,7 @@ export function useNewTaskForm(target: RouteState) {
   const [prefill, setPrefill] = useState(NO_PREFILL);
   const [unseen, setUnseen] = useState<Unseen | null>(null);
   const title = useRef<HTMLInputElement>(null);
+  const newest = useRef<string | null>(null);
 
   const start = useCallback(() => {
     // What is typed already was typed for the project the form names.
@@ -69,9 +70,13 @@ export function useNewTaskForm(target: RouteState) {
       if (made) pane.open(null);
     },
     onCreated: (task) => {
+      newest.current = task.id;
       setUnseen(null);
       // The filter may have moved while the write was out.
-      void findUnseen(client, task, store.getRoute().filter).then(setUnseen);
+      void findUnseen(client, task, store.getRoute().filter).then((found) => {
+        // The notice is of the newest task: a late answer about an older one says nothing of it.
+        if (newest.current === task.id) setUnseen(found);
+      });
     },
   };
   const isOfList = unseen?.filter === filter;
