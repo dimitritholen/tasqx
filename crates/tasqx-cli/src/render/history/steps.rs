@@ -67,6 +67,13 @@ fn what(ctx: &Ctx, step: &Value, ids: &ShortIds, now: Timestamp) -> String {
     if let [event] = events.as_slice() {
         let op = s(event, "op");
         let words = change(ctx, &op, &event["payload"], ids, now);
+        // The commands' own words: with the op's name a narrow terminal cuts off
+        // the number of the blocker.
+        let op = match op.as_str() {
+            "dependency.add" => "dep",
+            "dependency.remove" => "undep",
+            op => op,
+        };
         return format!("{op} {words}").trim_end().to_string();
     }
     let mut ops: Vec<(String, usize)> = Vec::new();

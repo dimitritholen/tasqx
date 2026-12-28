@@ -93,3 +93,22 @@ fn a_step_that_undo_takes_back_in_part_says_which_changes_go() {
     let line = format!("`tasqx undo` takes back part of step 7: {why}.");
     assert!(out.contains(&line), "{out}");
 }
+
+/// The number of the blocker is what tells one such step from another, so a
+/// narrow row does not cut it off.
+#[test]
+fn a_narrow_list_of_steps_keeps_the_number_of_the_blocker() {
+    let blocker = "01a2bce4-2d7a-73ae-afac-0853284893f1";
+    let step = json!({
+        "step": 1234, "ts": "2026-09-14T09:00:00Z", "state": "undoable", "actor": "user",
+        "tasks": [{ "short_id": 1, "title": "Ship the pricing page before Friday" }],
+        "events": [{ "op": "dependency.remove", "payload": { "depends_on": blocker } }],
+    });
+    let result = json!({ "last_is_a_step": true, "steps": [step] });
+    let ids = ShortIds::from([(blocker.to_string(), 27)]);
+    let now = "2026-09-24T12:00:00Z".parse().unwrap();
+    for cols in [100, 60, 46] {
+        let out = steps(&mono().with_cols(cols), &result, &ids, 20, now);
+        assert!(out.contains("undep on #27 "), "{cols}:\n{out}");
+    }
+}

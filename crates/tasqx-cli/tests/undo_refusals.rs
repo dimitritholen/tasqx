@@ -419,11 +419,13 @@ fn the_list_of_steps_names_the_blocker_that_came_off() {
     let store = Store::new("list");
     store.ok(&["dep", "1", "2"]);
     store.ok(&["undep", "1", "2"]);
-    let list = store.ok(&["undo", "--list"]);
-    let row = list.lines().find(|l| l.contains("dependency.remove"));
+    // One line a step, whatever the terminal that runs the tests.
+    let mut c = Command::new(common::tasqx_exe());
+    c.args(["undo", "--list"]);
+    store.env(&mut c);
+    let out = c.env("COLUMNS", "110").output().expect("undo --list");
+    let list = String::from_utf8_lossy(&out.stdout).into_owned();
+    let row = list.lines().find(|l| l.contains("undep on #2 "));
     let row = row.unwrap_or_else(|| panic!("{list}"));
-    assert!(
-        row.contains("#2") && row.trim_end().ends_with("yes"),
-        "{list}"
-    );
+    assert!(row.trim_end().ends_with("yes"), "{list}");
 }
