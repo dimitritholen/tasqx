@@ -248,4 +248,11 @@ pub(super) const STORE: &[ParamDoc] = &[
         "",
         "With <code>ref</code>: undo only if the task is still at this rev, so undoing your own last write cannot take back a later one. Needs <code>ref</code>.",
     ),
+    (
+        "event.steps",
+        "limit",
+        "integer",
+        "20",
+        "How many steps to return, newest first.",
+    ),
 ];

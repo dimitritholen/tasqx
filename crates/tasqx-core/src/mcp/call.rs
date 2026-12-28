@@ -94,7 +94,10 @@ impl McpServer<'_> {
             Err(refusal) => return refusal,
         };
 
-        let outcome = dispatch(self.engine, spec.method, &prepared.args);
+        let caller = self.caller(&prepared.args);
+        let outcome = crate::storage::as_actor(Some(caller), || {
+            dispatch(self.engine, spec.method, &prepared.args)
+        });
         self.present(spec, &prepared, outcome)
     }
 }

@@ -154,7 +154,7 @@ impl Engine {
 }
 
 /// One row of the log, in the shape the export writes it too.
-fn event_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+pub(super) fn event_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
     let payload: Option<String> = r.get(4)?;
     let parsed = payload
         .as_deref()

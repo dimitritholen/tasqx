@@ -648,7 +648,7 @@ crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	77	a_projected_row_is
 crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	54	working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_and_projects_by_token_spend
 crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_by_estimate_and_tracked_with_untracked_last
-crates/tasqx-core/src/engine/task/modify.rs	lines	103	impl Engine::task_modify
+crates/tasqx-core/src/engine/task/modify.rs	lines	100	impl Engine::task_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	lines	156	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_modify
 crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen
@@ -815,7 +815,6 @@ crates/tasqx-core/src/remote.rs	lines	48	impl Connector::call
 crates/tasqx-core/src/remote.rs	lines	57	impl std::fmt::Display for Error::fmt
 crates/tasqx-core/src/remote/conformance.rs	lines	78	run
 crates/tasqx-core/src/storage/memory_index.rs	lines	138	migrate_memory
-crates/tasqx-core/src/storage/migrations.rs	lines	43	migrate
 crates/tasqx-core/src/storage/tags.rs	lines	48	fold_stale_tags
 crates/tasqx-core/src/storage/tests/legacy_tables.rs	lines	41	migration_creates_the_token_usage_table_on_a_legacy_store
 crates/tasqx-core/src/storage/tests/memory_index.rs	lines	53	migration_adds_standing_and_leaves_an_existing_doc_not_standing

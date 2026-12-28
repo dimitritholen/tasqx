@@ -66,6 +66,7 @@ pub(super) const ROWS: &[Row] = &[
     // #638: `ref` + `expected_rev` make undo conditional on nothing having
     // happened since the caller's own write.
     ("event.revert", &["ref", REV], false),
+    ("event.steps", &["limit"], false),
     ("reminder.fire", &["ref", "at"], false),
     ("core.capabilities", &[], false),
     // #222: read-only visibility into the opt-in OTLP receiver's buffer — no

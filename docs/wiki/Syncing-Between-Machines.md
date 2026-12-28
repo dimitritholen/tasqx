@@ -386,8 +386,9 @@ and choose the same place again.
   edited the repeating task since.
 - **You took back a note** with `tasqx undo`. It goes on the other computer too. If you
   edited that note there meanwhile, that edit is lost.
-- **You took back `tasqx modify --tracked`** with `tasqx undo`. The next sync brings the
-  undone total back on both. Set the right total with `tasqx modify --tracked` again.
+- **You took back a new tracked time**, set with `tasqx modify 42 --tracked 2h`, with
+  `tasqx undo`. The next sync brings the undone total back on both. Set the right total
+  with that command again.
 - **A new task can get another number.** If both computers made a task 7, one of them
   gets a new number on the other computer. So task 7 here can be task 12 there.
   [`tasqx sync` names each one](#tasqx-sync). The tasks you made on this computer keep

@@ -110,7 +110,7 @@ function subject(event: EventRow, names: Names): string {
 /** `Changed #3: due, title`: which fields a modify wrote. */
 function fields(event: EventRow): string {
   if (event.entity !== 'task' || event.op !== 'modify') return '';
-  const names = Object.keys(event.payload ?? {}).filter((key) => key !== 'before');
+  const names = Object.keys(event.payload ?? {}).filter((key) => key !== 'before' && key !== 'after');
   return names.length === 0 ? '' : `: ${names.join(', ')}`;
 }
 
@@ -161,7 +161,7 @@ export type ActivityItem = { events: EventRow[]; more: boolean };
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
   for (const event of events) {
-    if (word(event.payload, 'undoes') !== undefined) continue;
+    if (event.op === 'annotation.remove' && word(event.payload, 'undoes') !== undefined) continue;
     const last = items.at(-1)?.events;
     if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
     else items.push({ events: [event], more: false });

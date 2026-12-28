@@ -94,11 +94,7 @@ pub(super) fn update_column(
 
 /// One column of a task row as JSON, for the before-values `task.modify`
 /// records (D215). `col` is a name this crate wrote, never caller text.
-pub(super) fn column_json(
-    tx: &rusqlite::Transaction,
-    id: &str,
-    col: &str,
-) -> Result<Value, ApiError> {
+fn column_json(tx: &rusqlite::Transaction, id: &str, col: &str) -> Result<Value, ApiError> {
     use rusqlite::types::Value as Sql;
     let v: Sql = tx.query_row(
         &format!("SELECT {col} FROM tasks WHERE id = ?1"),
@@ -110,4 +106,16 @@ pub(super) fn column_json(
         Sql::Text(s) => json!(s),
         _ => Value::Null,
     })
+}
+
+/// [`column_json`] of each of `cols`, by name.
+pub(super) fn columns_json(
+    tx: &rusqlite::Transaction,
+    id: &str,
+    cols: &[&str],
+) -> Result<Value, ApiError> {
+    let read = |col: &&str| Ok((col.to_string(), column_json(tx, id, col)?));
+    let held: serde_json::Map<String, Value> =
+        cols.iter().map(read).collect::<Result<_, ApiError>>()?;
+    Ok(Value::Object(held))
 }

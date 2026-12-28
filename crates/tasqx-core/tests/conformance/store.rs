@@ -144,6 +144,23 @@ const R_EVENT_LIST: Shape = &[&[
 ]];
 /// `statuses: true` (D369): what an event found its task as and left it as.
 const EVENT_STATUSES: &[Field] = &[opt("status_before", Ty::Str), opt("status_after", Ty::Str)];
+const R_EVENT_STEPS: Shape = &[&[
+    req("count", Ty::Int),
+    req("last_is_a_step", Ty::Bool),
+    req_of(
+        "steps",
+        Ty::Array,
+        &[&[
+            req("step", Ty::Int),
+            req("ts", Ty::Str),
+            req("actor", Ty::Str),
+            req("state", Ty::Str),
+            nul("why", Ty::Str),
+            req("tasks", Ty::Array),
+            req_of("events", Ty::Array, &[EVENT_ROW]),
+        ]],
+    ),
+]];
 const R_EVENT_REVERT: Shape = &[&[
     req_of(
         "reverted",
@@ -365,6 +382,16 @@ pub(super) const CASES: &[Case] = &[
             json!({})
         },
         R_EVENT_REVERT,
+    ),
+    case(
+        "event.steps",
+        "a step on a task (D390)",
+        |e| {
+            e.task_add(&json!({ "title": "tagged" })).expect("add");
+            tasqx_core::dispatch(e, "tag.add", &json!({ "ref": 1, "tags": ["a"] })).expect("tag");
+            json!({})
+        },
+        R_EVENT_STEPS,
     ),
     case(
         "reminder.fire",

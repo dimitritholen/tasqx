@@ -293,7 +293,11 @@ fn schema_fingerprint(conn: &Connection) -> u64 {
 
 /// The fresh schema's fingerprint at each [`SCHEMA_VERSION`], oldest
 /// first. Append, never edit: see the test below.
-const SCHEMA_FINGERPRINTS: &[u64] = &[0x0a8d_76bf_1f86_d62b, 0x9093_f10b_217a_9096];
+const SCHEMA_FINGERPRINTS: &[u64] = &[
+    0x0a8d_76bf_1f86_d62b,
+    0x9093_f10b_217a_9096,
+    0x367b_276d_4aea_ed16,
+];
 
 /// #12: a stamped store skips `migrate`, so a schema change that does not
 /// bump [`SCHEMA_VERSION`] would never reach an existing store. A change

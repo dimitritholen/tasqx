@@ -251,5 +251,6 @@ api-tokens-recompute	pipe	100	-	api	-	{"tasqx":"1","id":"rc1","method":"tokens.r
 api-report-outcomes	pipe	100	-	api	-	{"tasqx":"1","id":"ro1","method":"report.outcomes","params":{"group_by":"project","metrics":["rework","calibration"]}}
 api-store-import	pipe-mut	100	-	api	-	{"tasqx":"1","id":"si1","method":"store.import","params":{"tasks":[{"id":"9a1f3c52-0b44-4a2e-9d6f-7c5b1e08a4d1","short_id":900,"title":"Restore the incident timeline","status":"pending","priority":"M","project":"infra","created":"2026-09-10T08:00:00Z","modified":"2026-09-10T08:00:00Z","_rev":1,"tags":["ops"],"depends_on":[],"annotations":[]}]}}
 api-event-list	pipe	100	-	api	-	{"tasqx":"1","id":"ev1","method":"event.list","params":{"entity":"project","limit":2}}
+api-event-steps	pipe-new	100	-	api	init work; add 'Ship the pricing page'; tag 1 web	{"tasqx":"1","id":"st1","method":"event.steps","params":{"limit":1}}
 api-reminder-fire	pipe-mut	100	-	api	-	{"tasqx":"1","id":"rf1","method":"reminder.fire","params":{"ref":"49","at":"2026-09-17T16:00:00Z"}}
 api-otlp-status	pipe	100	-	api	-	{"tasqx":"1","id":"o1","method":"otlp.status"}

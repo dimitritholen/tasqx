@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use jiff::Timestamp;
 use rusqlite::{params, Connection, Transaction};
 
+use super::steps;
 use crate::error::ApiError;
 use crate::types::Entity;
 
@@ -27,9 +28,14 @@ pub fn insert_event(
     // One clock reading for `id` and `ts` (D338), so a clock that moves
     // between two reads cannot put the row outside its own `from` window.
     let (id, at) = crate::clock::uuid_v7_and_now();
+    let step = if steps::BESIDE_THE_LOG.contains(&op) {
+        None
+    } else {
+        steps::current(tx)?
+    };
     tx.execute(
-        "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor, step) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             id.to_string(),
             entity.as_str(),
@@ -37,10 +43,8 @@ pub fn insert_event(
             op,
             payload.to_string(),
             at.to_string(),
-            ACTOR
-                .with_borrow(|a| a.clone())
-                .as_deref()
-                .unwrap_or("user"),
+            current_actor().as_deref().unwrap_or(steps::PERSON),
+            step,
         ],
     )?;
     Ok(())
@@ -54,6 +58,10 @@ thread_local! {
     // the engine lock). Thread it through `MutationContext` if a write ever
     // moves to another thread.
     static ACTOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn current_actor() -> Option<String> {
+    ACTOR.with_borrow(|a| a.clone())
 }
 
 /// Run `f` with every event it writes on this thread attributed to `actor`

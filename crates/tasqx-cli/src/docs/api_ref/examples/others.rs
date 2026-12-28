@@ -235,6 +235,13 @@ pub(super) const OTHERS: &[Example] = &[
         why: "it undoes whatever is NEWEST in the log, so its answer depends on store state a fixture cannot pin — and on the demo store the newest event is a `start`, which undo refuses by name rather than reversing.",
     },
     Example {
+        method: "event.steps",
+        request: r#"{"tasqx":"1","id":"st1","method":"event.steps","params":{"limit":1}}"#,
+        fixture: "api-event-steps",
+        response: "",
+        why: "",
+    },
+    Example {
         method: "core.capabilities",
         request: r#"{"tasqx":"1","id":"c1","method":"core.capabilities"}"#,
         fixture: "",

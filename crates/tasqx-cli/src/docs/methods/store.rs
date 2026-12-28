@@ -167,6 +167,14 @@ pub(super) const STORE: &[Row] = &[
          it is always refused.",
     ),
     (
+        "event.steps",
+        &[],
+        "<code>{count, last_is_a_step, steps}</code> — the newest steps, each with its events and \
+         with what <code>event.revert</code> would do with it now. A step is one call that wrote \
+         something, and its number counts up in this store only (D390). What a sync, an import or \
+         an older tasqx wrote has no step.",
+    ),
+    (
         "git.event",
         &["event", "branch"],
         "<code>{changed, event, short_id, title, status, transition, note, reason}</code>. Records the \

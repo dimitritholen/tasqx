@@ -152,9 +152,12 @@ an `add`. `undo` does not skip it to reach an older change.
   runs again. If the task repeats, the new task is removed too. When you already
   changed that new task, or when the `done` recorded tokens, `undo` refuses.
 - **After a `modify`**, every field gets its old value back.
-- **After an `annotate`**, the note is removed for good, as with
-  [`tasqx unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate). `undo` prints its
-  text one last time.
+- **After an `annotate`**, the note is removed, and `undo` prints its text one last
+  time. The text goes from the history and from exports, and other computers lose it at
+  the next sync. This store keeps a copy for a later redo. Was it a password? Run
+  `tasqx unannotate 42 <id>` too, with the `annotation_id` from `tasqx undo --json`, or
+  remove such a note [with `unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate)
+  instead of `undo`.
 - The history keeps both the change and the undo. There is no redo.
 
 ## tasqx history
