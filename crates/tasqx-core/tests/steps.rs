@@ -90,8 +90,12 @@ fn the_screens_are_one_person_and_each_agent_is_its_own() {
     assert_eq!(who.len(), 6);
     assert_eq!([&who[0], &who[4], &who[5]], ["user"; 3], "{who:?}");
     assert_eq!(who[3], "nightly");
-    assert!(who[1].starts_with("claude-code:"), "{who:?}");
-    assert!(who[2].starts_with("claude-code:"), "{who:?}");
+    let session = |who: &str| who.strip_prefix("mcp:claude-code:").map(str::len);
+    assert_eq!(
+        [session(&who[1]), session(&who[2])],
+        [Some(36); 2],
+        "{who:?}"
+    );
     assert_ne!(who[1], who[2], "two sessions of one client");
 }
 
@@ -204,4 +208,166 @@ fn a_modify_records_what_each_column_held_before_and_after() {
     assert_eq!(payload["after"]["status"], "cancelled");
     assert_eq!(payload["after"]["active_since"], Value::Null);
     assert!(payload["after"]["tracked_seconds"].as_i64().unwrap() >= 3600);
+}
+
+/// Whatever an agent calls itself, it is not the person (D390).
+#[test]
+fn an_agent_that_calls_itself_user_is_not_the_person() {
+    let e = engine();
+    let agent = McpServer::new(&e, Scope::Write);
+    for name in ["user", "board"] {
+        let args = json!({ "ref": add(&e, name), "actor": name, "keep": true });
+        let params = json!({ "name": "tasqx_start_task", "arguments": args });
+        rpc(&agent, "tools/call", params);
+        assert_eq!(steps(&e)[0]["actor"], format!("mcp:{name}"));
+    }
+}
+
+/// `memory.import` and `memory.refresh` bring in files, as `store.import` does,
+/// and the envelope of the daemon runs them past `dispatch`.
+#[test]
+fn reading_files_into_memory_is_no_step_on_either_path() {
+    let e = engine();
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let path = dir.path().join("a.md");
+    for (method, text) in [("memory.import", "one"), ("memory.refresh", "two")] {
+        let params = match method {
+            "memory.import" => json!({ "docs": [{ "title": "a", "body": text, "source": path }] }),
+            _ => json!({}),
+        };
+        std::fs::write(&path, text).expect("write");
+        call(&e, method, params.clone()).expect("dispatched");
+        std::fs::write(&path, format!("{text} again")).expect("write");
+        let envelope = json!({ "tasqx": "1", "method": method, "params": params });
+        let answer = handle_envelope(&e, &envelope.to_string());
+        assert_eq!(answer["ok"], true, "{answer}");
+    }
+    assert_eq!(steps(&e), Vec::<Value>::new());
+}
+
+/// The commit seen and the start it caused are one call. `undo` looks past the
+/// commit, so a call that only saw one is not in the list.
+#[test]
+fn a_seen_commit_belongs_to_the_step_of_its_call() {
+    let e = engine();
+    let a = add(&e, "first");
+    let event = |kind: &str| {
+        let params = json!({ "event": kind, "branch": format!("task/{a}-x"),
+                             "pr": "https://github.com/o/r/pull/7" });
+        call(&e, "git.event", params).expect("git.event")
+    };
+    event("opened");
+    assert_eq!(ops(&steps(&e)[0]), ["git.ref", "start"]);
+
+    call(&e, "tag.add", json!({ "ref": a, "tags": ["x"] })).expect("tag");
+    e.conn()
+        .execute("UPDATE events SET op = 'git.ref' WHERE op = 'start'", [])
+        .expect("a call whose start failed");
+    let all = steps(&e);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[0]["state"], "undoable");
+}
+
+/// A call can commit twice, and another connection's step can land between.
+#[test]
+fn the_step_that_wrote_last_is_the_newest() {
+    let e = engine();
+    let a = add(&e, "first");
+    for tag in ["x", "y", "z"] {
+        call(&e, "tag.add", json!({ "ref": a, "tags": [tag] })).expect("tag");
+    }
+    e.conn()
+        .execute("UPDATE events SET step = 2 WHERE step = 4", [])
+        .expect("the second write of step 2");
+    let newest = call(&e, "event.steps", json!({ "limit": 1 })).expect("event.steps");
+    assert_eq!(newest["steps"][0]["step"], 2);
+    assert_eq!(newest["steps"][0]["state"], "undoable_in_part");
+    let order: Vec<_> = steps(&e).iter().map(|s| s["step"].clone()).collect();
+    assert_eq!(order, [2, 3, 1]);
+    call(&e, "event.revert", json!({})).expect("undo");
+    assert_eq!(steps(&e)[1]["state"], "undone_in_part");
+}
+
+/// `event.steps` asks what `event.revert` asks, so it promises no undo that is
+/// refused, and says the same reason.
+#[test]
+fn a_step_that_undo_refuses_now_is_not_undoable() {
+    let e = engine();
+    let refused = |why: &str| {
+        let step = &steps(&e)[0];
+        let error = call(&e, "event.revert", json!({})).expect_err("refused");
+        assert_eq!(step["state"], "refused", "{step}");
+        assert_eq!(step["why"], error.message);
+        assert!(error.message.contains(why), "{}", error.message);
+    };
+    call(&e, "project.create", json!({ "name": "old" })).expect("project");
+    call(&e, "project.create", json!({ "name": "new" })).expect("project");
+    let a = add(&e, "first");
+    let b = add(&e, "second");
+    call(
+        &e,
+        "task.modify",
+        json!({ "ref": a, "set": { "project": "old" } }),
+    )
+    .expect("modify");
+    call(&e, "project.archive", json!({ "name": "old" })).expect("archive");
+    call(
+        &e,
+        "task.modify",
+        json!({ "ref": a, "set": { "project": "new" } }),
+    )
+    .expect("modify");
+    refused("archived");
+
+    call(&e, "task.start", json!({ "ref": a })).expect("start");
+    call(&e, "task.start", json!({ "ref": b, "keep": true })).expect("start");
+    call(&e, "task.done", json!({ "ref": a })).expect("done");
+    refused("one holder runs one task at a time");
+    call(&e, "task.done", json!({ "ref": b })).expect("done");
+    assert_eq!(steps(&e)[0]["state"], "undoable");
+}
+
+/// The check reads: with writing switched off every kind of step still answers.
+#[test]
+fn asking_what_can_be_undone_writes_nothing() {
+    let e = engine();
+    let (a, b, c) = (add(&e, "first"), add(&e, "second"), add(&e, "third"));
+    let note = call(&e, "annotation.add", json!({ "ref": b, "body": "n" })).expect("note");
+    let note = &note["annotation"]["id"];
+    call(&e, "dependency.add", json!({ "ref": a, "depends_on": c })).expect("dep");
+    call(&e, "task.start", json!({ "ref": b })).expect("start");
+    for (method, params) in [
+        ("task.stop", json!({ "ref": b })),
+        (
+            "task.modify",
+            json!({ "ref": a, "set": { "priority": "H" } }),
+        ),
+        ("tag.add", json!({ "ref": a, "tags": ["x"] })),
+        ("tag.remove", json!({ "ref": a, "tags": ["x"] })),
+        ("dependency.remove", json!({ "ref": a, "depends_on": c })),
+        ("annotation.add", json!({ "ref": a, "body": "m" })),
+        (
+            "annotation.update",
+            json!({ "ref": b, "annotation_id": note, "body": "o" }),
+        ),
+        (
+            "annotation.move",
+            json!({ "ref": b, "annotation_id": note, "to": a }),
+        ),
+        (
+            "task.adjust_tracked",
+            json!({ "ref": a, "delta": "+30m", "reason": "r" }),
+        ),
+        ("task.done", json!({ "ref": b })),
+        ("task.cancel", json!({ "ref": a })),
+    ] {
+        call(&e, method, params).expect(method);
+        e.conn().pragma_update(None, "query_only", true).unwrap();
+        let step = &steps(&e)[0];
+        assert_eq!(step["state"], "undoable", "{method}: {step}");
+        e.conn().pragma_update(None, "query_only", false).unwrap();
+        if method == "annotation.move" {
+            assert_eq!(step["tasks"].as_array().unwrap().len(), 2, "{step}");
+        }
+    }
 }

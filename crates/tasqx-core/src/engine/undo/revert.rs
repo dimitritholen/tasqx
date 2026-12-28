@@ -5,6 +5,7 @@ use super::clock::{revert_adjust_tracked, revert_stop};
 use super::completion::revert_done;
 use super::counts::revert_token_correct;
 use super::modify::revert_modify;
+use super::newest::Newest;
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
@@ -43,84 +44,16 @@ impl Engine {
         // afterwards would let a racing writer append between the two, and undo
         // would then reverse an operation that is no longer the last one.
         let tx = self.begin_mutation()?;
-        // Newest means appended last, which is `rowid` and nothing else (#422).
-        // The two columns that read like better keys both lose:
-        //
-        //  * `id` is what this used to order by, reasoning that the engine mints
-        //    UUIDv7 and UUIDv7 sorts by time. Both halves are true and the
-        //    conclusion is still false, because the engine is not the only
-        //    writer: `store.import` replays an event under the id its document
-        //    carried, verbatim, since a re-import of a shared history has to be
-        //    a no-op rather than a duplicate. One imported id above `f` — the
-        //    top digit a UUID prints — therefore outranks every write made
-        //    afterwards for the life of the store, not for a window.
-        //  * `ts` cannot order this table at all. It is TEXT with no COLLATE,
-        //    written by `Timestamp::to_string()`, and jiff prints a
-        //    variable-length fractional second that it omits when zero, so
-        //    SQLite answers `'…:10.5Z' >= '…:10Z'` with 0. D59 records that same
-        //    trap costing `event.list`'s `from` bound every fractional event in
-        //    its boundary second, and an index on `ts` would only have made the
-        //    wrong answer fast.
-        //
-        // `rowid` is SQLite's own record of the order the rows arrived. It is
-        // already what the daemon's watermark, the attribution cursor and the
-        // token window mean by "since", it cannot be written by a document, and
-        // it needs no migration to be right about a store that has been carrying
-        // a foreign id since before this was fixed. It is deliberately NOT the
-        // ordering `event.list` publishes, which is still by id — see the
-        // module header.
-        let newest: Option<(String, String, String, Option<String>, String)> = tx
-            .query_row(
-                "SELECT id, entity_id, op, payload, ts FROM events WHERE op NOT IN ('briefed', 'git.ref') \
-                 ORDER BY rowid DESC LIMIT 1",
-                [],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, String>(4)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((mut event_id, mut entity_id, mut op, mut payload, mut event_ts)) = newest else {
+        let Some(newest) = Newest::read(&tx)? else {
             return Err(ApiError::not_found(
                 "there is nothing to undo — this store's event log is empty",
                 None,
             ));
         };
 
-        // D215: completing a recurring task writes `done` and then the next
-        // instance's `add`, so the newest event is that `add`. When the event
-        // before it is the `done` of the task it was spawned from, the pair is
-        // one completion and undo takes it back as one.
-        let mut spawn: Option<String> = None;
-        if op == "add" {
-            let spawned_from = payload
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                .and_then(|v| v["spawned_from"].as_str().map(String::from));
-            if let Some(from) = spawned_from {
-                let prior: Option<(String, String, String, Option<String>, String)> = tx
-                    .query_row(
-                        "SELECT id, entity_id, op, payload, ts FROM events \
-                         WHERE op NOT IN ('briefed', 'git.ref') ORDER BY rowid DESC LIMIT 1 OFFSET 1",
-                        [],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                    )
-                    .optional()?;
-                if let Some(p) = prior.filter(|p| p.2 == "done" && p.1 == from) {
-                    spawn = Some(entity_id);
-                    (event_id, entity_id, op, payload, event_ts) = p;
-                }
-            }
-        }
-
         if guarded {
             let mine = self.resolve_ref_on(&tx, p)?;
-            if mine.id != entity_id {
+            if mine.id != newest.entity_id {
                 return Err(ApiError::new(
                     crate::ErrorCode::Conflict,
                     format!(
@@ -132,46 +65,15 @@ impl Engine {
                                  "task": { "short_id": mine.short_id, "title": mine.title } })),
                 ));
             }
-            counts::guard_rev(&op, expected_rev, &mine)?;
+            counts::guard_rev(&newest.op, expected_rev, &mine)?;
         }
 
-        // A payload that will not parse cannot be inverted from. `Value::Null`
-        // rather than an error here so the per-op arms below each say what they
-        // needed and did not find, naming the key — a bare "malformed payload"
-        // tells the operator nothing about which undo failed or why.
-        let payload: Value = payload
-            .as_deref()
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-            .unwrap_or(Value::Null);
-
-        if !UNDOABLE_OPS.contains(&op.as_str()) {
-            let refusal = not_undoable(&op, &event_ts);
-            let refusal = way_back::fill(&tx, &entity_id, &payload, &refusal);
-            return Err(ApiError::conflict(refusal));
-        }
-
-        // Every op in the closed set is written against a task row (the
-        // constants in `ops.rs` are checked against the real writers, entity included,
-        // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
-        // reached with a project or doc id.
-        let task = self.task_by_id_on(&tx, &entity_id)?;
-
-        let newest = Newest {
-            id: &event_id,
-            op: &op,
-            payload: &payload,
-            ts: &event_ts,
-            spawn: spawn.as_deref(),
-        };
-        let restored = newest.revert(&tx, &task).map_err(|e| ApiError {
-            message: way_back::fill(&tx, &task.id, &payload, &e.message),
-            ..e
-        })?;
+        let (task, restored) = newest.revert_on(self, &tx)?;
         // D236: a done, cancel or modify to cancelled cleared the task's claim
         // (the close trigger) and recorded it; undoing it puts back a lease
         // that is still live.
-        if matches!(op.as_str(), "done" | "cancel" | "modify") {
-            restore_claim(&tx, &task.id, &payload)?;
+        if matches!(newest.op.as_str(), "done" | "cancel" | "modify") {
+            restore_claim(&tx, &task.id, &newest.payload)?;
         }
 
         newest.log_undo(&tx, &task, &restored)?;
@@ -181,7 +83,7 @@ impl Engine {
             // Named, not "ok": the operator has to be able to see that undo hit
             // the thing they meant. The title is here for the same reason — a
             // short_id alone is not something anyone recognizes at a glance.
-            "reverted": { "event": event_id, "op": op, "ts": event_ts },
+            "reverted": { "event": newest.id, "op": newest.op, "ts": newest.ts },
             "short_id": task.short_id,
             "title": task.title,
             "restored": restored,
@@ -190,32 +92,45 @@ impl Engine {
     }
 }
 
-/// The event being undone, as its inverse reads it.
-struct Newest<'a> {
-    id: &'a str,
-    op: &'a str,
-    payload: &'a Value,
-    ts: &'a str,
-    spawn: Option<&'a str>,
-}
+impl Newest {
+    /// Find the event's task and run the inverse on it.
+    pub(super) fn revert_on(
+        &self,
+        engine: &Engine,
+        tx: &Transaction,
+    ) -> Result<(Task, Value), ApiError> {
+        let fill = |text: &str| way_back::fill(tx, &self.entity_id, &self.payload, text);
+        if !UNDOABLE_OPS.contains(&self.op.as_str()) {
+            return Err(ApiError::conflict(fill(&not_undoable(&self.op, &self.ts))));
+        }
+        // Every op in the closed set is written against a task row (the
+        // constants in `ops.rs` are checked against the real writers, entity included,
+        // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
+        // reached with a project or doc id.
+        let task = engine.task_by_id_on(tx, &self.entity_id)?;
+        let restored = self.revert(tx, &task).map_err(|e| ApiError {
+            message: fill(&e.message),
+            ..e
+        })?;
+        Ok((task, restored))
+    }
 
-impl Newest<'_> {
     /// Run the op's inverse, answering what it put back.
     fn revert(&self, tx: &Transaction, task: &Task) -> Result<Value, ApiError> {
-        match self.op {
-            "stop" => revert_stop(tx, task, self.payload, self.ts),
-            "done" => revert_done(tx, task, self.payload, self.spawn),
-            "cancel" => revert_cancel(tx, task, self.payload, self.ts),
-            "modify" => revert_modify(tx, task, self.payload),
-            "tag.add" => revert_tag_add(tx, task, self.payload),
-            "tag.remove" => revert_tag_remove(tx, task, self.payload),
-            "dependency.remove" => revert_dependency_remove(tx, task, self.payload),
-            "annotation.add" => revert_annotation_add(tx, task, self.payload, self.id),
-            "annotation.update" => revert_annotation_update(tx, task, self.payload),
-            "annotation.move" => revert_annotation_move(tx, task, self.payload),
-            "adjust_tracked" => revert_adjust_tracked(tx, task, self.payload),
+        match self.op.as_str() {
+            "stop" => revert_stop(tx, task, &self.payload, &self.ts),
+            "done" => revert_done(tx, task, &self.payload, self.spawn.as_deref()),
+            "cancel" => revert_cancel(tx, task, &self.payload, &self.ts),
+            "modify" => revert_modify(tx, task, &self.payload),
+            "tag.add" => revert_tag_add(tx, task, &self.payload),
+            "tag.remove" => revert_tag_remove(tx, task, &self.payload),
+            "dependency.remove" => revert_dependency_remove(tx, task, &self.payload),
+            "annotation.add" => revert_annotation_add(tx, task, &self.payload, &self.id),
+            "annotation.update" => revert_annotation_update(tx, task, &self.payload),
+            "annotation.move" => revert_annotation_move(tx, task, &self.payload),
+            "adjust_tracked" => revert_adjust_tracked(tx, task, &self.payload),
             "accept" => revert_accept(tx, task),
-            "token.correct" => revert_token_correct(tx, task, self.payload),
+            "token.correct" => revert_token_correct(tx, task, &self.payload),
             // Unreachable while this match covers UNDOABLE_OPS, and an error
             // rather than a fallthrough precisely so that if the two ever drift
             // the store is left alone instead of being told the undo happened.

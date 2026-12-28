@@ -93,6 +93,7 @@ mod clock;
 mod completion;
 mod counts;
 mod modify;
+mod newest;
 mod ops;
 mod relations;
 mod revert;

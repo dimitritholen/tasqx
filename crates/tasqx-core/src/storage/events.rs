@@ -28,7 +28,8 @@ pub fn insert_event(
     // One clock reading for `id` and `ts` (D338), so a clock that moves
     // between two reads cannot put the row outside its own `from` window.
     let (id, at) = crate::clock::uuid_v7_and_now();
-    let step = if steps::BESIDE_THE_LOG.contains(&op) {
+    // A brief is read, so the record of it is no step (D390).
+    let step = if op == "briefed" {
         None
     } else {
         steps::current(tx)?

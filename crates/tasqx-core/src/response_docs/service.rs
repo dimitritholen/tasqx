@@ -59,7 +59,7 @@ pub const R_EVENT_STEPS: &[FieldDoc] = &[
 pub const EVENT_STEP: &[FieldDoc] = &[
     f("step", "integer", "The step's number. It counts up in this store and means nothing in another."),
     f("ts", "string", "When its last event was written."),
-    f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent has a name of its own."),
+    f("actor", "string", "`user` for the person, on the CLI, the TUI, the desktop app or the board; an MCP agent is `mcp:` with the name it gave, or with its client's name and its connection's id."),
     f("state", "string", "`undoable`, when `event.revert` takes it back now; `older`, when something was written after it; `refused`, when it is the last but has no undo; `undone`; `undo`, when it is an undo itself. `undoable_in_part` and `undone_in_part` are a step of several changes, of which `event.revert` takes back only the last."),
     n("why", "string", "Why `event.revert` does not take it back, with the command that does where one exists, or null on an `undoable` and an `undone` step."),
     f("tasks", "array", "The tasks it wrote to, as `{short_id, title}`."),

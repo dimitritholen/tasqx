@@ -22476,17 +22476,27 @@ each store, and each rule for that opened another case.
 
 - *A step is one API call that wrote something.* Its events share a number in the new column
   `events.step`, and the table `steps` holds who made it. A call that wrote nothing takes no
-  number. A sync, an import and what the daemon does by itself have no step.
+  number. A sync, an import and what the daemon does by itself have no step, and neither do
+  `memory.import` and `memory.refresh`, which read files.
 - *Who made it.* The CLI, the TUI, the desktop app and the board are one person, `user`. An MCP
-  agent is the `actor` it names, or its client's name with the end of its connection's id, such
-  as `claude-code:3f2a`. Its events carry that name too, where they said `user`. An agent that
-  runs the `tasqx` command counts as the person: nothing tells the two apart.
-- *`event.steps` lists them*, newest first, each with its events, its tasks and whether
-  `event.revert` takes it back now. MCP does not offer it.
+  agent is stored as `mcp:` with the `actor` it names, or with its client's name and its
+  connection's whole id. So one that calls itself `user` is not the person, and two connections
+  are never one. Only a screen shortens the id, as in `claude-code:3f2a`. Its events carry that
+  name too, where they said `user`. An agent that runs the `tasqx` command counts as the person:
+  nothing tells the two apart.
+- *`event.steps` lists them*, the one that wrote last first, each with its events, its tasks and
+  whether `event.revert` takes it back now. It asks that by running the undo itself with
+  writing switched off in SQLite, so the two cannot disagree. A step that only saw a commit
+  (`git.ref`) is not listed, as `undo` looks past it. MCP does not offer the method.
 - *`event.revert` does not change.* It still reverses only the newest event of the log, so at most
   one step can be undone, and of a step with several events, such as `add` with a note, only the
-  last one: `event.steps` calls that `undoable_in_part`. Undo of more steps and redo come later and build on this.
-- *A `modify` event also holds `after`*, what each column it wrote held afterwards.
+  last one: `event.steps` calls that `undoable_in_part`. Undo of more steps and redo come later
+  and build on this.
+- *A `modify` event also holds `after`*, what each column it wrote held afterwards. It serves to
+  see whether a later change touched the same field, so `urgency`, `rev` and `modified` stay out:
+  they follow from the others. The claim that a cancel ends stays out too. The event has it in
+  `claim`, where `undo` reads it, and nobody can claim a closed task, so `status` shows that a
+  later change came first.
 - *The text of a note that `undo` took back stays in this store*, in `undone_notes`, for a redo.
   Nothing exports it, and `annotation.remove` with the note's id deletes it. A merge leaves it.
 - *Schema version 3 only adds.* A 0.20.0 program keeps working on the store, and what it writes
