@@ -7,7 +7,6 @@ const DELEGATES: &[(&str, &str)] = &[
     ("memory_refresh", "land_refresh"),
     ("task_add", "task_add_within"),
     ("task_start", "task_start_via"),
-    ("task_done", "task_done_inner"),
 ];
 
 #[test]

@@ -1,6 +1,7 @@
 //! `task.done`: complete a task.
 
 use super::claim_state::claim_close_guard;
+use super::done_ask::{done_ask, DoneAsk};
 use super::done_gates::{refuse_open_blockers, stamp_done_overrides};
 use super::refusal::guard_rev;
 use super::*;
@@ -58,7 +59,16 @@ impl Engine {
     /// become unblocked — both consequences of the same commit, so history and
     /// state cannot disagree about them.
     pub fn task_done(&self, p: &Value) -> Result<Value, ApiError> {
-        match self.task_done_inner(p, None)? {
+        let ask = done_ask(p)?;
+        let tx = self.begin_mutation()?;
+        let out = self.done_within(&tx, &ask)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// `task.done` in the caller's transaction.
+    pub(super) fn done_within(&self, tx: &Transaction, ask: &DoneAsk) -> Result<Value, ApiError> {
+        match self.task_done_inner(tx, ask, None)? {
             MergeDone::Completed(out) => Ok(out),
             _ => Err(ApiError::internal("task.done answered without completing")),
         }
@@ -78,46 +88,27 @@ impl Engine {
         p: &Value,
         pin: Option<&str>,
     ) -> Result<MergeDone, ApiError> {
-        self.task_done_inner(p, Some(pin))
+        let ask = done_ask(p)?;
+        let tx = self.begin_mutation()?;
+        let done = self.task_done_inner(&tx, &ask, Some(pin))?;
+        // The other answers wrote nothing.
+        if matches!(done, MergeDone::Completed(_)) {
+            tx.commit()?;
+        }
+        Ok(done)
     }
 
-    fn task_done_inner(
+    /// The completion in the caller's transaction.
+    pub(super) fn task_done_inner(
         &self,
-        p: &Value,
+        tx: &Transaction,
+        ask: &DoneAsk,
         merge: Option<Option<&str>>,
     ) -> Result<MergeDone, ApiError> {
-        // Pure params first (#12/#13): correlation metadata and any
-        // self-reported token usage are validated before the write lock,
-        // exactly like every other parse-then-lock mutation.
-        let correlation = commands::parse_correlation(p)?;
-        let report = commands::parse_self_report(p)?;
-        // D65: `tool` and `model` are facts about the completion, kept whether
-        // or not the caller could also count tokens. Read off the report before
-        // it is consumed, because `into_usage` folds them into a measurement
-        // that only exists when a count was given.
-        let (named_tool, named_model) = (report.tool.clone(), report.model.clone());
-        let usage = report.into_usage(&correlation)?;
-        // D138: which criteria this completion proved, and the one citation
-        // covering them. Parsed here with the rest, before the lock.
-        let checks_passed = opt_str_array(p, "checks_passed")?;
-        let evidence = opt_str_nonempty(p, "evidence")?;
-        // D291: a delivery note written in this transaction, before the
-        // UPDATE, so the D165 pin below picks it as the newest live note.
-        let annotation = opt_str_nonempty(p, "annotation")?;
-        // D150: the override for a task whose dependencies are still open.
-        // Absent is false, and false is the same thing as absent — there is no
-        // "force: false" that means anything different from not asking.
-        let force = opt_bool(p, "force")?.unwrap_or(false);
-        let expected_rev = opt_i64(p, "expected_rev")?;
-        // D236: `force` stays D150's (open dependencies); a claim is
-        // overridden by its own flag.
-        let actor = opt_str_nonempty(p, "actor")?;
-        let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
-        let tx = self.begin_mutation()?;
-        let task = self.resolve_ref_on(&tx, p)?;
-        guard_rev(expected_rev, &task)?;
+        let task = self.resolve_ref_value_on(tx, &ask.target)?;
+        guard_rev(ask.expected_rev, &task)?;
         if let Some(pin) = merge {
-            if let Some(early) = self.merge_done_gate(&tx, &task, pin)? {
+            if let Some(early) = self.merge_done_gate(tx, &task, pin)? {
                 return Ok(early);
             }
         }
@@ -126,7 +117,7 @@ impl Engine {
 
         // D236, after the status check so the first refusal names the cause.
         // One read: the check, and the claim the UPDATE below clears.
-        let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
+        let closed = claim_close_guard(tx, &task, ask.actor.as_deref(), ask.force_claim)?;
         let (claim_forced, ended_claim) = (closed.forced, closed.stored);
 
         // D150, finding #626. Completing a task whose dependencies are still
@@ -160,7 +151,7 @@ impl Engine {
         // depended on the blocker: it releases dependents (D11) rather than
         // claiming the work was carried out.
         let blockers = self.open_blockers(&task.id)?;
-        if !force {
+        if !ask.force {
             refuse_open_blockers(&task, &blockers)?;
         }
 
@@ -176,8 +167,8 @@ impl Engine {
 
         // A recurring template spawns its next instance on completion (D2).
         // Tags belong to the same locked snapshot as the template row.
-        let template_tags = task_tags(&tx, &task.id)?;
-        let noted = delivery_note(&tx, &task, annotation.as_deref(), &ts)?;
+        let template_tags = task_tags(tx, &task.id)?;
+        let noted = delivery_note(tx, &task, ask.annotation.as_deref(), &ts)?;
         let revs = 1 + i64::from(noted.is_some());
         let pin = pin.or(noted.as_deref());
         // D165: the newest live note at this instant is the delivery note,
@@ -207,7 +198,7 @@ impl Engine {
         if task.status == Status::Active {
             done_payload["interval_started"] = json!(task.active_since);
         }
-        correlation.apply(&mut done_payload);
+        ask.correlation.apply(&mut done_payload);
         // D150: the durable half of the override. Reaching here with blockers
         // in hand means `force` was passed, so this is the record of a
         // completion that went ahead of its dependencies — with WHICH ones
@@ -223,30 +214,29 @@ impl Engine {
             &mut done_payload,
             &blockers,
             claim_forced.as_deref(),
-            [("tool", &named_tool), ("model", &named_model)],
+            [("tool", &ask.named.0), ("model", &ask.named.1)],
         );
         // #13: a self-report is one measurement row in the SAME transaction,
         // echoed in this done event's payload — NOT a second `token.add`
         // event, because one mutation writes exactly one event (the invariant
         // tests/engine/event_log.rs pins), and the completion is the occurrence the
         // measurement belongs to.
-        if let Some(u) = &usage {
-            count_at_completion(&tx, &task, u, actor.as_deref(), &mut done_payload)?;
+        if let Some(u) = &ask.usage {
+            count_at_completion(tx, &task, u, ask.actor.as_deref(), &mut done_payload)?;
         }
         let checks_before =
-            Self::pass_checks(&tx, &task, &checks_passed, evidence.as_deref(), &ts)?;
+            Self::pass_checks(tx, &task, &ask.checks_passed, ask.evidence.as_deref(), &ts)?;
         if !checks_before.is_empty() {
             done_payload["checks_before"] = json!(checks_before);
         }
-        insert_event(&tx, Entity::Task, &task.id, "done", &done_payload)?;
+        insert_event(tx, Entity::Task, &task.id, "done", &done_payload)?;
 
         // Spawn the next recurring instance in the SAME transaction: if this
         // fails, the whole completion rolls back — no orphan spawn, no event.
-        let spawned = self.spawn_next(&tx, &task, &template_tags, noted.as_deref(), &ts)?;
+        let spawned = self.spawn_next(tx, &task, &template_tags, noted.as_deref(), &ts)?;
 
         // Which dependents just became fully unblocked?
-        let unblocked = Self::compute_unblocked(&tx, &task.id)?;
-        tx.commit()?;
+        let unblocked = Self::compute_unblocked(tx, &task.id)?;
 
         let mut out = json!({
             "status": "done",
@@ -278,7 +268,13 @@ impl Engine {
         if let Some(sp) = spawned {
             out["spawned"] = sp;
         }
-        self.done_hints(&mut out, &task, usage.is_none(), &named_tool, &named_model)?;
+        self.done_hints(
+            &mut out,
+            &task,
+            ask.usage.is_none(),
+            &ask.named.0,
+            &ask.named.1,
+        )?;
         Ok(MergeDone::Completed(out))
     }
 }

@@ -217,7 +217,8 @@ const EVENTLESS_BY_DESIGN: [&str; 2] = ["otlp_ingest", "event_steps"];
 /// and `log_tasks` (D373).
 /// D390: `event.revert` writes the `undo` through `undo_step`, `undo_on` and
 /// `log_undo`.
-const EVENT_VIA_HELPER: [&str; 15] = [
+/// Five methods write theirs in the half that takes the caller's transaction.
+const EVENT_VIA_HELPER: [&str; 21] = [
     "finish_tasks(",
     "log_tasks(",
     "land_found(",
@@ -230,6 +231,12 @@ const EVENT_VIA_HELPER: [&str; 15] = [
     "write_note(",
     "insert_link(",
     "insert_new_doc(",
+    "modify_within(",
+    "task_done_inner(",
+    "done_within(",
+    "cancel_within(",
+    "tag_add_within(",
+    "tag_remove_within(",
     "undo_step(",
     "undo_on(",
     "log_undo(",
