@@ -398,6 +398,13 @@ fn a_projected_list_with_no_room_for_its_only_field_says_so() {
         !shown.contains("CLAIMED BY") && !shown.contains(&long),
         "{shown}"
     );
+    // It does not take the fields that do fit with it.
+    let shown = run(&["list", "--fields", "claimed_by,status"]);
+    assert!(shown.contains("No room for `claimed_by` in"), "{shown}");
+    assert!(
+        shown.contains("STATUS") && shown.contains("pending"),
+        "{shown}"
+    );
 }
 
 /// The next page has the columns of this one.
