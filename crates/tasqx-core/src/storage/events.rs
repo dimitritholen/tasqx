@@ -188,7 +188,9 @@ pub fn reminded_keys(conn: &Connection) -> Result<HashSet<(String, String)>, Api
 
 /// The condition for an event that no `undo` took back. What a report counts as
 /// work, a start or the end of an interval, has to stand. A payload that will not
-/// parse undoes nothing, rather than failing the whole report.
-pub(crate) const NOT_UNDONE: &str = "id NOT IN (SELECT reverted FROM (SELECT \
+/// parse undoes nothing, rather than failing the whole report, and neither does
+/// an `undo` that names an event of another task.
+pub(crate) const NOT_UNDONE: &str = "(entity, entity_id, id) NOT IN \
+     (SELECT entity, entity_id, reverted FROM (SELECT entity, entity_id, \
      CASE WHEN json_valid(payload) THEN payload ->> 'reverted' END AS reverted \
      FROM events WHERE op = 'undo') WHERE reverted IS NOT NULL)";

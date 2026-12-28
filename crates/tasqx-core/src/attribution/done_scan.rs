@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
 use super::correlation::DoneInfo;
@@ -53,9 +52,9 @@ pub(super) fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, Do
     let mut correlated: HashMap<String, DoneInfo> = HashMap::new();
     let mut last_done: HashMap<String, i64> = HashMap::new();
     {
-        let mut stmt = conn.prepare(
-            "SELECT entity_id, payload, ts, rowid FROM events WHERE op = 'done' ORDER BY rowid",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT entity_id, payload, ts, rowid FROM events WHERE op = 'done' AND {NOT_UNDONE} ORDER BY rowid"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -152,19 +151,17 @@ pub(super) fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, Do
     Ok(correlated)
 }
 
-/// The payload of the current open interval's `start` event — the latest one, in
-/// case the task was stopped and restarted while pending earlier.
-fn latest_start(
-    conn: &rusqlite::Connection,
-    task_id: &str,
-) -> Result<Option<Option<String>>, ApiError> {
-    let sql = format!(
-        "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
-         AND {NOT_UNDONE} ORDER BY rowid DESC LIMIT 1"
-    );
-    Ok(conn
-        .query_row(&sql, params![task_id], |r| r.get(0))
-        .optional()?)
+/// The payload of each active task's open interval: its latest `start`, in case
+/// the task was stopped and restarted while pending earlier.
+fn open_starts(conn: &rusqlite::Connection) -> Result<HashMap<String, Option<String>>, ApiError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT entity_id, payload FROM events WHERE op = 'start' \
+         AND entity_id IN (SELECT id FROM tasks WHERE status = 'active') \
+         AND {NOT_UNDONE} ORDER BY rowid"
+    ))?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // A later row takes the place of an earlier one.
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Step 3 of [`correlated_done_scan`]: an open window for each active task
@@ -173,18 +170,11 @@ fn add_open_windows(
     conn: &rusqlite::Connection,
     correlated: &mut HashMap<String, DoneInfo>,
 ) -> Result<(), ApiError> {
-    let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status = 'active'")?;
-    let active_ids: Vec<String> = stmt
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<_>>()?;
     let now = crate::clock::now().to_string();
-    for task_id in active_ids {
+    for (task_id, payload) in open_starts(conn)? {
         if correlated.contains_key(&task_id) {
             continue;
         }
-        let Some(payload) = latest_start(conn, &task_id)? else {
-            continue;
-        };
         let v = payload
             .as_deref()
             .and_then(|p| serde_json::from_str::<Value>(p).ok())

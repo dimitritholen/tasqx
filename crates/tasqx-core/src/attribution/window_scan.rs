@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::correlation::{canonical_path, shares_sample_source, DoneInfo};
 use super::done_scan::correlated_done_scan;
 use super::window::parse_window;
@@ -38,23 +40,22 @@ fn earliest_starts(
     correlated: &HashMap<String, DoneInfo>,
 ) -> Result<HashMap<String, String>, ApiError> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT entity_id, ts, \
-             CASE WHEN json_valid(payload) THEN payload ->> 'interval_started' END FROM events \
+        "SELECT entity_id, ts, payload FROM events \
          WHERE op = 'start' AND {NOT_UNDONE} ORDER BY rowid"
     ))?;
     let rows = stmt.query_map([], |r| {
-        let started: Option<String> = r.get(2)?;
-        Ok((
-            r.get::<_, String>(0)?,
-            started.map_or_else(|| r.get(1), Ok)?,
-        ))
+        let payload: Option<String> = r.get(2)?;
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, payload))
     })?;
     let mut starts = HashMap::new();
     for row in rows {
-        let (task_id, started) = row?;
-        if correlated.contains_key(&task_id) {
-            starts.entry(task_id).or_insert(started);
+        let (task_id, ts, payload) = row?;
+        if !correlated.contains_key(&task_id) {
+            continue;
         }
+        let payload = payload.and_then(|p| serde_json::from_str::<Value>(&p).ok());
+        let named = payload.and_then(|p| p["interval_started"].as_str().map(str::to_string));
+        starts.entry(task_id).or_insert(named.unwrap_or(ts));
     }
     Ok(starts)
 }

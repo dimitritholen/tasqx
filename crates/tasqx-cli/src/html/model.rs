@@ -50,28 +50,40 @@ pub(super) struct Model<'a> {
     pub(super) projects: Vec<(&'a str, Vec<usize>)>,
 }
 
-/// The newest start and reopen per task, off the export's own events. One that
-/// an `undo` took back is none.
-fn read_starts(export: &Value, index: &HashMap<&str, usize>, tasks: &mut [Task]) {
+/// The newest start and reopen per task, by its id and the op, off the export's
+/// own events. One that an `undo` on the same task took back is none.
+fn newest_starts(export: &Value) -> HashMap<(&str, &str), Timestamp> {
     let events = array_at(export, "events");
     let undos = events.iter().filter(|ev| ev["op"] == "undo");
-    let undone: HashSet<&str> = undos
-        .filter_map(|ev| ev["payload"]["reverted"].as_str())
+    let undone: HashSet<_> = undos
+        .map(|ev| (&ev["entity_id"], &ev["payload"]["reverted"]))
         .collect();
+    let mut newest = HashMap::new();
     for ev in events {
-        let task = ev["entity_id"].as_str().and_then(|id| index.get(id));
+        let on = ev["entity_id"].as_str();
+        let op = ev["op"]
+            .as_str()
+            .filter(|op| ["start", "reopen"].contains(op));
         let at = ev["ts"].as_str().and_then(parse_ts);
-        let stands = ev["id"].as_str().is_none_or(|id| !undone.contains(id));
-        let (Some(i), Some(at), true) = (task, at, stands) else {
+        let (Some(on), Some(op), Some(at)) = (on, op, at) else {
             continue;
         };
-        let slot = match ev["op"].as_str() {
-            Some("start") => &mut tasks[*i].started,
-            Some("reopen") => &mut tasks[*i].reopened,
-            _ => continue,
+        if !undone.contains(&(&ev["entity_id"], &ev["id"])) {
+            let slot = newest.entry((on, op)).or_insert(at);
+            *slot = at.max(*slot);
+        }
+    }
+    newest
+}
+
+fn read_starts(export: &Value, index: &HashMap<&str, usize>, tasks: &mut [Task]) {
+    for ((id, op), at) in newest_starts(export) {
+        let Some(task) = index.get(id).map(|&i| &mut tasks[i]) else {
+            continue;
         };
-        if slot.is_none_or(|was| at > was) {
-            *slot = Some(at);
+        match op {
+            "start" => task.started = Some(at),
+            _ => task.reopened = Some(at),
         }
     }
 }
@@ -191,5 +203,28 @@ impl<'a> Model<'a> {
         });
         m.projects = projects;
         m
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// An `undo` takes back an event of its own task only.
+    #[test]
+    fn an_undo_on_another_task_hides_no_start() {
+        let ts = "2026-01-01T09:00:00Z";
+        let event = |id: &str, on: &str, op: &str, payload: Value| {
+            json!({ "id": id, "entity": "task", "entity_id": on, "op": op, "ts": ts,
+                    "payload": payload })
+        };
+        let started = |undo_on: &str| {
+            let undo = event("e2", undo_on, "undo", json!({ "reverted": "e1" }));
+            let export = json!({ "events": [event("e1", "a", "start", json!({})), undo] });
+            newest_starts(&export).contains_key(&("a", "start"))
+        };
+        assert!(started("b"));
+        assert!(!started("a"));
     }
 }
