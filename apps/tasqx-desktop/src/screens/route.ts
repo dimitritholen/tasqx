@@ -18,7 +18,7 @@ import { filterOf, filterQuery } from './views';
  * whatever the change invalidated.
  */
 
-/** The eight keys `task.list` sorts by (dispatch.rs); `-` descends. */
+/** The keys `task.list` sorts by (list_sort.rs); `-` descends. A daemon may be too old for the last two (`useSortKeys`). */
 export const SORT_KEYS = [
   'urgency',
   'short_id',
@@ -28,6 +28,8 @@ export const SORT_KEYS = [
   'modified',
   'title',
   'tokens',
+  'project',
+  'status',
 ] as const;
 
 export type SortKey = (typeof SORT_KEYS)[number];
@@ -102,13 +104,13 @@ export const NO_PREFILL: Prefill = { project: undefined, tags: [] };
  * words, joined by spaces or `and`. A quote, a group or an `or` (any case, as
  * the core parser reads them) means a term may apply only on some branch, or
  * a space may sit inside one term, so nothing is prefilled. Of the terms, one
- * plain `project:<name>` names the project (two name none), and each plain
+ * plain `project:<name>`, or `proj:` for short, names the project (two name none), and each plain
  * `+<tag>` is a tag.
  */
 export function prefillOf(filter: string): Prefill {
   if (!isPlainConjunction(filter)) return NO_PREFILL;
   const tokens = filter.split(/\s+/).filter((token) => token !== '');
-  const projects = tokens.flatMap((token) => /^project:([^\s\\]+)$/.exec(token)?.[1] ?? []);
+  const projects = tokens.flatMap((token) => /^proj(?:ect)?:([^\s\\]+)$/.exec(token)?.[1] ?? []);
   const tags = tokens.flatMap((token) => /^\+([^+\s\\]+)$/.exec(token)?.[1] ?? []);
   return { project: projects.length === 1 ? projects[0] : undefined, tags };
 }

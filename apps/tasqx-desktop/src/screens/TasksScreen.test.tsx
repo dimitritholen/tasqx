@@ -39,7 +39,7 @@ describe('TasksScreen', () => {
       limit: PAGE_SIZE,
       offset: 100,
     });
-    expect(it.transport.calls.at(-1)).toMatchObject({ method: 'task.get', params: { ref: 7 } });
+    expect(it.transport.calls.filter(({ method }) => method === 'task.get').at(-1)).toMatchObject({ params: { ref: 7 } });
     expect(screen.getByLabelText('Filter')).toHaveValue('project:tasqx');
     expect(screen.getByLabelText('Sort')).toHaveValue('due');
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toHaveTextContent('Deep link');
@@ -313,10 +313,10 @@ describe('TasksScreen', () => {
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toHaveTextContent('Just completed');
   });
 
-  it('offers the eight sort keys both ways round and re-reads the page', async () => {
+  it('offers the ten sort keys both ways round and re-reads the page', async () => {
     const it = await live(baselineScript(PAGE), '#/tasks');
     const select = screen.getByLabelText('Sort');
-    expect(select.querySelectorAll('option')).toHaveLength(16);
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(20));
 
     await it.user.selectOptions(select, '-due');
 
