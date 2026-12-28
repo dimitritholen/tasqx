@@ -74,7 +74,7 @@ impl Engine {
     pub fn task_modify(&self, p: &Value) -> Result<Value, ApiError> {
         let ask = modify_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.modify_within(&tx, &ask)?;
+        let out = self.modify_within(&tx, ask)?;
         tx.commit()?;
         Ok(out)
     }
@@ -84,7 +84,7 @@ impl Engine {
     pub(super) fn modify_within(
         &self,
         tx: &Transaction,
-        ask: &ModifyAsk,
+        ask: ModifyAsk,
     ) -> Result<Value, ApiError> {
         let task = self.resolve_ref_value_on(tx, &ask.target)?;
         guard_rev(ask.expected_rev, &task)?;
@@ -115,7 +115,7 @@ impl Engine {
             closed = claim_close_guard(tx, &task, ask.actor.as_deref(), ask.force_claim)?;
         }
         let wrote = plan.columns(&task);
-        let mut payload = ask.set.clone();
+        let mut payload = ask.set;
         payload.insert("before".into(), columns_json(tx, &task.id, &wrote)?);
         plan.write(tx, &task, now_ts)?;
         // D390: what `undo` finds when nothing changed them since.
