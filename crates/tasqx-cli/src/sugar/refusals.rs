@@ -1,7 +1,99 @@
 //! What the parser says about a word it will not take as sugar.
 
-use tasqx_core::sugar::VALUE_KEYS;
+use tasqx_core::sugar::{ValueKey, VALUE_KEYS};
 use tasqx_core::ApiError;
+
+use crate::sugar::parsed::ParseContext;
+use crate::CLEARABLE;
+
+/// Judge a word that is about to become title text.
+pub(super) fn check_title_word(ctx: ParseContext, word: &str) -> Result<(), ApiError> {
+    match ctx {
+        ParseContext::Modify => refuse_lost_field(word),
+        ParseContext::Add => {
+            warn_declined_key(word);
+            Ok(())
+        }
+    }
+}
+
+/// Refuse a word of a new title that is a mistyped field: `status:done` (#156),
+/// or a key whose value is missing or stands after a space, as `due:` and
+/// `due: friday` (D384).
+fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
+    if let Some(ident) = declined_key_shape(word) {
+        return Err(unrecognised_modify_field(word, ident));
+    }
+    match VALUE_KEYS.iter().find(|(spelling, _)| *spelling == word) {
+        Some((_, key)) => Err(empty_field(word, field_of(*key))),
+        None => Ok(()),
+    }
+}
+
+/// Refuse a whole new title that is a slip: task numbers, a lone `field:` or a
+/// lone `+` (D384).
+pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
+    if let Some(number) = first_task_number(title) {
+        return Err(ApiError::bad_request(format!(
+            "modify changes one task at a time, and `{title}` would become its title — run it \
+             once for each task, the next one as `tasqx modify {number} …`. If this was meant as \
+             the new title, add a word to it."
+        )));
+    }
+    if title == "+" {
+        return Err(ApiError::bad_request(
+            "a bare `+` names no tag — write the tag after it, as `+api`; \
+             `tasqx untag <ref> <tag>` takes one off",
+        ));
+    }
+    let Some(ident) = title.strip_suffix(':').filter(|i| is_field_name(i)) else {
+        return Ok(());
+    };
+    let ident = ident.to_lowercase();
+    refuse_lost_field(&format!("{ident}:"))?;
+    Err(match CLEARABLE.iter().find(|field| **field == ident) {
+        Some(field) => empty_field(title, field),
+        None => unrecognised_modify_field(title, &ident),
+    })
+}
+
+/// The first number in a title of nothing but task numbers: `3`, `#3`, `3 4`
+/// or `3,4`.
+fn first_task_number(title: &str) -> Option<&str> {
+    let mut numbers = title
+        .split([' ', ','])
+        .filter(|part| !part.is_empty())
+        .map(|part| part.strip_prefix('#').unwrap_or(part));
+    let first = numbers.clone().next()?;
+    numbers
+        .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .then_some(first)
+}
+
+fn is_field_name(ident: &str) -> bool {
+    !ident.is_empty() && ident.chars().all(|c| c.is_ascii_alphabetic() || c == '_')
+}
+
+/// The field that `--clear` takes for a sugar key.
+fn field_of(key: ValueKey) -> &'static str {
+    match key {
+        ValueKey::Project => "project",
+        ValueKey::Due => "due",
+        ValueKey::Scheduled => "scheduled",
+        ValueKey::Wait => "wait",
+        ValueKey::Repeat | ValueKey::Every => "recurrence",
+        ValueKey::Remind => "remind",
+        ValueKey::Estimate => "estimate",
+    }
+}
+
+fn empty_field(word: &str, field: &str) -> ApiError {
+    ApiError::bad_request(format!(
+        "`{word}` has no value, and would become part of the title — to remove the value, run \
+         `tasqx modify <ref> --clear {field}`; to set one, write it straight after the colon. If \
+         this was meant as title text, put the whole title in quotes."
+    ))
+}
 
 /// A single WORD (no internal whitespace) shaped exactly like an attempted
 /// `key:value` sugar token that `split_key` already declined — one colon,
@@ -43,6 +135,15 @@ pub(super) fn unrecognised_modify_field(word: &str, ident: &str) -> ApiError {
          title, add another word so it cannot be misread as a key.",
         known.join(", ")
     ))
+}
+
+/// #139/D108: `add` keeps D45's fall-through, because it has no earlier title
+/// that a typo could destroy. So `note:`, a Windows path or a ratio is stored as
+/// typed, and a word that looks like sugar only gets a warning.
+fn warn_declined_key(word: &str) {
+    if let Some(ident) = declined_key_shape(word) {
+        eprintln!("{}", declined_key_warning(word, ident));
+    }
 }
 
 /// #139/D108: `add`'s non-fatal twin of [`unrecognised_modify_field`] — a

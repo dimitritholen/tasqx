@@ -41,3 +41,4 @@ mod tables;
 mod task_lifecycle;
 mod theme_resolution;
 mod theme_screens;
+mod title_safety;

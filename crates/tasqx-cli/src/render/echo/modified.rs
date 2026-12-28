@@ -8,10 +8,10 @@ use crate::render::echo::card::{blocked_glyph, draw, moved, on_terminal, outcome
 use crate::render::echo::context::{
     due_fact, est_fact, project_fact, recur_fact, urgency_fact, Weight,
 };
-use crate::render::echo::fact::{exact_duration, plus, tag_list, Fact};
+use crate::render::echo::fact::{exact_duration, plus, quiet, tag_list, Fact};
 use crate::render::echo::links::tag_set;
 use crate::render::echo::Titles;
-use crate::render::{field_ts, s, status_is_open};
+use crate::render::{field_ts, s, status_is_open, wrap_words};
 use crate::theme::Ctx;
 
 /// `tasqx cancel` / `tasqx reopen`. Cancelling releases dependents (D11) and
@@ -178,6 +178,22 @@ pub fn modified(
         }
     }
     draw(ctx, card, now)
+}
+
+/// The line under `modify`'s card with the title it replaced, or nothing when
+/// the title is the same. Wrapped and never cut: it is what the user types back.
+pub fn replaced_title(ctx: &Ctx, result: &Value, task: &Value) -> String {
+    let old = s(result, "previous_title");
+    if old.is_empty() || old == s(task, "title") {
+        return String::new();
+    }
+    let lines = if on_terminal(ctx) {
+        wrap_words(&old, ctx.cols.saturating_sub(7).max(12))
+    } else {
+        vec![old]
+    };
+    let label = quiet(ctx, "card.label", "was");
+    format!("  {label}  {}\n", lines.join("\n       "))
 }
 
 /// How a card names a field `modify` cleared: `list`'s word where it has one.

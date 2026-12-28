@@ -1,7 +1,7 @@
 //! `task.modify`: change fields of a task.
 
 use super::claim_state::claim_close_guard;
-use super::field_rules::{check_dates_not_inverted, check_remind_has_anchor, with_title_warning};
+use super::field_rules::{check_dates_not_inverted, check_remind_has_anchor, with_title_change};
 use super::modify_plan::ModifyPlan;
 use super::refusal::stale_rev;
 use super::*;
@@ -198,9 +198,7 @@ impl Engine {
         tx.commit()?;
 
         let mut out = json!({ "short_id": task.short_id, "_rev": new_rev, "set": resolved_set });
-        if let Some(title) = out["set"]["title"].as_str().map(str::to_string) {
-            with_title_warning(&mut out, &title);
-        }
+        with_title_change(&mut out, &task.title);
         Ok(out)
     }
 }
