@@ -3,12 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::bulk_refused::Refused;
-use super::cancel::cancel_ask;
-use super::done_ask::done_ask;
-use super::modify::modify_ask;
+use super::cancel::{cancel_ask, CancelAsk};
+use super::done_ask::{done_ask, DoneAsk};
+use super::modify::{modify_ask, ModifyAsk};
 use super::refusal::guard_rev;
 use super::*;
-use crate::engine::relationships::tags::tag_ask;
+use crate::engine::relationships::tags::{tag_ask, TagAsk};
 
 /// The methods a bulk runs, with the params each takes there. What says how one
 /// task went (its note, its proved checks, its token count) is not among them:
@@ -21,9 +21,13 @@ const CHANGES: [(&str, &[&str]); 5] = [
     ("tag.remove", &["tags"]),
 ];
 
-struct Change {
-    method: &'static str,
-    params: Value,
+/// One entry of `changes`, read once for all tasks.
+enum Change {
+    Modify(ModifyAsk),
+    Done(Box<DoneAsk>),
+    Cancel(CancelAsk),
+    TagAdd(TagAsk),
+    TagRemove(TagAsk),
 }
 
 struct BulkAsk {
@@ -49,12 +53,6 @@ fn bulk_ask(p: &Value) -> Result<BulkAsk, ApiError> {
         .iter()
         .map(change_entry)
         .collect::<Result<Vec<_>, _>>()?;
-    let titled = |c: &Change| c.params["set"].get("title").is_some();
-    if tasks.len() > 1 && changes.iter().any(titled) {
-        return Err(ApiError::bad_request(
-            "several tasks cannot get the same title — change the title of one task at a time",
-        ));
-    }
     Ok(BulkAsk {
         tasks,
         changes,
@@ -82,9 +80,25 @@ fn change_entry(entry: &Value) -> Result<Change, ApiError> {
         &format!("`params` of {method} in a bulk"),
         accepted,
     )?;
-    let change = Change { method, params };
-    change.check()?;
-    Ok(change)
+    Ok(match *method {
+        "task.modify" => Change::Modify(modify_ask(&params)?),
+        "task.done" => Change::Done(Box::new(done_ask(&params)?)),
+        "task.cancel" => Change::Cancel(cancel_ask(&params)?),
+        "tag.add" => Change::TagAdd(tag_ask(&params)?),
+        "tag.remove" => Change::TagRemove(tag_ask(&params)?),
+        other => return Err(ApiError::internal(format!("no bulk runs {other}"))),
+    })
+}
+
+/// Several refs can name one task, so this waits until they are resolved.
+fn refuse_a_shared_title(tasks: usize, changes: &[Change]) -> Result<(), ApiError> {
+    let titled = |c: &Change| matches!(c, Change::Modify(ask) if ask.set.contains_key("title"));
+    if tasks > 1 && changes.iter().any(titled) {
+        return Err(ApiError::bad_request(
+            "several tasks cannot get the same title — change the title of one task at a time",
+        ));
+    }
+    Ok(())
 }
 
 fn only_keys(entry: &Value, what: &str, accepted: &[&str]) -> Result<(), ApiError> {
@@ -102,29 +116,10 @@ fn only_keys(entry: &Value, what: &str, accepted: &[&str]) -> Result<(), ApiErro
     }
 }
 
-impl Change {
-    fn on(&self, target: Value) -> Value {
-        let mut p = self.params.clone();
-        p["ref"] = target;
-        p
-    }
-
-    /// Refuse params that no task can take, once and before the lock.
-    fn check(&self) -> Result<(), ApiError> {
-        let p = self.on(json!(0));
-        match self.method {
-            "task.modify" => modify_ask(&p).map(drop),
-            "task.done" => done_ask(&p).map(drop),
-            "task.cancel" => cancel_ask(&p).map(drop),
-            _ => tag_ask(&p).map(drop),
-        }
-    }
-}
-
 impl Engine {
     /// `task.bulk {tasks: [{ref, expected_rev?}], changes: [{method, params}],
     /// dry_run?}` — run each change on each task, in one transaction and as one
-    /// step, so one `undo` takes all of it back.
+    /// step, so one `undo` takes all of it back, or refuses all of it (D391).
     ///
     /// All or nothing. Every task is tried, so the refusal names all that refuse
     /// and not only the first. `dry_run` does the same work and keeps none of it.
@@ -154,31 +149,40 @@ impl Engine {
     }
 
     /// The tasks `ask` names, each once, a task after those it waits on: then
-    /// completing both in one call needs no `force`.
+    /// completing both in one call needs no `force`. One that is not at every
+    /// revision given for it refuses here and is left out.
     fn bulk_tasks(
         &self,
         tx: &Transaction,
         ask: &BulkAsk,
         refused: &mut Refused,
     ) -> Result<Vec<Task>, ApiError> {
-        let mut seen = HashSet::new();
-        let mut tasks = Vec::new();
+        let mut named: Vec<(Task, Vec<Option<i64>>)> = Vec::new();
+        let mut at = HashMap::new();
         for (target, rev) in &ask.tasks {
-            let task = match self.resolve_ref_value_on(tx, target) {
-                Ok(task) => task,
-                Err(e) => {
-                    refused.add(None, e)?;
-                    continue;
+            match self.resolve_ref_value_on(tx, target) {
+                Ok(task) => {
+                    let i = *at.entry(task.id.clone()).or_insert(named.len());
+                    if i == named.len() {
+                        named.push((task, Vec::new()));
+                    }
+                    named[i].1.push(*rev);
                 }
-            };
-            if let Err(e) = guard_rev(*rev, &task) {
-                refused.add(Some(task.short_id), e)?;
-            }
-            if seen.insert(task.id.clone()) {
-                tasks.push(task);
+                Err(e) => refused.add(None, e)?,
             }
         }
-        blockers_first(tx, tasks, &seen)
+        refuse_a_shared_title(named.len(), &ask.changes)?;
+        let mut tasks = Vec::with_capacity(named.len());
+        for (task, revs) in named {
+            match revs.into_iter().try_for_each(|rev| guard_rev(rev, &task)) {
+                Ok(()) => tasks.push(task),
+                Err(e) => {
+                    refused.add(Some(task.short_id), e)?;
+                    close_for_the_others(tx, &task)?;
+                }
+            }
+        }
+        blockers_first(tx, tasks)
     }
 
     fn bulk_change(
@@ -187,8 +191,12 @@ impl Engine {
         changes: &[Change],
         task: &Task,
     ) -> Result<Value, ApiError> {
-        let run = |c: &Change| self.run_change(tx, c.method, &c.on(json!(task.id)));
-        let results = changes.iter().map(run).collect::<Result<Vec<_>, _>>()?;
+        let mut results = Vec::with_capacity(changes.len());
+        for change in changes {
+            // Again for each change: the one before it moved the revision.
+            let now = self.task_by_id_on(tx, &task.id)?;
+            results.push(self.run_change(tx, now, change)?);
+        }
         let now = self.task_by_id_on(tx, &task.id)?;
         Ok(json!({
             "short_id": now.short_id,
@@ -198,15 +206,14 @@ impl Engine {
         }))
     }
 
-    fn run_change(&self, tx: &Transaction, method: &str, p: &Value) -> Result<Value, ApiError> {
-        match method {
-            "task.modify" => self.modify_within(tx, modify_ask(p)?),
+    fn run_change(&self, tx: &Transaction, task: Task, change: &Change) -> Result<Value, ApiError> {
+        match change {
+            Change::Modify(ask) => self.modify_within(tx, &task, ask.clone()),
             // Without the hints, which advise on the completion of one task.
-            "task.done" => self.done_within(tx, &done_ask(p)?).map(|(out, _)| out),
-            "task.cancel" => self.cancel_within(tx, &cancel_ask(p)?),
-            "tag.add" => self.tag_add_within(tx, &tag_ask(p)?),
-            "tag.remove" => self.tag_remove_within(tx, &tag_ask(p)?),
-            other => Err(ApiError::internal(format!("no bulk runs {other}"))),
+            Change::Done(ask) => self.done_within(tx, task, ask).map(|(out, _)| out),
+            Change::Cancel(ask) => self.cancel_within(tx, &task, ask),
+            Change::TagAdd(ask) => self.tag_add_within(tx, &task, ask),
+            Change::TagRemove(ask) => self.tag_remove_within(tx, &task, ask),
         }
     }
 }
@@ -221,12 +228,10 @@ fn close_for_the_others(tx: &Transaction, task: &Task) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `tasks` in their own order, except that one waits for its blockers among them.
-fn blockers_first(
-    tx: &Transaction,
-    tasks: Vec<Task>,
-    among: &HashSet<String>,
-) -> Result<Vec<Task>, ApiError> {
+/// `tasks` in layers: first those that wait on none of the others, then those
+/// that wait only on earlier ones. Within a layer they keep their own order.
+fn blockers_first(tx: &Transaction, tasks: Vec<Task>) -> Result<Vec<Task>, ApiError> {
+    let among: HashSet<String> = tasks.iter().map(|t| t.id.clone()).collect();
     let mut edges =
         tx.prepare_cached("SELECT depends_on_id FROM dependencies WHERE task_id = ?1")?;
     let mut waits_on: HashMap<String, Vec<String>> = HashMap::new();

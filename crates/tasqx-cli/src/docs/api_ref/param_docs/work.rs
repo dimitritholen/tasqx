@@ -43,14 +43,14 @@ pub(super) const WORK: &[ParamDoc] = &[
         "tasks",
         "array",
         "",
-        "The tasks, each <code>{ref, expected_rev?}</code>. One named twice is changed once.",
+        "The tasks, each <code>{ref, expected_rev?}</code>. One named twice, also as number and as id, is changed once and must be at each <code>expected_rev</code> given for it.",
     ),
     (
         "task.bulk",
         "changes",
         "array",
         "",
-        "What to do with each task, in this order: entries of <code>{method, params}</code>. <code>method</code> is <code>task.modify</code>, <code>task.done</code>, <code>task.cancel</code>, <code>tag.add</code> or <code>tag.remove</code>, and <code>params</code> are its own without <code>ref</code>. A new title is for one task only, and <code>task.done</code> takes no note, checks or token counts here.",
+        "What to do with each task, in this order: entries of <code>{method, params}</code>. Each <code>method</code> takes only these <code>params</code> here: <code>task.modify</code> takes <code>set</code>, <code>actor</code> and <code>force_claim</code>; <code>task.done</code> takes <code>force</code>, <code>actor</code> and <code>force_claim</code>; <code>task.cancel</code> takes <code>actor</code> and <code>force_claim</code>; <code>tag.add</code> and <code>tag.remove</code> take <code>tags</code>. A new title is for one task only.",
     ),
     (
         "task.bulk",

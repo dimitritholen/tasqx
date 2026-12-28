@@ -358,3 +358,89 @@ fn one_task_can_get_a_title() {
     let answer = ok(&e, "task.bulk", bulk(&[a], title));
     assert_eq!(answer["tasks"][0]["title"], "new");
 }
+
+#[test]
+fn an_id_that_reads_as_a_number_is_not_taken_for_another_task() {
+    let from = engine();
+    let (a, b) = (add(&from, "a"), add(&from, "b"));
+    let mut doc = ok(&from, "store.export", json!({}));
+    let id = doc["tasks"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(doc["tasks"][0]["short_id"], a);
+    let text = doc.to_string().replace(&id, &b.to_string());
+    doc = serde_json::from_str(&text).unwrap();
+    let e = engine();
+    ok(&e, "store.import", doc);
+
+    let changes = json!([
+        change("task.modify", json!({ "set": { "priority": "H" } })),
+        change("tag.add", json!({ "tags": ["x", "y"] })),
+        change("tag.remove", json!({ "tags": ["y"] })),
+        change("task.done", json!({})),
+    ]);
+    ok(&e, "task.bulk", bulk(&[a], changes));
+    assert_eq!(statuses(&e, &[a, b]), ["done", "pending"]);
+    assert_eq!(task(&e, a)["tags"], json!(["x"]));
+    assert_eq!(task(&e, b)["_rev"], 1);
+}
+
+#[test]
+fn one_task_named_in_two_ways_is_one_task() {
+    let e = engine();
+    let a = add(&e, "a");
+    let id = task(&e, a)["id"].clone();
+    let ask = json!({
+        "tasks": [{ "ref": a }, { "ref": a.to_string() }, { "ref": id }],
+        "changes": [change("task.modify", json!({ "set": { "title": "new" } }))],
+    });
+    let answer = ok(&e, "task.bulk", ask);
+    assert_eq!(answer["count"], 1);
+    assert_eq!(task(&e, a)["title"], "new");
+}
+
+#[test]
+fn every_revision_given_for_a_task_counts_and_a_stale_one_names_it_once() {
+    let e = engine();
+    let (a, b) = (add(&e, "a"), add(&e, "b"));
+    ok(&e, "task.cancel", json!({ "ref": a }));
+    ok(
+        &e,
+        "dependency.add",
+        json!({ "ref": b, "depends_on": add(&e, "c") }),
+    );
+    let twice = |revs: [i64; 2]| {
+        json!({
+            "tasks": [
+                { "ref": a, "expected_rev": revs[0] },
+                { "ref": a.to_string(), "expected_rev": revs[1] },
+                { "ref": b },
+            ],
+            "changes": [change("task.done", json!({}))],
+        })
+    };
+    let now = task(&e, a)["_rev"].as_i64().unwrap();
+    for revs in [[now, 7], [7, now], [7, 8]] {
+        let no = refused(&e, twice(revs));
+        assert_eq!(named(&no), [a, b], "{revs:?}: {}", no.message);
+        let why = no.data.as_ref().unwrap()["refused"][0]["message"].to_string();
+        assert!(why.contains("expected_rev"), "{why}");
+    }
+}
+
+#[test]
+fn a_task_that_waits_on_a_stale_one_is_not_named_for_it() {
+    let e = engine();
+    let (a, b) = (add(&e, "a"), add(&e, "b"));
+    ok(&e, "dependency.add", json!({ "ref": b, "depends_on": a }));
+    let ask = json!({
+        "tasks": [{ "ref": b }, { "ref": a, "expected_rev": 7 }],
+        "changes": [change("task.done", json!({}))],
+    });
+    assert_eq!(named(&refused(&e, ask)), [a]);
+}
+
+#[test]
+fn a_ref_that_names_no_task_is_said_once() {
+    let e = engine();
+    let no = refused(&e, bulk(&[9, 9], json!([change("task.cancel", json!({}))])));
+    assert_eq!(no.data.unwrap()["refused"].as_array().unwrap().len(), 1);
+}

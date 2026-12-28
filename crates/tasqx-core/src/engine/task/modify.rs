@@ -7,9 +7,9 @@ use super::refusal::guard_rev;
 use super::*;
 
 /// What a `task.modify` call asks for, read before the lock.
+#[derive(Clone)]
 pub(super) struct ModifyAsk {
-    target: Value,
-    set: serde_json::Map<String, Value>,
+    pub(super) set: serde_json::Map<String, Value>,
     expected_rev: Option<i64>,
     /// D236: who is modifying, and whether a cancel may go past a claim.
     actor: Option<String>,
@@ -17,9 +17,6 @@ pub(super) struct ModifyAsk {
 }
 
 pub(super) fn modify_ask(p: &Value) -> Result<ModifyAsk, ApiError> {
-    // First, because callers have always seen a missing `ref` before errors in
-    // `set`.
-    let target = ref_param(p)?.clone();
     let set = req_object(p, "set").map_err(|e| {
         ApiError::bad_request(format!("{} (modify requires a `set` object)", e.message))
     })?;
@@ -29,7 +26,6 @@ pub(super) fn modify_ask(p: &Value) -> Result<ModifyAsk, ApiError> {
         ));
     }
     Ok(ModifyAsk {
-        target,
         set: set.clone(),
         expected_rev: opt_i64(p, "expected_rev")?,
         actor: opt_str_nonempty(p, "actor")?,
@@ -72,22 +68,26 @@ impl Engine {
     /// runs after `BEGIN IMMEDIATE`, because the only authoritative row is the
     /// one inside the write lock.
     pub fn task_modify(&self, p: &Value) -> Result<Value, ApiError> {
+        // First, because callers have always seen a missing `ref` before errors in
+        // `set`.
+        let target = ref_param(p)?;
         let ask = modify_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.modify_within(&tx, ask)?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let out = self.modify_within(&tx, &task, ask)?;
         tx.commit()?;
         Ok(out)
     }
 
-    /// The change in the caller's transaction. Its row is the only authoritative
-    /// one: another process may have changed the task before the lock.
+    /// The change in the caller's transaction, of the `task` read in it. Only that
+    /// row is authoritative: another process may have changed the task before the lock.
     pub(super) fn modify_within(
         &self,
         tx: &Transaction,
+        task: &Task,
         ask: ModifyAsk,
     ) -> Result<Value, ApiError> {
-        let task = self.resolve_ref_value_on(tx, &ask.target)?;
-        guard_rev(ask.expected_rev, &task)?;
+        guard_rev(ask.expected_rev, task)?;
 
         // ONE instant for the whole modify (as `task_add` does): every date
         // field in `set` resolves `today`/`tomorrow` against the same clock —
@@ -95,7 +95,7 @@ impl Engine {
         // one call across midnight — and the stored `modified`/urgency pair
         // derives from it too.
         let now_ts = crate::clock::now();
-        let plan = Self::plan_modify(&ask.set, &task, now_ts)?;
+        let plan = Self::plan_modify(&ask.set, task, now_ts)?;
 
         // #141/#142: the same cross-field checks `task_add` runs, over the
         // EFFECTIVE post-merge values — so a modify is caught whichever side
@@ -112,12 +112,12 @@ impl Engine {
         // clears, so `undo` can put it back.
         let mut closed = ClosedClaim::default();
         if plan.cancelling {
-            closed = claim_close_guard(tx, &task, ask.actor.as_deref(), ask.force_claim)?;
+            closed = claim_close_guard(tx, task, ask.actor.as_deref(), ask.force_claim)?;
         }
-        let wrote = plan.columns(&task);
+        let wrote = plan.columns(task);
         let mut payload = ask.set;
         payload.insert("before".into(), columns_json(tx, &task.id, &wrote)?);
-        plan.write(tx, &task, now_ts)?;
+        plan.write(tx, task, now_ts)?;
         // D390: what `undo` finds when nothing changed them since.
         payload.insert("after".into(), columns_json(tx, &task.id, &wrote)?);
         if let Some(by) = &closed.forced {
