@@ -261,8 +261,8 @@ fn an_agent_that_calls_itself_user_is_not_the_person() {
 #[test]
 fn reading_files_into_memory_is_no_step_on_either_path() {
     let e = engine();
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let path = dir.path().join("a.md");
+    let dir = tasqx_scratch::dir("steps-files");
+    let path = dir.join("a.md");
     let body = || call(&e, "memory.list", json!({})).expect("list")["docs"][0]["_rev"].clone();
     let mut revs = Vec::new();
     for (method, params) in [
@@ -485,7 +485,8 @@ fn replacing_the_store_takes_the_text_of_an_undone_note_along() {
 /// somebody else.
 #[test]
 fn a_locked_store_answers_the_list_as_it_answers_a_write() {
-    let db = std::env::temp_dir().join(format!("tasqx-steps-{}.db", std::process::id()));
+    let dir = tasqx_scratch::dir("steps-locked");
+    let db = dir.join("tasks.db");
     let e = Engine::open(db.to_str().expect("utf-8")).expect("open");
     e.conn().busy_timeout(std::time::Duration::ZERO).unwrap();
     add(&e, "first");
@@ -500,8 +501,4 @@ fn a_locked_store_answers_the_list_as_it_answers_a_write() {
     call(&e, "event.steps", json!({})).expect_err("in a transaction");
     e.conn().execute_batch("COMMIT").expect("still open");
     assert_eq!(steps(&e)[0]["state"], "refused", "an add is not undone");
-    drop((e, other));
-    for end in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{end}", db.display()));
-    }
 }
