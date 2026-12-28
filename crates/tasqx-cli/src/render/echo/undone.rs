@@ -11,7 +11,7 @@ use crate::render::echo::lifecycle::tracked_fact;
 use crate::render::echo::links::tag_set;
 use crate::render::echo::Titles;
 use crate::render::reports::token_counts::figures_of;
-use crate::render::{field_ts, s, san};
+use crate::render::{field_ts, s, san, wrap_words};
 use crate::theme::Ctx;
 
 /// One change that `tasqx undo` took back. Names the operation and what came
@@ -187,8 +187,8 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
 }
 
 /// The last line of `tasqx undo`: the step, which `tasqx undo --list` numbers,
-/// and what it looked past to get there (D391).
-pub fn undone_step(result: &Value) -> String {
+/// and what it looked past to get there (D391). A pipe gets it on one line.
+pub fn undone_step(ctx: &Ctx, result: &Value) -> String {
     let changes = result["changes"].as_array().map_or(0, Vec::len);
     let whole = if changes > 1 {
         format!(", all {changes} changes")
@@ -200,11 +200,15 @@ pub fn undone_step(result: &Value) -> String {
         Some(1) => ("1 newer change that is not a step".to_string(), "it"),
         Some(n) => (format!("{n} newer changes that are not steps"), "them"),
     };
-    format!(
+    let said = format!(
         "Step {} is undone{whole}. It passed over {what}: a sync, an import or an older tasqx \
-         made {them}.\n",
+         made {them}.",
         result["step"]
-    )
+    );
+    match on_terminal(ctx) {
+        true => wrap_words(&said, ctx.cols).join("\n") + "\n",
+        false => said + "\n",
+    }
 }
 
 /// The command a person typed for `op`, or `op` itself where they are the same

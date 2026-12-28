@@ -43,10 +43,13 @@ impl Fact {
 
     /// The detail of the fact before it, such as the title of the task that
     /// blocks this one: `blocked by #50 · Fix the thing`.
+    ///
+    /// Often another task's title or a note, so it is cleaned here, before
+    /// anything measures it.
     pub(super) fn detail(ctx: &Ctx, text: &str) -> Fact {
         Fact {
             sep: attach(ctx),
-            ..Fact::role(ctx, "card.label", text)
+            ..Fact::role(ctx, "card.label", &san(text))
         }
     }
 

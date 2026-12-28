@@ -156,10 +156,15 @@ pub fn run() {
     }
 }
 
-/// An error for a person: its words, and any rows that go under them.
-fn complain(e: &ApiError) {
-    let rows = crate::render::not_kept(e);
-    eprintln!("error [{}]: {}{rows}", code_str(e), e.message);
+/// An error for a person: its words, and any rows that go under them. Both can
+/// hold a title or a name from the store, so an escape in one stops here.
+pub(crate) fn complain(e: &ApiError) {
+    let said = format!("{}{}", e.message, crate::render::not_kept(e));
+    eprintln!(
+        "error [{}]: {}",
+        code_str(e),
+        crate::render::san_multiline(&said)
+    );
 }
 
 #[cfg(test)]

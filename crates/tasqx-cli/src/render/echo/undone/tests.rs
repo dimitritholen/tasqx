@@ -130,3 +130,37 @@ fn undone_sanitizes_control_bytes_in_the_text_it_echoes() {
         "bell byte reached the terminal: {out:?}"
     );
 }
+
+/// The title of another task comes from the store as it is, so an escape in it
+/// is not the terminal's to run.
+#[test]
+fn a_restored_blocker_cannot_write_to_the_terminal() {
+    let result = json!({
+        "reverted": { "op": "dependency.remove" }, "short_id": 50,
+        "restored": { "depends_on": 7 },
+    });
+    let titles: Titles = [(7, "Red\u{1b}[2J\u{202e}plan".to_string())].into();
+    let out = undone(&unicode(100), &result, &task(), &titles, now());
+    assert!(out.contains("Red[2Jplan"), "{out:?}");
+}
+
+/// The notice is wider than most terminals. It breaks between words there, and
+/// stays one line in a pipe.
+#[test]
+fn the_notice_about_passed_over_changes_wraps_at_words() {
+    let result = json!({ "step": 41, "passed_over": 2, "changes": [{}, {}] });
+    let whole = undone_step(&plain(46), &result);
+    assert_eq!(whole.lines().count(), 1, "{whole}");
+    let wrapped = undone_step(&unicode(46), &result);
+    assert!(wrapped.lines().count() > 1, "{wrapped}");
+    assert!(
+        wrapped.lines().all(|l| l.chars().count() <= 46),
+        "{wrapped}"
+    );
+    let words = |text: &str| {
+        text.split_whitespace()
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(words(&wrapped), words(&whole));
+}
