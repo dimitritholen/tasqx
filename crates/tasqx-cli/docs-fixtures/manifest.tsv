@@ -153,6 +153,8 @@ why	pipe	74	-	why 51	-	-
 why-slim	pipe	46	-	why 51	-	-
 history	pipe	74	-	history 17	-	-
 history-slim	pipe	46	-	history 17	-	-
+undo-list	pipe-new	74	-	undo --list	init work; add 'Ship the pricing page'; annotate 1 'Ask legal first'; undo; modify 1 --due friday; tag 1 web	-
+undo-list-slim	pipe-new	46	-	undo --list	init work; add 'Ship the pricing page'; annotate 1 'Ask legal first'; undo; modify 1 --due friday; tag 1 web	-
 projects	pipe	74	-	projects	-	-
 projects-slim	pipe	46	-	projects	-	-
 report	pipe	74	-	report	-	-

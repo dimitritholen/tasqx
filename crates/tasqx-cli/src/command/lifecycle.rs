@@ -142,7 +142,7 @@ pub(crate) struct Reopen {
 
 /// Undo the last thing this store recorded (maps to event.revert).
 ///
-/// Deliberately argument-free. The core undoes the NEWEST event and nothing
+/// Deliberately without a ref. The core undoes the NEWEST event and nothing
 /// else, because that is the only position from which its inverses are exact
 /// rather than plausible (see `engine/undo.rs`); a `<ref>` here would look
 /// like a courtesy and would silently reach past whatever happened
@@ -150,4 +150,13 @@ pub(crate) struct Reopen {
 /// name, saying what does take it back.
 #[derive(Args)]
 #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]
-pub(crate) struct Undo;
+pub(crate) struct Undo {
+    /// Show the last steps and whether each can be undone; undo nothing.
+    /// Maps to event.steps.
+    #[arg(long)]
+    pub(crate) list: bool,
+    /// How many steps to show, newest first (default 20). Maps to
+    /// `event.steps`' `limit`.
+    #[arg(long, requires = "list", value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) limit: Option<u64>,
+}

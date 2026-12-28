@@ -74,7 +74,7 @@ pub(super) const VERBS: [(&str, &str, &str); 60] = [
     ("accept", "—", "task.triage"),
     ("decline", "—", "task.triage"),
     ("duplicate", "—", "task.triage"),
-    ("undo", "<code>u</code>", "event.revert"),
+    ("undo", "<code>u</code>", "event.revert + event.steps"),
     ("history", "—", "event.list"),
     (
         "annotate",

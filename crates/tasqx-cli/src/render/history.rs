@@ -15,6 +15,9 @@ use crate::columns::{self, Column};
 use crate::theme::Ctx;
 use tasqx_core::markdown::dur_compact;
 
+mod steps;
+pub use steps::steps;
+
 /// The short ids of the tasks a dependency event names, by uuid: the payload
 /// carries the uuid, and the reader knows the task by its number.
 pub type ShortIds = HashMap<String, i64>;

@@ -22470,7 +22470,7 @@ each store, and each rule for that opened another case.
 **Where:** `crates/tasqx-core/src/engine/undo/{annotations,revert}.rs`,
 `crates/tasqx-cli/src/render/history.rs`, `apps/tasqx-desktop/src/state/activity.ts`.
 
-### D390 — Every call that writes is a numbered step with who made it (task #744; amends D54, D113, D215 and D389)
+### D390 — Every call that writes is a numbered step with who made it, and `tasqx undo --list` shows them (task #744; amends D54, D113, D215 and D389)
 
 **Decision.**
 
@@ -22489,6 +22489,11 @@ each store, and each rule for that opened another case.
   transaction that it always rolls back, so the two cannot disagree. So it takes the write lock,
   and a store that is locked answers as it does to a write. A step that only saw a commit
   (`git.ref`) is not listed, as `undo` looks past it. MCP does not offer the method.
+  agent is the `actor` it names, or its client's name with the end of its connection's id, such
+  as `claude-code:3f2a`. Its events carry that name too, where they said `user`. An agent that
+  runs the `tasqx` command counts as the person: nothing tells the two apart.
+- *`event.steps` lists them*, newest first, each with its events, its tasks and whether
+  `event.revert` takes it back now. `tasqx undo --list` draws that. MCP does not offer it.
 - *`event.revert` does not change.* It still reverses only the newest event of the log, so at most
   one step can be undone, and of a step with several events, such as `add` with a note, only the
   last one, or a `done` with the next task it made: `event.steps` calls that `undoable_in_part`
@@ -22499,6 +22504,8 @@ each store, and each rule for that opened another case.
   they follow from the others. The claim that a cancel ends stays out too. The event has it in
   `claim`, where `undo` reads it, and nobody can claim a closed task, so `status` shows that a
   later change came first.
+  last one: the list calls that `undoable_in_part`. Undo of more steps and redo come later and build on this.
+- *A `modify` event also holds `after`*, what each column it wrote held afterwards.
 - *The text of a note that `undo` took back stays in this store*, in `undone_notes`, for a redo.
   Nothing exports it, and `annotation.remove` with the note's id deletes it. A merge leaves
   it. An import that replaces the task deletes it, because it drops the row the id names.
@@ -22513,4 +22520,4 @@ The log had neither: nearly every event said `user`, those of agents included.
 again, so the first sync after an undo would take the text a redo needs.
 
 **Where:** `crates/tasqx-core/src/storage/steps.rs`, `crates/tasqx-core/src/engine/undo/steps.rs`,
-`crates/tasqx-core/src/mcp/defaults.rs`.
+`crates/tasqx-core/src/mcp/defaults.rs`, `crates/tasqx-cli/src/render/history/steps.rs`.

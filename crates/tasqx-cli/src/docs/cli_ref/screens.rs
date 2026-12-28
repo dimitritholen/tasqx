@@ -38,6 +38,7 @@ pub(super) const EXAMPLE_SCREENS: &[(&str, &str, &str)] = &[
     ("show", "tasqx show 1", "show"),
     ("why", "tasqx why 1", "why"),
     ("history", "tasqx history 1", "history"),
+    ("undo", "tasqx undo --list", "undo-list"),
     ("start", "tasqx start 1", "start-echo"),
     ("stop", "tasqx stop 1", "stop-echo"),
     ("claim", "tasqx claim 12 --holder builder-2", "claim-echo"),
