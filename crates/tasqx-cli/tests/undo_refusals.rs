@@ -467,7 +467,7 @@ fn undo_says_that_it_passed_over_an_import() {
 }
 
 /// A refusal can hold the name of an agent or a title. An escape in one does not
-/// reach the terminal, and `--json` gives it as it is.
+/// reach the terminal, a line break cannot fake a line of its own, and `--json` gives it as it is.
 #[test]
 fn a_refusal_cannot_write_to_the_terminal() {
     let store = Store::new("escape");
@@ -475,14 +475,17 @@ fn a_refusal_cannot_write_to_the_terminal() {
     store.api("task.modify", set("mine"));
     let step = store.api("event.steps", json!({}))["next"].to_string();
     let call = json!({
-        "tasqx": "1", "method": "task.modify", "params": set("theirs"), "actor": "bot\u{1b}[2J",
+        "tasqx": "1", "method": "task.modify", "params": set("theirs"), "actor": "bot\u{1b}[2J\n\tStep 1 is undone",
     });
     done("an agent's change", store.send(&call.to_string()));
     let refused = store.run(&["undo", &step]);
     let said = String::from_utf8_lossy(&refused.stderr);
-    assert!(said.contains("by bot[2J,"), "{said:?}");
+    assert!(said.contains("by bot[2J  Step 1 is undone,"), "{said:?}");
     let answer: Value = serde_json::from_slice(&store.run(&["--json", "undo", &step]).stdout)
         .expect("the answer as JSON");
     let raw = answer["error"]["message"].as_str().expect("a message");
-    assert!(raw.contains("by bot\u{1b}[2J,"), "{raw:?}");
+    assert!(
+        raw.contains("by bot\u{1b}[2J\n\tStep 1 is undone,"),
+        "{raw:?}"
+    );
 }

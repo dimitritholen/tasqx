@@ -10,6 +10,7 @@ use crate::command::{cli_command, Cli, Command};
 use crate::dispatch::execute;
 use crate::exit::Exit;
 use crate::output::{emit, json_line, json_pretty, take_notes, EXIT_AFTER};
+use crate::render::{not_kept, san, san_multiline};
 use crate::{argv, clock, code_str, complete};
 
 /// Report a clap parse failure and exit.
@@ -104,6 +105,12 @@ pub fn run() {
 
     // Read before `cli` is moved into `execute`, which consumes it by value.
     let json = cli.json;
+    // A refusal of `undo` is one line that quotes names and titles, so a line
+    // break in it is never ours. Other errors have lines on purpose.
+    let clean = match &cli.command {
+        Some(Command::Undo(_)) => san,
+        _ => san_multiline,
+    };
 
     // THE terminal. Every command reaches exactly this point, whether it was
     // dispatched early or fell through to the bottom match, which is what makes
@@ -149,7 +156,7 @@ pub fn run() {
                 let answer = json!({ "ok": false, "error": body });
                 emit(&format!("{}\n", json_line(&answer)));
             } else {
-                complain(&e);
+                complain_as(&e, clean);
             }
             exit(e.exit_code());
         }
@@ -159,12 +166,12 @@ pub fn run() {
 /// An error for a person: its words, and any rows that go under them. Both can
 /// hold a title or a name from the store, so an escape in one stops here.
 pub(crate) fn complain(e: &ApiError) {
-    let said = format!("{}{}", e.message, crate::render::not_kept(e));
-    eprintln!(
-        "error [{}]: {}",
-        code_str(e),
-        crate::render::san_multiline(&said)
-    );
+    complain_as(e, san_multiline);
+}
+
+fn complain_as(e: &ApiError, clean: fn(&str) -> String) {
+    let said = format!("{}{}", e.message, not_kept(e));
+    eprintln!("error [{}]: {}", code_str(e), clean(&said));
 }
 
 #[cfg(test)]
