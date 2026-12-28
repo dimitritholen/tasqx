@@ -18,6 +18,14 @@ where the binaries, checksums and installers are.
 - `tasqx add "Call +31612345678 back"` took the phone number out of the title and made it
   a tag. It stays in the title, in `add` and in `modify`, also when it is written with
   spaces. `tasqx untag` still takes such a tag off (D385).
+- **`tasqx list --fields` shows the fields you ask for** (D386). The terminal drew its usual
+  table around them, and a field you had not asked for was filled in with a value that was not
+  true, such as urgency `0.0`. The table now has your fields, in your order. A field that does
+  not fit in your terminal is named under the table.
+- **Titles and project names sort by letter** (D386). `list --sort title` put every capital
+  before every small letter, so `Zebra` came before `apple`. `tasqx projects`, and the
+  `project.list` call behind it, now use the same order, so a script that reads its rows by
+  position can find them in another place. `list --sort` also takes `project` and `status`.
 
 ## 0.20.0
 
