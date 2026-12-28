@@ -4,8 +4,9 @@ use tasqx_core::{datetime, ApiError};
 
 use super::Asked;
 use crate::now_ts;
-use crate::verbs::bulk::pick::{after_the_first, Picked};
-use crate::verbs::bulk::suggest::{command, Flag};
+use crate::verbs::bulk::choose::filter_of;
+use crate::verbs::bulk::pick::{after_the_first, range, Picked};
+use crate::verbs::bulk::suggest::{command, filtered, Flag};
 
 /// The words of a `modify`, and what they came to.
 pub(super) struct Typed<'a> {
@@ -16,25 +17,40 @@ pub(super) struct Typed<'a> {
 }
 
 impl Typed<'_> {
-    /// Whether more than one task is named, the same one twice also.
+    /// Whether more than one task can be meant, the same one twice also.
     pub(super) fn several(&self) -> bool {
-        self.picked.typed.len() > 1
+        self.picked.none || self.picked.has_range() || self.picked.typed.len() > 1
     }
 }
 
 /// Refuse what these tasks cannot take, or what may not have been meant as one.
-/// `flags` are all that `asked` had before it was read.
-pub(super) fn refuse(typed: &Typed, asked: &Asked, flags: &[Flag]) -> Result<(), ApiError> {
-    let title = asked.parsed.title.as_str();
+/// `flags` are all that `asked` had before it was read. The answer is the filter,
+/// when one chooses the tasks.
+pub(super) fn refuse(
+    typed: &Typed,
+    asked: &Asked,
+    flags: &[Flag],
+) -> Result<Option<String>, ApiError> {
     if !typed.several() {
-        return Ok(());
+        return Ok(None);
     }
+    if typed.picked.none {
+        let filter = filter_of(typed.words)?;
+        let mut flags = flags.to_vec();
+        let why = for_one_task(&mut flags)?;
+        let meant = filtered("modify", typed.words, &flags);
+        return refuse_for(why, &flags, &meant).map(|()| Some(filter));
+    }
+    let title = asked.parsed.title.as_str();
     let tasks = typed.picked.tasks();
     if !title.is_empty() {
         let mut words = after_the_first(&typed.words[0]);
         words.extend_from_slice(&typed.words[1..typed.picked.taken]);
         words.push(title.to_string());
-        let meant = command("modify", &tasks[..1], &[words.join(" ")], flags);
+        let meant = match range(&tasks[0]) {
+            Some(_) => String::new(),
+            None => command("modify", &tasks[..1], &[words.join(" ")], flags),
+        };
         return Err(ApiError::bad_request(format!(
             "a title is for one task, and more are named here — a title that starts with a \
              number goes in double quotes{meant}"
@@ -42,18 +58,23 @@ pub(super) fn refuse(typed: &Typed, asked: &Asked, flags: &[Flag]) -> Result<(),
     }
     let mut why = reasons(typed);
     let mut flags = flags.to_vec();
-    if tasks.len() > 1 {
+    if tasks.len() > 1 || typed.picked.has_range() {
         why.extend(for_one_task(&mut flags)?);
     }
+    let meant = command("modify", &tasks, &[], &flags);
+    refuse_for(why, &flags, &meant).map(|()| None)
+}
+
+/// Refuse for the reasons in `why`. `flags` are those that stay in `meant`.
+fn refuse_for(why: Vec<String>, flags: &[Flag], meant: &str) -> Result<(), ApiError> {
     if why.is_empty() {
         return Ok(());
     }
-    let why = why.join("; ");
-    let meant = match flags.is_empty() {
-        true => ". Without that nothing is left to change".to_string(),
-        false => command("modify", &tasks, &[], &flags),
+    let meant = match flags.iter().all(|(flag, _)| flag == "yes") {
+        true => ". Without that nothing is left to change",
+        false => meant,
     };
-    Err(ApiError::bad_request(format!("{why}{meant}")))
+    Err(ApiError::bad_request(format!("{}{meant}", why.join("; "))))
 }
 
 /// What is wrong with the words themselves.

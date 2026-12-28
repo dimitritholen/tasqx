@@ -3,8 +3,8 @@
 //! refusal says in words what to do, with or without it.
 
 use serde_json::Value;
-use tasqx_core::ApiError;
 
+use crate::render::is_uuid;
 use crate::sugar::{self, ParseContext};
 
 /// A flag as it was typed, with its value if it has one.
@@ -28,7 +28,9 @@ pub(crate) fn flags_of(params: &Value) -> Vec<Flag> {
 /// `: `tasqx <verb> <tasks> <texts> <flags>``, or nothing when a part of it is
 /// not plain. `texts` are tags or a title.
 pub(crate) fn command(verb: &str, tasks: &[String], texts: &[String], flags: &[Flag]) -> String {
-    let number = |task: &String| task.chars().all(|c| c.is_ascii_digit());
+    let number = |task: &String| task.chars().all(|c| c.is_ascii_digit() || c == '-');
+    // An id made of digits only is no number either.
+    let number = |task: &String| number(task) && !is_uuid(task);
     let tasks = tasks.iter().map(|t| number(t).then(|| t.clone()));
     let texts = texts.iter().map(|text| plain_text(text));
     written(verb, tasks.chain(texts), flags)
@@ -82,17 +84,6 @@ fn plain_text(text: &str) -> Option<String> {
         true => format!("\"{text}\""),
         false => text.to_string(),
     })
-}
-
-/// A filter where the tasks belong.
-pub(crate) fn no_filter(filter: &[String]) -> ApiError {
-    let list = match filter.iter().all(|word| is_plain(word)) && same_store(std::env::args()) {
-        true => format!(", which `tasqx list {}` shows", filter.join(" ")),
-        false => String::new(),
-    };
-    ApiError::bad_request(format!(
-        "a filter cannot choose the tasks here — put their numbers in its place{list}"
-    ))
 }
 
 pub(crate) fn is_filter(word: &str) -> bool {

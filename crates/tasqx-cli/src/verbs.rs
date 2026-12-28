@@ -33,7 +33,7 @@ pub(crate) use add::{run_add, Proposal};
 pub(crate) use annotate::{run_annotate, run_unannotate};
 pub(crate) use bulk::ask::How;
 pub(crate) use bulk::choose::Found;
-pub(crate) use bulk::pick::tasks_in_front;
+pub(crate) use bulk::pick::{is_task, tasks_in_front};
 pub(crate) use bulk::suggest::is_filter;
 pub(crate) use chart::run_chart;
 pub(crate) use check::{run_check, run_git};

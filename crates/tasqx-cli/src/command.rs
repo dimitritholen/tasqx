@@ -244,6 +244,7 @@ impl Command {
             // the whole tail either way.
             Command::Report(Report { args, .. }) => Some(args),
             Command::Done(Done { r#ref, .. }) | Command::Cancel(Cancel { r#ref, .. }) => Some(r#ref),
+            Command::Modify(Modify { rest, .. }) => Some(rest),
             _ => None,
         }
     }

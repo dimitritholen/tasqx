@@ -93,6 +93,9 @@ pub fn parse_argv(argv: &[String]) -> Result<(), clap::Error> {
     let words = match cli.command {
         Some(Command::Add(Add { title, .. })) => title,
         // Tasks at the front are no title, as `run_modify` reads them.
+        Some(Command::Modify(Modify { r#ref, .. })) if !crate::verbs::is_task(&r#ref) => {
+            return Ok(());
+        }
         Some(Command::Modify(Modify { mut rest, .. })) => {
             rest.split_off(crate::verbs::tasks_in_front(&rest))
         }

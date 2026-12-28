@@ -90,7 +90,8 @@ pub(crate) struct Add {
 #[derive(Args)]
 #[command(alias = "mod", alias = "m", alias = "edit", after_help = crate::docs::cmddoc::after_help("modify"))]
 pub(crate) struct Modify {
-    /// short_id or UUID.
+    /// short_id or UUID, a range as `3-6`, or a filter as in `tasqx list`. A
+    /// range and a filter ask first.
     // Every positional in this tree that takes a task reference carries
     // this, and `complete::candidates::tests::every_task_id_positional_offers_ids`
     // reads clap's own arg table to fail the build for one that does not.
@@ -180,4 +181,7 @@ pub(crate) struct Modify {
     /// Override another holder's live claim; the event records whose.
     #[arg(long)]
     pub(crate) force_claim: bool,
+    /// Change the tasks of a filter or a range without the question.
+    #[arg(long)]
+    pub(crate) yes: bool,
 }

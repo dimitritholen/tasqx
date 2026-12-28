@@ -5,9 +5,9 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::bulk::pick::pick;
+use crate::verbs::bulk::pick::{pick, range};
 use crate::verbs::bulk::run_bulk;
-use crate::verbs::bulk::suggest::{command, is_filter, no_filter};
+use crate::verbs::bulk::suggest::{command, filtered, is_filter};
 use crate::verbs::echo::echo_write;
 use crate::{render, sugar, CmdOutcome};
 
@@ -34,8 +34,9 @@ pub(crate) fn run_tag(
         _ => "untag",
     };
     let words = [std::slice::from_ref(&r#ref), tags].concat();
-    if is_filter(&r#ref) && r#ref.parse::<i64>().is_err() {
-        return Err(no_filter(&words[..1]));
+    let number = r#ref.parse::<i64>().is_ok();
+    if !number && (is_filter(&r#ref) || range(&r#ref).is_some()) {
+        return Err(only_numbers(verb, &r#ref, tags));
     }
     let picked = pick(be, &words, false)?;
     let tasks = picked.tasks();
@@ -57,6 +58,25 @@ pub(crate) fn run_tag(
         &json!({ "ref": task, "tags": names }),
         |_, r, t, now| render::tag_changed(ctx, r, t, change, &names, now),
     )
+}
+
+/// After a filter nothing would tell its words from the tags.
+fn only_numbers(verb: &str, first: &String, tags: &[String]) -> ApiError {
+    let flag = |tag: &String| {
+        let name = tag.strip_prefix('+').unwrap_or(tag);
+        ("tag".to_string(), Some(name.to_string()))
+    };
+    let tags: Vec<_> = tags.iter().map(flag).collect();
+    let way = match verb {
+        "tag" => format!(
+            ". `modify` can tag the tasks of a filter or a range{}",
+            filtered("modify", std::slice::from_ref(first), &tags)
+        ),
+        _ => String::new(),
+    };
+    ApiError::bad_request(format!(
+        "{verb} takes the numbers of the tasks, not a range or a filter{way}"
+    ))
 }
 
 /// `tag 2 2026`: the last number can have been meant as the tag.

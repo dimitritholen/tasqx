@@ -212,6 +212,8 @@ notes-browser	tui	74	14	notes	-	-
 notes-browser-slim	tui	48	14	notes	-	-
 done-question	tui	100	16	done 44-49	-	-
 done-question-slim	tui	46	16	done 44-49	-	-
+modify-question	tui	100	16	modify +ci --priority L	-	-
+modify-question-slim	tui	46	16	modify +ci --priority L	-	-
 # --- API reference request/response pairs (#647) ---
 #
 # One row per JSON API method whose answer is reproducible: the `stdin` column
