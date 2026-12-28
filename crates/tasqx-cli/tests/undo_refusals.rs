@@ -412,3 +412,18 @@ fn the_refusal_of_a_promoted_note_names_what_the_note_became() {
     done(&cancel, store.shell(&cancel));
     assert!(store.ok(&["--json", "show", "3"]).contains("cancelled"));
 }
+
+/// `undo --list` names the blocker as `history` does: by its number (D390).
+#[test]
+fn the_list_of_steps_names_the_blocker_that_came_off() {
+    let store = Store::new("list");
+    store.ok(&["dep", "1", "2"]);
+    store.ok(&["undep", "1", "2"]);
+    let list = store.ok(&["undo", "--list"]);
+    let row = list.lines().find(|l| l.contains("dependency.remove"));
+    let row = row.unwrap_or_else(|| panic!("{list}"));
+    assert!(
+        row.contains("#2") && row.trim_end().ends_with("yes"),
+        "{list}"
+    );
+}

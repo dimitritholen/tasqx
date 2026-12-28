@@ -3,39 +3,42 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
-use super::{change, clock_day, part_of_an_undo, ShortIds};
+use super::{change, clock_day, part_of_an_undo, who, ShortIds};
 use crate::columns::{self, Column};
 use crate::render::{row_cells, s, san, width, MIN_TITLE_CELLS};
 use crate::theme::Ctx;
 
 const LABELS: [&str; 6] = ["STEP", "WHEN", "WHO", "CHANGE", "TASK", "UNDO"];
 
+/// `claude-code:3f2a` whole: its end tells two sessions of one client apart.
+const WHO_CELLS: usize = 16;
+
 /// One row per step, and under them what `tasqx undo` does now.
-pub fn steps(ctx: &Ctx, result: &Value, limit: u64, now: Timestamp) -> String {
+pub fn steps(ctx: &Ctx, result: &Value, ids: &ShortIds, limit: u64, now: Timestamp) -> String {
     let steps = list(result, "steps");
     if steps.is_empty() {
         return "No steps yet. Every change from now on gets a number here.\n".to_string();
     }
-    let rows: Vec<[String; 6]> = steps.iter().map(|step| row(ctx, step, now)).collect();
+    let rows: Vec<[String; 6]> = steps.iter().map(|step| row(ctx, step, ids, now)).collect();
     let mut out = table(ctx, &rows);
     out.push('\n');
-    out.push_str(&outcome(result, &steps));
+    out.push_str(&outcome(result, steps));
     if steps.len() as u64 >= limit {
         out.push_str(&format!("The newest {limit}; `--limit` shows more.\n"));
     }
     out
 }
 
-fn list(v: &Value, key: &str) -> Vec<Value> {
-    v[key].as_array().cloned().unwrap_or_default()
+fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v[key].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn row(ctx: &Ctx, step: &Value, now: Timestamp) -> [String; 6] {
+fn row(ctx: &Ctx, step: &Value, ids: &ShortIds, now: Timestamp) -> [String; 6] {
     let at = s(step, "ts");
     let when = at.parse().map_or(at, |t| clock_day(t, now));
-    let who = match s(step, "actor").as_str() {
+    let maker = match s(step, "actor").as_str() {
         "user" => "you".to_string(),
-        agent => agent.to_string(),
+        agent => who(agent),
     };
     let undo = match step["state"].as_str() {
         Some("undoable") => "yes",
@@ -50,20 +53,20 @@ fn row(ctx: &Ctx, step: &Value, now: Timestamp) -> [String; 6] {
     [
         number,
         when,
-        who,
-        what(ctx, step, now),
+        maker,
+        what(ctx, step, ids, now),
         tasks(step),
         undo.into(),
     ]
 }
 
 /// What the step did: in words for one event, by name for several.
-fn what(ctx: &Ctx, step: &Value, now: Timestamp) -> String {
-    let mut events = list(step, "events");
-    events.retain(|event| !part_of_an_undo(event));
+fn what(ctx: &Ctx, step: &Value, ids: &ShortIds, now: Timestamp) -> String {
+    let events = list(step, "events").iter();
+    let events: Vec<&Value> = events.filter(|event| !part_of_an_undo(event)).collect();
     if let [event] = events.as_slice() {
         let op = s(event, "op");
-        let words = change(ctx, &op, &event["payload"], &ShortIds::new(), now);
+        let words = change(ctx, &op, &event["payload"], ids, now);
         return format!("{op} {words}").trim_end().to_string();
     }
     let mut ops: Vec<(String, usize)> = Vec::new();
@@ -79,7 +82,7 @@ fn what(ctx: &Ctx, step: &Value, now: Timestamp) -> String {
 
 fn tasks(step: &Value) -> String {
     let tasks = list(step, "tasks");
-    match tasks.as_slice() {
+    match tasks {
         [] => String::new(),
         [task] => format!("#{} {}", task["short_id"], s(task, "title")),
         many => {
@@ -89,42 +92,50 @@ fn tasks(step: &Value) -> String {
     }
 }
 
+/// The six columns in one row, or in two lines a step where they do not fit.
 fn table(ctx: &Ctx, rows: &[[String; 6]]) -> String {
     let widest = |i: usize| {
         let cells = rows.iter().map(|r| width(&r[i]));
         cells.max().unwrap_or(0).max(width(LABELS[i]))
     };
-    let shrinks = |i: usize| Column::shrinks(widest(i), widest(i).min(MIN_TITLE_CELLS));
-    let w = columns::fit(
-        &[
-            Column::fixed(widest(0)),
-            Column::fixed(widest(1)),
-            Column::drops(widest(2), 8),
-            shrinks(3),
-            shrinks(4),
-            Column::fixed(widest(5)),
-        ],
-        ctx.cols,
-    );
-    let mut out = ctx.paint(
-        "table.label",
-        &row_cells(ctx, &w, &LABELS.map(|l| (None, l))),
-    );
-    out.push('\n');
-    let styles = [
-        Some("card.strong"),
-        Some("muted"),
-        Some("muted"),
-        None,
-        None,
-        None,
+    let shrinks = |i: usize, floor: usize| Column::shrinks(widest(i), widest(i).min(floor));
+    let fixed = |i: usize| Column::fixed(widest(i));
+    let columns = [
+        fixed(0),
+        fixed(1),
+        shrinks(2, WHO_CELLS),
+        shrinks(3, MIN_TITLE_CELLS),
+        shrinks(4, MIN_TITLE_CELLS),
+        fixed(5),
     ];
-    for r in rows {
-        let cells: [_; 6] = std::array::from_fn(|i| (styles[i], r[i].as_str()));
-        out.push_str(&row_cells(ctx, &w, &cells));
-        out.push('\n');
+    let w = columns::fit(&columns, ctx.cols);
+    if columns::total(&w) <= ctx.cols {
+        let line = |cells: &[String; 6]| draw(ctx, &w, cells, [0, 1, 2, 3, 4, 5]);
+        return header(ctx, &w, [0, 1, 2, 3, 4, 5]) + &rows.iter().map(line).collect::<String>();
     }
-    out
+    let when = Column::drops(widest(1), widest(1));
+    let top = columns::fit(&[fixed(0), when, shrinks(2, WHO_CELLS), fixed(5)], ctx.cols);
+    let below = [fixed(0), shrinks(3, 1), shrinks(4, 1)];
+    let below = columns::fit(&below, ctx.cols);
+    let two = |cells: &[String; 6]| {
+        let mut what = cells.clone();
+        what[0].clear();
+        draw(ctx, &top, cells, [0, 1, 2, 5]) + &draw(ctx, &below, &what, [0, 3, 4])
+    };
+    header(ctx, &top, [0, 1, 2, 5]) + &rows.iter().map(two).collect::<String>()
+}
+
+fn header<const N: usize>(ctx: &Ctx, w: &[usize], shown: [usize; N]) -> String {
+    let labels = shown.map(|i| (None, LABELS[i]));
+    ctx.paint("table.label", &row_cells(ctx, w, &labels)) + "\n"
+}
+
+fn draw<const N: usize>(ctx: &Ctx, w: &[usize], row: &[String; 6], shown: [usize; N]) -> String {
+    let cells = shown.map(|i| {
+        let style = [Some("card.strong"), Some("muted"), Some("muted")];
+        (style.get(i).copied().flatten(), row[i].as_str())
+    });
+    row_cells(ctx, w, &cells) + "\n"
 }
 
 /// Only the newest change of the store can be undone, so one line says it all.
@@ -140,8 +151,9 @@ fn outcome(result: &Value, steps: &[Value]) -> String {
     }
     if let Some(step) = by_state("undoable_in_part") {
         return format!(
-            "`tasqx undo` takes back only the last change of step {}.\n",
-            step["step"]
+            "`tasqx undo` takes back part of step {}: {}.\n",
+            step["step"],
+            san(step["why"].as_str().unwrap_or(""))
         );
     }
     match by_state("refused") {

@@ -29,7 +29,7 @@ mod params;
 #[cfg(test)]
 mod tests;
 
-pub(super) use calls::{action_phrase, tool_call, tool_for, verbs_for};
+pub(super) use calls::{action_phrase, form_for, tool_call, tool_for, verbs_for};
 pub(super) use examples::{example, example_params, response_json};
 pub(super) use params::{param_doc, schema_badge};
 

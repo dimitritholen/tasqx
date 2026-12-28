@@ -31,8 +31,25 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
 pub(crate) fn run_undo_list(be: &mut Backend, ctx: &Ctx, limit: Option<u64>) -> CmdOutcome {
     let limit = limit.unwrap_or(20);
     let result = be.call("event.steps", &json!({ "limit": limit }))?;
-    let text = render::steps(ctx, &result, limit, crate::clock::now());
+    let steps = result["steps"].as_array().into_iter().flatten();
+    let ids = named_tasks(be, steps.filter_map(|s| s["events"].as_array()).flatten());
+    let text = render::steps(ctx, &result, &ids, limit, crate::clock::now());
     Ok((result, text))
+}
+
+/// The short id of each task a dependency event names, read once.
+fn named_tasks<'a>(be: &mut Backend, events: impl Iterator<Item = &'a Value>) -> render::ShortIds {
+    let mut ids = render::ShortIds::new();
+    for u in events.filter_map(|e| e["payload"]["depends_on"].as_str()) {
+        if ids.contains_key(u) {
+            continue;
+        }
+        let task = be.call("task.get", &json!({ "ref": u })).ok();
+        if let Some(n) = task.and_then(|t| t["short_id"].as_i64()) {
+            ids.insert(u.to_string(), n);
+        }
+    }
+    ids
 }
 
 /// `tasqx history <ref>` (D262): `event.list` scoped to the task, which
@@ -48,20 +65,7 @@ pub(crate) fn run_history(
     let task = be.call("task.get", &json!({ "ref": r#ref }))?;
     let limit = limit.unwrap_or(50);
     let result = be.call("event.list", &json!({ "ref": task["id"], "limit": limit }))?;
-    let mut ids = render::ShortIds::new();
-    for e in result["events"].as_array().into_iter().flatten() {
-        if let Some(u) = e["payload"]["depends_on"].as_str() {
-            if !ids.contains_key(u) {
-                if let Some(n) = be
-                    .call("task.get", &json!({ "ref": u }))
-                    .ok()
-                    .and_then(|t| t["short_id"].as_i64())
-                {
-                    ids.insert(u.to_string(), n);
-                }
-            }
-        }
-    }
+    let ids = named_tasks(be, result["events"].as_array().into_iter().flatten());
     let text = render::history(ctx, &task, &result, &ids, limit, crate::clock::now());
     Ok((result, text))
 }
