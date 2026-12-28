@@ -4,6 +4,21 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
+## Unreleased
+
+### Changed
+
+- `modify` prints the title it replaced, after `was`, and `task.modify` answers it as
+  `previous_title`.
+
+### Fixed
+
+- `tasqx modify 2 3` renamed task 2 to "3", and `tasqx modify 4 due:` renamed task 4 to
+  "due:". Both are refused now, name the right command and change nothing (D384).
+- `tasqx add "Call +31612345678 back"` took the phone number out of the title and made it
+  a tag. It stays in the title, in `add` and in `modify`, also when it is written with
+  spaces. `tasqx untag` still takes such a tag off (D384).
+
 ## 0.20.0
 
 Days and times are now those of your own clock: `due:17:00` is 17:00 where you are,

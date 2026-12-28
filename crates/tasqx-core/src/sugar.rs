@@ -78,8 +78,49 @@ pub const VALUE_KEYS: [(&str, ValueKey); 12] = [
 /// `tasqx add -- "Implement Display + std::error::Error"` stored a title with no
 /// `+` in it and created no tag. `+` is ordinary prose in a technical title
 /// ("Display + Error", "C++", "a + b"), so the loss is not exotic.
+///
+/// A phone number is declined too: see [`phone_words`].
 pub fn tag_of(tok: &str) -> Option<&str> {
-    tok.strip_prefix('+').filter(|t| !t.is_empty())
+    tok.strip_prefix('+')
+        .filter(|t| !t.is_empty() && phone_words(tok.split_whitespace()) == 0)
+}
+
+/// How many of `words`, counted from the first, it takes to see that a phone
+/// number starts there: `+31612345678` is one, `+31 6 12345678` is three. Zero
+/// when none does.
+///
+/// `add "Call +31612345678 back"` stored "Call back" and the tag `31612345678`
+/// (D384). A number has 8 digits, about the shortest with a country code, to 15,
+/// the most that E.164 allows. So `+2026` and `+42` stay tags, and so does a
+/// date such as `+2026-12-28`.
+pub fn phone_words<'a>(words: impl Iterator<Item = &'a str>) -> usize {
+    let mut digits = 0;
+    for (i, word) in words.enumerate() {
+        let part = if i == 0 {
+            word.strip_prefix('+')
+        } else {
+            Some(word)
+        };
+        let Some(more) = part.and_then(phone_digits) else {
+            return 0;
+        };
+        digits += more;
+        if digits >= 8 {
+            return if digits <= 15 { i + 1 } else { 0 };
+        }
+    }
+    0
+}
+
+/// The digits in one written part of a phone number, or `None` for another word.
+fn phone_digits(word: &str) -> Option<usize> {
+    let part = word.trim_end_matches([',', ';', ':', '.', '?', '!']);
+    let is_part = part.starts_with(|c: char| c.is_ascii_digit() || c == '(')
+        && part
+            .chars()
+            .all(|c| c.is_ascii_digit() || "-.()/".contains(c))
+        && part.parse::<jiff::civil::Date>().is_err();
+    is_part.then(|| part.chars().filter(char::is_ascii_digit).count())
 }
 
 /// The value key a token opens with, and the value after it — or `None` when the
@@ -138,7 +179,16 @@ pub(crate) fn inline_sugar_tokens(title: &str) -> Vec<String> {
         Ok(words) => words.into_iter().map(|w| w.text).collect(),
         Err(_) => title.split_whitespace().map(str::to_string).collect(),
     };
-    words.into_iter().filter(|w| is_sugar_token(w)).collect()
+    let mut found = Vec::new();
+    let mut rest = words.as_slice();
+    while let Some(word) = rest.first() {
+        let phone = phone_words(rest.iter().map(String::as_str));
+        if phone == 0 && is_sugar_token(word) {
+            found.push(word.clone());
+        }
+        rest = &rest[phone.max(1)..];
+    }
+    found
 }
 
 /// The additive `warnings` entry for a title carrying sugar, or `None`.
@@ -165,6 +215,36 @@ mod tests {
                 assert!(a == b || !b.starts_with(a), "{a} is a prefix of {b}");
             }
         }
+    }
+
+    #[test]
+    fn a_plus_before_a_phone_number_names_no_tag() {
+        for phone in [
+            "+31612345678",
+            "+31-6-12345678",
+            "+31(0)612345678",
+            "+31612345678,",
+            "+31 6 12345678",
+            "+1 555 123 4567",
+            "+3120 1234567",
+        ] {
+            assert_eq!(tag_of(phone), None, "{phone}");
+            let title = format!("call {phone} back");
+            assert!(inline_sugar_tokens(&title).is_empty(), "{title}");
+        }
+        for tag in [
+            "api",
+            "42",
+            "2026",
+            "2026-12-28",
+            "1.2.3",
+            "31612345678x",
+            "1234567890123456",
+        ] {
+            assert_eq!(tag_of(&format!("+{tag}")), Some(tag));
+        }
+        assert_eq!(inline_sugar_tokens("ship +42 2026-12-28"), ["+42"]);
+        assert_eq!(inline_sugar_tokens("+42 for 12345678 users"), ["+42"]);
     }
 
     #[test]

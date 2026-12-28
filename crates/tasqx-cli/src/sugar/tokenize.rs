@@ -1,7 +1,7 @@
 //! Argv words to sugar tokens: what a quoted argument keeps together and what a
 //! space splits.
 
-use tasqx_core::sugar::{is_sugar_token, split_key, tag_of, VALUE_KEYS};
+use tasqx_core::sugar::{is_sugar_token, phone_words, split_key, tag_of, VALUE_KEYS};
 use tasqx_core::ApiError;
 
 /// Turn argv into sugar tokens, respecting boundaries the shell already drew.
@@ -91,7 +91,24 @@ pub(super) fn tokenize_argv(args: &[String]) -> Result<Vec<SugarTok>, ApiError> 
             }
         }
     }
-    Ok(out)
+    Ok(join_phone_numbers(&out))
+}
+
+/// Make one token of a phone number that is written with spaces, because `+31`
+/// by itself is a tag.
+fn join_phone_numbers(toks: &[SugarTok]) -> Vec<SugarTok> {
+    let mut out = Vec::with_capacity(toks.len());
+    let mut rest = toks;
+    while let Some(first) = rest.first() {
+        let n = phone_words(rest.iter().map(|t| t.text.as_str())).max(1);
+        let texts: Vec<&str> = rest[..n].iter().map(|t| t.text.as_str()).collect();
+        out.push(SugarTok {
+            text: texts.join(" "),
+            quoted: first.quoted,
+        });
+        rest = &rest[n..];
+    }
+    out
 }
 
 /// One sugar token, plus whether any part of it arrived quoted.
@@ -152,11 +169,12 @@ fn is_spaced_tag(arg: &str) -> bool {
 /// exactly how `sayhi` got stored under a zero exit code.
 fn tokenize(raw: &str) -> Result<Vec<SugarTok>, ApiError> {
     let words = tasqx_core::filter::split_words(raw, "task text").map_err(ApiError::bad_request)?;
-    Ok(words
+    let toks: Vec<SugarTok> = words
         .into_iter()
         .map(|w| SugarTok {
             text: w.text,
             quoted: w.quoted,
         })
-        .collect())
+        .collect();
+    Ok(join_phone_numbers(&toks))
 }

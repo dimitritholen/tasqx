@@ -1,19 +1,18 @@
 //! The words of `tasqx tag` and `untag`, as stored tags.
 
-use tasqx_core::sugar::tag_of;
 use tasqx_core::ApiError;
 
 /// The tag names a `tasqx tag` / `tasqx untag` argument list denotes.
 ///
-/// The two surfaces must not disagree about what a tag IS, so this routes the
-/// `+`-prefixed spelling through [`tag_of`] — the same one decision `add` and
-/// `modify` make about their sugar — rather than growing a second stripper. A
-/// word without the `+` is the tag itself: on `tag`/`untag` the positional has
-/// no title to fall through to, so `tasqx tag 42 api` and `tasqx tag 42 +api`
-/// name one tag, and both are spellings a user will reach for.
+/// The `+` is optional here, and a word without it is the tag itself: on
+/// `tag`/`untag` the positional has no title to fall through to, so
+/// `tasqx tag 42 api` and `tasqx tag 42 +api` name one tag, and both are
+/// spellings a user will reach for.
 ///
-/// Two departures from the sugar path, both because there is no title here:
+/// Three departures from the sugar path, all because there is no title here:
 ///
+///  * A phone number after the `+` IS a tag. `untag` has to reach the ones that
+///    were stored before D384 kept them in the title.
 ///  * A bare `+` is **refused**, naming the word. C6's rule sends a token the
 ///    sugar declines to the TITLE, which is why `tasqx add "Display + Error"`
 ///    keeps its `+`. There is nowhere for it to go on this verb, so the choices
@@ -30,11 +29,14 @@ pub fn tag_arguments(words: &[String]) -> Result<Vec<String>, ApiError> {
     let mut out: Vec<String> = Vec::with_capacity(words.len());
     for word in words {
         let name = match word.starts_with('+') {
-            true => tag_of(word).ok_or_else(|| {
-                ApiError::bad_request(
-                    "a bare `+` names no tag — write the tag after it, as `+api` or `api`",
-                )
-            })?,
+            true => word
+                .strip_prefix('+')
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| {
+                    ApiError::bad_request(
+                        "a bare `+` names no tag — write the tag after it, as `+api` or `api`",
+                    )
+                })?,
             false => word.as_str(),
         };
         if name.is_empty() {

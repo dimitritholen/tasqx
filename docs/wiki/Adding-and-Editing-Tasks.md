@@ -31,6 +31,9 @@ tasqx add 'Ship the release due:friday +api !high est:4h'
 | `repeat:"every 2 weeks"`, `every:` or `recur:` | How often it comes back |
 | `remind:-1h` | A reminder, here one hour before the due time |
 
+A phone number such as `+31612345678` or `+31 6 12345678` is not a tag. It stays in
+the title.
+
 Put single quotes around the line. Without quotes your shell may change `!` or split
 `"every 2 weeks"` into three words.
 
@@ -62,6 +65,12 @@ Changes a task. It takes the same details as `add`:
 | `tasqx modify 42 due:friday '!high'` | Sets the due date and the priority |
 | `tasqx modify 42 Fix the login bug` | Replaces the title |
 | `tasqx modify 42 --clear due` | Removes the due date |
+
+When the title changes, the old one is printed under the task, after `was`.
+
+`modify` changes one task at a time. Give it two task numbers, and it refuses: the
+second one would become the title of the first. It also refuses a detail without a
+value, such as `due:`. Nothing changes then.
 
 To remove a value, use `--clear`. You can repeat it:
 

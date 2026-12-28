@@ -73,20 +73,15 @@ pub(crate) fn run_modify(
         guard_set_and_clear(&set, "priority", &p)?;
         set.insert("priority".into(), Value::String(p));
     }
-    if let Some(d) = parsed.due {
-        guard_set_and_clear(&set, "due", &d)?;
-        set.insert("due".into(), Value::String(datetime::parse_when(&d, now)?));
-    }
-    if let Some(s) = parsed.scheduled {
-        guard_set_and_clear(&set, "scheduled", &s)?;
-        set.insert(
-            "scheduled".into(),
-            Value::String(datetime::parse_when(&s, now)?),
-        );
-    }
-    if let Some(w) = parsed.wait {
-        guard_set_and_clear(&set, "wait", &w)?;
-        set.insert("wait".into(), Value::String(datetime::parse_when(&w, now)?));
+    for (field, when) in [
+        ("due", parsed.due),
+        ("scheduled", parsed.scheduled),
+        ("wait", parsed.wait),
+    ] {
+        if let Some(when) = when {
+            guard_set_and_clear(&set, field, &when)?;
+            set.insert(field.into(), datetime::parse_when(&when, now)?.into());
+        }
     }
     if let Some(r) = parsed.recurrence {
         guard_set_and_clear(&set, "recurrence", &r)?;
@@ -156,7 +151,8 @@ pub(crate) fn run_modify(
     }
 
     let task = read_back_or_self(be, &result);
-    let text = render::modified(ctx, &task, &set, &parsed.tags, crate::clock::now());
+    let mut text = render::modified(ctx, &task, &set, &parsed.tags, crate::clock::now());
+    text.push_str(&render::replaced_title(ctx, &result, &task));
     Ok((result, text))
 }
 
