@@ -53,13 +53,16 @@ pub(super) struct Model<'a> {
 /// The newest start and reopen per task, by its id and the op, off the export's
 /// own events. One that an `undo` on the same task took back is none.
 fn newest_starts(export: &Value) -> HashMap<(&str, &str), Timestamp> {
-    let events = array_at(export, "events");
-    let undos = events.iter().filter(|ev| ev["op"] == "undo");
+    let of_tasks = || {
+        let events = array_at(export, "events").iter();
+        events.filter(|ev| ev["entity"] == "task")
+    };
+    let undos = of_tasks().filter(|ev| ev["op"] == "undo");
     let undone: HashSet<_> = undos
         .map(|ev| (&ev["entity_id"], &ev["payload"]["reverted"]))
         .collect();
     let mut newest = HashMap::new();
-    for ev in events {
+    for ev in of_tasks() {
         let on = ev["entity_id"].as_str();
         let op = ev["op"]
             .as_str()
@@ -210,6 +213,21 @@ impl<'a> Model<'a> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A project can carry the id of a task, and neither its start nor its undo
+    /// is about that task.
+    #[test]
+    fn an_event_of_a_project_with_the_id_of_a_task_counts_for_nothing() {
+        let event = |id: &str, entity: &str, op: &str| {
+            json!({ "id": id, "entity": entity, "entity_id": "a", "op": op,
+                    "ts": "2026-01-01T09:00:00Z", "payload": { "reverted": "e1" } })
+        };
+        let started = |events: Value| !newest_starts(&json!({ "events": events })).is_empty();
+        let start = event("e1", "task", "start");
+        assert!(started(json!([start, event("e2", "project", "undo")])));
+        assert!(!started(json!([start, event("e2", "task", "undo")])));
+        assert!(!started(json!([event("e1", "project", "start")])));
+    }
 
     /// An `undo` takes back an event of its own task only.
     #[test]
