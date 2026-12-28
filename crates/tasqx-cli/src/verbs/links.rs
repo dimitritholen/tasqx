@@ -5,9 +5,9 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::verbs::bulk::pick::{pick, Picked};
+use crate::verbs::bulk::pick::pick;
 use crate::verbs::bulk::run_bulk;
-use crate::verbs::bulk::suggest::{command, is_filter, no_filter, whole_id};
+use crate::verbs::bulk::suggest::{command, is_filter, no_filter};
 use crate::verbs::echo::echo_write;
 use crate::{render, sugar, CmdOutcome};
 
@@ -35,15 +35,14 @@ pub(crate) fn run_tag(
     };
     let words = [std::slice::from_ref(&r#ref), tags].concat();
     if is_filter(&r#ref) && r#ref.parse::<i64>().is_err() {
-        return Err(no_filter(&words[..1], &[]));
+        return Err(no_filter(&words[..1]));
     }
     let picked = pick(be, &words)?;
     let tasks = picked.tasks();
     let tags = &words[picked.taken..];
     if tags.is_empty() {
-        return Err(no_tag(verb, picked));
+        return Err(no_tag(verb, be, &words));
     }
-    whole_id(&picked, &command(verb, &tasks, tags, &[]))?;
     let names = sugar::tag_arguments(tags)?;
     let [task] = &tasks[..] else {
         return run_bulk(be, ctx, &tasks, &[(method, json!({ "tags": names }))]);
@@ -61,19 +60,17 @@ pub(crate) fn run_tag(
 }
 
 /// `tag 2 2026`: the last number can have been meant as the tag.
-fn no_tag(verb: &str, mut picked: Picked) -> ApiError {
-    let last = picked.typed.pop().unwrap_or_default();
-    let tasks = picked.tasks();
-    if tasks.is_empty() || last.parse::<i64>().is_err() {
-        return ApiError::bad_request(
-            "no tag is named, only tasks — name the tag after the last task",
-        );
-    }
-    let tag = [format!("+{last}")];
+fn no_tag(verb: &str, be: &mut Backend, words: &[String]) -> ApiError {
+    let meant = match words {
+        [tasks @ .., last] if !tasks.is_empty() => match pick(be, tasks) {
+            Ok(tasks) => command(verb, &tasks.tasks(), &[format!("+{last}")], &[]),
+            Err(e) => return e,
+        },
+        _ => String::new(),
+    };
     ApiError::bad_request(format!(
-        "no tag is named, only tasks — name the tag after them. A tag of digits needs its plus: \
-         `{}`",
-        command(verb, &tasks, &tag, &[])
+        "no tag is named, only tasks — name the tag after them. A tag of digits needs its plus\
+         {meant}"
     ))
 }
 

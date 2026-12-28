@@ -6,7 +6,6 @@ use tasqx_core::ApiError;
 
 use crate::backend::Backend;
 use crate::render::is_uuid;
-use crate::sugar;
 
 /// The tasks at the front of a command's words.
 pub(crate) struct Picked {
@@ -14,9 +13,6 @@ pub(crate) struct Picked {
     pub(crate) typed: Vec<String>,
     /// How many words that were.
     pub(crate) taken: usize,
-    /// The first word that is only the beginning of an id. `typed` has the
-    /// number of its task.
-    pub(crate) short_id: Option<String>,
 }
 
 impl Picked {
@@ -32,14 +28,15 @@ impl Picked {
 }
 
 /// Read tasks until the first word that names none: a number, several as `1,3`,
-/// or an id. The first word always stands for a task, whatever it holds: the
-/// core refuses it when it names none.
+/// or a full id. The first word always stands for a task, whatever it holds: the
+/// core refuses it when it names none. An id in any other place, or only the
+/// beginning of one, is refused: it would become a tag or a title.
 pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiError> {
     let mut picked = Picked {
         typed: Vec::new(),
         taken: 0,
-        short_id: None,
     };
+    let mut others = Vec::new();
     for (i, word) in words.iter().enumerate() {
         let plain = match i {
             // `+2` names a task here and a tag everywhere after it.
@@ -49,18 +46,19 @@ pub(crate) fn pick(be: &mut Backend, words: &[String]) -> Result<Picked, ApiErro
                 .unwrap_or(word),
             _ => word,
         };
-        if let Some(named) = named(plain) {
-            picked.typed.extend(named);
-        } else if let Some(number) = task_beginning_with(be, word)? {
-            picked.typed.push(number.to_string());
-            picked.short_id.get_or_insert_with(|| word.clone());
-        } else if i == 0 {
-            picked.typed.push(word.clone());
-        } else {
-            break;
+        match named(plain) {
+            Some(named) if picked.taken == i => {
+                picked.typed.extend(named);
+                picked.taken += 1;
+            }
+            _ => others.push(word.as_str()),
         }
-        picked.taken += 1;
+        if i == 0 && picked.taken == 0 {
+            picked.typed.push(word.clone());
+            picked.taken = 1;
+        }
     }
+    no_id_in(be, &others)?;
     Ok(picked)
 }
 
@@ -70,54 +68,80 @@ fn named(word: &str) -> Option<Vec<String>> {
     if word.contains(char::is_whitespace) {
         return None;
     }
-    if is_uuid(word) {
-        return Some(vec![word.to_string()]);
-    }
-    let bare = |n: &str| n.parse::<i64>().map_or(n.to_string(), |n| n.to_string());
-    let numbers = sugar::task_numbers(word)?;
-    Some(numbers.into_iter().map(bare).collect())
+    let one = |part: &str| match part.strip_prefix('#').unwrap_or(part) {
+        number if is_number(number) => Some(
+            number
+                .parse::<i64>()
+                .map_or(number.into(), |n| n.to_string()),
+        ),
+        id => is_uuid(id).then(|| id.to_string()),
+    };
+    let parts = word.split(',').filter(|part| !part.is_empty());
+    let tasks = parts.map(one).collect::<Option<Vec<_>>>()?;
+    (!tasks.is_empty()).then_some(tasks)
 }
 
 fn is_number(word: &str) -> bool {
     !word.is_empty() && word.chars().all(|c| c.is_ascii_digit())
 }
 
-/// The task whose id begins with `word`, when `word` can be such a beginning.
-fn task_beginning_with(be: &mut Backend, word: &str) -> Result<Option<i64>, ApiError> {
-    const PAGE: usize = 10_000;
-    let hex = |text: &str| text.replace('-', "").to_ascii_lowercase();
-    let start = hex(word);
-    if start.len() < 8 || !start.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Ok(None);
+/// Refuse `words` when an id of a task is in one of them, or the beginning of
+/// one. One with a space in it was quoted, so it is a title.
+fn no_id_in(be: &mut Backend, words: &[&str]) -> Result<(), ApiError> {
+    let words = words.iter().filter(|w| !w.contains(char::is_whitespace));
+    let parts = words.flat_map(|word| word.split(','));
+    let parts = parts.map(|part| part.trim_start_matches(['+', '#']));
+    let ids: Vec<_> = parts.filter_map(|p| Some((p, id_digits(p)?))).collect();
+    if ids.is_empty() {
+        return Ok(());
     }
-    let mut found = Vec::new();
+    let tasks = every_task(be)?;
+    for (part, digits) in ids {
+        let mut found = tasks.iter().filter(|(id, _)| id.starts_with(&digits));
+        let Some((_, number)) = found.next() else {
+            continue;
+        };
+        let what = match (digits.len(), found.count()) {
+            (32, _) => format!("`{part}` is the id of task #{number}"),
+            (_, 0) => format!("`{part}` is the beginning of the id of task #{number}"),
+            (_, more) => format!(
+                "the ids of {} tasks begin with `{part}`, #{number} is one of them",
+                more + 1
+            ),
+        };
+        return Err(ApiError::bad_request(format!(
+            "{what} — name a task by its number, together with the others at the front"
+        )));
+    }
+    Ok(())
+}
+
+/// The digits of `part` when it is an id or the beginning of one: eight or more,
+/// with no dashes or with them where an id has them.
+fn id_digits(part: &str) -> Option<String> {
+    let dashes = |(i, c): (usize, char)| (c == '-') == [8, 13, 18, 23].contains(&i);
+    let shaped = !part.contains('-') || part.char_indices().all(dashes);
+    let digits = part.replace('-', "").to_ascii_lowercase();
+    let hex = digits.chars().all(|c| c.is_ascii_hexdigit());
+    (shaped && hex && (8..=32).contains(&digits.len())).then_some(digits)
+}
+
+/// The digits of the id of every task, and its number.
+fn every_task(be: &mut Backend) -> Result<Vec<(String, i64)>, ApiError> {
+    const PAGE: usize = 10_000;
+    let mut all = Vec::new();
     for page in 0.. {
         let ask = json!({ "fields": ["id", "short_id"], "limit": PAGE, "offset": page * PAGE });
         let listed = be.call("task.list", &ask)?;
         let rows = listed["tasks"].as_array().map_or(&[][..], Vec::as_slice);
-        let is_it = |row: &&Value| {
-            row["id"]
-                .as_str()
-                .is_some_and(|id| hex(id).starts_with(&start))
+        let task = |row: &Value| {
+            let id = row["id"].as_str()?.replace('-', "");
+            Some((id.to_ascii_lowercase(), row["short_id"].as_i64()?))
         };
-        found.extend(
-            rows.iter()
-                .filter(is_it)
-                .filter_map(|row| row["short_id"].as_i64()),
-        );
+        all.extend(rows.iter().filter_map(task));
         if rows.len() < PAGE {
             break;
         }
     }
-    match found[..] {
-        [] => Ok(None),
-        [one] => Ok(Some(one)),
-        // Tasks made in the same minute have ids that begin alike.
-        _ => Err(ApiError::bad_request(format!(
-            "the ids of {} tasks begin with `{word}`, one of them #{} — name the task by its \
-             number",
-            found.len(),
-            found[0]
-        ))),
-    }
+    Ok(all)
 }
