@@ -154,7 +154,7 @@ fn clock_day(at: Timestamp, now: Timestamp) -> String {
 /// What an event changed, in words, from its payload. The ops a reader meets
 /// on every task have their own spelling; any other op lists its plain fields,
 /// so an op this build has no words for still says something.
-fn change(ctx: &Ctx, op: &str, p: &Value, ids: &ShortIds, now: Timestamp) -> String {
+pub fn change(ctx: &Ctx, op: &str, p: &Value, ids: &ShortIds, now: Timestamp) -> String {
     let tags = |key: &str, sign: &str| {
         p.get(key)
             .and_then(Value::as_array)

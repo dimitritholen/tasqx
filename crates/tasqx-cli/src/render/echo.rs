@@ -44,6 +44,7 @@ mod links;
 mod modified;
 mod notes;
 mod project;
+mod redone;
 mod renumbered;
 mod sync;
 mod sync_automatic;
@@ -63,6 +64,7 @@ pub use notes::{budget_note, checks_note, export_note, forced_note, similar_note
 pub use project::{
     default_switched, note_line, project_archived, project_created, project_unarchived,
 };
+pub use redone::{redone, redone_step};
 pub(crate) use renumbered::not_kept;
 pub use renumbered::renumbered_words;
 pub use sync::{sync_set_up, sync_status, synced};

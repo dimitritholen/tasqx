@@ -189,11 +189,11 @@ stop any step on a task that it changed. The message names what is in the way.
 - **After a `modify`**, every field gets its old value back.
 - **After an `annotate`**, the note is removed, and `undo` prints its text one last
   time. The text goes from the history and from exports, and other computers lose it at
-  the next sync. This store keeps a copy for a later redo. Was it a password? Run
+  the next sync. This store keeps a copy for `tasqx redo`. Was it a password? Run
   `tasqx unannotate 42 <id>` too, with the `annotation_id` from `tasqx undo --json`, or
   remove such a note [with `unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate)
   instead of `undo`.
-- The history keeps both the change and the undo. There is no redo yet.
+- The history keeps both the change and the undo.
 
 To look first, without undoing anything:
 
@@ -203,11 +203,31 @@ tasqx undo --list
 
 It shows the last 20 steps, the newest first. `--limit 50` shows more. Each has a
 number, who made it (`you`, or the name of an agent), and whether it can go back now
-(`yes`, `no` or `undone`). It is empty for an undo, which does not go back. The line under
-the list says which step `tasqx undo` takes, and why when it cannot. If that step is not
+(`yes`, `no` or `undone`). It is empty for an undo, which does not go back, and `redo` for
+the one that `tasqx redo` takes now. The line under the list says which step `tasqx undo` takes, and why when it cannot. If that step is not
 among those shown, a higher `--limit` shows the reason. An agent that runs the `tasqx` command itself
 also shows as `you`. Changes that a sync or an import brought in, and those from
 before you updated tasqx, are not in the list.
+
+## tasqx redo
+
+Does again what your last `undo` took back.
+
+```console
+tasqx redo
+```
+
+Run it again for the undo before that one. So after three times `undo`, three times `redo`
+brings everything back. When you change something new, that ends: there is nothing to redo
+any more.
+
+- The command runs again **now**, with the values it had. A task is done at this moment, and
+  a `start` starts the clock at this moment.
+- An agent that changes something else is not in the way. If it changed the same field, tag
+  or note after your `undo`, `redo` refuses and names that change.
+- A task that somebody claimed in the meantime is not started. `redo` changes no claim.
+- A note comes back with its text, but as a new note with a new id.
+- Changed your mind again? `tasqx undo` takes the redo back.
 
 ## tasqx history
 

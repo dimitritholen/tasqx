@@ -37,7 +37,7 @@ pub(crate) use check::{run_check, run_git};
 pub(crate) use echo::run_call;
 pub(crate) use editor::write_new;
 pub(crate) use export::{run_export, write_atomically};
-pub(crate) use history::{run_history, run_undo, run_undo_list};
+pub(crate) use history::{run_history, run_redo, run_undo, run_undo_list};
 pub(crate) use import::run_import;
 pub(crate) use lifecycle::{
     claim_params, run_adjust, run_cancel, run_claim, run_claimed_ref, run_done, run_simple_ref,

@@ -1,5 +1,6 @@
 //! `COMMAND_REF`: the command records, in groups of a file each, read in one order.
 
+mod attached;
 mod changes;
 mod daily;
 mod integration;
@@ -16,6 +17,7 @@ const GROUPS: &[&[CmdDoc]] = &[
     daily::DAILY,
     working::WORKING,
     changes::CHANGES,
+    attached::ATTACHED,
     projects::PROJECTS,
     reading::READING,
     settings::SETTINGS,

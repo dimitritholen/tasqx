@@ -1,4 +1,4 @@
-//! `tasqx undo` and `tasqx history`.
+//! `tasqx undo`, `tasqx redo` and `tasqx history`.
 
 use serde_json::{json, Value};
 
@@ -18,7 +18,8 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
     let mut text = String::new();
     // A daemon from before the steps answers with its one change and no list.
     let changes = result["changes"].as_array();
-    for change in changes.map_or(std::slice::from_ref(&result), Vec::as_slice) {
+    let each = changes.map_or(std::slice::from_ref(&result), Vec::as_slice);
+    for change in &each[..shown(each)] {
         let blocker: Vec<i64> = change["restored"]["depends_on"]
             .as_i64()
             .into_iter()
@@ -27,10 +28,42 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx, step: Option<i64>) -> CmdOut
         let titles = titles_of(be, &blocker);
         text += &render::undone(ctx, change, &task, &titles, crate::clock::now());
     }
+    text += &and_more(each);
     if changes.is_some() {
         text += &render::undone_step(ctx, &result);
     }
     Ok((result, text))
+}
+
+/// `tasqx redo` (D394): a line for each change, as `undo` gives it.
+pub(crate) fn run_redo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+    let result = be.call("event.redo", &json!({}))?;
+    let events = result["events"].as_array().map_or(&[][..], Vec::as_slice);
+    let first = &events[..shown(events)];
+    let ids = named_tasks(be, first.iter());
+    let mut text = String::new();
+    for event in first {
+        let task = be.call("task.get", &json!({ "ref": event["entity_id"] }))?;
+        text += &render::redone(ctx, event, &task, &ids, crate::clock::now());
+    }
+    text += &and_more(events);
+    text += &render::redone_step(&result);
+    Ok((result, text))
+}
+
+/// A bulk change can touch hundreds of tasks, and each line reads its task.
+const MOST_SHOWN: usize = 20;
+
+fn shown(changes: &[Value]) -> usize {
+    changes.len().min(MOST_SHOWN)
+}
+
+fn and_more(changes: &[Value]) -> String {
+    match changes.len() - shown(changes) {
+        0 => String::new(),
+        1 => "And 1 more change.\n".to_string(),
+        more => format!("And {more} more changes.\n"),
+    }
 }
 
 /// `tasqx undo --list` (D390).
@@ -96,5 +129,47 @@ mod tests {
         let (_, text) = run_undo(&mut be, &ctx, None).expect("undone");
         assert!(text.contains("undid accept"), "{text}");
         assert!(!text.contains("Step"), "{text}");
+    }
+
+    /// The line of each task, up to twenty; the rest is counted.
+    #[test]
+    fn a_step_with_many_tasks_names_the_first_twenty_and_counts_the_rest() {
+        let text = |run: fn(&mut Backend, &Ctx) -> CmdOutcome, count: i64| {
+            let mut be = Backend::Played(Box::new(move |method, params| {
+                let each = |of: fn(i64) -> Value| (1..=count).map(of).collect::<Vec<_>>();
+                Ok(match method {
+                    "event.revert" => {
+                        json!({ "step": 8, "passed_over": 0, "changes": each(|n| json!({
+                        "reverted": { "op": "done" }, "short_id": n, "restored": { "status": "pending" },
+                    })) })
+                    }
+                    "event.redo" => {
+                        json!({ "step": 9, "redone": 7, "undo": 8, "events": each(|n| json!({
+                        "op": "done", "entity_id": n, "payload": { "from": "pending" },
+                    })) })
+                    }
+                    _ => json!({ "short_id": params["ref"], "title": "paint", "status": "done" }),
+                })
+            }));
+            let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
+            run(&mut be, &ctx).expect("ran").1
+        };
+        let undo: fn(&mut Backend, &Ctx) -> CmdOutcome = |be, ctx| run_undo(be, ctx, None);
+        for (run, said) in [(undo, "undid done"), (run_redo, "redid done")] {
+            let both = text(run, 2);
+            assert!(
+                both.contains("#1  paint") && both.contains("#2  paint"),
+                "{both}"
+            );
+            assert!(!both.contains("more change"), "{both}");
+            assert!(text(run, 21).contains("\nAnd 1 more change.\n"));
+            let many = text(run, 60);
+            assert_eq!(many.matches(said).count(), 20, "{many}");
+            assert!(
+                many.contains("#20  paint") && !many.contains("#21"),
+                "{many}"
+            );
+            assert!(many.contains("\nAnd 40 more changes.\nStep "), "{many}");
+        }
     }
 }

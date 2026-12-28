@@ -161,6 +161,12 @@ pub(super) enum Command {
     Duplicate(Duplicate),
     Reopen(Reopen),
     Undo(Undo),
+    /// Do again what your last `undo` took back (maps to event.redo).
+    ///
+    /// Run it again to go on, until you change something new. It happens now and
+    /// is a step of its own, so `undo` takes it back again.
+    #[command(after_help = crate::docs::cmddoc::after_help("redo"))]
+    Redo,
     History(History),
     Annotate(Annotate),
     Unannotate(Unannotate),

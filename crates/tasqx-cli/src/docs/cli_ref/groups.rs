@@ -43,6 +43,7 @@ pub(super) const COMMAND_GROUPS: [(&str, &[&str]); 7] = [
             "duplicate",
             "pick",
             "undo",
+            "redo",
             "history",
             "git",
             "dep",
