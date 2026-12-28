@@ -45,6 +45,20 @@ describe('a key that opened a field and is still held down', () => {
   });
 });
 
+test('a letter on a button of a form is not a command, a global key still is', () => {
+  const letter = vi.fn();
+  const escape = vi.fn();
+  renderHook(() => useShortcuts([{ keys: 'g d', run: letter }, { keys: 'n', run: letter }, { keys: 'Escape', run: escape, global: true }]));
+  const { getByRole } = render(
+    <form>
+      <button type="button">Cancel</button>
+    </form>,
+  );
+  for (const key of ['n', 'g', 'd', 'Escape']) fireEvent.keyDown(getByRole('button'), { key });
+  expect(letter).not.toHaveBeenCalled();
+  expect(escape).toHaveBeenCalledTimes(1);
+});
+
 test('runs a modifier chord with Ctrl off macOS', () => {
   const run = vi.fn();
   renderHook(() => useShortcuts([{ keys: 'mod+k', run, global: true }]));

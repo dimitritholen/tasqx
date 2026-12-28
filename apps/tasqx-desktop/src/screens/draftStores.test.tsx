@@ -82,7 +82,7 @@ it('a note typed before any store answered is not given to the one that does', a
 });
 
 it('a new task typed for one store is not in the form on another', async () => {
-  const { script } = daemon({ 'task.add': { short_id: 61 } });
+  const { script } = daemon({ 'task.add': { short_id: 61, title: 'Made', project: null } });
   const capabilities = script['core.capabilities'] as Capabilities;
   script['core.capabilities'] = { ...capabilities, ...A };
   const it = await open(script, '#/tasks');

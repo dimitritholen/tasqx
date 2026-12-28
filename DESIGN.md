@@ -22274,3 +22274,30 @@ well, and an app and a daemon of different versions would no longer find each ot
 **Where:** `crates/tasqx-core/src/daemon/{pipe_owner,reach,socket}.rs`,
 `crates/tasqx-cli/src/unreached.rs`, `apps/tasqx-desktop/src-tauri/src/{stream,lib}.rs`,
 `apps/tasqx-desktop/src/api/client.ts`.
+
+### D384 — On the desktop's Tasks screen every way to a new task reads the filter, a task the filter hides is announced, and a form owns the letters pressed in it (task #742; amends D307)
+
+**Decision.**
+
+- *One rule for the prefill.* `n`, New and both empty states start the form with the
+  project and tags that D307 lets the no-match button take from the filter. A filter that
+  D307 does not read starts a blank form. An open form follows the filter in use when `n`
+  is pressed again, as long as nothing was typed in it.
+- *A task that the filter hides is said to be.* A line above the list names the task and
+  the project the daemon filed it in, with a button that opens it. It goes with the
+  filter it is about, or when dismissed. The daemon decides: the newest tasks that match
+  the filter are read after the write. When that read fails, the line says that it is
+  not known.
+- *`n` goes back to an open form*, also while offline, and keeps what is typed.
+- *A letter on any control of a form is not a command.* `shortcuts.ts` holds it for every
+  form, as it did for text fields. Esc and the Ctrl chords still work.
+
+**Why.** Under `project:X`, `n` filed the task in the default project, the list did not show
+it and nothing said so. With a form open `n` did nothing, so the title typed after it ran as
+commands on the selected task.
+
+**Rejected: compare with the rows on screen.** The task can be on another page.
+**Rejected: clear the filter to show the task.** The reader chose that list.
+
+**Where:** `apps/tasqx-desktop/src/screens/{useNewTaskForm.ts,NewTaskNews.tsx}`,
+`apps/tasqx-desktop/src/shell/shortcuts.ts`.

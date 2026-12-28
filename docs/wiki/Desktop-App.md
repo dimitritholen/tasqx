@@ -155,7 +155,13 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | `Esc` | Close the dialog, leave the text field, close the pane, then clear the filter, or on Graph the selection. One at a time |
 
 In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
-`d` marks it done. A letter does nothing while you type in a text field.
+`d` marks it done. A letter does nothing while you type in a text field or are on a
+button of a form.
+
+On Tasks, a new task starts with the project and the tags of the filter. A filter with
+quotes, brackets or `or` gives an empty form. When the filter hides the task you made,
+a line above the list says so and names its project; press **Open** there to read the
+task. With a form still open, `n` goes back to it and keeps what you typed.
 
 ## Sync
 
