@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
-use super::{listed, muted_line, new_values, packed, tasks, tasks_of, INDENT};
+use super::{listed, muted_line, new_values, packed, tasks, tasks_of, Told, INDENT};
 use crate::render::echo::fact::Fact;
 use crate::theme::Ctx;
 use crate::verbs::Found;
@@ -18,7 +18,7 @@ pub(crate) fn question(
     found: &Found,
     now: Timestamp,
 ) -> String {
-    let mut out = listed(ctx, tried, changes, (found.first(), "now"), now);
+    let mut out = listed(ctx, tried, changes, (found.first(), Told::Before), now);
     let unused = match found.unused {
         1 => "number without a task",
         _ => "numbers without a task",

@@ -305,6 +305,21 @@ const CHOSEN: &[Typed] = &[
     ("done \"O'Brien$5\"", "write `title:` before it", ""),
     ("done stauts:done --yes", "stauts", ""),
     ("done status:done --yes", "no task to change", ""),
+    ("done '(+old)or(2)' --yes", "not with both", ""),
+    ("done '(+old)and(Report)' --yes", "write `title:`", ""),
+    ("done '\"a:b\" or +old' --yes", "write `title:`", ""),
+    (
+        "done +old OR title:Paper --yes",
+        "3 tasks",
+        "1.status=done 2.status=done 3.status=done",
+    ),
+    ("done -old --yes", "done", "2.status=done"),
+    (
+        "cancel --yes -old @working",
+        "cancelled",
+        "2.status=cancelled",
+    ),
+    ("done -2 --yes", "'-2'", ""),
     ("done +nobody --yes", "no task to change", ""),
     (
         "done +old --tool x --yes",

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use tasqx_core::ApiError;
 
 use super::call_bulk;
-use super::choose::Found;
+use super::choose::{Choice, Found};
 use super::suggest::Flag;
 use crate::backend::Backend;
 use crate::theme::{detect_stderr_cols, Caps, Ctx};
@@ -32,16 +32,19 @@ impl How {
     }
 }
 
-/// Run `changes` on the tasks that were `found`, after a yes. The revisions go
+/// Run `changes` on the tasks of `choice`, after a yes. The revisions go
 /// along, so a task that changed since it was read stops all of it.
 pub(crate) fn run_found(
     be: &mut Backend,
     ctx: &Ctx,
     how: How,
-    found: &Found,
+    choice: &Choice,
     changes: &[(&str, Value)],
 ) -> CmdOutcome {
-    let there = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let found = choice.find(be)?;
+    let there = std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && std::io::stderr().is_terminal();
     if !how.yes && (how.json || !there) {
         return Err(ApiError::bad_request(format!(
             "this would change {}, and there is nobody to ask here, so nothing was changed — add \
@@ -57,7 +60,7 @@ pub(crate) fn run_found(
         says_yes(std::io::stdin().lock())
     };
     let ask: Option<Ask> = (!how.yes).then_some(&mut person);
-    after_a_yes(be, ctx, (found, changes), ask)
+    after_a_yes(be, ctx, (choice, &found, changes), ask)
 }
 
 type Ask<'a> = &'a mut dyn FnMut(&str) -> bool;
@@ -65,10 +68,9 @@ type Ask<'a> = &'a mut dyn FnMut(&str) -> bool;
 fn after_a_yes(
     be: &mut Backend,
     ctx: &Ctx,
-    (found, changes): (&Found, &[(&str, Value)]),
+    (choice, found, changes): (&Choice, &Found, &[(&str, Value)]),
     ask: Option<Ask>,
 ) -> CmdOutcome {
-    let entry = |row: &Value| json!({ "ref": row["short_id"], "expected_rev": row["_rev"] });
     let entries: Vec<_> = found.rows.iter().map(entry).collect();
     if let Some(ask) = ask {
         // The same changes, taken back: what refuses says so before the question.
@@ -80,11 +82,48 @@ fn after_a_yes(
                 "the answer was not yes, so nothing was changed",
             ));
         }
+        still_as_shown(be, choice, &found.rows)?;
     }
     let result = call_bulk(be, &entries, changes, false)?;
     let now = crate::clock::now();
     let text = render::several(ctx, &result, changes, found.first(), now);
     Ok((result, text))
+}
+
+/// A number can be another task by the time of the yes, so the id goes along. One
+/// from an import can read as the number of another task; that one does not.
+fn entry(row: &Value) -> Value {
+    let id = row["id"].as_str().filter(|id| render::is_uuid(id));
+    let task = id.map_or(row["short_id"].clone(), Value::from);
+    json!({ "ref": task, "expected_rev": row["_rev"] })
+}
+
+/// Refuse when a task is no longer what the question showed. An import can
+/// change a title or a tag and leave the revision as it is.
+fn still_as_shown(be: &mut Backend, choice: &Choice, shown: &[Value]) -> Result<(), ApiError> {
+    let stopped = |e: ApiError| {
+        ApiError::new(
+            e.code,
+            format!("nothing was changed: {}", e.message),
+            e.data,
+        )
+    };
+    let now = choice.read(be).map_err(stopped)?.rows;
+    let same = |a: &Value, b: &Value| {
+        let mut fields = ["id", "short_id", "_rev", "title"].iter();
+        fields.all(|field| a[field] == b[field])
+    };
+    let gone = shown
+        .iter()
+        .filter(|row| !now.iter().any(|other| same(row, other)));
+    let gone: Vec<_> = gone.map(|row| format!("#{}", row["short_id"])).collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    Err(stopped(ApiError::conflict(format!(
+        "{} changed while the question was open — repeat the command to see what it is now",
+        gone.join(", ")
+    ))))
 }
 
 /// Only a typed yes is one: Enter and the end of the input are a no.

@@ -298,3 +298,18 @@ fn an_unterminated_quote_is_refused_and_names_its_surface() {
         .to_string();
     assert!(e.contains("unterminated") && e.contains("filter"), "{e}");
 }
+
+/// A command that changes tasks refuses what a list looks for in the titles.
+#[test]
+fn bare_words_are_what_the_parser_looks_for_in_titles() {
+    let bare = |text| bare_words(text, anchor()).expect("words").join(" ");
+    for (text, words) in [
+        ("(+old)or(2)", "2"),
+        ("+old OR -new And due:today", ""),
+        ("title:bank or title:\"the bank\"", ""),
+        ("(bank +old) \"and\" \"a:b\"", "bank and a:b"),
+        ("@working status:any", ""),
+    ] {
+        assert_eq!(bare(text), words, "{text}");
+    }
+}

@@ -22,10 +22,13 @@ pub(super) fn takes_a_filter(cmd: &clap::Command, name: &str, rest: &[OsString])
     let mut words = rest.iter().filter_map(|word| word.to_str());
     while let Some(word) = words.next() {
         let value_follows = match word.strip_prefix("--") {
+            Some("") => return false,
             Some(long) => !long.contains('=') && long_value_follows(sub, long),
-            None if word.starts_with('-') => {
-                declared_short(sub, word).is_some_and(|c| short_takes_value(sub, c))
-            }
+            None if word.starts_with('-') => match declared_short(sub, word) {
+                Some(c) => short_takes_value(sub, c),
+                // `-2` can also be a slip for task 2, so that stays an error.
+                None => return !word[1..].starts_with(|c: char| c.is_ascii_digit()),
+            },
             None => return is_filter(word),
         };
         if value_follows {
@@ -50,6 +53,10 @@ mod tests {
             ("done 2 due:friday -x", false),
             ("done --holder a:b 2 -x", false),
             ("done -- -x", false),
+            ("done -old +ready", true),
+            ("cancel --yes -old", true),
+            ("done -2", false),
+            ("done -h", false),
             ("tag +old -x", false),
         ] {
             let words: Vec<OsString> = line.split(' ').map(OsString::from).collect();

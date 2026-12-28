@@ -1,6 +1,7 @@
 //! One token to one leaf of the tree.
 
 use super::tree::Expr;
+use super::words::{tokenize, Tok};
 use super::*;
 use crate::datetime::DueBound;
 
@@ -158,6 +159,20 @@ pub(super) fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, Filt
         }
         Err(e) => Err(e),
     }
+}
+
+/// The words of `input` that search the titles without a `title:` before them,
+/// as the parser reads them. In a list they are handy; a command that changes
+/// what it finds refuses them, as `2` there is a title and not task 2.
+pub fn bare_words(input: &str, now: Timestamp) -> Result<Vec<String>, FilterError> {
+    let joins = |t: &Tok| {
+        let mut signs = ["(", ")", "and", "or"].iter();
+        !t.quoted && signs.any(|sign| t.text.eq_ignore_ascii_case(sign))
+    };
+    let is_title = |t: &Tok| matches!(leaf(&t.text, t.quoted, now), Ok(Expr::Pred(Pred::Title(_))));
+    let mut words = tokenize(input)?;
+    words.retain(|t| !joins(t) && !t.text.starts_with("title:") && is_title(t));
+    Ok(words.into_iter().map(|t| t.text).collect())
 }
 
 /// [`bound`] for a stamp: a day is taken from the local calendar (D377).

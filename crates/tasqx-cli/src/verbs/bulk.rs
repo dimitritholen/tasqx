@@ -13,19 +13,17 @@ pub(super) mod choose;
 pub(super) mod pick;
 pub(super) mod suggest;
 
-/// What the words of `done` and `cancel` choose: tasks, or what a filter or a
-/// range found.
+/// What the words of `done` and `cancel` choose: tasks, or a filter or a range.
 pub(super) enum Chosen {
     Named(Vec<String>),
-    Found(choose::Found),
+    Found(choose::Choice),
 }
 
 /// Read which tasks `words` choose.
 pub(super) fn chosen(be: &mut Backend, words: &[String]) -> Result<Chosen, ApiError> {
     let picked = pick::pick(be, words, true)?;
     if picked.none {
-        let filter = choose::filter_of(words)?;
-        return Ok(Chosen::Found(choose::by_filter(be, &filter)?));
+        return Ok(Chosen::Found(choose::filter_of(words)?));
     }
     if let Some(word) = words.get(picked.taken) {
         return Err(ApiError::bad_request(format!(
@@ -36,7 +34,7 @@ pub(super) fn chosen(be: &mut Backend, words: &[String]) -> Result<Chosen, ApiEr
     if !picked.has_range() {
         return Ok(Chosen::Named(picked.tasks()));
     }
-    Ok(Chosen::Found(choose::by_number(be, &picked)?))
+    Ok(Chosen::Found(choose::Choice::Numbers(picked)))
 }
 
 /// `task.bulk`, or the way out when the daemon is from before that method.
