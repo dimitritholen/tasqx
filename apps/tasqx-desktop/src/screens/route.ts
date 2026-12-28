@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useConnection } from '../api';
 import { pageKey, refreshPage } from '../api/baseline';
 import type { TaskDetail } from '../api/types';
-import { updateQuery, useRoute } from '../shell/router';
+import { currentRoute, navigate, updateQuery, useRoute } from '../shell/router';
 import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import type { DashboardStore, RouteState } from '../state/store';
@@ -142,6 +142,13 @@ export function setSelection(shortId: number | null): void {
 export function selectFound(store: DashboardStore, task: TaskDetail): void {
   store.showTask(task);
   setSelection(task.short_id);
+}
+
+/** Show a task that was just found by its uuid on Tasks, from whichever screen. On Tasks the list stays as it is filtered. */
+export function showFound(store: DashboardStore, task: TaskDetail): void {
+  if (currentRoute().screen === 'tasks') return selectFound(store, task);
+  store.showTask(task);
+  navigate({ screen: 'tasks', query: { sel: String(task.short_id) } });
 }
 
 /**
