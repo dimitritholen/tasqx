@@ -61,7 +61,7 @@ const CASES: Record<string, Case> = {
     send: press('Create'),
     name: 'a new task',
     spelled: (text) => `Title: ${text}`,
-    lands: { short_id: 61, title: 'Made', project: null },
+    lands: { id: 'uuid-61', short_id: 61, title: 'Made', project: null },
   },
   'a note': {
     open: (answer) =>

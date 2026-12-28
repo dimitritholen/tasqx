@@ -119,7 +119,7 @@ describe('the documents of Memory (D357)', () => {
 describe('what was being typed', () => {
   it.each([
     { hash: '#/notes', loaded: LOADED.notes, method: 'note.add', open: null, field: 'Capture', text: 'half a thought', answer: noteRow({ short_id: 9 }) },
-    { hash: '#/tasks', loaded: LOADED.tasks, method: 'task.add', open: 'New task', field: 'Title', text: 'half a title', answer: { short_id: 2, title: 'half a title', project: null } },
+    { hash: '#/tasks', loaded: LOADED.tasks, method: 'task.add', open: 'New task', field: 'Title', text: 'half a title', answer: { id: 'uuid-2', short_id: 2, title: 'half a title', project: null } },
     { hash: '#/projects', loaded: LOADED.projects, method: 'project.create', open: 'New project', field: 'Name', text: 'website2', answer: { name: 'website2', default: false, current_default: null } },
   ])('stays through an outage on $hash, is refused meanwhile, and is saved after it', async ({ hash, loaded, method, open, field, text, answer }) => {
     const it = await live(everything({ [method]: answer }), hash);

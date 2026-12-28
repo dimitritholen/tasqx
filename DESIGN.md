@@ -22285,9 +22285,10 @@ well, and an app and a daemon of different versions would no longer find each ot
   is pressed again, as long as nothing was typed in it.
 - *A task that the filter hides is said to be.* A line above the list names the task and
   the project the daemon filed it in, with a button that opens it. It goes with the
-  filter it is about, or when dismissed. The daemon decides: the newest tasks that match
-  the filter are read after the write. When that read fails, the line says that it is
-  not known.
+  filter it is about, or when dismissed. The daemon decides: after the
+  write it is asked for the tasks with this title under the filter, and the new one is known
+  by its uuid. When that read fails, the line says that it is not known. The line goes too
+  once an edit brings the task into the list. Open finds the task by its uuid (D329).
 - *`n` goes back to an open form*, also while offline, and keeps what is typed.
 - *A letter on any control of a form is not a command.* `shortcuts.ts` holds it for every
   form, as it did for text fields. Esc and the Ctrl chords still work.
