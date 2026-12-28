@@ -11,7 +11,8 @@ export type LiveRead<T> = Read<T> & { retry: () => void };
 /**
  * One slot kept in step with the daemon while the component is mounted: read
  * on mount, on every return to live, when the question changes and on each
- * event of its kind. `load` may be a new function each render; `question` says
+ * event of its kind. What stands beside the rows of the page is not `fresh` from
+ * such an event until its own answer: the rows may be newer. `load` may be a new function each render; `question` says
  * what it asks.
  */
 export function useLiveRead<T>(slot: string, question: string, kind: Stale, load: (client: ApiClient) => Promise<T>): LiveRead<T> {
@@ -27,7 +28,11 @@ export function useLiveRead<T>(slot: string, question: string, kind: Stale, load
     if (!live) return;
     const run = () => void reads.run(slot, () => latest.current(client));
     run();
-    const unwatch = reads.watch(kind, run);
+    const again = () => {
+      if (kind === 'page') reads.drop(slot);
+      run();
+    };
+    const unwatch = reads.watch(kind, again);
     return () => {
       unwatch();
       reads.drop(slot);

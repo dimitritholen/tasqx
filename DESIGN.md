@@ -22308,7 +22308,7 @@ commands on the selected task.
 **Decision.**
 
 - *Overdue and running over the list are counted under its filter*, by the daemon, and are left out
-  until they are known. The sidebar and the dashboard still count the store.
+  until they are known, after every change again. The sidebar and the dashboard still count the store.
 - *The Sort menu offers `project` and `status` (D386) when the daemon takes them.* No capability
   names the sort keys, so each connection is asked once. An address with a key that the daemon
   refuses opens in the usual order, as one with an unknown key does.
