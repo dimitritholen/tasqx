@@ -80,8 +80,9 @@ pub(super) fn on_the_command_line(method: &str) -> String {
     let rows: String = verbs
         .iter()
         .map(|verb| {
-            let link = code_link(&format!("cli-{verb}"), &format!("tasqx {verb}"));
-            format!("<li>{link}: {}</li>", describe(verb_summary(verb)))
+            let (form, summary) = form_for(verb, method);
+            let link = code_link(&format!("cli-{verb}"), &format!("tasqx {form}"));
+            format!("<li>{link}: {}</li>", describe(summary))
         })
         .collect();
     format!("<ul>{rows}</ul>")
@@ -135,6 +136,19 @@ pub(in crate::docs) fn verbs_for(method: &str) -> Vec<&'static str> {
         .filter(|(_, _, cell)| names_method(cell, method))
         .map(|(verb, ..)| *verb)
         .collect()
+}
+
+/// How `verb` is written to reach `method`, and what it does then. A flag can
+/// make a verb that writes one that only reads, and a reader who is sent to the
+/// bare verb would run the write.
+pub(in crate::docs) fn form_for(verb: &'static str, method: &str) -> (&'static str, &'static str) {
+    match (verb, method) {
+        ("undo", "event.steps") => (
+            "undo --list",
+            "Show the last changes and which one `undo` takes back. It only reads.",
+        ),
+        _ => (verb, verb_summary(verb)),
+    }
 }
 
 fn names_method(cell: &str, method: &str) -> bool {

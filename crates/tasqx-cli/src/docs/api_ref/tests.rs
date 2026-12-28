@@ -260,3 +260,16 @@ fn a_response_is_a_row_per_field() {
         "{out}"
     );
 }
+
+/// Bare `tasqx undo` reverts a change, so the page of the method that only
+/// reads must not send a reader there.
+#[test]
+fn the_page_of_the_steps_names_the_list_and_not_the_undo() {
+    for id in ["api-event.steps", "api-event.revert"] {
+        let html = page(id);
+        let listed =
+            html.contains(">tasqx undo --list</a>") || html.contains(">tasqx undo --list</code>");
+        assert_eq!(listed, id == "api-event.steps", "{id}");
+    }
+    assert!(page("api-event.steps").contains("It only reads."));
+}

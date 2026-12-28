@@ -24,7 +24,9 @@
 
 use serde_json::Value;
 
-use super::api_ref::{action_phrase, example, group_of, response_json, tool_for, verbs_for};
+use super::api_ref::{
+    action_phrase, example, form_for, group_of, response_json, tool_for, verbs_for,
+};
 use super::pages::{Branch, Leaf};
 use super::params::{field_head, field_list};
 use super::parts::{code_link, describe, h2, note, opening, p, split_sentence};
@@ -192,7 +194,7 @@ fn operations(o: &Object) -> String {
 fn operation(method: &str) -> Vec<String> {
     let verbs: Vec<String> = verbs_for(method)
         .iter()
-        .map(|v| code_link(&format!("cli-{v}"), v))
+        .map(|v| code_link(&format!("cli-{v}"), form_for(v, method).0))
         .collect();
     let tool = tool_for(method).map_or(String::new(), |(t, a)| {
         let link = code_link(&format!("mcp-{}", t.name), t.name);

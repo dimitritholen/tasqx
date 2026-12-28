@@ -4,17 +4,20 @@ use super::*;
 use serde_json::json;
 use tasqx_core::Engine;
 
-/// D389: an undone note is one row, and a full page still says that older
-/// events may exist, although a row of it is left out.
-#[test]
-fn an_undone_note_is_one_row_and_a_full_page_keeps_its_footer() {
-    let mono = crate::theme::builtin("mono").unwrap();
+fn mono() -> Ctx {
     let caps = crate::theme::Caps {
         depth: crate::theme::ColorDepth::Truecolor,
         ansi: false,
         unicode: true,
     };
-    let ctx = Ctx::new(mono, caps).with_time_format(TimeFormat::Iso);
+    Ctx::new(crate::theme::builtin("mono").unwrap(), caps)
+}
+
+/// D389: an undone note is one row, and a full page still says that older
+/// events may exist, although a row of it is left out.
+#[test]
+fn an_undone_note_is_one_row_and_a_full_page_keeps_its_footer() {
+    let ctx = mono().with_time_format(TimeFormat::Iso);
     let e = Engine::open_in_memory().unwrap();
     e.task_add(&json!({ "title": "t" })).unwrap();
     e.annotation_add(&json!({ "ref": 1, "body": "wrong" }))
@@ -51,4 +54,42 @@ fn an_actor_is_shortened_only_where_it_ends_in_a_connection_id() {
     assert_eq!(who(&format!("mcp:{id}")), "mcp:93f1");
     assert_eq!(who("mcp:user"), "mcp:user");
     assert_eq!(who("user"), "user");
+}
+
+/// What `undo --list` draws of `step` at `cols`.
+fn listed(cols: usize, step: Value) -> String {
+    let result = json!({ "last_is_a_step": true, "steps": [step] });
+    let now = "2026-09-24T12:00:00Z".parse().unwrap();
+    steps(&mono().with_cols(cols), &result, &ShortIds::new(), 20, now)
+}
+
+/// A narrow terminal gets two lines a step, and no line wraps.
+#[test]
+fn a_narrow_list_of_steps_keeps_who_and_the_state() {
+    let step = json!({
+        "step": 12345, "ts": "2026-09-14T09:00:00Z", "state": "undone_in_part",
+        "actor": "mcp:claude-code:01a2bce4-2d7a-73ae-afac-0853284893f1",
+        "tasks": [{ "short_id": 1, "title": "Ship the pricing page before Friday" }],
+        "events": [{ "op": "tag.add", "payload": { "added": ["web"], "tags": ["web"] } }],
+    });
+    for cols in [100, 80, 60, 46, 40] {
+        let out = listed(cols, step.clone());
+        let table = out.split("\n\n").next().unwrap();
+        for line in table.lines() {
+            assert!(width(line) <= cols, "{cols}: {} cells\n{out}", width(line));
+        }
+        assert!(table.contains("claude-code:93f1"), "{cols}:\n{out}");
+        assert!(table.contains("partly undone"), "{cols}:\n{out}");
+        assert!(table.contains("#1 Ship"), "{cols}:\n{out}");
+    }
+}
+
+/// The reason is the engine's, which knows the changes that `undo` takes back.
+#[test]
+fn a_step_that_undo_takes_back_in_part_says_which_changes_go() {
+    let why = "it made 3 changes, and `undo` takes back only `done` and `add`";
+    let step = json!({ "step": 7, "state": "undoable_in_part", "why": why });
+    let out = listed(80, step);
+    let line = format!("`tasqx undo` takes back part of step 7: {why}.");
+    assert!(out.contains(&line), "{out}");
 }
