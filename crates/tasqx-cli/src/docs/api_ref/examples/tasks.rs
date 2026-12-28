@@ -109,6 +109,13 @@ pub(super) const TASKS: &[Example] = &[
         why: "",
     },
     Example {
+        method: "task.bulk",
+        request: r#"{"tasqx":"1","id":"b1","method":"task.bulk","params":{"tasks":[{"ref":1},{"ref":2}],"changes":[{"method":"task.modify","params":{"set":{"priority":"L"}}},{"method":"tag.add","params":{"tags":["urgent"]}}]}}"#,
+        fixture: "api-task-bulk",
+        response: "",
+        why: "",
+    },
+    Example {
         method: "task.triage_list",
         request: r#"{"tasqx":"1","id":"tl1","method":"task.triage_list","params":{}}"#,
         fixture: "api-task-triage-list",

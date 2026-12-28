@@ -140,3 +140,39 @@ fn reads_after_a_write_push_nothing_until_the_next_write() {
     shutdown.store(true, Ordering::Relaxed);
     let _ = std::fs::remove_file(&db);
 }
+
+/// D393: what was rolled back is nobody's news.
+#[test]
+fn a_dry_run_and_a_refused_bulk_reach_no_subscriber() {
+    let (db, sock) = unique_target();
+    let shutdown = start_daemon(&db, &sock);
+    let mut writer = daemon::try_connect(&sock).expect("connect writer");
+    for title in ["one", "two"] {
+        ok(&writer
+            .request("task.add", &json!({ "title": title }))
+            .unwrap());
+    }
+    let events = subscribe_events(&sock);
+    let mut bulk = |tasks: Value, dry_run: bool| {
+        let changes = json!([{ "method": "task.cancel" }]);
+        let ask = json!({ "tasks": tasks, "changes": changes, "dry_run": dry_run });
+        writer.request("task.bulk", &ask).unwrap()
+    };
+    let both = json!([{ "ref": 1 }, { "ref": 2 }]);
+    ok(&bulk(both.clone(), true));
+    let refused = bulk(json!([{ "ref": 1 }, { "ref": 9 }]), false);
+    assert_eq!(refused["ok"], false, "{refused}");
+    ok(&bulk(both, false));
+
+    // Pushes come in the order of the log, so an earlier one would be among them.
+    let cancelled = [wait_for_next(&events), wait_for_next(&events)];
+    assert_eq!(cancelled.map(|e| e["data"]["short_id"].clone()), [1, 2]);
+    assert!(events
+        .recv_timeout(std::time::Duration::from_millis(300))
+        .is_err());
+    shutdown.store(true, Ordering::Relaxed);
+}
+
+fn wait_for_next(events: &mpsc::Receiver<Value>) -> Value {
+    events.recv_timeout(SLOW_NOT_BROKEN).expect("a push")
+}

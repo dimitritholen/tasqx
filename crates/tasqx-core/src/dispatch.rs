@@ -92,9 +92,10 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
     }
 }
 
-/// The methods over the store as a whole and the daemon.
+/// The methods over several tasks, the store as a whole and the daemon.
 fn dispatch_whole_store(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
     match method {
+        "task.bulk" => engine.task_bulk(params),
         "report.summary" => engine.report_summary(params),
         "report.outcomes" => engine.report_outcomes(params),
         "store.export" => engine.store_export(params),

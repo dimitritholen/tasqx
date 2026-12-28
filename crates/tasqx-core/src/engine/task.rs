@@ -12,6 +12,8 @@ mod brief;
 mod brief_memory;
 mod brief_query;
 mod brief_record;
+mod bulk;
+mod bulk_refused;
 mod cancel;
 mod claim;
 mod claim_state;

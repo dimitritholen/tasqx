@@ -21,6 +21,7 @@ fn every_mutation_locks_before_authoritative_reads() {
         "task_stop",
         "task_done",
         "task_modify",
+        "task_bulk",
         "task_cancel",
         "task_reopen",
         "task_claim",

@@ -39,6 +39,27 @@ pub(super) const WORK: &[ParamDoc] = &[
         "<code>task</code> or <code>memory</code>: what the note becomes (D241).",
     ),
     (
+        "task.bulk",
+        "tasks",
+        "array",
+        "",
+        "The tasks, each <code>{ref, expected_rev?}</code>. One named twice is changed once.",
+    ),
+    (
+        "task.bulk",
+        "changes",
+        "array",
+        "",
+        "What to do with each task, in this order: entries of <code>{method, params}</code>. <code>method</code> is <code>task.modify</code>, <code>task.done</code>, <code>task.cancel</code>, <code>tag.add</code> or <code>tag.remove</code>, and <code>params</code> are its own without <code>ref</code>. A new title is for one task only, and <code>task.done</code> takes no note, checks or token counts here.",
+    ),
+    (
+        "task.bulk",
+        "dry_run",
+        "boolean",
+        "false",
+        "Do all the work, answer as the call would, and keep none of it.",
+    ),
+    (
         "task.triage_list",
         "limit",
         "integer",

@@ -170,6 +170,21 @@ const R_TASK_MODIFY: Shape = &[&[
     // a title holding CLI inline sugar. Absent otherwise.
     opt("warnings", Ty::Array),
 ]];
+const R_TASK_BULK: Shape = &[&[
+    req("count", Ty::Int),
+    req("dry_run", Ty::Bool),
+    req_of(
+        "tasks",
+        Ty::Array,
+        &[&[
+            req("short_id", Ty::Int),
+            req("title", Ty::Str),
+            req("_rev", Ty::Int),
+            req("results", Ty::Array),
+        ]],
+    ),
+]];
+
 const R_TASK_CANCEL: Shape = &[&[
     req("short_id", Ty::Int),
     req("status", Ty::Str),
@@ -369,6 +384,19 @@ pub(super) const CASES: &[Case] = &[
             json!({ "ref": 1, "set": { "title": "fix it !H est:2h" } })
         },
         R_TASK_MODIFY,
+    ),
+    case(
+        "task.bulk",
+        "one change on two tasks (D393)",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            json!({
+                "tasks": [{ "ref": 1 }, { "ref": 2 }],
+                "changes": [{ "method": "tag.add", "params": { "tags": ["x"] } }],
+            })
+        },
+        R_TASK_BULK,
     ),
     case(
         "task.cancel",
