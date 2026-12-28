@@ -38,7 +38,8 @@ pub(super) fn revert_token_correct(
         )));
     };
     for m in replaced {
-        let keys = Keys::before(extra.as_deref(), m["id"].as_str().unwrap_or_default());
+        let id = m["id"].as_str().unwrap_or_default();
+        let keys = Keys::before(extra.as_deref(), id, replaced)?;
         restore_measurement(tx, &task.id, m, keys).map_err(|e| refused(&e.message))?;
     }
     Ok(json!({ "removed": id, "tokens": replaced }))

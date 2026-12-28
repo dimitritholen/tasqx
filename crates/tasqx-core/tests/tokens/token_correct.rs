@@ -365,3 +365,42 @@ fn two_undone_corrections_give_the_first_key_back() {
     e.token_add(&first).unwrap();
     assert_eq!(counts(&e), [4_200], "the retry is the same count");
 }
+
+/// However many corrections there were, the key of the first count still
+/// answers, and undo finds the way back through all of them.
+#[test]
+fn seventy_corrections_keep_the_first_key() {
+    let e = one_task();
+    let first = report("me", 4_200, json!({ "idempotency_key": "k0" }));
+    e.token_add(&first).unwrap();
+    for n in 1..=70 {
+        let key = json!({ "correct": true, "idempotency_key": format!("k{n}") });
+        e.token_add(&report("me", n, key)).unwrap();
+    }
+    e.token_add(&first).unwrap();
+    assert_eq!(counts(&e), [70], "the retry is the first count");
+    for _ in 0..69 {
+        revert(&e, &json!({})).unwrap();
+    }
+    e.token_add(&first).unwrap();
+    let key = json!({ "correct": true, "idempotency_key": "k1" });
+    e.token_add(&report("me", 1, key)).unwrap();
+    assert_eq!(counts(&e), [1], "both keys are back");
+    revert(&e, &json!({})).unwrap();
+    e.token_add(&first).unwrap();
+    assert_eq!(counts(&e), [4_200]);
+}
+
+/// Keys that cannot be read are no "no keys": the count would be added twice.
+#[test]
+fn keys_that_cannot_be_read_stop_the_call() {
+    let e = one_task();
+    let first = report("me", 4_200, json!({ "idempotency_key": "k1" }));
+    e.token_add(&first).unwrap();
+    let sql = "UPDATE token_usage SET extra = '{'";
+    e.conn().execute(sql, []).unwrap();
+    e.token_add(&first).expect_err("a retry");
+    e.token_add(&report("me", 42, json!({ "correct": true })))
+        .expect_err("a correction");
+    assert_eq!(counts(&e), [4_200]);
+}

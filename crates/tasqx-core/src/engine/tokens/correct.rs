@@ -2,6 +2,7 @@
 
 use super::reporter::{self_reports, Reported};
 use super::*;
+use serde_json::Map;
 
 /// The idempotency keys a row answers to, kept in its `extra` (#221).
 ///
@@ -10,10 +11,10 @@ use super::*;
 /// again otherwise. `corrected` are the keys of corrections alone, because a
 /// correction may be sent with the key of the count it corrects.
 ///
-/// `extra` stays in this store. So it also holds, under `replaced`, the whole
-/// `extra` of each count it replaced: `undo` gives that back, also from under
-/// more than one correction, and the event, which an export carries, must not
-/// have a key in it.
+/// `extra` stays in this store. So a correction's also holds, under `replaced`,
+/// what `undo` needs and the event, which an export carries, must not have: the
+/// keys of every count that went before it, by id. That map is flat, and each
+/// entry has only what came with that count, so it grows by one per correction.
 #[derive(Default)]
 pub(in crate::engine) struct Keys {
     added: Vec<String>,
@@ -26,8 +27,18 @@ impl Keys {
         json!({ "idempotency_key": key }).to_string()
     }
 
-    fn read(extra: &str) -> Keys {
-        Keys::of(&serde_json::from_str(extra).unwrap_or(Value::Null))
+    /// What an `extra` holds. One that cannot be read is an error: taken for no
+    /// keys, a retry would count twice.
+    fn read(extra: Option<&str>) -> Result<Value, ApiError> {
+        let Some(extra) = extra else {
+            return Ok(Value::Null);
+        };
+        serde_json::from_str(extra).map_err(|e| {
+            ApiError::internal(format!(
+                "the idempotency keys of a token count cannot be read ({e}), so nobody can tell \
+                 whether this one was counted before"
+            ))
+        })
     }
 
     fn of(v: &Value) -> Keys {
@@ -43,43 +54,88 @@ impl Keys {
         }
     }
 
-    fn write(&self) -> Option<Value> {
+    fn extend(&mut self, more: Keys) {
+        self.added.extend(more.added);
+        self.corrected.extend(more.corrected);
+    }
+
+    /// The `extra` of a correction, with the counts that went before it.
+    fn write(&self, replaced: &Map<String, Value>) -> Option<String> {
         let none = self.added.is_empty() && self.corrected.is_empty();
-        (!none).then(|| json!({ "added": self.added, "corrected": self.corrected }))
+        let extra =
+            json!({ "added": self.added, "corrected": self.corrected, "replaced": replaced });
+        (!none).then(|| extra.to_string())
+    }
+
+    /// What came with the count of `extra` itself, without what it took over.
+    fn own(extra: &Value) -> Value {
+        if !is_correction(extra) {
+            return extra.clone();
+        }
+        let (mut own, before) = (Keys::of(extra), Keys::of_all(&replaced_by(extra)));
+        own.added.retain(|key| !before.added.contains(key));
+        own.corrected.retain(|key| !before.corrected.contains(key));
+        json!({ "added": own.added, "corrected": own.corrected })
+    }
+
+    fn of_all(counts: &Map<String, Value>) -> Keys {
+        let mut all = Keys::default();
+        for count in counts.values() {
+            all.extend(Keys::of(count));
+        }
+        all
     }
 
     /// The `extra` of a correction sent with `key` that replaces `old`.
-    fn of_correction(key: Option<&str>, old: &[Reported]) -> Option<String> {
+    fn of_correction(key: Option<&str>, old: &[Reported]) -> Result<Option<String>, ApiError> {
         let mut all = Keys::default();
-        let mut replaced = json!({});
+        let mut replaced = Map::new();
         for r in old {
-            let own = serde_json::from_str(r.extra.as_deref().unwrap_or_default());
-            let own: Value = own.unwrap_or(Value::Null);
-            let keys = Keys::of(&own);
-            if let (Some(id), false) = (r.measurement["id"].as_str(), own.is_null()) {
-                replaced[id] = own;
+            let extra = Keys::read(r.extra.as_deref())?;
+            all.extend(Keys::of(&extra));
+            replaced.extend(replaced_by(&extra));
+            if let (Some(id), false) = (r.measurement["id"].as_str(), extra.is_null()) {
+                replaced.insert(id.to_string(), Keys::own(&extra));
             }
-            all.added.extend(keys.added);
-            all.corrected.extend(keys.corrected);
         }
         all.corrected.extend(key.map(String::from));
-        let mut extra = all.write()?;
-        extra["replaced"] = replaced;
-        Some(extra.to_string())
+        Ok(all.write(&replaced))
     }
 
     /// The `extra` that count `id` had before the correction with `extra`
-    /// replaced it.
-    pub(in crate::engine) fn before(extra: Option<&str>, id: &str) -> Option<String> {
-        let v: Value = serde_json::from_str(extra?).ok()?;
-        let own = &v["replaced"][id];
-        (!own.is_null()).then(|| own.to_string())
+    /// replaced it, together with the others in `gone`.
+    pub(in crate::engine) fn before(
+        extra: Option<&str>,
+        id: &str,
+        gone: &[Value],
+    ) -> Result<Option<String>, ApiError> {
+        let mut earlier = replaced_by(&Keys::read(extra)?);
+        let own = earlier.get(id).cloned().unwrap_or(Value::Null);
+        if !is_correction(&own) {
+            return Ok((!own.is_null()).then(|| own.to_string()));
+        }
+        for count in gone {
+            earlier.remove(count["id"].as_str().unwrap_or_default());
+        }
+        let mut keys = Keys::of_all(&earlier);
+        keys.extend(Keys::of(&own));
+        Ok(keys.write(&earlier))
     }
 
     fn answer(&self, key: &str, correct: bool) -> bool {
         let has = |keys: &[String]| keys.iter().any(|k| k == key);
         has(&self.corrected) || (!correct && has(&self.added))
     }
+}
+
+/// A plain count has only the key it was sent with.
+fn is_correction(extra: &Value) -> bool {
+    extra["corrected"].is_array()
+}
+
+/// The counts that went before a correction, by id.
+fn replaced_by(extra: &Value) -> Map<String, Value> {
+    extra["replaced"].as_object().cloned().unwrap_or_default()
 }
 
 /// The count on `task_id` that a call with `key` already wrote, if any.
@@ -95,7 +151,8 @@ pub(super) fn replayed(
     ))?;
     let mut rows = stmt.query(params![task_id])?;
     while let Some(row) = rows.next()? {
-        if Keys::read(&row.get::<_, String>(0)?).answer(key, correct) {
+        let extra: Option<String> = row.get(0)?;
+        if Keys::of(&Keys::read(extra.as_deref())?).answer(key, correct) {
             return Ok(Some(measurement_from_row(row, 1)?));
         }
     }
@@ -121,7 +178,7 @@ pub(super) fn correct(
     let Some(created) = latest(&own) else {
         return Err(nothing_to_correct(task, who, &others));
     };
-    usage.extra = Keys::of_correction(key, &own);
+    usage.extra = Keys::of_correction(key, &own)?;
     let id = crate::clock::uuid_v7().to_string();
     let measurement = insert_measurement(tx, &task.id, (&id, created), &usage)?;
     let replaced: Vec<&Value> = own.iter().map(|r| &r.measurement).collect();
