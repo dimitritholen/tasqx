@@ -254,6 +254,11 @@ const MODIFY: &[Typed] = &[
         "`tasqx modify 2 3 --due 2026-12-30T17:00:00Z`",
         "2.due=2026-12-30T17:00:00Z 3.due=2026-12-30T17:00:00Z",
     ),
+    (
+        "modify 2 3 --due 'in +3 days'",
+        "`tasqx modify 2 3 --due 2026-12-31`",
+        "2.due=2026-12-31T00:00:00Z 3.due=2026-12-31T00:00:00Z",
+    ),
     ("modify 1 3 --clear priority", "was M", "1.priority=none"),
     (
         "modify 1 3 --tracked 2h",
