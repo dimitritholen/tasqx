@@ -4,7 +4,6 @@ use super::*;
 
 /// What a `task.done` call asks for, read before the lock.
 pub(super) struct DoneAsk {
-    pub(super) target: Value,
     pub(super) correlation: commands::Correlation,
     pub(super) usage: Option<tokens::NewTokenUsage>,
     /// The report's own `tool` and `model` (D65).
@@ -47,7 +46,6 @@ pub(super) fn done_ask(p: &Value) -> Result<DoneAsk, ApiError> {
     let actor = opt_str_nonempty(p, "actor")?;
     let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
     Ok(DoneAsk {
-        target: ref_param(p)?.clone(),
         correlation,
         usage,
         named,

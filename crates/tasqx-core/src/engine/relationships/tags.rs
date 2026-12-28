@@ -4,19 +4,17 @@ use super::*;
 
 /// What a `tag.add` or `tag.remove` call asks for, read before the lock.
 pub(in crate::engine) struct TagAsk {
-    target: Value,
     tags: Vec<String>,
 }
 
 pub(in crate::engine) fn tag_ask(p: &Value) -> Result<TagAsk, ApiError> {
-    let target = ref_param(p)?.clone();
     let tags = normalize_tags(opt_str_array(p, "tags")?)?;
     if tags.is_empty() {
         return Err(ApiError::bad_request(
             "a non-empty `tags` array is required",
         ));
     }
-    Ok(TagAsk { target, tags })
+    Ok(TagAsk { tags })
 }
 
 fn refuse_absent_tags(task: &Task, before: &[String], tags: &[String]) -> Result<(), ApiError> {
@@ -56,21 +54,23 @@ impl Engine {
     /// transaction, so the caller never has to guess what a partially-duplicate
     /// add left behind.
     pub fn tag_add(&self, p: &Value) -> Result<Value, ApiError> {
+        let target = ref_param(p)?;
         let ask = tag_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.tag_add_within(&tx, &ask)?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let out = self.tag_add_within(&tx, &task, &ask)?;
         tx.commit()?;
         Ok(out)
     }
 
-    /// The attaching in the caller's transaction.
+    /// The attaching in the caller's transaction, of the `task` read in it.
     pub(in crate::engine) fn tag_add_within(
         &self,
         tx: &Transaction,
-        TagAsk { target, tags }: &TagAsk,
+        task: &Task,
+        TagAsk { tags }: &TagAsk,
     ) -> Result<Value, ApiError> {
         let ts = now();
-        let task = self.resolve_ref_value_on(tx, target)?;
         // D215: which of the requested tags this call really attached, so
         // `undo` takes off those and not one the task already carried.
         let present = task_tags(tx, &task.id)?;
@@ -134,27 +134,29 @@ impl Engine {
     /// mean deciding what happens to a name two concurrent transactions are
     /// racing to reuse.
     pub fn tag_remove(&self, p: &Value) -> Result<Value, ApiError> {
+        let target = ref_param(p)?;
         let ask = tag_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.tag_remove_within(&tx, &ask)?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let out = self.tag_remove_within(&tx, &task, &ask)?;
         tx.commit()?;
         Ok(out)
     }
 
-    /// The detaching in the caller's transaction.
+    /// The detaching in the caller's transaction, of the `task` read in it.
     pub(in crate::engine) fn tag_remove_within(
         &self,
         tx: &Transaction,
-        TagAsk { target, tags }: &TagAsk,
+        task: &Task,
+        TagAsk { tags }: &TagAsk,
     ) -> Result<Value, ApiError> {
         let ts = now();
-        let task = self.resolve_ref_value_on(tx, target)?;
 
         // Read the current set inside the IMMEDIATE tx — the write lock is held,
         // so a concurrent `tag.add` serializes against us and this can neither
         // refuse a tag that has just arrived nor delete one that has just gone.
         let before = task_tags(tx, &task.id)?;
-        refuse_absent_tags(&task, &before, tags)?;
+        refuse_absent_tags(task, &before, tags)?;
 
         for tag in tags {
             tx.execute(

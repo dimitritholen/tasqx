@@ -227,7 +227,7 @@ pub const R_TAG_REMOVE: &[FieldDoc] = &[
 pub const R_TASK_BULK: &[FieldDoc] = &[
     f("count", "integer", "How many tasks were changed, each counted once."),
     f("dry_run", "boolean", "True when the work was done and none of it kept."),
-    f("tasks", "array", "The tasks in the order they were changed: a task after those it waits on, otherwise as given."),
+    f("tasks", "array", "The tasks in the order they were changed: first those that wait on no other task in the call, then those that wait only on earlier ones, and so on. Within such a group they stand as given."),
 ];
 
 /// One task of `task.bulk` (D393).

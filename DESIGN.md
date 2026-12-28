@@ -22579,16 +22579,18 @@ tell it from work somebody did there.
 - *One method*, `task.bulk {tasks: [{ref, expected_rev?}], changes: [{method, params}], dry_run?}`.
   A change is `task.modify`, `task.done`, `task.cancel`, `tag.add` or `tag.remove`, and runs
   through the code of that method. One call is one transaction and one step, so one `undo` takes
-  all of it back.
+  back all of it, or refuses all of it as D391 says. Subscribers get one notice per event.
 - *All or nothing.* When one task refuses, nothing is written. Every task is tried first, so the
   refusal names all that refuse: each reason once in the message, each task's own error in
   `data.refused`. A task that waits on one that refuses is judged on its own: it is not in the list
   for that reason, and what is wrong with it by itself is.
 - *`dry_run` does the work and rolls it back.* So a question put to a person shows the results and
   the refusals that the call itself would have. No subscriber hears of it.
-- *Each task has a revision of its own.* One `expected_rev` cannot fit several tasks.
-- *A blocker in the same call goes first*, whatever order was given, and then needs no `force`. One
-  outside the call refuses, as in `task.done`.
+- *Each task has a revision of its own.* One `expected_rev` cannot fit several tasks. A task named
+  more than once is one task, and must be at every revision given for it.
+- *A blocker in the same call goes first*, whatever order was given, and then needs no `force`: the
+  tasks run in layers of dependencies, in the given order within a layer. One outside the call
+  refuses, as in `task.done`.
 - *What is true of one task is refused for several:* a title. A note, proved checks, token counts and
   session ids are not params of a bulk `task.done` at all, and its answers carry no hints.
 - *It takes no filter.* The caller lists the tasks, shows them, and sends those numbers with their
@@ -22596,7 +22598,8 @@ tell it from work somebody did there.
 - *MCP does not offer it.* An agent finishes a task with its own checks and note, and cannot undo.
 
 **How.** The five methods are split in two: what the call asks for, read before the lock, and the
-work, which takes the caller's transaction, as `task_add_within` already did.
+work, which takes the caller's transaction and the task read in it, as `task_add_within` took the
+transaction already. The task and not its ref: an imported id can read as another task's number.
 
 **Rejected: `begin_mutation` opens a savepoint inside another transaction.** Every write goes through
 it, and one that runs inside another by mistake would no longer be refused. The helpers of 74 files

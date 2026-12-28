@@ -60,22 +60,25 @@ impl Engine {
     /// state cannot disagree about them.
     pub fn task_done(&self, p: &Value) -> Result<Value, ApiError> {
         let ask = done_ask(p)?;
+        let target = ref_param(p)?;
         let tx = self.begin_mutation()?;
-        let (mut out, task) = self.done_within(&tx, &ask)?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let (mut out, task) = self.done_within(&tx, task, &ask)?;
         tx.commit()?;
         self.done_hints(&mut out, &task, &ask)?;
         Ok(out)
     }
 
-    /// `task.done` in the caller's transaction: its answer and the task as it
-    /// was. The hints are the caller's to add, after its commit: one that cannot
+    /// `task.done` in the caller's transaction, of the `task` read in it: its
+    /// answer and that task. The hints are the caller's to add, after its commit: one that cannot
     /// be read must not take the completion back.
     pub(super) fn done_within(
         &self,
         tx: &Transaction,
+        task: Task,
         ask: &DoneAsk,
     ) -> Result<(Value, Task), ApiError> {
-        match self.task_done_inner(tx, ask, None)? {
+        match self.task_done_inner(tx, task, ask, None)? {
             (MergeDone::Completed(out), task) => Ok((out, task)),
             _ => Err(ApiError::internal("task.done answered without completing")),
         }
@@ -96,8 +99,10 @@ impl Engine {
         pin: Option<&str>,
     ) -> Result<MergeDone, ApiError> {
         let ask = done_ask(p)?;
+        let target = ref_param(p)?;
         let tx = self.begin_mutation()?;
-        let (mut done, task) = self.task_done_inner(&tx, &ask, Some(pin))?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let (mut done, task) = self.task_done_inner(&tx, task, &ask, Some(pin))?;
         // The other answers wrote nothing.
         if let MergeDone::Completed(out) = &mut done {
             tx.commit()?;
@@ -110,10 +115,10 @@ impl Engine {
     pub(super) fn task_done_inner(
         &self,
         tx: &Transaction,
+        task: Task,
         ask: &DoneAsk,
         merge: Option<Option<&str>>,
     ) -> Result<(MergeDone, Task), ApiError> {
-        let task = self.resolve_ref_value_on(tx, &ask.target)?;
         guard_rev(ask.expected_rev, &task)?;
         if let Some(pin) = merge {
             if let Some(early) = self.merge_done_gate(tx, &task, pin)? {

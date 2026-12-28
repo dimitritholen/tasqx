@@ -14,12 +14,15 @@ pub(super) struct Refused(Vec<(Option<i64>, ApiError)>);
 impl Refused {
     /// Keep the refusal of `task`; `None` when its ref named none. An internal
     /// error is no refusal and ends the call: SQLite may have ended the
-    /// transaction with it.
+    /// transaction with it. A ref that names no task is kept once.
     pub(super) fn add(&mut self, task: Option<i64>, e: ApiError) -> Result<(), ApiError> {
         if e.code == ErrorCode::Internal {
             return Err(e);
         }
-        self.0.push((task, e));
+        let said = |(t, was): &(Option<i64>, ApiError)| t.is_none() && was.message == e.message;
+        if task.is_some() || !self.0.iter().any(said) {
+            self.0.push((task, e));
+        }
         Ok(())
     }
 

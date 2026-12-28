@@ -6,7 +6,6 @@ use super::*;
 
 /// What a `task.cancel` call asks for, read before the lock.
 pub(super) struct CancelAsk {
-    target: Value,
     expected_rev: Option<i64>,
     actor: Option<String>,
     force_claim: bool,
@@ -14,7 +13,6 @@ pub(super) struct CancelAsk {
 
 pub(super) fn cancel_ask(p: &Value) -> Result<CancelAsk, ApiError> {
     Ok(CancelAsk {
-        target: ref_param(p)?.clone(),
         expected_rev: opt_i64(p, "expected_rev")?,
         actor: opt_str_nonempty(p, "actor")?,
         force_claim: opt_bool(p, "force_claim")?.unwrap_or(false),
@@ -38,24 +36,26 @@ impl Engine {
     /// event log and the short_id sequence honest; it simply stops counting in
     /// reports (`Status::counts_in_reports`).
     pub fn task_cancel(&self, p: &Value) -> Result<Value, ApiError> {
+        let target = ref_param(p)?;
         let ask = cancel_ask(p)?;
         let tx = self.begin_mutation()?;
-        let out = self.cancel_within(&tx, &ask)?;
+        let task = self.resolve_ref_value_on(&tx, target)?;
+        let out = self.cancel_within(&tx, &task, &ask)?;
         tx.commit()?;
         Ok(out)
     }
 
-    /// The cancellation in the caller's transaction.
+    /// The cancellation in the caller's transaction, of the `task` read in it.
     pub(super) fn cancel_within(
         &self,
         tx: &Transaction,
+        task: &Task,
         ask: &CancelAsk,
     ) -> Result<Value, ApiError> {
-        let task = self.resolve_ref_value_on(tx, &ask.target)?;
-        guard_rev(ask.expected_rev, &task)?;
+        guard_rev(ask.expected_rev, task)?;
         cancel_status_gate(task.status)?;
         // D236, after the status check so the first refusal names the cause.
-        let closed = claim_close_guard(tx, &task, ask.actor.as_deref(), ask.force_claim)?;
+        let closed = claim_close_guard(tx, task, ask.actor.as_deref(), ask.force_claim)?;
         let claim_forced = closed.forced;
 
         let now_ts = crate::clock::now();
