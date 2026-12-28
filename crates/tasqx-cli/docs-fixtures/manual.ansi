@@ -32,8 +32,8 @@
   claim        Claim a task so other agents skip it.
   release      Give a claim up.
   adjust       Correct a task's tracked time.
-  done         Complete a task.
-  cancel       Cancel a task.
+  done         Complete one or more tasks.
+  cancel       Cancel one or more tasks.
   reopen       Reopen a completed or cancelled task.
   triage       List the proposals waiting in triage, oldest first.
   accept       Accept a proposal from triage: it becomes pending.
@@ -43,8 +43,8 @@
   history      Show what happened to one task, newest first.
   annotate     Attach a timestamped note to a task, correct one, or move …
   unannotate   Permanently scrub one annotation's text.
-  tag          Attach tags to a task.
-  untag        Remove tags from a task.
+  tag          Attach tags to one or more tasks.
+  untag        Remove tags from one or more tasks.
   dep          Make one task depend on another.
   undep        Remove a dependency edge.
   use          Set the default project for bare adds.
