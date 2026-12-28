@@ -44,6 +44,7 @@ mod surface;
 pub(crate) mod task_row;
 #[cfg(test)]
 pub(crate) mod testing;
+mod ticker;
 mod typed_input;
 mod viewport;
 

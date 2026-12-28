@@ -237,6 +237,10 @@ Opens a full-screen list of your tasks. Read one, or start it.
 | `?` | Show all keys |
 | `q` | Leave |
 
+The list follows your store: a change from another terminal or from an agent shows
+within a few seconds, and you stay on the task you were on. When that task is no longer in
+the list, the bottom line says so.
+
 `s` is the only key that changes something. `esc` clears a search first, and leaves
 after that.
 

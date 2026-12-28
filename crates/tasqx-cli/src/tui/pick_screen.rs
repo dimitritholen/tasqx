@@ -6,6 +6,7 @@
 
 mod finish;
 mod open;
+mod session;
 
 use serde_json::{json, Value};
 use tasqx_core::{ApiError, ErrorCode};
@@ -18,6 +19,9 @@ use finish::finish_pick;
 pub(crate) use finish::{nothing_picked, pick_result, picked_summary};
 use open::browse;
 pub(crate) use open::open_pick;
+pub(crate) use session::pick_loop;
+#[cfg(test)]
+use session::pick_loop_at;
 
 /// The refusal a non-interactive `tasqx pick` gives.
 ///
@@ -245,85 +249,6 @@ pub(crate) fn pick_rows(result: &Value) -> Vec<tui::pick::Row> {
         .cloned()
         .map(tui::pick::Row::new)
         .collect()
-}
-
-/// Draw, serve the one read the screen asks for, read one key, fold it in.
-/// Returns the task to start, or `None` when the reader left without starting
-/// anything. A task that is gone by then is said on the screen, which stays.
-pub(crate) fn pick_loop<T: tui::Term>(
-    term: &mut ratatui::Terminal<T>,
-    input: &mut dyn tui::Input,
-    be: &mut Backend,
-    app: &mut tui::pick::App,
-) -> std::io::Result<Option<Chosen>> {
-    pick_loop_at(term, input, be, app, &mut crate::clock::now)
-}
-
-/// [`pick_loop`] on the clock `clock`.
-fn pick_loop_at<T: tui::Term>(
-    term: &mut ratatui::Terminal<T>,
-    input: &mut dyn tui::Input,
-    be: &mut Backend,
-    app: &mut tui::pick::App,
-    clock: &mut dyn FnMut() -> jiff::Timestamp,
-) -> std::io::Result<Option<Chosen>> {
-    use ratatui::crossterm::event::Event;
-
-    loop {
-        // Re-read every iteration, so a resize between key presses changes
-        // the page size and the card's width along with everything else.
-        let size = term.size()?;
-        app.observe(size.width, size.height);
-        if let Some((short_id, id)) = app.wanted().map(|r| (r.short_id, r.id.clone())) {
-            // The card `tasqx show` prints (D122), read when it is opened. A
-            // task that cannot be read says so on the card rather than ending
-            // the session: the other tasks are still there to pick.
-            match read(be, &id) {
-                Err(e) if e.code == ErrorCode::NotFound => app.gone(),
-                got => app.set_detail(
-                    &id,
-                    got.map_err(|e| format!("#{short_id} could not be read: {}", e.message)),
-                ),
-            }
-        }
-        // One instant per frame: the running clock is measured from the
-        // run's persisted start, so it moves while the reader does, without
-        // reading the store again (D312).
-        app.retime(clock());
-        let warned = tui::drew_warning(term.draw(|f| tui::pick::render(app, f))?.area);
-        // Resize and paste events just redraw; only keys are decisions.
-        let asked = input.now();
-        let Some(Event::Key(key)) = input.next(None)? else {
-            continue;
-        };
-        app.hear(&key, input.now().saturating_duration_since(asked));
-        // Under the floor only the warning is drawn, so only the way out is
-        // answered: any other key would act on rows nobody can see. Decided
-        // by the frame that was drawn, not by a size read before it: a resize
-        // in between would gate the keys on a screen nobody saw.
-        if warned {
-            if tui::leaves(&key) {
-                return Ok(None);
-            }
-            continue;
-        }
-        match app.on_key(key) {
-            Some(tui::pick::Action::Start { short_id, id }) => match read(be, &id) {
-                Err(e) if e.code == ErrorCode::NotFound => app.gone(),
-                // Done or claimed since it was read: said, and nothing starts.
-                Ok(task) if !app.recheck(&id, &task) => {}
-                // Any other fault is the start's own to report.
-                _ => return Ok(Some(Chosen { short_id, id })),
-            },
-            Some(tui::pick::Action::Cancel) => return Ok(None),
-            None => {}
-        }
-    }
-}
-
-/// One task, read by its UUID.
-fn read(be: &mut Backend, id: &str) -> Result<Value, ApiError> {
-    be.call("task.get", &json!({ "ref": id }))
 }
 
 #[cfg(test)]

@@ -40,6 +40,7 @@ mod keys;
 mod list_keys;
 mod measure;
 mod on_key;
+mod replaced;
 mod row;
 mod search_keys;
 mod startable;

@@ -1582,6 +1582,9 @@ through <a href="#wiki-connect-your-agent">MCP</a> sees the same order.</p>
 <tr><td><code>?</code></td><td>Show all keys</td></tr>
 <tr><td><code>q</code></td><td>Leave</td></tr>
 </tbody></table>
+<p>The list follows your store: a change from another terminal or from an agent shows
+within a few seconds, and you stay on the task you were on. When that task is no longer in
+the list, the bottom line says so.</p>
 <p><code>s</code> is the only key that changes something. <code>esc</code> clears a search first, and leaves
 after that.</p>
 <p><code>pick</code> needs a terminal. In a script, use <code>tasqx next</code> and <code>tasqx start</code>. Leaving

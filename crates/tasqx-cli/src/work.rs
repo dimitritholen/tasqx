@@ -37,6 +37,7 @@ use agent_question::ask_agent;
 use launch::launch;
 use questions::{decide, AgentQuestion, Target};
 use task_choice::choose_task;
+pub(crate) use task_choice::work_candidates;
 
 /// `tasqx work [REF] [--agent claude|codex]`.
 pub(crate) fn run_work(

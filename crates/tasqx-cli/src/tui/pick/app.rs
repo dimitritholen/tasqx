@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde_json::Value;
 use tasqx_core::markdown::TimeFormat;
 
-use super::row::{gone, Row};
+use super::row::Row;
 use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui;
@@ -59,13 +59,15 @@ pub struct App {
     pub(super) time_format: TimeFormat,
     /// The filter the candidates were read with, echoed on the header (rule 8).
     pub(super) filter: String,
+    /// The same filter as the store reads it, for the next read of the list.
+    pub(crate) asked: String,
     /// The instant every date on this screen is measured against: the rows
     /// the caller read. Only a running clock moves past it, frame by frame
     /// through [`App::retime`].
     pub(super) now: Timestamp,
     /// `tasqx work`'s chooser (D245): Enter picks the task under the cursor
     /// rather than reading it.
-    pub(super) choose: bool,
+    pub(crate) choose: bool,
     /// `list`'s summary line for one width: it walks every candidate row, and
     /// nothing it is built from changes between two frames (#36).
     pub(super) summary: Memo<usize, String>,
@@ -75,7 +77,7 @@ pub struct App {
     /// chooser only (D320).
     pub(super) enter: KeyGate,
     /// Who `s` starts the task as (D236): another holder's claim refuses it.
-    pub(super) me: String,
+    pub(crate) me: String,
     /// The newest answer read for each task, by UUID: what the strip offers
     /// `s` on. A row's own answer is the list's, which is older.
     pub(super) fresh: std::collections::HashMap<String, Value>,
@@ -83,27 +85,13 @@ pub struct App {
 
 impl App {
     pub fn new(rows: Vec<Row>, ctx: &Ctx, filter: &str, now: Timestamp) -> Self {
-        let table = rows
-            .iter()
-            .map(|r| render::task_row(&r.task, now, ctx.caps.unicode))
-            .collect();
-        let facts: Vec<tui::task_row::Facts> = rows
-            .iter()
-            .map(|r| tui::task_row::Facts::from_json(&r.task, now))
-            .collect();
-        let cols = tui::task_row::Columns::of(&facts);
-        let projects = rows
-            .iter()
-            .map(|r| r.fields[2].as_str())
-            .collect::<std::collections::HashSet<_>>()
-            .len();
-        App {
+        let mut app = App {
             ls: ListState::new(rows.len()),
             rows,
-            table,
-            facts,
-            cols,
-            projects,
+            table: Vec::new(),
+            facts: Vec::new(),
+            cols: tui::task_row::Columns::of(&[]),
+            projects: 0,
             detail: None,
             origin: Origin::default(),
             status: None,
@@ -111,6 +99,7 @@ impl App {
             caps: ctx.caps,
             time_format: ctx.time_format,
             filter: render::san(filter),
+            asked: filter.to_string(),
             now,
             choose: false,
             summary: Memo::default(),
@@ -118,7 +107,9 @@ impl App {
             enter: KeyGate::new(KeyCode::Enter),
             me: tasqx_core::engine::task::SHELL_HOLDER.to_string(),
             fresh: std::collections::HashMap::new(),
-        }
+        };
+        app.lay_out();
+        app
     }
 
     /// The chooser `tasqx work` opens (D245): Enter answers with the task
@@ -208,11 +199,18 @@ impl App {
     /// The task the reader needs and does not have: the one under the cursor,
     /// once the reader is open.
     pub fn wanted(&self) -> Option<&Row> {
-        if self.ls.mode != Mode::Detail {
-            return None;
-        }
-        let row = self.selected()?;
-        self.card().is_none().then_some(row)
+        self.reading().filter(|_| self.card().is_none())
+    }
+
+    /// The task whose text is open.
+    pub fn reading(&self) -> Option<&Row> {
+        let open = self.ls.mode == Mode::Detail;
+        self.selected().filter(|_| open)
+    }
+
+    /// Put `why` on the bottom row until the next key.
+    pub fn say(&mut self, why: String) {
+        self.status = Some(why);
     }
 
     /// The answer the reader shows, when it is the selected task's.
@@ -243,41 +241,6 @@ impl App {
             self.origin = shown.moved_to(now);
             self.ls.scroll = self.origin.line;
         }
-    }
-
-    /// The selected task turned out to be gone when the screen went to act on
-    /// it. It leaves the list, the row that took its place is selected, and a
-    /// sentence says what did not happen, so the next key acts on a row the
-    /// reader has seen marked.
-    pub fn gone(&mut self) {
-        let Some(at) = self.ls.selected() else {
-            return;
-        };
-        let what = match (self.ls.mode, self.choose) {
-            (_, true) => "launched",
-            // `s` on an open task, unless its text itself never came.
-            (Mode::Detail, false) if self.wanted().is_some() => "opened",
-            _ => "started",
-        };
-        self.status = Some(gone(self.rows[at].short_id, what));
-        self.ls.mode = Mode::List;
-        self.detail = None;
-        self.drop_row(at);
-    }
-
-    /// Take row `at` out of the list, the cursor staying where it is.
-    fn drop_row(&mut self, at: usize) {
-        self.rows.remove(at);
-        self.table.remove(at);
-        self.facts.remove(at);
-        self.summary.clear();
-        let cursor = self.ls.cursor;
-        self.ls.rows_replaced(self.rows.len(), |_| None);
-        self.ls.matches.clear();
-        let rows = &self.rows;
-        self.ls
-            .refilter(rows.len(), |i, terms| rows[i].score(terms));
-        self.ls.cursor = cursor.min(self.ls.matches.len().saturating_sub(1));
     }
 
     /// Hear a key event before anything acts on it, `waited` being how long
