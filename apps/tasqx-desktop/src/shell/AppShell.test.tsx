@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { Unconnected } from '../test/harness';
 import { AppShell } from './AppShell';
 import { shellCommands } from './CommandPalette';
 import { DEFAULT_LAYOUT, LAYOUT_KEY, reloadLayout } from './layout';
@@ -20,6 +21,7 @@ function renderShell(props: Partial<Parameters<typeof AppShell>[0]> = {}, body =
     <AppShell screen="tasks" commands={commands} inspector={<p>Inspector body</p>} {...props}>
       {body}
     </AppShell>,
+    { wrapper: Unconnected },
   );
 }
 

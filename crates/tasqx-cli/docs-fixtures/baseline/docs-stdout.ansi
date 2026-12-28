@@ -979,6 +979,11 @@ talks to a running <a href="#wiki-the-daemon">daemon</a>.</p>
 <a href="#wiki-finding-tasks--tasks-without-progress">no progress</a> for three days. The dashboard
 names the one that has gone longest without it. The app does not stop or close it.</p>
 <p>Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.</p>
+<h2 id="wiki-desktop-app--finding-a-task">Finding a task</h2>
+<p>Press <code>Ctrl K</code> on any screen and type words of the title, the number (with
+or without a <code>#</code>) or words of an annotation. The list shows the project of each task, and what the
+annotation says when the task was found by that. Finished tasks are found too. Press <code>Enter</code>
+to open the task on Tasks. The filter you have there stays.</p>
 <p>The numbers at the top of Tasks are of the list below it, with its filter and all its
 pages.</p>
 <h2 id="wiki-desktop-app--triage">Triage</h2>
@@ -1063,7 +1068,7 @@ quarter.</p>
 <h2 id="wiki-desktop-app--keys">Keys</h2>
 <p>Press <code>?</code> to see the keys of the screen you are on. These work everywhere:</p>
 <table class="grid"><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
-<tr><td><code>Ctrl K</code></td><td>Search, and run a command</td></tr>
+<tr><td><code>Ctrl K</code></td><td>Find a task, or run a command</td></tr>
 <tr><td><code>g</code>, then a letter</td><td>Go to a screen, for example <code>g t</code> for Tasks</td></tr>
 <tr><td><code>i</code></td><td>Open or close the task pane</td></tr>
 <tr><td><code>r</code></td><td>Load again. When offline, try to connect now</td></tr>

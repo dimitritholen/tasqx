@@ -567,8 +567,8 @@ html[data-theme='system'] .brand-on-light {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 34px;
-  padding: 0 10px;
+  min-height: 34px;
+  padding: 4px 10px;
   border-radius: var(--radius-control);
   color: var(--text-primary);
   cursor: pointer;
@@ -588,11 +588,6 @@ html[data-theme='system'] .brand-on-light {
   border-color: color-mix(in srgb, var(--text-on-selected) 30%, transparent);
   background: transparent;
   color: var(--text-on-selected);
-}
-
-.palette-empty {
-  padding: var(--space-3) var(--space-4);
-  color: var(--text-muted);
 }
 
 .keys-dialog {

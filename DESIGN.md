@@ -22408,20 +22408,34 @@ longer has those of earlier today.
 **Rejected:** hours for a deadline of tomorrow that is near. It says more, and lets a task for
 tomorrow read as one for today.
 
-### D388 — In the desktop app the numbers over the task list are of that list (task #743; amends D307)
+### D388 — In the desktop app Ctrl K finds tasks beside the commands, and the numbers over the task list are of that list (task #743; amends D307)
 
 **Decision.**
 
+- *The palette searches with what the core has.* A number or a uuid is `task.get`, words are
+  the title filter of `task.list`, and annotations are `memory.search` by words, where the last
+  letters of a word may still be missing. A task is listed once, with its project. One source
+  that fails is named, and the others still answer.
+- *The commands come first, then the tasks*, so a task that is found later moves no line under the
+  cursor. What is typed as a number is only a task. An Enter before the answer picks its first
+  line.
+- *One search is out at a time*, and of what was typed meanwhile only the last is asked. An
+  answer is shown only under the words it is to.
+- *A task opens on Tasks, by its uuid (D329)*, and the filter there stays. The palette closes when
+  the task is there, so it can say that the task was removed.
 - *Overdue and running over the list are counted under its filter*, by the daemon, and are left out
   until they are known, after every change again. The sidebar and the dashboard still count the store.
 - *The Sort menu offers `project` and `status` (D386) when the daemon takes them.* No capability
   names the sort keys, so each connection is asked once. An address with a key that the daemon
   refuses opens in the usual order, as one with an unknown key does.
 
-**Why.** Over the list of finished tasks stood
+**Why.** Ctrl K is called Search and found only commands. Over the list of finished tasks stood
 "12 tasks, 22 overdue, 1 running".
 
+**Rejected: search annotations by meaning too.** That has an answer to any word, so a search for
+nothing that exists would still list tasks.
 **Rejected: `report.summary` with the filter for the counts.** It reads the tokens of every task
 to answer two numbers that `task.list` has as a total.
 
-**Where:** `apps/tasqx-desktop/src/screens/{ListSummary.tsx,SortField.tsx}`.
+**Where:** `apps/tasqx-desktop/src/screens/{findTasks.ts,useTaskSearch.ts,ListSummary.tsx,SortField.tsx}`,
+`apps/tasqx-desktop/src/shell/CommandPalette.tsx`.

@@ -1,0 +1,41 @@
+/* A task among the commands of the palette, and the line under them. The rest of the palette is in shell.css. */
+
+.palette-task {
+  display: grid;
+  min-width: 0;
+}
+
+/* One line each: a title, a note or a project of any length is cut, not wrapped. */
+.palette-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-note,
+.palette-facts {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+}
+
+.palette-facts {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  max-width: 40%;
+}
+
+.palette-option[aria-selected='true'] :is(.muted, .palette-note, .palette-facts) {
+  color: inherit;
+}
+
+.palette-says {
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-muted);
+}
+
+/* The region stays in the page before it has words, or a screen reader misses them. */
+.palette-says:empty {
+  padding: 0;
+}

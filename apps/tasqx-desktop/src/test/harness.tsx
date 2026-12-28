@@ -1,14 +1,17 @@
 import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { App } from '../App';
+import { ConnectionContext } from '../api';
 import { BLOCKED_FILTER, loadBaseline, WORKING_FILTER } from '../api/baseline';
 import { ConnectionController } from '../api/connection';
 import type { Summary, TaskListResult } from '../api/types';
 import { reloadLayout, setLayout } from '../shell/layout';
 import { reloadTheme } from '../shell/theme';
-import { DashboardStore } from '../state/store';
+import { DashboardStore, StoreContext } from '../state/store';
 import { ScriptedTransport, taskList, taskRow } from './scripted';
 import type { Script } from './scripted';
 
@@ -92,6 +95,16 @@ export function harness(script: Script, hash = '#/dashboard', window: WindowStat
     heartbeatMs: 0,
   });
   return { transport, store, controller, user: userEvent.setup() };
+}
+
+/** What a part of the app needs around it when it is rendered without the app; the connection is never started. */
+export function Unconnected({ children }: { children: ReactNode }) {
+  const [it] = useState(() => harness({}, window.location.hash));
+  return (
+    <StoreContext.Provider value={it.store}>
+      <ConnectionContext.Provider value={it.controller}>{children}</ConnectionContext.Provider>
+    </StoreContext.Provider>
+  );
 }
 
 export function mount(it: Harness): void {
