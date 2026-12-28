@@ -17,7 +17,7 @@ const world = scratchApp((seed) => {
 const palette = (page: Page) => page.getByRole('dialog', { name: 'Command palette' });
 
 async function search(page: Page, words: string): Promise<void> {
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await palette(page).getByRole('combobox', { name: 'Command' }).fill(words);
 }
 
