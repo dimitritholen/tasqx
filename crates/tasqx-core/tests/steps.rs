@@ -17,6 +17,31 @@ fn ops(step: &Value) -> Vec<&str> {
     events.iter().filter_map(|e| e["op"].as_str()).collect()
 }
 
+/// Every row of every table, the ones that no export has included.
+fn whole(e: &Engine) -> Vec<String> {
+    let sql = "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'";
+    let mut tables = e.conn().prepare(sql).expect("tables");
+    let tables = tables
+        .query_map([], |r| r.get::<_, String>(0))
+        .expect("names");
+    let mut rows = Vec::new();
+    for table in tables.map(Result::unwrap) {
+        let sql = format!("SELECT rowid, * FROM {table}");
+        let Ok(mut all) = e.conn().prepare(&sql) else {
+            continue; // Without a rowid: the text index's own.
+        };
+        let n = all.column_count();
+        let read = |r: &rusqlite::Row| {
+            let cells = (0..n).map(|i| r.get_ref(i).map(|v| format!("{v:?}")));
+            cells.collect::<Result<Vec<_>, _>>()
+        };
+        for row in all.query_map([], read).expect("rows") {
+            rows.push(format!("{table} {}", row.expect("row").join(" ")));
+        }
+    }
+    rows
+}
+
 fn kept(e: &Engine) -> i64 {
     let sql = "SELECT COUNT(*) FROM undone_notes";
     e.conn().query_row(sql, [], |r| r.get(0)).expect("count")
@@ -238,18 +263,23 @@ fn reading_files_into_memory_is_no_step_on_either_path() {
     let e = engine();
     let dir = tempfile::tempdir().expect("a scratch folder");
     let path = dir.path().join("a.md");
-    for (method, text) in [("memory.import", "one"), ("memory.refresh", "two")] {
-        let params = match method {
-            "memory.import" => json!({ "docs": [{ "title": "a", "body": text, "source": path }] }),
-            _ => json!({}),
-        };
-        std::fs::write(&path, text).expect("write");
+    let body = || call(&e, "memory.list", json!({})).expect("list")["docs"][0]["_rev"].clone();
+    let mut revs = Vec::new();
+    for (method, params) in [
+        ("memory.import", json!({ "path": path })),
+        ("memory.refresh", json!({})),
+    ] {
+        std::fs::write(&path, format!("# a\n\n{method} dispatched")).expect("write");
         call(&e, method, params.clone()).expect("dispatched");
-        std::fs::write(&path, format!("{text} again")).expect("write");
+        revs.push(body());
+        std::fs::write(&path, format!("# a\n\n{method} in an envelope")).expect("write");
         let envelope = json!({ "tasqx": "1", "method": method, "params": params });
         let answer = handle_envelope(&e, &envelope.to_string());
         assert_eq!(answer["ok"], true, "{answer}");
+        revs.push(body());
     }
+    revs.dedup();
+    assert_eq!(revs.len(), 4, "each call changed the doc: {revs:?}");
     assert_eq!(steps(&e), Vec::<Value>::new());
 }
 
@@ -335,7 +365,8 @@ fn a_step_that_undo_refuses_now_is_not_undoable() {
     assert_eq!(steps(&e)[0]["state"], "undoable");
 }
 
-/// The check reads: with writing switched off every kind of step still answers.
+/// `event.steps` runs the undo to see whether it is refused, and keeps nothing
+/// of it.
 #[test]
 fn asking_what_can_be_undone_writes_nothing() {
     let e = engine();
@@ -370,12 +401,107 @@ fn asking_what_can_be_undone_writes_nothing() {
         ("task.cancel", json!({ "ref": a })),
     ] {
         call(&e, method, params).expect(method);
-        e.conn().pragma_update(None, "query_only", true).unwrap();
+        let before = whole(&e);
         let step = &steps(&e)[0];
+        assert_eq!(whole(&e), before, "{method}");
         assert_eq!(step["state"], "undoable", "{method}: {step}");
-        e.conn().pragma_update(None, "query_only", false).unwrap();
         if method == "annotation.move" {
             assert_eq!(step["tasks"].as_array().unwrap().len(), 2, "{step}");
         }
+    }
+}
+
+/// A commit seen on the next task bumps its rev with an event that `undo` looks
+/// past, so the completion is still the last change and `undo` refuses it. That
+/// refusal comes after other writes of the undo.
+#[test]
+fn a_completion_whose_next_task_was_touched_is_not_undoable() {
+    let e = engine();
+    let weekly = json!({ "title": "w", "due": "tomorrow", "recurrence": "every week" });
+    let made = call(&e, "task.add", weekly).expect("add");
+    let done = call(&e, "task.done", json!({ "ref": made["short_id"] })).expect("done");
+    assert!(!done["spawned"].is_null(), "{done}");
+    let next = "UPDATE tasks SET rev = rev + 1 WHERE short_id = 2";
+    assert_eq!(e.conn().execute(next, []).expect("the commit"), 1);
+
+    let before = whole(&e);
+    let step = &steps(&e)[0];
+    assert_eq!(whole(&e), before, "a refusal halfway leaves nothing either");
+    let error = call(&e, "event.revert", json!({})).expect_err("touched");
+    assert!(error.message.contains("spawned #2"), "{}", error.message);
+    assert_eq!(step["state"], "refused", "{step}");
+    assert_eq!(step["why"], error.message);
+}
+
+/// A refusal is one by where it comes from and not by its words.
+#[test]
+fn a_project_name_cannot_pass_for_an_undo_that_works() {
+    let e = engine();
+    let name = "attempt to write a readonly database";
+    for project in [name, "new"] {
+        call(&e, "project.create", json!({ "name": project })).expect("project");
+    }
+    let a = add(&e, "first");
+    let to = |project: &str| {
+        let set = json!({ "ref": a, "set": { "project": project } });
+        call(&e, "task.modify", set).expect("modify")
+    };
+    to(name);
+    call(&e, "project.archive", json!({ "name": name })).expect("archive");
+    to("new");
+    assert_eq!(steps(&e)[0]["state"], "refused");
+}
+
+/// `last_is_a_step` is about the store and not about the page.
+#[test]
+fn a_page_of_no_steps_still_says_whether_the_last_change_is_one() {
+    let e = engine();
+    add(&e, "first");
+    let none = call(&e, "event.steps", json!({ "limit": 0 })).expect("event.steps");
+    let all = json!({ "count": 0, "last_is_a_step": true, "steps": [] });
+    assert_eq!(none, all);
+}
+
+/// Replacing the store drops the tombstone of an undone note, and with it the
+/// only way to name the text that is kept for a redo.
+#[test]
+fn replacing_the_store_takes_the_text_of_an_undone_note_along() {
+    let e = engine();
+    let a = add(&e, "first");
+    call(
+        &e,
+        "annotation.add",
+        json!({ "ref": a, "body": "a secret" }),
+    )
+    .expect("note");
+    call(&e, "event.revert", json!({})).expect("undo");
+    assert_eq!(kept(&e), 1);
+    let doc = call(&e, "store.export", json!({})).expect("export");
+    call(&e, "store.import", doc).expect("import");
+    assert_eq!(kept(&e), 0);
+}
+
+/// The undo it runs needs the write lock, and is never part of the work of
+/// somebody else.
+#[test]
+fn a_locked_store_answers_the_list_as_it_answers_a_write() {
+    let db = std::env::temp_dir().join(format!("tasqx-steps-{}.db", std::process::id()));
+    let e = Engine::open(db.to_str().expect("utf-8")).expect("open");
+    e.conn().busy_timeout(std::time::Duration::ZERO).unwrap();
+    add(&e, "first");
+    let other = rusqlite::Connection::open(&db).expect("open");
+    other.execute_batch("BEGIN IMMEDIATE").expect("lock");
+    let write = call(&e, "task.add", json!({ "title": "t" })).expect_err("locked");
+    let list = call(&e, "event.steps", json!({})).expect_err("locked");
+    assert_eq!((list.code, list.message), (write.code, write.message));
+    other.execute_batch("ROLLBACK").expect("unlock");
+
+    e.conn().execute_batch("BEGIN").expect("begin");
+    call(&e, "event.steps", json!({})).expect_err("in a transaction");
+    e.conn().execute_batch("COMMIT").expect("still open");
+    assert_eq!(steps(&e)[0]["state"], "refused", "an add is not undone");
+    drop((e, other));
+    for end in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{end}", db.display()));
     }
 }

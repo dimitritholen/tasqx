@@ -17,46 +17,68 @@ impl Engine {
             .unwrap_or(20)
             .try_into()
             .unwrap_or(usize::MAX);
-        // One snapshot: a step written between two of these reads would name
+        let Some(first) = first_step(&self.conn)? else {
+            return Ok(json!({ "count": 0, "last_is_a_step": false, "steps": [] }));
+        };
+        // The write lock, for the undo that `refusal` runs. It also makes this
+        // one snapshot: a step written between two of these reads would name
         // the wrong one as the last.
-        let tx = self.conn.unchecked_transaction()?;
-        let steps = newest_steps(&tx, limit)?;
+        let tx = self.begin_mutation()?;
+        let steps = newest_steps(&tx, first, limit)?;
         // A step takes its number at its first write, so the lowest number
         // wrote first.
         let oldest = steps.iter().map(|s| s.0).min().unwrap_or(i64::MAX);
         let undone = undone_events(&tx, oldest)?;
-        let last = Newest::read(&tx)?;
-        let mut out = Vec::with_capacity(steps.len());
+        let last = Newest::read(&tx)?.filter(|last| last.step.is_some());
+        let mut found = Vec::with_capacity(steps.len());
         for (step, actor) in steps {
             let events = events_of(&tx, step)?;
+            let tasks = tasks_of(&tx, &events)?;
+            found.push((step, actor, events, tasks));
+        }
+        // After every read, because it changes the rows until it rolls back.
+        let refusal = last.as_ref().and_then(|last| last.refusal(self, tx));
+        let mut out = Vec::with_capacity(found.len());
+        for (step, actor, events, tasks) in found {
             let mine = last.as_ref().filter(|last| last.step == Some(step));
-            let refusal = mine.map(|last| last.refusal(self, &tx)).transpose()?;
-            let (state, why) = state_of(&events, &undone, refusal);
+            let (state, why) = state_of(&events, &undone, mine.map(|_| refusal.clone()));
             out.push(json!({
                 "step": step,
                 "ts": events.last().map_or(Value::Null, |e| e["ts"].clone()),
                 "actor": actor,
                 "state": state,
                 "why": why,
-                "tasks": tasks_of(&tx, &events)?,
+                "tasks": tasks,
                 "events": events,
             }));
         }
-        Ok(
-            json!({ "count": out.len(), "last_is_a_step": last.is_some_and(|last| last.step.is_some()), "steps": out }),
-        )
+        Ok(json!({ "count": out.len(), "last_is_a_step": last.is_some(), "steps": out }))
     }
 }
+
+/// The event that wrote the first step, by `rowid`. The log before it has no
+/// numbers, and can be long. Steps take their numbers in the order they write.
+fn first_step(conn: &Connection) -> Result<Option<i64>, ApiError> {
+    let sql = "SELECT rowid FROM events WHERE step IS NOT NULL ORDER BY step, rowid LIMIT 1";
+    Ok(conn.query_row(sql, [], |r| r.get(0)).optional()?)
+}
+
+/// `CROSS JOIN` keeps SQLite on the log, from its end; it may not start from
+/// `steps` and sort.
+const WROTE_LAST: &str = "SELECT e.step, s.actor FROM events e CROSS JOIN steps s \
+     ON s.id = e.step WHERE e.op NOT IN ('briefed', 'git.ref') AND e.rowid >= ?1 \
+     ORDER BY e.rowid DESC";
 
 /// The steps that wrote last, newest first. Not by number: a call can commit
 /// twice, and another connection's step can land in between. One that only saw
 /// a commit is left out, because `undo` looks past it.
-fn newest_steps(tx: &Transaction, limit: usize) -> Result<Vec<(i64, String)>, ApiError> {
-    let mut wrote = tx.prepare(
-        "SELECT e.step, s.actor FROM events e JOIN steps s ON s.id = e.step \
-         WHERE e.op NOT IN ('briefed', 'git.ref') ORDER BY e.rowid DESC",
-    )?;
-    let mut rows = wrote.query([])?;
+fn newest_steps(
+    tx: &Transaction,
+    first: i64,
+    limit: usize,
+) -> Result<Vec<(i64, String)>, ApiError> {
+    let mut wrote = tx.prepare(WROTE_LAST)?;
+    let mut rows = wrote.query([first])?;
     let mut steps: Vec<(i64, String)> = Vec::new();
     while steps.len() < limit {
         let Some(row) = rows.next()? else { break };
@@ -157,4 +179,31 @@ fn taken_back(events: &[&Value]) -> usize {
         return if made && done["op"] == "done" { 2 } else { 1 };
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::StatementStatus;
+
+    /// A store that is older than the steps has a long log without numbers, and
+    /// the list must not read through it.
+    #[test]
+    fn the_log_from_before_the_steps_is_not_read() {
+        let e = Engine::open_in_memory().unwrap();
+        for _ in 0..500 {
+            e.task_add(&json!({ "title": "t" })).unwrap();
+        }
+        e.conn.execute("UPDATE events SET step = NULL", []).unwrap();
+        assert_eq!(first_step(&e.conn).unwrap(), None);
+        let _step = crate::storage::one_step("task.add");
+        e.task_add(&json!({ "title": "t" })).unwrap();
+
+        let first = first_step(&e.conn).unwrap().unwrap();
+        let mut wrote = e.conn.prepare(WROTE_LAST).unwrap();
+        let rows = wrote.query_map([first], |_| Ok(())).unwrap().count();
+        assert_eq!(rows, 1);
+        let work = wrote.get_status(StatementStatus::VmStep);
+        assert!(work < 100, "{work} steps of SQLite for one event");
+    }
 }

@@ -22485,8 +22485,9 @@ each store, and each rule for that opened another case.
   name too, where they said `user`. An agent that runs the `tasqx` command counts as the person:
   nothing tells the two apart.
 - *`event.steps` lists them*, the one that wrote last first, each with its events, its tasks and
-  whether `event.revert` takes it back now. It asks that by running the undo itself with
-  writing switched off in SQLite, so the two cannot disagree. A step that only saw a commit
+  whether `event.revert` takes it back now. It asks that by running the undo itself in a
+  transaction that it always rolls back, so the two cannot disagree. So it takes the write lock,
+  and a store that is locked answers as it does to a write. A step that only saw a commit
   (`git.ref`) is not listed, as `undo` looks past it. MCP does not offer the method.
 - *`event.revert` does not change.* It still reverses only the newest event of the log, so at most
   one step can be undone, and of a step with several events, such as `add` with a note, only the
@@ -22499,7 +22500,8 @@ each store, and each rule for that opened another case.
   `claim`, where `undo` reads it, and nobody can claim a closed task, so `status` shows that a
   later change came first.
 - *The text of a note that `undo` took back stays in this store*, in `undone_notes`, for a redo.
-  Nothing exports it, and `annotation.remove` with the note's id deletes it. A merge leaves it.
+  Nothing exports it, and `annotation.remove` with the note's id deletes it. A merge leaves
+  it. An import that replaces the task deletes it, because it drops the row the id names.
 - *Schema version 3 only adds.* A 0.20.0 program keeps working on the store, and what it writes
   has no step.
 

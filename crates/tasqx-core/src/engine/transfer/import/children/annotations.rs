@@ -35,7 +35,7 @@ impl Engine {
         removed: &dyn Fn(String) -> bool,
     ) -> Result<(), ApiError> {
         if !merge {
-            tx.execute("DELETE FROM annotations WHERE task_id = ?1", params![id])?;
+            drop_annotations(tx, id)?;
         }
         if let Some(anns) = import_field("task", id, "annotations", opt_array(tv, "annotations"))? {
             for a in anns {
@@ -99,4 +99,20 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// Take out every note of a task that the document replaces. The tombstone of an
+/// undone note goes with them, and without it nobody can ask to remove the text
+/// that is kept for it (D389), so that goes too.
+fn drop_annotations(tx: &rusqlite::Transaction, task_id: &str) -> Result<(), ApiError> {
+    tx.execute(
+        "DELETE FROM undone_notes WHERE annotation_id IN \
+         (SELECT id FROM annotations WHERE task_id = ?1)",
+        params![task_id],
+    )?;
+    tx.execute(
+        "DELETE FROM annotations WHERE task_id = ?1",
+        params![task_id],
+    )?;
+    Ok(())
 }
