@@ -39,6 +39,11 @@ pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
         "It takes back the last change, and an agent cannot see beforehand which one \
          that is.",
     ),
+    // D394
+    (
+        "event.redo",
+        "It does again what an `undo` took back, and an agent has no `undo`.",
+    ),
     // D393
     (
         "task.bulk",

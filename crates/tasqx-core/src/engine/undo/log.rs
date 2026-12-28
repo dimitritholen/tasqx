@@ -7,24 +7,25 @@ use super::touched::collide;
 use super::*;
 
 /// What reads past in every walk: these two change nothing.
-const CHANGES: &str = "SELECT e.id, e.entity_id, e.op, e.payload, e.ts, e.step, s.actor, \
+pub(super) const CHANGES: &str =
+    "SELECT e.id, e.entity_id, e.op, e.payload, e.ts, e.step, s.actor, \
      (SELECT r.step FROM events r WHERE e.op = 'undo' \
-      AND r.id = json_extract(e.payload, '$.reverted')) \
+      AND r.id = json_extract(e.payload, '$.reverted')), s.redoes \
      FROM events e LEFT JOIN steps s ON s.id = e.step \
      WHERE e.op NOT IN ('briefed', 'git.ref') AND e.rowid >= ?1 ORDER BY e.rowid DESC";
 
 /// Which events and steps an `undo` took back. An undo is written after what it
 /// takes back, so a walk from the end sees it first.
 #[derive(Default)]
-struct Undone {
+pub(super) struct Undone {
     events: HashSet<String>,
     steps: HashSet<i64>,
     /// The undos themselves, with what one writes beside its `undo` events.
-    undos: HashSet<i64>,
+    pub(super) undos: HashSet<i64>,
 }
 
 impl Undone {
-    fn see(&mut self, change: &Change) {
+    pub(super) fn see(&mut self, change: &Change) {
         if change.op == "undo" {
             let id = change.payload["reverted"].as_str().unwrap_or("");
             self.events.insert(id.to_string());
@@ -117,6 +118,20 @@ impl Log {
         let later = self.changes.iter().take_while(|c| c.id != change.id);
         later
             .filter(|c| c.step.is_none() || c.step != change.step)
+            .find(|c| self.undone.stands(c) && collide(change, c))
+    }
+
+    /// The newest change after the step `undo` that somebody else than `caller`
+    /// made to what `change` wrote.
+    pub(super) fn changed_since(
+        &self,
+        undo: i64,
+        change: &Change,
+        caller: &str,
+    ) -> Option<&Change> {
+        let later = self.changes.iter().take_while(|c| c.step != Some(undo));
+        later
+            .filter(|c| c.actor.as_deref() != Some(caller))
             .find(|c| self.undone.stands(c) && collide(change, c))
     }
 

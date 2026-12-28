@@ -102,6 +102,7 @@ fn dispatch_whole_store(engine: &Engine, method: &str, params: &Value) -> Result
         "store.import" => engine.store_import(params),
         "graph.query" => engine.graph_query(params),
         "event.revert" => engine.event_revert_with(params),
+        "event.redo" => engine.event_redo(),
         "event.steps" => engine.event_steps(params),
         "git.event" => engine.git_event(params),
         "event.list" => engine.event_list(params),

@@ -111,6 +111,9 @@ impl Engine {
         let task = self.task_to_remove_from(&tx, p)?;
         let check_id = check_id_on(&tx, &task, named)?;
         tx.execute("DELETE FROM checks WHERE id = ?1", params![check_id])?;
+        // Its evidence, if `undo` kept that for a redo (D394).
+        let kept = "DELETE FROM undone_notes WHERE annotation_id = ?1";
+        tx.execute(kept, params![check_id])?;
         tx.execute(
             "UPDATE tasks SET rev=?1, modified=?2 WHERE id=?3",
             params![task.rev + 1, ts, task.id],

@@ -48,15 +48,7 @@ pub(super) fn revert_done(
 
     if let Some(before) = payload["checks_before"].as_array() {
         for c in before {
-            tx.execute(
-                "UPDATE checks SET state=?1, evidence=?2, modified=?3 WHERE id=?4",
-                params![
-                    c["state"].as_str(),
-                    c["evidence"].as_str(),
-                    now(),
-                    c["id"].as_str()
-                ],
-            )?;
+            put_back_check(tx, c)?;
         }
         restored["checks"] = json!(before.len());
     }
@@ -64,6 +56,21 @@ pub(super) fn revert_done(
         restored["removed_spawn"] = json!(short);
     }
     Ok(restored)
+}
+
+/// The evidence that goes is kept for a redo (D394).
+fn put_back_check(tx: &Transaction, before: &Value) -> Result<(), ApiError> {
+    let (id, evidence) = (before["id"].as_str(), before["evidence"].as_str());
+    tx.execute(
+        "INSERT OR REPLACE INTO undone_notes(annotation_id, body) \
+         SELECT id, evidence FROM checks WHERE id = ?1 AND evidence IS NOT ?2",
+        params![id, evidence],
+    )?;
+    tx.execute(
+        "UPDATE checks SET state=?1, evidence=?2, modified=?3 WHERE id=?4",
+        params![before["state"].as_str(), evidence, now(), id],
+    )?;
+    Ok(())
 }
 
 /// Whether nothing points to task `t` or to a note on it, or from them: such a

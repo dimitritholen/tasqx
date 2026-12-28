@@ -39,6 +39,7 @@ fn touched(change: &Change) -> Touched {
     let payload = &change.payload;
     let on_task = |part: &str| format!("{} {part}", change.entity_id);
     let parts = match change.op.as_str() {
+        "add" if change.redoes.is_some() => vec![on_task("status")],
         "start" | "reopen" | "accept" | "claim" | "takeover" => vec![on_task("status")],
         "done" if payload["checks_before"].is_array() => {
             vec![on_task("status"), on_task("time"), on_task("checks")]

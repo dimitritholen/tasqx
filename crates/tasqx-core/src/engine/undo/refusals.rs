@@ -24,6 +24,27 @@ pub(super) fn nothing_left(tx: &Transaction) -> ApiError {
 
 /// The refusal of a step that a later change stands on: names both, and the task.
 pub(super) fn in_the_way(tx: &Transaction, change: &Change, step: i64, later: &Change) -> ApiError {
+    let why = format!("undoing step {step} would undo that too");
+    stands_on(tx, change, (step, later), &why)
+}
+
+/// The refusal of a redo over what somebody else changed since the undo.
+pub(super) fn later_change(
+    tx: &Transaction,
+    change: &Change,
+    step: i64,
+    later: &Change,
+) -> ApiError {
+    let why = format!("a redo of step {step} would overwrite that");
+    stands_on(tx, change, (step, later), &why)
+}
+
+fn stands_on(
+    tx: &Transaction,
+    change: &Change,
+    (step, later): (i64, &Change),
+    why: &str,
+) -> ApiError {
     let on = way_back::fill(tx, &change.entity_id, &Value::Null, "#<ref>");
     let who = match (later.step, &later.actor) {
         (Some(n), Some(actor)) if actor == storage::PERSON => format!("step {n}"),
@@ -31,8 +52,8 @@ pub(super) fn in_the_way(tx: &Transaction, change: &Change, step: i64, later: &C
         _ => "a sync, an import or an older tasqx".to_string(),
     };
     let mut e = ApiError::conflict(format!(
-        "{who} later changed what step {step} changed on {on} (`{}`, then `{}`), so undoing \
-         step {step} would undo that too. Nothing was changed.",
+        "{who} later changed what step {step} changed on {on} (`{}`, then `{}`), so {why}. \
+         Nothing was changed.",
         change.op, later.op
     ));
     e.data = Some(json!({ "step": later.step }));

@@ -154,7 +154,7 @@ fn a_step_says_whether_undo_takes_it_back_now() {
     assert_eq!(state_of(1), "refused");
 
     call(&e, "event.revert", json!({})).expect("undo");
-    assert_eq!(state(0).0, "undo");
+    assert_eq!(state(0).0, "redoable");
     assert_eq!(state(1).0, "undone");
 }
 
@@ -214,7 +214,10 @@ fn an_import_makes_no_step_and_no_step_leaves_the_store() {
     doc["merge"] = json!(true);
     call(&into, "store.import", doc).expect("import");
     let answer = call(&into, "event.steps", json!({})).expect("event.steps");
-    assert_eq!(answer, json!({ "count": 0, "next": null, "steps": [] }));
+    assert_eq!(
+        answer,
+        json!({ "count": 0, "next": null, "redo": null, "steps": [] })
+    );
 }
 
 /// D113: the text a redo needs is in this store alone, and a merge leaves it,
@@ -475,7 +478,7 @@ fn a_page_of_no_steps_still_says_where_undo_starts() {
     let e = engine();
     add(&e, "first");
     let none = call(&e, "event.steps", json!({ "limit": 0 })).expect("event.steps");
-    let all = json!({ "count": 0, "next": 1, "steps": [] });
+    let all = json!({ "count": 0, "next": 1, "redo": null, "steps": [] });
     assert_eq!(none, all);
 }
 
