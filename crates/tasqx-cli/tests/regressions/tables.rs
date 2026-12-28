@@ -302,3 +302,95 @@ fn every_table_fits_a_sixty_column_terminal() {
         over.join("\n")
     );
 }
+
+/// What `tasqx list --fields <fields>` prints for three tasks in `COLUMNS=<cols>`:
+/// the lines under the summary, each as its words.
+fn projected(tag: &str, cols: &str, fields: &str) -> Vec<String> {
+    let dir = fresh_config_dir(tag);
+    let run = |args: &[&str]| {
+        let out = bin(tag, &dir)
+            .env("TASQX_NOW", "2026-12-28T12:00:00Z")
+            .env("COLUMNS", cols)
+            .args(args)
+            .output()
+            .expect("run tasqx");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {err}");
+        String::from_utf8(out.stdout).expect("UTF-8")
+    };
+    run(&["init", "work"]);
+    run(&["add", "Homepage", "!H", "due:2026-12-18", "+seo"]);
+    run(&["add", "Gallery", "due:2026-12-20"]);
+    run(&["add", "Menu"]);
+    run(&["done", "2"]);
+    let shown = run(&[
+        "list",
+        "status:any",
+        "--sort",
+        "short_id",
+        "--fields",
+        fields,
+    ]);
+    assert!(
+        shown.lines().next().is_some_and(|l| l.ends_with("3 tasks")),
+        "the summary counts rows and says nothing of fields nobody asked for: {shown}"
+    );
+    let words = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
+    shown.lines().skip(2).map(words).collect()
+}
+
+/// Task #741: a field that was not asked for is not in the answer, and the
+/// table drew it all the same: urgency `0.0`, no priority, a done task overdue
+/// and a title "blank in the store". One it had no column for was left out.
+#[test]
+fn a_projected_list_draws_the_fields_asked_for_and_no_other() {
+    assert_eq!(
+        projected("fields-a", "100", "short_id,title,priority,due"),
+        [
+            "ID TASK PRIORITY DUE",
+            "1 Homepage H 10d ago",
+            "2 Gallery - 8d ago",
+            "3 Menu - -",
+        ]
+    );
+    assert_eq!(
+        projected("fields-b", "100", "completed,short_id,status,blocked,tags"),
+        [
+            "COMPLETED ID STATUS BLOCKED TAGS",
+            "- 1 pending no +seo",
+            "today 12:00 2 done no -",
+            "- 3 pending no -",
+        ]
+    );
+}
+
+/// A column the terminal has no room for is named, not left out in silence.
+#[test]
+fn a_projected_list_names_the_field_it_has_no_room_for() {
+    let shown = projected("fields-narrow", "40", "short_id,title,id");
+    assert_eq!(shown[0], "ID TASK");
+    let note = shown[4..].join(" ");
+    assert!(
+        note.contains("No room for `id`") && note.contains("--json"),
+        "{shown:?}"
+    );
+}
+
+/// The next page has the columns of this one.
+#[test]
+fn a_cut_projected_list_names_its_fields_in_the_next_page() {
+    let dir = fresh_config_dir("fields-page");
+    let run = |args: &[&str]| {
+        let out = bin("fields-page", &dir).args(args).output().expect("run");
+        String::from_utf8(out.stdout).expect("UTF-8")
+    };
+    run(&["init", "work"]);
+    run(&["add", "one"]);
+    run(&["add", "two"]);
+    let shown = run(&["list", "--limit", "1", "--fields", "short_id,title"]);
+    let words = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("tasqx list @working --fields short_id,title --offset 1"),
+        "{shown}"
+    );
+}

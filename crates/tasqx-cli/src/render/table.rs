@@ -7,6 +7,7 @@ mod dates;
 mod empty;
 mod health;
 mod list;
+mod projected;
 mod row;
 mod stalled;
 mod summary;
@@ -25,6 +26,7 @@ pub(crate) use health::gauges_disagreeing;
 pub(crate) use health::store_health_notes;
 pub(crate) use list::shell_word;
 pub use list::{cut_footer, task_table, task_table_filtered};
+pub(crate) use projected::projected_table;
 pub(crate) use row::{
     header_line, rail_marker, row_cells, row_line, task_row, urgency_meter, urgency_scale,
 };

@@ -41,7 +41,7 @@ pub(super) const LIST_TASKS: Facade = Facade {
         (
             "sort",
             "Sort keys, e.g. [\"-urgency\", \"due\"]; \"-\" descends: urgency, short_id, \
-             priority, due, created, modified, title, tokens, estimate, tracked.",
+             priority, due, created, modified, title, project, status, tokens, estimate, tracked.",
         ),
         // D236
         ("actor", "Under @working, others' claims are hidden."),

@@ -88,7 +88,7 @@ fn normalize_char(c: char, out: &mut String) {
 
 /// Step 2: the normalised text of one segment. Upstream normalises one
 /// character at a time, so the text's normal form is its characters'.
-pub(super) fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         normalize_char(c, &mut out);

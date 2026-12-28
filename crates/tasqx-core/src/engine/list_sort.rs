@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::datetime::local_day::clock_instant;
+use crate::embed::fold_accents;
 
 /// The keys `task.list` can sort by. A `-` prefix on any of them sorts
 /// descending; the default when `sort` is omitted is `-urgency`.
@@ -31,9 +32,12 @@ use crate::datetime::local_day::clock_instant;
 /// on the sorted list REGARDLESS of `-`. So do `due` and `priority` (#775): all
 /// four go through `opt_cmp_last`, which bakes `desc` into the missing-value
 /// branch so the `desc` reversal below cannot flip it to first.
-pub const SORT_KEYS: [&str; 10] = [
-    "urgency", "short_id", "priority", "due", "created", "modified", "title", "tokens", "estimate",
-    "tracked",
+///
+/// `title` and `project` go by letter, not by byte, and `status` by the life of
+/// a task ([`Status::ALL`]), no project last (D386).
+pub const SORT_KEYS: [&str; 12] = [
+    "urgency", "short_id", "priority", "due", "created", "modified", "title", "project", "status",
+    "tokens", "estimate", "tracked",
 ];
 
 /// A single sort directive: column key + descending flag.
@@ -96,6 +100,39 @@ fn cmp_due(a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
     at(a).cmp(&at(b))
 }
 
+/// Two texts by their letters: case and accents count only between texts that
+/// are otherwise the same, so two projects named alike do not mix (D386).
+pub(super) fn cmp_text(a: &str, b: &str) -> std::cmp::Ordering {
+    // Nearly every title is plain ASCII, and a sort compares each many times.
+    let plain = |s: &str| s.bytes().all(|b| (b' '..=b'~').contains(&b));
+    let letters = if plain(a) && plain(b) {
+        let lower = |b: u8| b.to_ascii_lowercase();
+        a.bytes().map(lower).cmp(b.bytes().map(lower))
+    } else {
+        fold_accents(a).cmp(&fold_accents(b))
+    };
+    letters.then_with(|| a.cmp(b))
+}
+
+fn cmp_project(a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => cmp_text(a, b),
+        _ => opt_cmp_last(a, b, desc),
+    }
+}
+
+/// D144: `util::now` trims the fractional second at a whole second, so under
+/// BINARY/`str::cmp` 'Z' outranks every digit and '.' — `...10Z` would sort
+/// above `...10.9Z`. Strip the terminator before comparing, same normalisation
+/// `memory.list` applies via `rtrim(modified, 'Z')` (#87).
+fn cmp_stamp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.trim_end_matches('Z').cmp(b.trim_end_matches('Z'))
+}
+
+fn status_rank(status: Status) -> Option<usize> {
+    Status::ALL.iter().position(|s| *s == status)
+}
+
 fn priority_rank(p: Option<Priority>) -> i32 {
     match p {
         Some(Priority::H) => 0,
@@ -125,20 +162,11 @@ pub(super) fn compare_by(
                 k.desc,
             ),
             "due" => cmp_due(a.due.as_deref(), b.due.as_deref(), k.desc),
-            // D144: `util::now` trims the fractional second at a whole
-            // second, so under BINARY/`str::cmp` 'Z' outranks every digit and
-            // '.' — `...10Z` would sort above `...10.9Z`. Strip the
-            // terminator before comparing, same normalisation `memory.list`
-            // applies via `rtrim(modified, 'Z')` (#87).
-            "created" => a
-                .created
-                .trim_end_matches('Z')
-                .cmp(b.created.trim_end_matches('Z')),
-            "modified" => a
-                .modified
-                .trim_end_matches('Z')
-                .cmp(b.modified.trim_end_matches('Z')),
-            "title" => a.title.cmp(&b.title),
+            "created" => cmp_stamp(&a.created, &b.created),
+            "modified" => cmp_stamp(&a.modified, &b.modified),
+            "title" => cmp_text(&a.title, &b.title),
+            "project" => cmp_project(a.project.as_deref(), b.project.as_deref(), k.desc),
+            "status" => status_rank(a.status).cmp(&status_rank(b.status)),
             // #215: a total order for "most expensive first" over the
             // saturating sum of a task's four measurement buckets. The sum
             // itself is never reported (D48/D50) — only used to rank here.

@@ -251,3 +251,83 @@ fn compare_by_places_a_missing_value_last_in_both_directions() {
         }
     }
 }
+
+/// The titles of every task, in the order `task.list` gives for `sort`.
+fn titles_by(e: &Engine, sort: &str) -> Vec<String> {
+    let listed = e
+        .task_list(&json!({ "filter": "", "sort": [sort], "fields": ["title"] }))
+        .unwrap();
+    let rows = listed["tasks"].as_array().unwrap();
+    rows.iter()
+        .map(|t| t["title"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Task #741: byte order put every capital before every small letter, and
+/// every accented letter behind both.
+#[test]
+fn a_title_sorts_by_its_letters_not_their_case_or_accents() {
+    let e = Engine::open_in_memory().unwrap();
+    for title in ["Élan", "zebra", "aap", "Zon"] {
+        e.task_add(&json!({ "title": title })).unwrap();
+    }
+    assert_eq!(titles_by(&e, "title"), ["aap", "Élan", "zebra", "Zon"]);
+    assert_eq!(titles_by(&e, "-title"), ["Zon", "zebra", "Élan", "aap"]);
+}
+
+/// Two names that differ in case only are two projects: their tasks do not mix.
+#[test]
+fn a_project_sorts_by_its_letters_with_no_project_last() {
+    let e = Engine::open_in_memory().unwrap();
+    for name in ["zon", "Work", "work", "Élan"] {
+        e.project_create(&json!({ "name": name })).unwrap();
+    }
+    for (title, project) in [
+        ("1", Some("zon")),
+        ("2", None),
+        ("3", Some("Work")),
+        ("4", Some("work")),
+        ("5", Some("Work")),
+        ("6", Some("Élan")),
+    ] {
+        e.task_add(&json!({ "title": title, "project": project }))
+            .unwrap();
+    }
+    // An add with no project goes to the default one.
+    e.task_modify(&json!({ "ref": "2", "set": { "project": null } }))
+        .unwrap();
+    assert_eq!(titles_by(&e, "project"), ["6", "3", "5", "4", "1", "2"]);
+    assert_eq!(titles_by(&e, "-project"), ["1", "4", "3", "5", "6", "2"]);
+
+    let listed = e.project_list(&json!({})).unwrap();
+    let rows = listed["projects"].as_array().unwrap();
+    let names: Vec<_> = rows.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Élan", "Work", "work", "zon"]);
+}
+
+#[test]
+fn a_status_sorts_by_the_life_of_a_task() {
+    let e = Engine::open_in_memory().unwrap();
+    for title in ["cancelled", "done", "active", "pending", "backlog"] {
+        e.task_add(&json!({ "title": title })).unwrap();
+    }
+    e.task_cancel(&json!({ "ref": "1" })).unwrap();
+    e.task_done(&json!({ "ref": "2" })).unwrap();
+    e.task_start(&json!({ "ref": "3" })).unwrap();
+    e.task_modify(&json!({ "ref": "5", "set": { "wait": "2999-01-01" } }))
+        .unwrap();
+    let life = ["backlog", "pending", "active", "done", "cancelled"];
+    assert_eq!(titles_by(&e, "status"), life);
+    assert!(titles_by(&e, "-status").iter().eq(life.iter().rev()));
+}
+
+/// The quick path for plain text and the table for the rest are one order:
+/// a sort that is given two orders may panic.
+#[test]
+fn plain_text_folds_as_the_accent_table_folds_it() {
+    let plain: String = (' '..='~').collect();
+    assert_eq!(
+        crate::embed::fold_accents(&plain),
+        plain.to_ascii_lowercase()
+    );
+}
