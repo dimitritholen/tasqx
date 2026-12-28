@@ -35,6 +35,8 @@ mod model;
 mod tables;
 mod tokenizer;
 
+pub(crate) use tokenizer::normalize as fold_accents;
+
 /// Dimensions of every vector.
 pub(crate) const DIMS: usize = 256;
 

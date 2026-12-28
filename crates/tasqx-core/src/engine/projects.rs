@@ -191,9 +191,9 @@ impl Engine {
         let limit = opt_u64(p, "limit")?;
         let offset = opt_u64(p, "offset")?.unwrap_or(0);
         let sql = if include_archived {
-            "SELECT id, name, description, archived FROM projects ORDER BY name"
+            "SELECT id, name, description, archived FROM projects"
         } else {
-            "SELECT id, name, description, archived FROM projects WHERE archived = 0 ORDER BY name"
+            "SELECT id, name, description, archived FROM projects WHERE archived = 0"
         };
         // D21: the default drives where a bare `add` lands, so the surface that
         // lists projects must say which one it is. Read once, outside the row
@@ -211,10 +211,9 @@ impl Engine {
                 "archived": r.get::<_, i64>(3)? != 0,
             }))
         })?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r?);
-        }
+        let mut out = rows.collect::<Result<Vec<Value>, _>>()?;
+        let name = |p: &Value| p["name"].as_str().unwrap_or_default().to_string();
+        out.sort_by(|a, b| cmp_text(&name(a), &name(b)));
         let total = out.len() as u64;
         let as_len = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
         let out: Vec<Value> = out

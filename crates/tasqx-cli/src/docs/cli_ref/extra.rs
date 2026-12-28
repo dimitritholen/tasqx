@@ -38,11 +38,13 @@ fn names<S: std::fmt::Display>(list: &[S]) -> String {
 fn list() -> String {
     let sort = p(&format!(
         "<code>--sort</code> takes {}. Put <code>-</code> in front of one to turn the order \
-         around.",
+         around. <code>title</code> and <code>project</code> ignore case and accents; \
+         <code>status</code> follows the life of a task, from triage to cancelled.",
         names(&SORT_KEYS)
     ));
     let fields = p(&format!(
-        "<code>--fields</code> takes {}. An unknown name is refused, so a typo does not leave \
+        "<code>--fields</code> takes {}. The table has these columns, in the order you name \
+         them. An unknown name is refused, so a typo does not leave \
          an empty column.",
         names(&TASK_FIELDS)
     ));

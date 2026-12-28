@@ -85,7 +85,7 @@ fn a_cut_list_says_so_in_the_head_and_names_the_flags_for_the_rest() {
         out.lines().next().unwrap().contains("100 of 150 tasks"),
         "{out}"
     );
-    let foot = cut_footer(&ctx, &result, Some("+work"), &[]);
+    let foot = cut_footer(&ctx, &result, Some("+work"), &[], &[]);
     assert_eq!(
         foot,
         "50 more match. Next page: tasqx list +work --offset 100 · all of them: --limit 150\n"
@@ -95,6 +95,7 @@ fn a_cut_list_says_so_in_the_head_and_names_the_flags_for_the_rest() {
         &result,
         Some("a b"),
         &["due".into(), "-urgency".into()],
+        &[],
     );
     assert!(
         sorted.contains("tasqx list 'a b' --sort due,-urgency --offset 100"),
@@ -112,5 +113,5 @@ fn an_uncut_list_is_unchanged_and_has_no_footer() {
         head.contains("50 tasks") && !head.contains(" of "),
         "{head}"
     );
-    assert_eq!(cut_footer(&ctx, &result, Some("+work"), &[]), "");
+    assert_eq!(cut_footer(&ctx, &result, Some("+work"), &[], &[]), "");
 }

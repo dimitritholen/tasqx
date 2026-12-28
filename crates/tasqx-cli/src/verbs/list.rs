@@ -18,6 +18,33 @@ pub(crate) struct ListArgs<'a> {
     pub(crate) holder: Option<String>,
 }
 
+/// Bare `tasqx` (and `tasqx list` with no filter) => the working set.
+/// Otherwise `from_argv`, never `join(" ")`: the shell's argument boundaries
+/// are information the filter parser needs, exactly as on the write path
+/// (see `sugar::parse_add`). Joining loses which spaces the user quoted.
+///
+/// #149: a filter argv that joins to nothing (no argument at all, or one
+/// that is empty or whitespace-only) takes the SAME `@working` default —
+/// checked on the joined text, not on `filter.is_empty()` alone. `tasqx
+/// list "$FILTER"` is the shape of every wrapper script and every
+/// agent-generated command, and an unset or empty `$FILTER` hands this
+/// function one empty-string argument rather than none. That argument used
+/// to reach the engine as the literal empty filter, which D27/D35 correctly
+/// read as "no filter" — matching everything, done and cancelled included —
+/// silently widening "my open work" into the whole store with no error and
+/// no way to tell the two answers apart in the output. The engine's own
+/// reading of `filter:""` is untouched (D35's recorded exception still
+/// holds for `tasqx api`/MCP callers); this is CLI sugar deciding what
+/// string to send, same layer `filter.is_empty()` already lived at.
+fn asked_filter(filter: &[String]) -> String {
+    let joined = tasqx_core::filter::from_argv(filter);
+    if joined.trim().is_empty() {
+        "@working".to_string()
+    } else {
+        joined
+    }
+}
+
 /// `sort`/`limit`/`offset`/`fields` map straight onto `task.list`'s own
 /// params (`core.capabilities` has always listed all five; only the CLI
 /// lacked a door to four of them). Absent (`sort` empty, `limit`/`offset`
@@ -36,30 +63,7 @@ pub(crate) fn run_list(
         holder,
     }: ListArgs,
 ) -> CmdOutcome {
-    // Bare `tasqx` (and `tasqx list` with no filter) => the working set.
-    // Otherwise `from_argv`, never `join(" ")`: the shell's argument boundaries
-    // are information the filter parser needs, exactly as on the write path
-    // (see `sugar::parse_add`). Joining loses which spaces the user quoted.
-    //
-    // #149: a filter argv that joins to nothing (no argument at all, or one
-    // that is empty or whitespace-only) takes the SAME `@working` default —
-    // checked on the joined text, not on `filter.is_empty()` alone. `tasqx
-    // list "$FILTER"` is the shape of every wrapper script and every
-    // agent-generated command, and an unset or empty `$FILTER` hands this
-    // function one empty-string argument rather than none. That argument used
-    // to reach the engine as the literal empty filter, which D27/D35 correctly
-    // read as "no filter" — matching everything, done and cancelled included —
-    // silently widening "my open work" into the whole store with no error and
-    // no way to tell the two answers apart in the output. The engine's own
-    // reading of `filter:""` is untouched (D35's recorded exception still
-    // holds for `tasqx api`/MCP callers); this is CLI sugar deciding what
-    // string to send, same layer `filter.is_empty()` already lived at.
-    let joined = tasqx_core::filter::from_argv(filter);
-    let filter_str = if joined.trim().is_empty() {
-        "@working".to_string()
-    } else {
-        joined
-    };
+    let filter_str = asked_filter(filter);
     let sort_keys: Vec<&str> = if sort.is_empty() {
         vec!["-urgency"]
     } else {
@@ -91,8 +95,13 @@ pub(crate) fn run_list(
     // giving no way to tell "nothing pending" from "this filter excludes
     // everything" — the same distinction D55 already drew for `pick`.
     let now = crate::clock::now();
-    let mut text = render::task_table_filtered(ctx, &result, now, Some(&filter_str));
-    text.push_str(&render::cut_footer(ctx, &result, Some(&filter_str), sort));
+    let mut text = if fields.is_empty() {
+        render::task_table_filtered(ctx, &result, now, Some(&filter_str))
+    } else {
+        render::projected_table(ctx, &result, now, &filter_str, fields)
+    };
+    let footer = render::cut_footer(ctx, &result, Some(&filter_str), sort, fields);
+    text.push_str(&footer);
     // A row cut to `--fields` does not say whose the task is.
     if fields.is_empty() {
         let caller = holder.as_deref().unwrap_or(SHELL_HOLDER);

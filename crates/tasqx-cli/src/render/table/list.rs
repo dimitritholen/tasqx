@@ -17,6 +17,13 @@ fn cut_at(result: &Value) -> Option<u64> {
     result.get("next_offset").and_then(Value::as_u64)
 }
 
+/// How many tasks the answer holds, and of how many when it was cut.
+pub(super) fn shown_and_total(result: &Value, rows: usize) -> (i64, i64) {
+    let count = result["count"].as_i64().unwrap_or(rows as i64);
+    let total = cut_at(result).and_then(|_| result["total"].as_i64());
+    (count, total.unwrap_or(count))
+}
+
 /// `word` as one shell word: bare when it is plainly safe, else single-quoted.
 pub(crate) fn shell_word(word: &str) -> String {
     if !word.is_empty()
@@ -34,8 +41,14 @@ pub(crate) fn shell_word(word: &str) -> String {
 /// that reach them. Empty for a complete answer, so an uncut list is
 /// byte-for-byte what it was. `sort` rides along because `--offset` pages the
 /// order the rows were sorted in, and a footer that dropped it would hand over
-/// the wrong second page.
-pub fn cut_footer(ctx: &Ctx, result: &Value, filter: Option<&str>, sort: &[String]) -> String {
+/// the wrong second page; `fields`, so that page has the same columns.
+pub fn cut_footer(
+    ctx: &Ctx,
+    result: &Value,
+    filter: Option<&str>,
+    sort: &[String],
+    fields: &[String],
+) -> String {
     let Some(next) = cut_at(result) else {
         return String::new();
     };
@@ -47,6 +60,9 @@ pub fn cut_footer(ctx: &Ctx, result: &Value, filter: Option<&str>, sort: &[Strin
     }
     if !sort.is_empty() && sort != ["-urgency"] {
         cmd.push_str(&format!(" --sort {}", shell_word(&sort.join(","))));
+    }
+    if !fields.is_empty() {
+        cmd.push_str(&format!(" --fields {}", shell_word(&fields.join(","))));
     }
     let all = total.min(tasqx_core::engine::task::MAX_TASK_LIST_LIMIT);
     prose(
@@ -113,21 +129,12 @@ pub fn task_table_filtered(
         .collect();
     let c = TaskCols::fit(&rows, ctx.cols, "DUE", ctx.caps.unicode);
 
-    let count = result
-        .get("count")
-        .and_then(Value::as_i64)
-        .unwrap_or(tasks.len() as i64);
+    let (count, total) = shown_and_total(result, tasks.len());
 
     // Summary, blank, header — three lines of chrome where the
     // header/rule/rule/trailer shape cost four, so `serve::watch_repaint`'s
     // row budget gains one.
     let mut out = String::new();
-    let total = result.get("total").and_then(Value::as_i64).unwrap_or(count);
-    let total = if cut_at(result).is_some() {
-        total
-    } else {
-        count
-    };
     out.push_str(&table_summary(
         ctx,
         &Summary {
