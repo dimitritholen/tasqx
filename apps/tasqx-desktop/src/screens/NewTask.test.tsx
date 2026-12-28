@@ -14,7 +14,7 @@ describe('new task', () => {
       'project.list': PROJECTS,
       'task.add': () => {
         server.task = taskDetail({ short_id: 61, title: 'Write the release notes', priority: 'H', project: 'other' });
-        return { short_id: 61, id: 'uuid-61', title: 'Write the release notes', status: 'pending' };
+        return { short_id: 61, id: 'uuid-61', title: 'Write the release notes', status: 'pending', project: 'other' };
       },
       'task.get': () => server.task,
     });
@@ -46,7 +46,7 @@ describe('new task', () => {
           : PAGE,
       'task.add': () => {
         server.task = taskDetail({ short_id: 62, title: 'Label the buttons', project: 'other', tags: ['a11y'] });
-        return { short_id: 62, id: 'uuid-62', title: 'Label the buttons', status: 'pending' };
+        return { short_id: 62, id: 'uuid-62', title: 'Label the buttons', status: 'pending', project: 'other' };
       },
       'task.get': () => server.task,
     });

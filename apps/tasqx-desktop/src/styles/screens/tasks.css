@@ -188,3 +188,21 @@
   color: var(--text-muted);
   font-size: var(--fs-meta);
 }
+
+/* Where a new task went that the filter hides (#742). Empty it takes no room, and stays for a screen reader to hear. */
+.new-task-news:empty {
+  margin-top: calc(-1 * var(--section-gap));
+}
+
+.new-task-news:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-elevated);
+  overflow-wrap: anywhere;
+}

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
 import { setLayout } from '../shell/layout';
-import { usePane, useEscapeFallback } from '../shell/pane';
+import { useEscapeFallback } from '../shell/pane';
 import { useShortcuts } from '../shell/shortcuts';
 import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
@@ -10,13 +10,15 @@ import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { AppliesLater, isPageBehind } from './AppliesLater';
 import { FILTER_INPUT_ID, FilterField } from './FilterField';
-import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
-import type { Prefill } from './route';
+import { setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
-import { NEW_TASK, NewTaskForm } from './NewTaskForm';
+import { NewTaskForm } from './NewTaskForm';
+import { NewTaskNews } from './NewTaskNews';
 import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
+import { NoMatch, StoreEmpty } from './TasksEmpty';
+import { useNewTaskForm } from './useNewTaskForm';
 
 /**
  * The backlog, filtered and ordered. Filter, sort, page and selection are the
@@ -45,69 +47,6 @@ const SORT_OPTIONS = SORT_KEYS.flatMap((key) => [
 export function pageLabel(offset: number, count: number, total: number): string {
   if (total === 0) return 'No tasks';
   return `${offset + 1}–${offset + count} of ${total}`;
-}
-
-function NoMatch({ filter, onNew }: { filter: string; onNew?: (prefill: Prefill) => void }) {
-  const prefill = prefillOf(filter);
-  const named = [...(prefill.project === undefined ? [] : [prefill.project]), ...prefill.tags.map((tag) => `+${tag}`)];
-  return (
-    <div className="empty-state" role="status">
-      <div className="empty-mark" aria-hidden="true">
-        <Icon name="filter" />
-      </div>
-      <h2>No task matches this filter</h2>
-      <p>
-        <span className="mono">{filter}</span> returned nothing. The store has tasks; this filter excludes all of them.
-      </p>
-      <div className="empty-actions">
-        <Button aria-keyshortcuts="Escape" onClick={() => setFilter(DEFAULT_ROUTE.filter)}>
-          Clear filter <Kbd keys="Esc" />
-        </Button>
-        <Button variant="ghost" aria-keyshortcuts="/" onClick={() => document.getElementById(FILTER_INPUT_ID)?.focus()}>
-          Edit filter <Kbd keys="/" />
-        </Button>
-        {onNew && (
-          <Button variant="primary" onClick={() => onNew(prefill)}>
-            <Icon name="plus" />
-            {named.length === 0 ? 'New task' : `New task in ${named.join(', ')}`}
-          </Button>
-        )}
-      </div>
-      {onNew && (
-        <p className="empty-note">
-          {isPlainConjunction(filter)
-            ? 'New task prefills only project and tags from the filter; never dates, status or priority.'
-            : 'This filter has quotes, a group or or, so a new task starts blank.'}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function StoreEmpty({ onNew, canWrite }: { onNew: () => void; canWrite: boolean }) {
-  return (
-    <div className="empty-state" role="status">
-      <div className="empty-mark" aria-hidden="true">
-        <Icon name="tasks" />
-      </div>
-      <h2>No tasks yet</h2>
-      <p>The store has no tasks at all. Add one here or from any terminal; agents add theirs through MCP.</p>
-      <div className="empty-actions">
-        {canWrite && (
-          <Button variant="primary" aria-keyshortcuts="n" onClick={onNew}>
-            <Icon name="plus" />
-            New task <Kbd keys="n" />
-          </Button>
-        )}
-      </div>
-      <code className="cli-sample">
-        <span className="cli-prompt" aria-hidden="true">
-          ${' '}
-        </span>
-        tasqx add "Ship the pricing page" project:website
-      </code>
-    </div>
-  );
 }
 
 /**
@@ -186,14 +125,8 @@ export function TasksScreen() {
   const { state, store } = useStore();
   const { taskPage, tasks } = state;
   const { offers, writable } = useWrites();
-  const pane = usePane();
-  const [creating, setCreating] = useState(() => store.fields.hasForm(NEW_TASK));
-  const [prefill, setPrefill] = useState<Prefill>(NO_PREFILL);
-  const newTask = useCallback((from: Prefill = NO_PREFILL) => {
-    setPrefill(from);
-    setCreating(true);
-  }, []);
   const canCreate = offers('task.add');
+  const { start: newTask, creating, news, form } = useNewTaskForm(target.filter);
 
   const page = target.page;
   const atStart = page === 0;
@@ -210,7 +143,7 @@ export function TasksScreen() {
           document.getElementById(FILTER_INPUT_ID)?.focus();
         },
       },
-      { keys: 'n', run: () => writable && canCreate && newTask() },
+      { keys: 'n', run: () => (creating || (writable && canCreate)) && newTask() },
       {
         keys: 's',
         run: () => {
@@ -230,7 +163,7 @@ export function TasksScreen() {
         },
       },
     ],
-    [atEnd, atStart, canCreate, newTask, page, sel, state.tasks.data, store, writable],
+    [atEnd, atStart, canCreate, creating, newTask, page, sel, state.tasks.data, store, writable],
   );
   useShortcuts(bindings);
 
@@ -246,7 +179,7 @@ export function TasksScreen() {
   const behind = isPageBehind(store, target);
   const badFilter = isRefusedQuery(tasks.error) && !behind ? tasks.error : undefined;
   const empty = taskPage.store_empty ? (
-    <StoreEmpty onNew={() => newTask()} canWrite={writable && canCreate} />
+    <StoreEmpty onNew={newTask} canWrite={writable && canCreate} />
   ) : tasks.loading || behind || badFilter !== undefined ? null : (
     <NoMatch filter={target.filter} onNew={writable && canCreate ? newTask : undefined} />
   );
@@ -271,21 +204,15 @@ export function TasksScreen() {
             disabled={!writable}
             aria-label="New task"
             aria-keyshortcuts="n"
-            onClick={() => newTask()}
+            onClick={newTask}
           >
             <Icon name="plus" />
             New <Kbd keys="n" />
           </Button>
         )}
       </div>
-      {creating && (
-        <NewTaskForm
-          prefill={prefill}
-          onClose={() => setCreating(false)}
-          // A new task opens where it can be read and edited.
-          onCreated={() => pane.open(null)}
-        />
-      )}
+      {creating && <NewTaskForm {...form} />}
+      <NewTaskNews {...news} />
       {badFilter !== undefined && tasks.data.length > 0 && (
         <p className="last-valid mono">Showing the last result that loaded, kept until the filter is fixed.</p>
       )}

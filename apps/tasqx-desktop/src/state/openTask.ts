@@ -34,6 +34,9 @@ export interface TaskHost extends PaneHost {
   patchRow: (task: TaskDetail) => void;
 }
 
+/** What `task.add` answers: where the task landed is the daemon's to say, as the default project is. */
+export type Created = Pick<TaskRow, 'short_id' | 'title' | 'project'>;
+
 export class OpenTask {
   private reads = 0;
   /** The newest read that the pane has the answer of, or the one that asked for another task; an answer to an older one says nothing (D307, D350). */
@@ -279,8 +282,8 @@ export class OpenTask {
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
-  create(fields: Record<string, unknown>): Promise<{ short_id: number }> {
-    return this.client().request<{ short_id: number }>('task.add', fields);
+  create(fields: Record<string, unknown>): Promise<Created> {
+    return this.client().request<Created>('task.add', fields);
   }
 
   private client(): ApiClient {

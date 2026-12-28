@@ -265,3 +265,37 @@ test('a link to a task outside the page still opens it in the pane (D307)', asyn
   await page.keyboard.press('i');
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
 });
+
+test('n under a filter files the task there; one the filter hides is announced and opens (task #742)', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=project:beta');
+  await expect(row(page, 'Beta task')).toBeVisible();
+  await page.keyboard.press('n');
+  await page.keyboard.type('Filed in beta');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Filed in beta')).toBeVisible();
+  expect(world.app.json<{ project: string }>('show', await shownId(page)).project).toBe('beta');
+  await expect(page.getByText(/^Created #/)).toHaveCount(0);
+
+  await create(page, 'Filed in alpha', { project: 'alpha' });
+  const id = await shownId(page);
+  await expect(page.getByText(`Created #${id} “Filed in alpha” in alpha. The current filter hides it.`)).toBeVisible();
+  await row(page, 'Beta task').click();
+  await page.getByRole('button', { name: `Open #${id}` }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Filed in alpha' })).toBeVisible();
+});
+
+test('n with a half-typed form open goes back to it, and the letters after it are text (task #742)', async ({ page }) => {
+  await world.app.open(page, '#/tasks?sel=1');
+  await page.keyboard.press('n');
+  await page.keyboard.type('half');
+  await row(page, 'Alpha task').click();
+  await page.keyboard.press('n');
+  await page.keyboard.type(' and done');
+  const form = page.getByRole('form', { name: 'New task' });
+  await expect(form.getByLabel('Title')).toHaveValue('half and done');
+  await form.getByRole('button', { name: 'Cancel' }).focus();
+  await page.keyboard.type('gd[]d');
+  await expect(form).toBeVisible();
+  await expect(page).toHaveURL(/#\/tasks/);
+  expect(world.app.json<Shown>('show', '1').status).toBe('pending');
+});

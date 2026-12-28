@@ -40,6 +40,11 @@ export function isTyping(target: EventTarget | null): boolean {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
+/** A form's buttons are the form's too: a letter pressed on one is meant for its fields, not for the list behind it (D307). */
+function isInForm(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('form') !== null;
+}
+
 // One listener for the whole document; every mounted hook registers its array.
 const registered = new Set<{ bindings: Binding[] }>();
 let pending: { key: string; at: number } | null = null;
@@ -83,7 +88,7 @@ function onKeyDown(event: KeyboardEvent): void {
   // a sequence: on macOS Ctrl+D is not D (D307). Shift is part of the key.
   const held = event.ctrlKey || event.metaKey || event.altKey;
   const key = normalize(event.key, mod);
-  const typing = isTyping(event.target);
+  const typing = isTyping(event.target) || isInForm(event.target);
   const usable = (binding: Binding) => !typing || binding.global;
 
   const previous = pending && Date.now() - pending.at <= SEQUENCE_WINDOW_MS ? pending : null;
