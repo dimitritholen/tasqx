@@ -77,12 +77,12 @@ fn naive_datetime(raw: &str) -> Option<DateTime> {
     norm.parse().or_else(|_| with_seconds.parse()).ok()
 }
 
-/// Whether `input` is an offset with a sign, as `+1w` and `on -1d 9am` are. It
+/// Whether `input` is an offset with a sign, as `+1w`, `on -1d 9am` and `in +3 days` are. It
 /// counts from today, which somebody can take for the date of the task.
 pub fn has_sign(input: &str) -> bool {
     let lower = input.to_ascii_lowercase();
     let (date, _) = date_and_time(&lower);
-    date.first().is_some_and(|t| t.starts_with(['+', '-']))
+    date.iter().any(|t| t.starts_with(['+', '-']))
 }
 
 /// The keyword and relative forms, with or without a time behind them.
