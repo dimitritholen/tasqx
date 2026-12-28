@@ -45,18 +45,13 @@ pub(super) fn revert_modify(
              was changed."
         )));
     }
-    if let Some(status) = payload["before"]["status"].as_str() {
-        if task.status != Status::Cancelled {
-            return Err(ApiError::conflict(format!(
-                "#{} is {} — this `modify` cancelled it and something has changed it since. \
-                 Nothing was undone.",
-                task.short_id,
-                task.status.as_str()
-            )));
-        }
-        if status == "active" {
-            require_no_other_active(tx, task)?;
-        }
+    if payload["before"]["status"].is_string() && task.status != Status::Cancelled {
+        return Err(ApiError::conflict(format!(
+            "#{} is {} — this `modify` cancelled it and something has changed it since. \
+             Nothing was undone.",
+            task.short_id,
+            task.status.as_str()
+        )));
     }
     if let Some(name) = payload["before"]["project"].as_str() {
         require_live_project(tx, name)?;
@@ -65,6 +60,9 @@ pub(super) fn revert_modify(
     for (col, v) in before {
         let sql = format!("UPDATE tasks SET {col} = ?1 WHERE id = ?2");
         tx.execute(&sql, params![column(col, v)?, task.id])?;
+    }
+    if payload["before"]["status"] == "active" {
+        require_no_other_active(tx, task)?;
     }
     // Urgency reads priority, due and the creation instant; recompute it from
     // the restored row rather than trusting the stored figure.

@@ -223,7 +223,6 @@ const STEPS: &[(&str, &[&[&str]])] = &[
             &["duplicate", "3", "--of", "1"],
         ],
     ),
-    ("start", &[&["start", "1"]]),
     ("claim", &[CLAIM]),
     ("renew", &[CLAIM, CLAIM]),
     (
@@ -512,4 +511,26 @@ fn undo_says_what_became_of_an_add() {
     assert!(store.ok(&["list", "status:cancelled"]).contains("sand"));
     store.ok(&["reopen", "2"]);
     assert!(store.ok(&["list"]).contains("sand"));
+}
+
+/// The time of an undone `start` does not count, and a claim it wrote is ended
+/// by the commands that the refusal names.
+#[test]
+fn undo_of_a_start_says_that_no_time_counts_or_what_to_run() {
+    let store = Store::new("undone-start");
+    store.ok(&["start", "2"]);
+    let started = store.ok(&["undo"]);
+    assert!(started.contains("undid start"), "{started}");
+    assert!(started.contains("no time counted"), "{started}");
+    let history = store.ok(&["history", "2"]);
+    assert!(!history.contains("stop"), "{history}");
+
+    store.ok(&["claim", "2", "--holder", "bot", "--lease", "10m"]);
+    store.ok(&["start", "2", "--holder", "bot"]);
+    let refusal = String::from_utf8_lossy(&store.run(&["undo"]).stderr).into_owned();
+    let named = commands(&refusal);
+    assert!(named.len() >= 2, "{refusal}");
+    for command in &named[..2] {
+        done(command, store.shell(command));
+    }
 }

@@ -88,8 +88,8 @@ fn undo_after_undo_walks_all_the_way_back() {
         undo(&e, json!({})).unwrap_or_else(|err| panic!("{method}: {err:?}"));
         assert_eq!(content(&e, a), was, "{method}");
     }
-    let start = undo(&e, json!({})).expect_err("a start has no undo yet");
-    assert!(start.message.contains("`start`"), "{}", start.message);
+    undo(&e, json!({})).expect("the start");
+    assert_eq!(get(&e, a)["status"], "pending");
 }
 
 /// The person's undo looks past an agent's step, and the agent's past the

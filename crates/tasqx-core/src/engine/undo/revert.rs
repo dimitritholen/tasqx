@@ -10,6 +10,7 @@ use super::log::{newest_own, Log, Stands};
 use super::modify::revert_modify;
 use super::refusals::{in_the_way, naming, not_undoable, nothing_left};
 use super::relations::{revert_dependency_remove, revert_tag_add, revert_tag_remove};
+use super::start::{require_no_claim_changed, revert_start};
 use super::status::{restore_claim, revert_accept, revert_cancel};
 use super::*;
 use crate::engine::mutation::MutationContext;
@@ -103,6 +104,7 @@ impl Engine {
         if changes.is_empty() {
             return refused("only saw a commit, so there is nothing to undo.");
         }
+        require_no_claim_changed(tx, &changes, step)?;
         for change in &changes {
             change.require_undoable(tx, step)?;
         }
@@ -220,6 +222,7 @@ impl Change {
     fn revert(&self, tx: &Transaction, task: &Task) -> Result<Value, ApiError> {
         match self.op.as_str() {
             "add" => revert_add(tx, task, self),
+            "start" => revert_start(tx, task, self),
             "stop" => revert_stop(tx, task, &self.payload, &self.ts),
             "done" => revert_done(tx, task, &self.payload, self.spawn.as_deref()),
             "cancel" => revert_cancel(tx, task, &self.payload, &self.ts),

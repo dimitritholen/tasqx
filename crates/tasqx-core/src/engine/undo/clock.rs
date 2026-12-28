@@ -41,12 +41,12 @@ pub(super) fn revert_stop(
         )));
     }
 
-    require_no_other_active(tx, task)?;
     let started = reopened_start(payload, event_ts, elapsed)?;
     tx.execute(
         "UPDATE tasks SET status='active', active_since=?1, tracked_seconds=?2 WHERE id=?3",
         params![started, task.tracked_seconds - elapsed, task.id],
     )?;
+    require_no_other_active(tx, task)?;
     Ok(json!({
         "status": "active",
         "tracked": tracked,
@@ -94,7 +94,9 @@ fn reopened_start(payload: &Value, event_ts: &str, elapsed: i64) -> Result<Strin
     Ok(computed.to_string())
 }
 
-/// Refuse to reopen an interval while another task is running (D6).
+/// Refuse to reopen an interval while another task is running (D6). Called when
+/// the row has its `active_since` back, because that names the start whose holder
+/// counts: the last start in the log may be another one that was undone.
 pub(super) fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(), ApiError> {
     // D236 amends D6: single-active is per holder, so only another running
     // clock of the SAME holder stands in the way.

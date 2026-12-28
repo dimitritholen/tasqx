@@ -411,6 +411,18 @@ fn an_undone_cancel_then_an_imported_completion_is_open_between_them() {
     assert_eq!(open, [0, 1, 0, 1, 1, 0, 0]);
 }
 
+/// The undo of a start or a stop finds the task open, so no day before it says
+/// closed.
+#[test]
+fn an_undone_start_or_stop_is_no_reopening() {
+    for (op, leaves) in [("start", "pending"), ("stop", "active")] {
+        let mut undo = ev("undo", "2026-12-17T09:00:00Z", "a");
+        undo["payload"] = json!({ "reverted_op": op, "restored": { "status": leaves } });
+        let [open, _] = december(vec![undo], imported("pending"));
+        assert_eq!(open, [0, 1, 1, 1, 1, 1, 1], "{op}");
+    }
+}
+
 /// A day is read from the task's own moves after it, which a window that
 /// starts before the day always holds: cutting the older log changes nothing.
 #[test]

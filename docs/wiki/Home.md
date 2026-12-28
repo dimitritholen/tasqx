@@ -117,7 +117,7 @@ New here? [Install tasqx](Getting-Started.md), and then do your
 
 ## Honest edges
 
-- `tasqx undo` cannot take back everything, such as a `start`. It then names
+- `tasqx undo` cannot take back everything, such as a `claim` or a `reopen`. It then names
   the command that can. There is no redo yet.
 - On the full screens you can start a task, but not edit or finish one. Use a command,
   the [board](Dashboard-and-Live-View.md#tasqx-board) or the
