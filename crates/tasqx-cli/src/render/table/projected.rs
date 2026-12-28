@@ -76,7 +76,11 @@ fn fitted(asked: &[&str], rows: &[Vec<String>], budget: usize) -> Vec<usize> {
             "project" | "tags" => w.min(MIN_NAME),
             _ => w,
         };
-        if keep && matches!(field, "short_id" | "title") {
+        if floor > budget {
+            // Absent from the start: `fit` drops from the right, so it would
+            // take the columns that do fit before this one.
+            Column::fixed(0)
+        } else if keep && matches!(field, "short_id" | "title") {
             Column::shrinks(w, floor)
         } else {
             Column::drops(w, floor)
