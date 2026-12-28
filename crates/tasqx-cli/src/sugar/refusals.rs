@@ -19,8 +19,9 @@ pub(super) fn check_title_word(ctx: ParseContext, word: &str) -> Result<(), ApiE
 
 /// Refuse a word of a new title that is a mistyped field: `status:done` (#156),
 /// or a key whose value is missing or stands after a space, as `due:` and
-/// `due: friday` (D384).
+/// `due: friday` (D385).
 fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
+    let word = word.trim();
     if let Some(ident) = declined_key_shape(word) {
         return Err(unrecognised_modify_field(word, ident));
     }
@@ -31,8 +32,9 @@ fn refuse_lost_field(word: &str) -> Result<(), ApiError> {
 }
 
 /// Refuse a whole new title that is a slip: task numbers, a lone `field:` or a
-/// lone `+` (D384).
+/// lone `+` (D385).
 pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
+    let title = title.trim();
     if let Some(number) = first_task_number(title) {
         return Err(ApiError::bad_request(format!(
             "modify changes one task at a time, and `{title}` would become its title — run it \
@@ -52,7 +54,7 @@ pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
     let ident = ident.to_lowercase();
     refuse_lost_field(&format!("{ident}:"))?;
     Err(match CLEARABLE.iter().find(|field| **field == ident) {
-        Some(field) => empty_field(title, field),
+        Some(field) => empty_option_field(title, field),
         None => unrecognised_modify_field(title, &ident),
     })
 }
@@ -61,7 +63,7 @@ pub(super) fn refuse_mistaken_title(title: &str) -> Result<(), ApiError> {
 /// or `3,4`.
 fn first_task_number(title: &str) -> Option<&str> {
     let mut numbers = title
-        .split([' ', ','])
+        .split(|c: char| c.is_whitespace() || c == ',')
         .filter(|part| !part.is_empty())
         .map(|part| part.strip_prefix('#').unwrap_or(part));
     let first = numbers.clone().next()?;
@@ -92,6 +94,19 @@ fn empty_field(word: &str, field: &str) -> ApiError {
         "`{word}` has no value, and would become part of the title — to remove the value, run \
          `tasqx modify <ref> --clear {field}`; to set one, write it straight after the colon. If \
          this was meant as title text, put the whole title in quotes."
+    ))
+}
+
+/// [`empty_field`] for a field without a sugar key, where a value after the
+/// colon would be refused too.
+fn empty_option_field(word: &str, field: &str) -> ApiError {
+    let option = match field {
+        "recurrence" => "repeat".to_string(),
+        other => other.replace('_', "-"),
+    };
+    ApiError::bad_request(format!(
+        "`{word}` has no value, and would become the title — to remove the value, run \
+         `tasqx modify <ref> --clear {field}`; to set one, use `--{option}`."
     ))
 }
 

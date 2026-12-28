@@ -32,7 +32,7 @@ EXAMPLES
   tasqx add Call bank due:"friday 9am" --remind -30m    # reminder 30m before due
   tasqx add Retry the flaky e2e test --triage --discovered-from 42    # a proposal, held out of @working until accepted
 
-NOTE  Inline sugar: `+tag`, `project:p` (or `proj:`), `!high`, `due:…`, `scheduled:…` (or `sched:`), `wait:…`, `repeat:…` (or `every:`/`recur:`), `remind:…`, `est:4h` (or `estimate:`).
+NOTE  Inline sugar: `+tag`, `project:p` (or `proj:`), `!high`, `due:…`, `scheduled:…` (or `sched:`), `wait:…`, `repeat:…` (or `every:`/`recur:`), `remind:…`, `est:4h` (or `estimate:`). A phone number such as `+31612345678` is no tag and stays in the title.
       A bare add lands in the default project (`tasqx use` to change it).
       --triage files the task as a proposal: it stays out of `@working`, `next` and the urgency ranking until `tasqx accept`. --discovered-from links it to the task it was found on. When `mcp.add_status` is `triage`, a task an agent adds over MCP without a status lands in triage too.
       Anywhere a command takes a `<ref>`, it accepts either the short id you see in the table (`1`) or the full UUID. Short ids are for your fingers; UUIDs are stable forever and are what `export` carries.
