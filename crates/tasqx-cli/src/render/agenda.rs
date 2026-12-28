@@ -105,7 +105,7 @@ pub struct Agenda<'a> {
 /// list a person can act on and starts being the reason `Today` is 1900 lines
 /// below the fold. Not user-configurable (unlike `--days`) because the choice
 /// here is a rendering limit, not a question about what the caller wants
-/// included — `tasqx list due.before:today` already shows every one of them,
+/// included — `tasqx list due.before:now` already shows every one of them,
 /// uncapped, to whoever asks for that.
 pub(crate) const AGENDA_OVERDUE_CAP: usize = 20;
 
@@ -501,7 +501,7 @@ impl Agenda<'_> {
                 .map(|d| calendar_date(d, self.today))
                 .unwrap_or_default();
             v.push(format!(
-                "{} more overdue, oldest {oldest} — `tasqx list due.before:today` shows them",
+                "{} more overdue, oldest {oldest} — `tasqx list due.before:now` shows them",
                 self.overdue_cut
             ));
         }

@@ -116,11 +116,10 @@ describe('DashboardScreen', () => {
     await waitFor(() => expect(it.store.getRoute().filter).toMatch(/ completed\.before:now$/));
   });
 
-  it('says how late a date is from the end of its day, like the row does', async () => {
-    // Two days back, and that day ended a day and a half ago.
+  it('says how late a date is in days since that date, like the row does', async () => {
     const due = `${localDate(NOON - 2 * 86_400_000)}T00:00:00Z`;
     await live(panelled({}, [taskRow({ short_id: 1, due, created: ago(30) })]));
-    await waitFor(() => expect(card('Overdue')).toHaveAccessibleDescription(/#1 · 1d/));
+    await waitFor(() => expect(card('Overdue')).toHaveAccessibleDescription(/#1 · 2d/));
   });
 
   it('a project with quotes in its name opens on a filter the daemon reads', async () => {

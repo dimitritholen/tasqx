@@ -2,6 +2,7 @@
 
 use super::tree::Expr;
 use super::*;
+use crate::datetime::local_day::day_begins;
 
 /// Map a single token to a leaf predicate, or say why it is not one.
 ///
@@ -162,8 +163,8 @@ pub(super) fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, Filt
 /// [`bound`] for a stamp: a day is taken from the local calendar (D377).
 fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
     let side = match prefix {
-        "completed.after" => datetime::Side::Start,
-        _ => datetime::Side::End,
+        "completed.after" => datetime::Side::After,
+        _ => datetime::Side::Before,
     };
     datetime::parse_moment(value, now, side).map_err(|e| FilterError::BadDate {
         prefix,
@@ -184,6 +185,9 @@ fn moment(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp
 /// retypes. Matching nothing instead is a wrong answer shaped exactly like a
 /// right one. `parse_when`'s message already names the offending value and
 /// lists the accepted forms, so it is passed through rather than reworded.
+///
+/// `today` is the last second of its day in a deadline (D104), and what is due
+/// today is not before today, so there it is the day itself (D387).
 fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
     let resolved = datetime::parse_when(value, now).map_err(|e| FilterError::BadDate {
         prefix,
@@ -191,9 +195,13 @@ fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp,
     })?;
     // `parse_when` promises an RFC3339 `…Z` string, so this cannot fail;
     // it is an `Option` only because `parse_ts` is total for untrusted input.
-    parse_ts(&resolved).ok_or_else(|| FilterError::UnreadableInstant {
+    let at = parse_ts(&resolved).ok_or_else(|| FilterError::UnreadableInstant {
         prefix,
         value: value.to_string(),
         resolved: resolved.clone(),
-    })
+    })?;
+    if prefix == "due.before" && datetime::names_today(value) {
+        return Ok(day_begins(at));
+    }
+    Ok(at)
 }

@@ -166,9 +166,9 @@ A filter says which tasks you want. `list`, `next`, `agenda`, `pick`, `watch`,
 | `status:pending` | Have this status: `triage`, `backlog`, `pending`, `active`, `done` or `cancelled` |
 | `status:any` or `status:all` | Have any status, finished tasks too |
 | `due.before:friday` | Are due before this date |
-| `due.after:monday` | Are due after this date |
-| `completed.before:friday` | Were finished before this date |
-| `completed.after:monday` | Were finished after this date |
+| `due.after:monday` | Are due after this date, or at a time on it |
+| `completed.before:friday` | Were finished before the last Friday |
+| `completed.after:monday` | Were finished on the last Monday or later |
 | `weekly review` | Have both words in the title |
 | `'"memory explorer"'` | Have this exact text in the title |
 | `title:review` | Have this text in part of the title, so `review` also finds `Reviewing` |
@@ -181,6 +181,14 @@ Put a space between two filters to ask for both. Use `or` and brackets for a cho
 
 ```console
 tasqx list "project:work and (+api or +ui)"
+```
+
+**A day in a filter is the whole day.** What is due or finished today is not before
+`today`, and `due.after:today` starts tomorrow. A weekday is the next one for `due.`, and the last one for `completed.`: on a
+Monday, `completed.after:monday` starts a week ago. What you finished yesterday:
+
+```console
+tasqx list "status:done completed.after:yesterday completed.before:today"
 ```
 
 **A name with a space** needs double quotes, and single quotes around the whole

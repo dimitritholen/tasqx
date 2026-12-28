@@ -26,7 +26,7 @@ it('a date without a time is that date in Due, Scheduled and Wait alike (D377)',
   await open(script);
   const fact = (label: string) => within(pane()).getByText(label, { selector: 'dt' }).nextElementSibling;
   expect(fact('Due')).toHaveTextContent(/^tomorrow · /);
-  expect(fact('Scheduled')).toHaveTextContent(/^tomorrow · in 12h$/);
-  expect(fact('Wait')).toHaveTextContent(/^tomorrow · in 12h$/);
+  expect(fact('Scheduled')).toHaveTextContent(/^tomorrow · in 1d$/);
+  expect(fact('Wait')).toHaveTextContent(/^tomorrow · in 1d$/);
   expect(screen.queryByRole('alert')).toBeNull();
 });

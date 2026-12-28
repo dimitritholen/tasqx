@@ -66,10 +66,11 @@ describe('dueCell', () => {
     expect(dueCell(row({ ...over, due: at(11, 14, 16, 0) }), NOW)).toEqual({ text, tone: 'late' });
   });
 
-  test('a date is late from the end of its day, so its age counts from there', () => {
+  test('a date is late once its day is over, by the days since that date', () => {
     const due = '2026-12-14T00:00:00Z';
-    expect(dueCell(row({ due }), new Date(2026, 11, 15, 3).getTime()).text).toBe('! 3h ago');
-    expect(dueCell(row({ due }), new Date(2026, 11, 17).getTime()).text).toBe('! 2d ago');
+    expect(dueCell(row({ due }), new Date(2026, 11, 14, 23, 59).getTime()).text).toBe('today');
+    expect(dueCell(row({ due }), new Date(2026, 11, 15, 3).getTime()).text).toBe('! 1d ago');
+    expect(dueCell(row({ due }), new Date(2026, 11, 17).getTime()).text).toBe('! 3d ago');
   });
 
   test.each(['done', 'cancelled', 'triage', 'backlog'])('a %s task shows its word', (status) => {

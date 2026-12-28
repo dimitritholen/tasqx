@@ -3,7 +3,7 @@
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
-use tasqx_core::datetime::local_day::{local_date, local_midnight};
+use tasqx_core::datetime::local_day::{distance::days_between, local_date, local_midnight};
 use tasqx_core::ApiError;
 
 /// The days the page counts, inclusive, on this machine's
@@ -85,8 +85,4 @@ impl Period {
 /// The local day a stamp falls on. A deadline's is `deadline_date`.
 pub(super) fn day_of(t: Timestamp) -> Date {
     local_date(t)
-}
-
-pub(super) fn days_between(a: Date, b: Date) -> i64 {
-    b.since(a).map(|s| i64::from(s.get_days())).unwrap_or(0)
 }

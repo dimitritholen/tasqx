@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 use jiff::civil::Date;
 use serde_json::{json, Value};
-use tasqx_core::datetime::local_day::deadline_date;
+use tasqx_core::datetime::local_day::{deadline_date, distance::days_between};
 use tasqx_core::engine::turns_text;
 use tasqx_core::markdown::dur_compact;
 
 use crate::html::page::Page;
-use crate::html::period::{day_of, days_between};
+use crate::html::period::day_of;
 use crate::html::values::parse_ts;
 use crate::html::words::long_date;
 use crate::html::{ANNOTATIONS_PER_TASK, ANNOTATION_CHARS};

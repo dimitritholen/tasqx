@@ -21,10 +21,10 @@ filters.
 | `@blocked` | Are open and wait for a task that is not finished. `+blocked` and `status:blocked` are the same |
 | `@claimed` | Are claimed by someone now |
 | `@stalled` | Are active, and [without progress](../wiki/Finding-Tasks.md#tasks-without-progress) for longer than `tasks.stalled_after` |
-| `due.before:<date>` | Are due before this moment |
-| `due.after:<date>` | Are due after this moment |
-| `completed.before:<date>` | Were finished before this moment |
-| `completed.after:<date>` | Were finished after this moment |
+| `due.before:<date>` | Are due before this day or moment |
+| `due.after:<date>` | Are due after this day or moment, or at a time on this day |
+| `completed.before:<date>` | Were finished before this day or moment |
+| `completed.after:<date>` | Were finished on this day or later, or after this moment |
 
 `<date>` is anything `due:` takes: `tomorrow`, `friday`, `2026-07-25`, `eom`,
 `"in 3 days"` or `2026-07-20T17:00`. A day and a time are the ones on your computer. See
@@ -83,6 +83,10 @@ An unknown tag is not refused. It matches no task.
 
 `due.before:` compares moments, not text. `2026-07-17T00:00:00Z` and
 `2026-07-17T02:00:00+02:00` are the same moment.
+
+A day, such as `today` or `2026-07-17`, is the whole day on your computer. What is due or
+finished today is not before `today`. A weekday is the next one for `due.`, and the last
+one before today for `completed.`.
 
 ## The grammar
 
