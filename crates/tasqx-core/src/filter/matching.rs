@@ -2,8 +2,8 @@
 
 use super::tree::Expr;
 use super::*;
-use crate::datetime::local_day::{clock_instant, date_marker, deadline_date, whole_day};
-use jiff::civil::Date;
+use crate::datetime::local_day::{clock::as_moment, clock_instant, deadline_date, whole_day};
+use crate::datetime::DueBound;
 
 /// The fields a predicate is evaluated against.
 pub struct MatchCtx<'a> {
@@ -102,31 +102,25 @@ fn eval_pred(p: &Pred, ctx: &MatchCtx) -> bool {
     }
 }
 
-/// [`instant_cmp`] for a deadline, which may be a date without a time. Against a
-/// clock such a date begins, or ends, with the local day (D377).
-fn due_cmp(due: Option<&str>, bound: Timestamp, before: bool) -> bool {
+/// [`instant_cmp`] for a deadline, which may be a date without a time. Against a day
+/// the dates are compared, each as the reader has it, so a deadline with a time is on
+/// its own local day (D387). On the day itself, one with a time is after its start.
+fn due_cmp(due: Option<&str>, bound: DueBound, before: bool) -> bool {
     let Some(due) = due.and_then(parse_ts) else {
         return false;
     };
-    match whole_day(bound) {
-        Some(day) => day_cmp(due, bound, day, before),
-        None => is_past(clock_instant(due), bound, before),
-    }
-}
-
-/// Against a day the dates are compared, each as the reader has it, so a deadline
-/// with a time is on its own local day (D387). On the day itself, one with a time
-/// is after its start, and a period end such as `eom` still holds all of it.
-fn day_cmp(due: Timestamp, bound: Timestamp, day: Date, before: bool) -> bool {
     let date = deadline_date(due);
-    if date != day {
-        return (date < day) == before;
-    }
-    let holds_the_day = bound != date_marker(day);
-    if before {
-        holds_the_day
-    } else {
-        !holds_the_day && whole_day(due).is_none()
+    match (bound, before) {
+        (DueBound::Day(day), true) => date < day,
+        (DueBound::Day(day), false) => date > day || (date == day && whole_day(due).is_none()),
+        (DueBound::EndOf(day), true) => date <= day,
+        (DueBound::EndOf(day), false) => date > day,
+        // Against a clock a date begins, or ends, with the local day (D377).
+        (DueBound::Moment(at), _) if whole_day(due).is_some() => {
+            is_past(clock_instant(due), at, before)
+        }
+        // The mark a stored time can carry (D382) must not put it after itself.
+        (DueBound::Moment(at), _) => is_past(due, as_moment(at), before),
     }
 }
 

@@ -207,3 +207,46 @@ fn a_date_only_deadline_is_due_by_the_end_of_its_day() {
         "a closed task is never overdue"
     );
 }
+
+/// One instant is one bound, however it is written: with a time it is a moment, also
+/// on the second that stands for a date in the store. A bare date is the day (D387).
+#[test]
+fn a_bound_with_a_time_is_a_moment_and_a_bare_date_is_a_day() {
+    crate::datetime::local_day::pinned::set("EET-2");
+    let now: Timestamp = "2026-07-10T12:00:00Z".parse().expect("now");
+    let holds = |filter: &str, due: &str| {
+        let ctx = MatchCtx {
+            title: "",
+            status: Status::Pending,
+            priority: None,
+            project: None,
+            tags: &[],
+            due: Some(due),
+            completed: None,
+            blocked: false,
+        };
+        Filter::parse(filter, now).expect(filter).matches(&ctx)
+    };
+    // 01:30, 02:00 as it is stored, 02:30, and the date, which begins at 00:00.
+    let half_past_one = "2026-07-16T23:30:00Z";
+    let two = "2026-07-17T00:00:00.001Z";
+    let half_past_two = "2026-07-17T00:30:00Z";
+    let date = "2026-07-17T00:00:00Z";
+    for bound in [
+        "2026-07-17T00:00:00Z",
+        "2026-07-17T02:00:00+02:00",
+        "2026-07-17T02:00",
+    ] {
+        let split = [half_past_one, date, two, half_past_two].map(|due| {
+            let before = holds(&format!("due.before:{bound}"), due);
+            (before, holds(&format!("due.after:{bound}"), due))
+        });
+        let (before, after, on) = ((true, false), (false, true), (false, false));
+        assert_eq!(split, [before, before, on, after], "{bound}");
+    }
+    let day = "due.before:2026-07-17";
+    assert!(![half_past_one, date, two].iter().any(|due| holds(day, due)));
+    // The last second of a day in UTC is 01:59:59 here, and no period end.
+    assert!(holds("due.before:2026-07-16T23:59:59Z", half_past_one));
+    assert!(!holds("due.before:2026-07-16T23:59:59Z", two));
+}

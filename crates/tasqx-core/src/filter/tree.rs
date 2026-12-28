@@ -1,6 +1,7 @@
 //! The parsed expression: its leaves and how they join.
 
 use super::*;
+use crate::datetime::DueBound;
 
 /// A single leaf predicate.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,15 +33,15 @@ pub enum Pred {
     /// `-VALUE` — the row must NOT carry this tag.
     TagExclude(String),
     /// `due.before:VALUE`, with VALUE already resolved against the query's
-    /// `now`. A `Timestamp` and not a `String` on purpose: while it was a
+    /// `now`. A [`DueBound`] and not a `String` on purpose: while it was a
     /// string, `instant_cmp` had to reparse it per row and spelled "unreadable
     /// bound" with the same `false` as "this task has no due date". Holding the
     /// instant makes the first of those unrepresentable — the only way to build
     /// this variant is through a parse that already succeeded.
-    DueBefore(Timestamp),
+    DueBefore(DueBound),
     /// `due.after:VALUE`, the other side of the same bound and holding a
-    /// `Timestamp` for the same reason as [`Pred::DueBefore`].
-    DueAfter(Timestamp),
+    /// [`DueBound`] for the same reason as [`Pred::DueBefore`].
+    DueAfter(DueBound),
     /// `completed.before:VALUE` / `completed.after:VALUE`, resolved exactly as
     /// the `due` pair is and holding a `Timestamp` for the same reason (D33).
     ///
