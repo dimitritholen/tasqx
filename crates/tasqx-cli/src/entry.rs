@@ -105,12 +105,7 @@ pub fn run() {
 
     // Read before `cli` is moved into `execute`, which consumes it by value.
     let json = cli.json;
-    // A refusal of `undo` is one line that quotes names and titles, so a line
-    // break in it is never ours. Other errors have lines on purpose.
-    let clean = match &cli.command {
-        Some(Command::Undo(_)) => san,
-        _ => san_multiline,
-    };
+    let clean = cleaner(&cli);
 
     // THE terminal. Every command reaches exactly this point, whether it was
     // dispatched early or fell through to the bottom match, which is what makes
@@ -141,25 +136,39 @@ pub fn run() {
             }
         }
         Exit::Out(Err(e)) => {
-            // `--json` was honoured on the success arm only (#194): every
-            // other command's error path printed English to stderr and left
-            // stdout empty, so `tasqx --json show 999 | jq` failed with a jq
-            // parse error instead of a diagnosable object, and the structured
-            // `data` block naming the offending argument — present on the
-            // identical failure through `tasqx api` — was unreachable from
-            // the CLI at all. This mirrors that same envelope shape on
-            // stdout, keeps the human line on stderr only when `--json` is
-            // absent (a JSON body under a JSON body would be the API's
-            // problem restated), and leaves the exit code exactly as before.
-            if json {
-                let body = tasqx_core::error::ErrorBody::from(&e);
-                let answer = json!({ "ok": false, "error": body });
-                emit(&format!("{}\n", json_line(&answer)));
-            } else {
-                complain_as(&e, clean);
-            }
+            tell(&e, json, clean);
             exit(e.exit_code());
         }
+    }
+}
+
+/// How the message of a failed command is cleaned for a person. A refusal of
+/// `undo` is one line that quotes names and titles, so a line break in it is
+/// never ours. Other errors have lines on purpose.
+fn cleaner(cli: &Cli) -> fn(&str) -> String {
+    match &cli.command {
+        Some(Command::Undo(_)) => san,
+        _ => san_multiline,
+    }
+}
+
+fn tell(e: &ApiError, json: bool, clean: fn(&str) -> String) {
+    // `--json` was honoured on the success arm only (#194): every
+    // other command's error path printed English to stderr and left
+    // stdout empty, so `tasqx --json show 999 | jq` failed with a jq
+    // parse error instead of a diagnosable object, and the structured
+    // `data` block naming the offending argument — present on the
+    // identical failure through `tasqx api` — was unreachable from
+    // the CLI at all. This mirrors that same envelope shape on
+    // stdout, keeps the human line on stderr only when `--json` is
+    // absent (a JSON body under a JSON body would be the API's
+    // problem restated), and leaves the exit code exactly as before.
+    if json {
+        let body = tasqx_core::error::ErrorBody::from(e);
+        let answer = json!({ "ok": false, "error": body });
+        emit(&format!("{}\n", json_line(&answer)));
+    } else {
+        complain_as(e, clean);
     }
 }
 
