@@ -22,21 +22,7 @@ pub(super) fn revert_stop(
     payload: &Value,
     event_ts: &str,
 ) -> Result<Value, ApiError> {
-    let tracked = event_field(opt_str(payload, "tracked"))?.ok_or_else(|| {
-        ApiError::conflict(
-            "this `stop` event carries no `tracked` duration, so the log does not say how \
-             much time the interval contributed and undo cannot take it back off the total. \
-             Nothing was changed; `tasqx start <ref>` opens a fresh interval.",
-        )
-    })?;
-    let elapsed = duration_secs(&tracked).ok_or_else(|| {
-        ApiError::conflict(format!(
-            "this `stop` event records `tracked` as {tracked:?}, which is not a duration this \
-             build can read, so undo cannot say how many seconds to take back. Nothing was \
-             changed."
-        ))
-    })?;
-
+    let (tracked, elapsed) = stopped_interval(payload)?;
     if task.status != Status::Pending {
         return Err(ApiError::conflict(format!(
             "#{} is {} — `undo` reopens the interval `stop` closed, which is only meaningful on \
@@ -55,6 +41,7 @@ pub(super) fn revert_stop(
         )));
     }
 
+    require_no_other_active(tx, task)?;
     let started = reopened_start(payload, event_ts, elapsed)?;
     tx.execute(
         "UPDATE tasks SET status='active', active_since=?1, tracked_seconds=?2 WHERE id=?3",
@@ -65,6 +52,25 @@ pub(super) fn revert_stop(
         "tracked": tracked,
         "interval_started": started,
     }))
+}
+
+/// How long the interval was that a `stop` closed, as written and in seconds.
+fn stopped_interval(payload: &Value) -> Result<(String, i64), ApiError> {
+    let tracked = event_field(opt_str(payload, "tracked"))?.ok_or_else(|| {
+        ApiError::conflict(
+            "this `stop` event carries no `tracked` duration, so the log does not say how \
+             much time the interval contributed and undo cannot take it back off the total. \
+             Nothing was changed; `tasqx start <ref>` opens a fresh interval.",
+        )
+    })?;
+    let elapsed = duration_secs(&tracked).ok_or_else(|| {
+        ApiError::conflict(format!(
+            "this `stop` event records `tracked` as {tracked:?}, which is not a duration this \
+             build can read, so undo cannot say how many seconds to take back. Nothing was \
+             changed."
+        ))
+    })?;
+    Ok((tracked, elapsed))
 }
 
 /// When the interval a `stop` closed had started: the payload's own

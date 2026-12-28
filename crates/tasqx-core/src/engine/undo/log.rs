@@ -7,7 +7,9 @@ use super::touched::collide;
 use super::*;
 
 /// What reads past in every walk: these two change nothing.
-const CHANGES: &str = "SELECT e.id, e.entity_id, e.op, e.payload, e.ts, e.step, s.actor \
+const CHANGES: &str = "SELECT e.id, e.entity_id, e.op, e.payload, e.ts, e.step, s.actor, \
+     (SELECT r.step FROM events r WHERE e.op = 'undo' \
+      AND r.id = json_extract(e.payload, '$.reverted')) \
      FROM events e LEFT JOIN steps s ON s.id = e.step \
      WHERE e.op NOT IN ('briefed', 'git.ref') AND e.rowid >= ?1 ORDER BY e.rowid DESC";
 
@@ -27,8 +29,9 @@ impl Undone {
             let id = change.payload["reverted"].as_str().unwrap_or("");
             self.events.insert(id.to_string());
             self.undos.extend(change.step);
-        } else if self.events.contains(&change.id) {
-            self.steps.extend(change.step);
+            // The whole step, with the `add` of a next occurrence, which no
+            // `undo` names.
+            self.steps.extend(change.undid);
         }
     }
 
@@ -37,7 +40,9 @@ impl Undone {
         let of_an_undo = change.op == "undo"
             || !change.payload["undoes"].is_null()
             || change.step.is_some_and(|step| self.undos.contains(&step));
-        !of_an_undo && !self.events.contains(&change.id)
+        let undone = self.events.contains(&change.id)
+            || change.step.is_some_and(|step| self.steps.contains(&step));
+        !of_an_undo && !undone
     }
 }
 

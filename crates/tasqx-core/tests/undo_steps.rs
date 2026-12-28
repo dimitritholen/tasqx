@@ -44,6 +44,10 @@ fn content(e: &Engine, a: i64) -> Value {
     for moving in ["_rev", "modified", "urgency", "annotations_removed"] {
         task.as_object_mut().expect("a task").remove(moving);
     }
+    // The time of a running clock grows while the test runs.
+    if !task["active_since"].is_null() {
+        task.as_object_mut().expect("a task").remove("tracked");
+    }
     task
 }
 
@@ -180,14 +184,17 @@ fn a_completion_goes_back_after_the_changes_to_what_it_made() {
     ok(&e, "task.done", json!({ "ref": 1 }));
     let done = last(&e);
     let edit = set(&e, 2, json!({ "title": "next week" }));
-    ok(&e, "annotation.add", json!({ "ref": 2, "body": "n" }));
-    undo(&e, json!({})).expect("the note");
+    ok(&e, "tag.add", json!({ "ref": 2, "tags": ["n"] }));
+    undo(&e, json!({})).expect("the tag");
     let error = undo(&e, json!({ "step": done })).expect_err("the title");
     assert_eq!(error.data.expect("data")["step"], edit);
     undo(&e, json!({})).expect("the title");
     undo(&e, json!({})).expect("the completion");
     assert_eq!(get(&e, 1)["status"], "pending");
     call(&e, "task.get", json!({ "ref": 2 })).expect_err("gone");
+    // The occurrence went with its step, so the next undo is at the `add`.
+    let error = undo(&e, json!({})).expect_err("an add has no undo yet");
+    assert!(error.message.contains("holds `add`"), "{}", error.message);
 }
 
 /// Undo looks past what a sync or an import brought, and says so. What wrote the
@@ -263,4 +270,88 @@ fn every_row_of_the_list_is_true() {
         "refused",
     ];
     assert_eq!(states, newest_first);
+}
+
+/// A link to the next occurrence, or to its note, is work on it: without the
+/// occurrence it would point nowhere.
+#[test]
+fn a_linked_occurrence_keeps_the_completion() {
+    for on_note in [false, true] {
+        let e = engine();
+        let weekly = json!({ "title": "w", "due": "tomorrow", "recurrence": "every week" });
+        ok(&e, "task.add", weekly);
+        ok(
+            &e,
+            "annotation.add",
+            json!({ "ref": 1, "body": "what it is" }),
+        );
+        ok(&e, "task.done", json!({ "ref": 1 }));
+        let done = last(&e);
+        let next = get(&e, 2);
+        let to = match on_note {
+            true => format!(
+                "annotation:{}",
+                next["annotations"][0]["id"].as_str().unwrap()
+            ),
+            false => "2".to_string(),
+        };
+        let from = add(&e, "other");
+        let link = json!({ "from": from, "to": to, "relation": "references" });
+        ok(&e, "link.add", link);
+        let error = undo(&e, json!({ "step": done })).expect_err("linked");
+        assert!(error.message.contains("#2"), "{}", error.message);
+        assert_eq!(get(&e, 1)["status"], "done");
+        assert_eq!(get(&e, 2)["id"], next["id"]);
+    }
+}
+
+/// One holder runs one task at a time (D236), also through a named undo.
+#[test]
+fn an_undone_stop_does_not_start_a_second_clock() {
+    let e = engine();
+    let (a, b) = (add(&e, "first"), add(&e, "second"));
+    ok(&e, "task.start", json!({ "ref": a }));
+    ok(&e, "task.stop", json!({ "ref": a }));
+    let stop = last(&e);
+    ok(&e, "task.start", json!({ "ref": b }));
+    let error = undo(&e, json!({ "step": stop })).expect_err("b runs");
+    assert!(error.message.contains("tasqx stop 2"), "{}", error.message);
+    assert_eq!(get(&e, a)["status"], "pending");
+}
+
+/// The guard of the board speaks of the newest step, so it cannot vouch for a
+/// named one.
+#[test]
+fn a_named_step_takes_no_guard() {
+    let e = engine();
+    let a = add(&e, "first");
+    let step = set(&e, a, json!({ "title": "one" }));
+    let rev = get(&e, a)["_rev"].clone();
+    for guard in [
+        json!({ "ref": a }),
+        json!({ "ref": a, "expected_rev": rev }),
+    ] {
+        let mut params = guard;
+        params["step"] = json!(step);
+        let error = undo(&e, params).expect_err("both");
+        assert_eq!(error.code, tasqx_core::ErrorCode::BadRequest);
+    }
+    assert_eq!(get(&e, a)["title"], "one");
+}
+
+#[test]
+fn a_refusal_for_an_archived_project_names_the_task() {
+    let e = engine();
+    ok(&e, "project.create", json!({ "name": "old" }));
+    ok(&e, "project.create", json!({ "name": "new" }));
+    let a = ok(&e, "task.add", json!({ "title": "t", "project": "old" }))["short_id"].clone();
+    let step = set(&e, a.as_i64().unwrap(), json!({ "project": "new" }));
+    ok(&e, "project.archive", json!({ "name": "old" }));
+    let error = undo(&e, json!({ "step": step })).expect_err("archived");
+    assert!(error.message.contains("archived"), "{}", error.message);
+    assert!(
+        error.message.contains(&format!("#{a}")),
+        "{}",
+        error.message
+    );
 }

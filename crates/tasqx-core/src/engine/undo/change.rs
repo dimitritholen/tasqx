@@ -13,6 +13,8 @@ pub(super) struct Change {
     pub(super) step: Option<i64>,
     /// Who made the step, which is not always who the event names.
     pub(super) actor: Option<String>,
+    /// The step that this `undo` took back.
+    pub(super) undid: Option<i64>,
     /// The next occurrence that this `done` made.
     pub(super) spawn: Option<String>,
 }
@@ -33,6 +35,7 @@ impl Change {
             ts: r.get(4)?,
             step: r.get(5)?,
             actor: r.get(6)?,
+            undid: r.get(7)?,
             spawn: None,
         })
     }

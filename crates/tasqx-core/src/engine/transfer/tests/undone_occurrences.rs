@@ -427,3 +427,124 @@ fn a_local_undo_does_not_reach_past_an_edited_restore() {
         assert_eq!(ids(&a), [o], "{how}");
     }
 }
+
+/// Undo goes on past the completion, so R is no longer what it was when O was
+/// made (D391). That says nothing about O.
+#[test]
+fn what_undo_took_back_on_the_task_does_not_keep_its_occurrence() {
+    let ways = [
+        ("task.modify", json!({ "set": { "title": "Not R" } })),
+        (
+            "task.modify",
+            json!({ "set": { "due": "2099-03-01T00:00:00Z" } }),
+        ),
+        (
+            "task.modify",
+            json!({ "set": { "recurrence": "every week" } }),
+        ),
+        ("tag.add", json!({ "tags": ["home"] })),
+        ("tag.remove", json!({ "tags": ["work"] })),
+        ("annotation.add", json!({ "body": "The first word" })),
+    ];
+    for (method, mut params) in ways {
+        for a_first in [true, false] {
+            let (a, b, r) = both_have_a_bare_one();
+            params["ref"] = json!(r);
+            crate::dispatch(&a, method, &params).unwrap();
+            done(&a, &r);
+            merge_into(&b, &a);
+            tick(&[&a, &b]);
+            assert_eq!(ids(&b).len(), 1, "{method} {params}");
+            undo(&a);
+            undo(&a);
+            gone_everywhere(&a, &b, a_first, &format!("{method} {params}"));
+        }
+    }
+}
+
+/// A task without a note gives its delivery note to the next occurrence, and
+/// undo takes the note back in the same step.
+#[test]
+fn an_undone_delivery_note_leaves_with_the_occurrence() {
+    for a_first in [true, false] {
+        let (a, b, r) = both_have_a_bare_one();
+        let done = json!({ "ref": r, "annotation": "The first word" });
+        crate::dispatch(&a, "task.done", &done).unwrap();
+        merge_into(&b, &a);
+        tick(&[&a, &b]);
+        undo(&a);
+        gone_everywhere(&a, &b, a_first, "delivery note");
+    }
+}
+
+/// What undo did not move on the task still shows other work on O.
+#[test]
+fn an_edit_of_another_part_keeps_the_occurrence_after_more_undos() {
+    let (a, b, r) = both_have_a_bare_one();
+    let title = json!({ "ref": r, "set": { "title": "Not R" } });
+    crate::dispatch(&a, "task.modify", &title).unwrap();
+    done(&a, &r);
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    let o = ids(&b).pop().unwrap();
+    restore(&b, &edited(&exported_row(&b, &o), "tags"));
+    undo(&a);
+    undo(&a);
+    settle(&a, &b);
+    for e in [&a, &b] {
+        assert_eq!(ids(e), std::slice::from_ref(&o));
+    }
+}
+
+/// The other store can have the note, and nobody would tell it to drop it.
+#[test]
+fn an_occurrence_with_an_undone_note_does_not_go() {
+    let (a, b, r) = both_have_a_bare_one();
+    done(&a, &r);
+    let o = ids(&a).pop().unwrap();
+    let note = json!({ "ref": o, "body": "The first word" });
+    a.annotation_add(&note).unwrap();
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    undo(&a);
+    let refused = revert(&a, &json!({})).unwrap_err().message;
+    let short = exported_row(&a, &o)["short_id"].clone();
+    assert!(refused.contains(&format!("#{short}")), "{refused}");
+    assert!(refused.contains("tasqx reopen 1"), "{refused}");
+    settle(&a, &b);
+    for e in [&a, &b] {
+        assert_eq!(ids(e), std::slice::from_ref(&o));
+        assert!(!e
+            .store_export(&json!({}))
+            .unwrap()
+            .to_string()
+            .contains("The first word"));
+    }
+}
+
+/// Two stores with a repeating task that has one tag and no note.
+fn both_have_a_bare_one() -> (Engine, Engine, String) {
+    let (a, b) = (
+        Engine::open_in_memory().unwrap(),
+        Engine::open_in_memory().unwrap(),
+    );
+    let r = json!({
+        "title": "R", "recurrence": "every day", "due": "2099-01-01T00:00:00Z", "tags": ["work"],
+    });
+    let r = a.task_add(&r).unwrap()["id"].as_str().unwrap().to_string();
+    merge_into(&b, &a);
+    tick(&[&a, &b]);
+    (a, b, r)
+}
+
+fn gone_everywhere(a: &Engine, b: &Engine, a_first: bool, how: &str) {
+    match a_first {
+        true => settle(a, b),
+        false => settle(b, a),
+    }
+    for e in [a, b] {
+        assert_eq!(ids(e), Vec::<String>::new(), "{how}, a first: {a_first}");
+        let all = e.store_export(&json!({})).unwrap().to_string();
+        assert!(!all.contains("The first word"), "{how}: {all}");
+    }
+}

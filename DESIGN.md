@@ -22539,12 +22539,18 @@ again, so the first sync after an undo would take the text a redo needs.
 - *What has no step stays*: a sync, an import, a tasqx from before D390. `undo` looks past it and
   `passed_over` counts it. The log cannot tell an import that you ran from a sync.
 - *`ref` and `expected_rev` keep their meaning* for the board: your newest step has to be on that
-  task, at that revision. An agent's step on another task no longer refuses it.
+  task, at that revision. An agent's step on another task no longer refuses it. With a named `step`
+  they are refused, as they say nothing about an older one.
 - *`event.steps` tries each row.* It runs the undo of each step and rolls it back, so a row says
   what `event.revert` does with that step now. `next` is where an undo without a number starts;
   it replaces `last_is_a_step`. The states `older`, `undoable_in_part` and `undone_in_part` are gone.
 - *A `modify` also compares its columns* with the `after` of its event, for a store that another
   program changed.
+
+- *The next occurrence goes with its completion* only while nothing points to it or to its note, and
+  no note on it was undone: another computer that has the note drops it only while the occurrence
+  is here to say so. A merge (D373) does not compare what a later `undo` put back on the task the
+  occurrence came from: title, tags, dates and note are then not what `done` copied.
 
 **Why.** D54 allowed only the newest event, because a later one can have overwritten what an inverse
 puts back. That made a second `undo` a refusal, and one change by an agent or a sync blocked it. The
@@ -22556,7 +22562,9 @@ says so.
 **Rejected: refuse on any later change to the same task.** Two agents on one task would block each
 other for nothing.
 
-**Limit.** `due`, `scheduled`, `wait` and `remind` are one group, as in the merge, so a later `wait`
-is in the way of an earlier `due`.
+**Limits.** `due`, `scheduled`, `wait` and `remind` are one group, as in the merge, so a later `wait`
+is in the way of an earlier `due`. Another change to the next occurrence, such as a tag, that a sync
+sent out before it was undone and before the completion was, keeps that occurrence on the other
+computer, which sends it back.
 
 **Where:** `crates/tasqx-core/src/engine/undo/{revert,log,touched,steps}.rs`.

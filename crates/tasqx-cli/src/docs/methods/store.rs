@@ -166,7 +166,8 @@ pub(super) const STORE: &[Row] = &[
          answer names what it undid instead of saying ok. With <code>ref</code> the step \
          must be on that task, and with <code>expected_rev</code> the task must still \
          be at that rev; otherwise it is <code>conflict</code> and nothing is undone, so a \
-         client undoing its own last write cannot take back a later one. A \
+         client undoing its own last write cannot take back a later one. Neither goes with a named \
+         <code>step</code> (<code>bad_request</code>). A \
          <code>token.correct</code> does not move the rev, so with <code>expected_rev</code> \
          it is always refused.",
     ),
