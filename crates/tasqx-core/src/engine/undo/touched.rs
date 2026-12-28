@@ -21,7 +21,9 @@ pub(super) fn collide(change: &Change, later: &Change) -> bool {
     // The undo of an `add` cancels the task and so loses nothing on it (D392).
     // `revert_add` looks at what others did with it.
     if change.op == "add" {
-        let wrote = theirs.whole || !theirs.parts.is_empty();
+        // A count is in nobody else's way, but whoever sent it worked on this.
+        let counted = later.op == "token.add";
+        let wrote = theirs.whole || !theirs.parts.is_empty() || counted;
         return wrote && change.entity_id == later.entity_id && change.actor == later.actor;
     }
     if theirs.whole || mine.whole {

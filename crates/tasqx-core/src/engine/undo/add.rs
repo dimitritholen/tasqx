@@ -41,7 +41,8 @@ fn require_unwanted(tx: &Transaction, task: &Task, add: &Change) -> Result<(), A
     if add.payload["status"] == Status::Triage.as_str() && task.status != Status::Triage {
         return refused(format!("#{n} was a proposal, and it was accepted since."));
     }
-    if let Some(by) = live_claimer(tx, task)? {
+    let claim = crate::engine::task::live_claim_on(tx, &task.id, crate::clock::now())?;
+    if let Some((by, _)) = claim {
         return refused(format!(
             "#{n} is claimed by {by}, who may be working on it."
         ));
@@ -57,13 +58,4 @@ fn require_unwanted(tx: &Transaction, task: &Task, add: &Change) -> Result<(), A
              `tasqx undep {waits} {n}` first."
         )),
     }
-}
-
-fn live_claimer(tx: &Transaction, task: &Task) -> Result<Option<String>, ApiError> {
-    let sql = "SELECT claimed_by, claim_expires FROM tasks \
-               WHERE id = ?1 AND claimed_by IS NOT NULL AND claim_expires IS NOT NULL";
-    let claim = tx.query_row(sql, [&task.id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)));
-    let now = crate::clock::now();
-    let live = |(_, until): &(String, String)| crate::engine::task::lease_is_live(until, now);
-    Ok(claim.optional()?.filter(live).map(|(by, _)| by))
 }

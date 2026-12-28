@@ -77,6 +77,7 @@ mod start_tests;
 mod test_fixtures;
 
 pub(super) use annotations::put_body;
+pub(crate) use claim_state::live_claim_on;
 pub(super) use done::MergeDone;
 pub(crate) use holder::clock_owner;
 pub use holder::SHELL_HOLDER;
