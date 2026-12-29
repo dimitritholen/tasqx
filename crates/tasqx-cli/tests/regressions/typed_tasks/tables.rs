@@ -382,3 +382,24 @@ pub(super) const CHOSEN: &[Typed] = &[
     ),
     ("untag 1-3 old", "not a range or a filter", ""),
 ];
+
+/// Task 1 is due on 31 January and task 3 on 5 January; task 2 has no date.
+pub(super) const MOVES: &[Typed] = &[
+    ("modify 1 --move-due 1w", "modified", "1.due=2027-02-07T00:00:00Z"),
+    ("modify 1 3 --move-due 1mo", "2 tasks", "1.due=2027-02-28T00:00:00Z 3.due=2027-02-05T00:00:00Z"),
+    ("modify 1 3 --move-due -2d", "was 31 Jan 27, to 29 Jan 27", "1.due=2027-01-29T00:00:00Z 3.due=2027-01-03T00:00:00Z"),
+    ("modify 3 --move-due=-2d", "modified", "3.due=2027-01-03T00:00:00Z"),
+    ("modify 1 --move-due -1y --tag x", "modified", "1.due=2026-01-31T00:00:00Z 1.tags=old,x"),
+    ("modify 1-3 --move-due 1w --yes", "2 tasks", "1.due=2027-02-07T00:00:00Z 3.due=2027-01-12T00:00:00Z"),
+    ("modify @working --move-due -2d --yes", "2 tasks", "1.due=2027-01-29T00:00:00Z 3.due=2027-01-03T00:00:00Z"),
+    ("modify +old --move-due=-2d --yes", "2 tasks", "1.due=2027-01-29T00:00:00Z 3.due=2027-01-03T00:00:00Z"),
+    ("modify 1-3 --move-due 1w", "would change 2 tasks", ""),
+    ("modify 1 2 --move-due 1w", "#2: there is no due date to move", ""),
+    ("modify 2 1-3 --move-due 1w --yes", "#2: there is no due date to move", ""),
+    ("modify 2 --move-due 1w", "there is no due date to move", ""),
+    ("modify title:Paper --move-due 1w --yes", "there is no due date to move in 1 task", ""),
+    ("modify 1 --move-due 1w --due friday", "not both", ""),
+    ("modify 1 3 --move-due 1w --clear due", "not both", ""),
+    ("modify 1 3 --move-due tomorrow", "days, weeks, months or years", ""),
+    ("modify 1 3 --due +1w", "`--move-due` moves each from its own date, or name the day itself if one day for all is meant: `tasqx modify 1 3 --due 2027-01-04`", "1.due=2027-01-04T00:00:00Z 3.due=2027-01-04T00:00:00Z"),
+];

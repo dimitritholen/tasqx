@@ -22625,6 +22625,13 @@ tell it from work somebody did there.
 - *Refused for several tasks:* a due date with a sign, which counts from today and so gives all of
   them the same day, one `--expected-rev`, `--holder` and `--force-claim` of `modify`, and the
   token and session flags of `done`.
+- *`move_due` in the `set` of `task.modify`*, `--move-due 1w` in the CLI, moves a due date from
+  where it is, by d, w, mo or y. It goes over the calendar as a repeating task does (D382), and it
+  becomes a `due` inside the transaction: the event has the date and never the offset, so nothing
+  that reads the event back moves it twice. `scheduled` and `wait` stay. A task without a due date is
+  refused when its number was typed; a range or a filter leaves it out and says how many. It is not
+  in the schema of the MCP tool. Rejected: a signed `--due` that moves when there are several tasks,
+  as the same text would then mean two things.
 - *A field and a tag on one task* go through it too, so they are one step.
 - *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
   fall back to a call for each task, which stops halfway.
@@ -22643,8 +22650,7 @@ only through a dependency, and the whole transaction is rolled back in any case.
 with a tag would still be two steps.
 **Rejected: a loop in the client.** It is not one step, and it stops halfway.
 
-**Where:** `crates/tasqx-core/src/engine/task/{bulk,bulk_refused}.rs`.
-
+**Where:** `crates/tasqx-core/src/engine/task/{bulk,bulk_refused,move_due}.rs`.
 ### D392 — `undo` of an `add` cancels the task, and of a `start` turns its clock off (task #744; extends D391)
 
 **Decision.**

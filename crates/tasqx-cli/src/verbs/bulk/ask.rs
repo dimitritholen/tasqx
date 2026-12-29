@@ -42,7 +42,11 @@ pub(crate) fn run_found(
     choice: &Choice,
     changes: &[(&str, Value)],
 ) -> CmdOutcome {
-    let found = choice.find(be)?;
+    let mut found = choice.find(be)?;
+    let moves = |(_, params): &(&str, Value)| !params["set"]["move_due"].is_null();
+    if changes.iter().any(moves) {
+        found = found.only_dated()?;
+    }
     let there = std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && std::io::stderr().is_terminal();

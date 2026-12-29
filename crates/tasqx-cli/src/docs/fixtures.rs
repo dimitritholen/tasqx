@@ -178,6 +178,8 @@ screens![
     "done-question-slim",
     "modify-question",
     "modify-question-slim",
+    "modify-move-due",
+    "modify-move-due-slim",
     "api-show-json",
     "api-project-use",
     "api-project-archive",

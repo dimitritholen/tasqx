@@ -121,7 +121,8 @@ fn for_one_task(flags: &mut Vec<Flag>) -> Result<Vec<String>, ApiError> {
         };
         why.push(format!(
             "`{due}` counts from today and not from the date of each task, so all of them would \
-             get the same one — name the day itself if that is meant"
+             get the same one — `--move-due` moves each from its own date, or name the day \
+             itself if one day for all is meant"
         ));
         let day = datetime::parse_when(due, now_ts())?;
         *due = day.trim_end_matches("T00:00:00Z").to_string();
@@ -148,6 +149,7 @@ pub(super) fn flags_of(asked: &Asked) -> Vec<Flag> {
         ("project", p.project.clone()),
         ("priority", p.priority.clone()),
         ("due", p.due.clone()),
+        ("move-due", asked.move_due.clone()),
         ("scheduled", p.scheduled.clone()),
         ("wait", p.wait.clone()),
         ("repeat", p.recurrence.clone()),

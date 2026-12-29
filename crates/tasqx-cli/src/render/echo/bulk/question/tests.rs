@@ -17,6 +17,8 @@ fn asked(ctx: &Ctx, count: usize, changes: &[(&str, Value)], left: (u64, u64)) -
         rows: rows.clone(),
         closed: left.0,
         unused: left.1,
+        undated: 0,
+        typed: Vec::new(),
     };
     question(ctx, &json!({ "tasks": rows }), changes, &found, now())
 }
@@ -73,6 +75,8 @@ fn a_repeating_task_comes_back_and_gets_no_number_and_no_date_yet() {
         rows: vec![task.clone()],
         closed: 0,
         unused: 0,
+        undated: 0,
+        typed: Vec::new(),
     };
     let done = [("task.done", json!({}))];
     let text = question(
@@ -84,4 +88,39 @@ fn a_repeating_task_comes_back_and_gets_no_number_and_no_date_yet() {
     );
     assert!(text.contains("comes back\n"), "{text}");
     assert!(!text.contains("#9") && !text.contains("due"), "{text}");
+}
+
+#[test]
+fn a_moved_date_shows_where_each_task_goes_and_who_has_none() {
+    let row = |n: i64, due: &str, new: &str| {
+        json!({ "short_id": n, "title": "t", "_rev": 1, "due": due,
+                "results": [{ "_rev": 2, "set": { "due": new } }] })
+    };
+    let rows = vec![
+        row(1, "2026-10-02T00:00:00Z", "2026-10-09T00:00:00Z"),
+        row(2, "2026-10-30T00:00:00Z", "2026-11-06T00:00:00Z"),
+    ];
+    let found = Found {
+        rows: rows.clone(),
+        closed: 0,
+        unused: 0,
+        undated: 4,
+        typed: Vec::new(),
+    };
+    let changes = [("task.modify", json!({ "set": { "move_due": "1w" } }))];
+    let text = question(
+        &plain(100),
+        &json!({ "tasks": rows }),
+        &changes,
+        &found,
+        now(),
+    );
+    for part in [
+        "#1  t   now 2 Oct, to 9 Oct",
+        "#2  t   now 30 Oct, to 6 Nov",
+        "4 without a due date, left as they are",
+        "new   due moved 1w",
+    ] {
+        assert!(text.contains(part), "no {part}: {text}");
+    }
 }

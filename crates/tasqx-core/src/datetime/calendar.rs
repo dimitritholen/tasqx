@@ -1,8 +1,9 @@
 //! The day a date expression names, counted from today.
 
 use jiff::civil::{Date, Weekday};
-use jiff::Span;
+use jiff::{Span, Timestamp};
 
+use super::local_day::clock::OnCalendar;
 use super::names::weekday;
 
 /// Which way a bare weekday is looked for.
@@ -95,6 +96,16 @@ fn short_offset(tok: &str, today: Date) -> Option<Date> {
     let (num, unit) = rest.split_at(split);
     let n: i64 = num.parse().ok()?;
     add_units(today, sign.checked_mul(n)?, unit)
+}
+
+/// `at` moved over the calendar by an offset as `1w` or `-2d`: a whole day stays
+/// one, and a time stays the same time on the clock here, as in a repeating task.
+pub(crate) fn moved_by(at: Timestamp, offset: &str) -> Option<Timestamp> {
+    let slot = OnCalendar::of(at);
+    slot.on(short_offset(
+        &offset.trim().to_ascii_lowercase(),
+        slot.date,
+    )?)
 }
 
 /// The ISO end-of-week (Sunday) on or after `today`.

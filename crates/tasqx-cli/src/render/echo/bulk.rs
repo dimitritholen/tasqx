@@ -201,7 +201,13 @@ fn old_values(
     if rev(&task["results"][0]) != rev(was).map(|r| r + 1) {
         return None;
     }
-    let old = |field: &String| shown(field, &was[field], now);
+    let old = |field: &String| match field.as_str() {
+        "move_due" => {
+            let new = shown("due", &task["results"][0]["set"]["due"], now);
+            format!("{}, to {new}", shown("due", &was["due"], now))
+        }
+        field => shown(field, &was[field], now),
+    };
     let all: Vec<_> = match asked.len() {
         1 => asked.keys().map(old).collect(),
         _ => asked
@@ -250,6 +256,7 @@ fn name_of(field: &str) -> &str {
     match field {
         "recurrence" => "repeat",
         "budget_tokens" => "budget",
+        "move_due" => "due moved",
         other => other,
     }
 }

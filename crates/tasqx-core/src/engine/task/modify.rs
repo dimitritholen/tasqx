@@ -3,6 +3,7 @@
 use super::claim_state::{claim_close_guard, ClosedClaim};
 use super::field_rules::{check_dates_not_inverted, check_remind_has_anchor, with_title_change};
 use super::modify_plan::ModifyPlan;
+use super::move_due::{check_move_due, with_moved_due};
 use super::refusal::guard_rev;
 use super::*;
 
@@ -25,6 +26,7 @@ pub(super) fn modify_ask(p: &Value) -> Result<ModifyAsk, ApiError> {
             "`set` must contain at least one field",
         ));
     }
+    check_move_due(set)?;
     Ok(ModifyAsk {
         set: set.clone(),
         expected_rev: opt_i64(p, "expected_rev")?,
@@ -95,7 +97,8 @@ impl Engine {
         // one call across midnight — and the stored `modified`/urgency pair
         // derives from it too.
         let now_ts = crate::clock::now();
-        let plan = Self::plan_modify(&ask.set, task, now_ts)?;
+        let set = with_moved_due(ask.set, task)?;
+        let plan = Self::plan_modify(&set, task, now_ts)?;
 
         // #141/#142: the same cross-field checks `task_add` runs, over the
         // EFFECTIVE post-merge values — so a modify is caught whichever side
@@ -115,7 +118,7 @@ impl Engine {
             closed = claim_close_guard(tx, task, ask.actor.as_deref(), ask.force_claim)?;
         }
         let wrote = plan.columns(task);
-        let mut payload = ask.set;
+        let mut payload = set;
         payload.insert("before".into(), columns_json(tx, &task.id, &wrote)?);
         plan.write(tx, task, now_ts)?;
         // D390: what `undo` finds when nothing changed them since.

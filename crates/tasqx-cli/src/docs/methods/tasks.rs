@@ -156,7 +156,9 @@ pub(super) const TASKS: &[Row] = &[
         "<code>{short_id, _rev, set}</code>; <code>set</code> echoes the RESOLVED value \
          actually stored for each field this call named (e.g. <code>due:\"friday\"</code> \
          comes back as its ISO instant). <code>null</code> in the request's own \
-         <code>set</code> clears a field. A stale <code>expected_rev</code> is a \
+         <code>set</code> clears a field. <code>set.move_due</code> (<code>1w</code>, \
+         <code>-2d</code>, <code>1mo</code>, <code>1y</code>) moves the due date from where it \
+         is; the answer has the new <code>due</code>. A stale <code>expected_rev</code> is a \
          <code>conflict</code> carrying the current rev; a <code>set.title</code> adds \
          <code>previous_title</code>, the title it replaced, and one carrying \
          inline sugar adds <code>warnings</code>, as on <code>task.add</code>.",

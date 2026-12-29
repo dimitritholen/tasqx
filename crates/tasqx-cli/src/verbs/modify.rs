@@ -27,6 +27,7 @@ pub(crate) struct ModifyArgs {
     pub(crate) together: usize,
     pub(crate) how: How,
     pub(crate) flags: sugar::AddFlags,
+    pub(crate) move_due: Option<String>,
     pub(crate) clear: Vec<String>,
     pub(crate) expected_rev: Option<i64>,
     pub(crate) holder: Option<String>,
@@ -36,6 +37,7 @@ pub(crate) struct ModifyArgs {
 /// What a `modify` changes, its words parsed.
 struct Asked {
     parsed: sugar::ParsedAdd,
+    move_due: Option<String>,
     clear: Vec<String>,
     expected_rev: Option<i64>,
     holder: Option<String>,
@@ -120,7 +122,11 @@ fn save_and_show(
 ) -> CmdOutcome {
     let result = save_one(be, task, (set, tags), asked)?;
     let task = with_saved_title(read_back_or_self(be, &result), &result);
-    let mut text = render::modified(ctx, &task, set, tags, crate::clock::now());
+    let mut set = set.clone();
+    if set.remove("move_due").is_some() {
+        set.insert("due".into(), result["set"]["due"].clone());
+    }
+    let mut text = render::modified(ctx, &task, &set, tags, crate::clock::now());
     text.push_str(&render::replaced_title(ctx, &result, &task));
     Ok((result, text))
 }
@@ -128,6 +134,7 @@ fn save_and_show(
 fn asked_of(words: &[String], args: ModifyArgs) -> Result<Asked, ApiError> {
     Ok(Asked {
         parsed: sugar::parse_add(words, args.flags, sugar::ParseContext::Modify)?,
+        move_due: args.move_due,
         clear: args.clear,
         expected_rev: args.expected_rev,
         holder: args.holder,
@@ -162,6 +169,7 @@ fn fields_of(asked: &mut Asked) -> Result<serde_json::Map<String, Value>, ApiErr
         ("project", p.project.take()),
         ("priority", p.priority.take()),
         ("due", p.due.take()),
+        ("move_due", asked.move_due.take()),
         ("scheduled", p.scheduled.take()),
         ("wait", p.wait.take()),
         // Validated and normalized by the core, exactly as in task.add.

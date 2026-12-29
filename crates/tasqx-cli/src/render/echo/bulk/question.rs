@@ -26,6 +26,7 @@ pub(crate) fn question(
     let left_out = [
         (found.closed, "not open, left as they are"),
         (found.unused, unused),
+        (found.undated, "without a due date, left as they are"),
     ];
     for (count, what) in left_out {
         if count > 0 {
