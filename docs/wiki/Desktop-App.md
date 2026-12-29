@@ -159,6 +159,8 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | Key | What it does |
 |---|---|
 | `Ctrl K` | Find a task, or run a command |
+| `Ctrl Z` | Undo your last change to a task. Press again for the one before it |
+| `Ctrl Y` or `Ctrl Shift Z` | Redo what you undid last |
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
 | `r` | Load again. When offline, try to connect now |
@@ -172,6 +174,20 @@ On Tasks, a new task starts with the project and the tags of the filter. A filte
 quotes, brackets or `or` gives an empty form. When the filter hides the task you made,
 a line above the list says so and names its project; press **Open** there to read the
 task. With a form still open, `n` goes back to it and keeps what you typed.
+
+## Undo and redo
+
+After a change to a task, a line at the bottom says what it did, with an **Undo** button
+that takes back that change, also when others came after it. The line goes away after 20
+seconds. `Ctrl Z` still works then, and on a Mac `⌘ Z`.
+
+`Ctrl Z` takes back the last change you made to a task anywhere, so one from the command
+line too. The line names the task that came back. In a text field these keys change only
+the text, and they do nothing while a question or a dialog is open.
+
+When something later stands on a change, it is not undone, and the line says why. Reopening
+a task, a check, a new blocker, a link and the removal of a note cannot be undone. See
+[tasqx undo](Working-on-Tasks.md#tasqx-undo).
 
 ## Sync
 

@@ -72,6 +72,8 @@ export type AppShellProps = {
   screen: Screen;
   commands: Command[];
   children: ReactNode;
+  /** What the last change did, in a row over the key strip. */
+  stepBar?: ReactNode;
   /** Above the screen, inside the content: the offline and update notices. */
   banner?: ReactNode;
   inspector?: ReactNode;
@@ -104,6 +106,7 @@ export function AppShell({
   screen,
   commands,
   children,
+  stepBar,
   banner,
   inspector,
   onRefresh,
@@ -399,17 +402,11 @@ export function AppShell({
           </aside>
         )}
 
+        {stepBar}
         <KeyStrip mode={mode} keys={stripKeys} status={stripStatus} />
 
         {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
-        {keysOpen && (
-          <KeysDialog
-            screen={SCREEN_TITLES[screen]}
-            keys={keys}
-            readOnly={readOnly}
-            onClose={() => setKeysOpen(false)}
-          />
-        )}
+        {keysOpen && <KeysDialog screen={SCREEN_TITLES[screen]} keys={keys} readOnly={readOnly} onClose={() => setKeysOpen(false)} />}
       </div>
     </PaneContext.Provider>
   );

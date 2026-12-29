@@ -41,6 +41,16 @@ export function KeyStrip({ mode, keys, status }: { mode: StripMode | null; keys:
   );
 }
 
+const EVERYWHERE: [keys: string, does: string][] = [
+  ['Tab', 'skip link → sidebar → screen controls → selected row → pane actions'],
+  ['mod+k', 'search and commands'],
+  ['mod+z', 'undo the last change to a task, then the one before it'],
+  ['mod+y', 'redo what was undone; with Shift and Z too'],
+  ['g t', 'go to a screen: g waits for its second key'],
+  ['r', 'refresh; when offline, retry now'],
+  ['i', 'open or close the detail pane'],
+];
+
 /**
  * The ? sheet: the focused screen's keys and the rules they follow. It takes
  * focus when it opens, its Esc is the innermost one, and closing it puts focus
@@ -106,26 +116,12 @@ export function KeysDialog({
             </div>
           ))}
           <h3>Everywhere</h3>
-          <div className="keys-dialog-row">
-            <kbd className="kbd">Tab</kbd>
-            <span>skip link → sidebar → screen controls → selected row → pane actions</span>
-          </div>
-          <div className="keys-dialog-row">
-            <kbd className="kbd">{keyLabel('mod+k')}</kbd>
-            <span>search and commands</span>
-          </div>
-          <div className="keys-dialog-row">
-            <kbd className="kbd">g t</kbd>
-            <span>go to a screen: g waits for its second key</span>
-          </div>
-          <div className="keys-dialog-row">
-            <kbd className="kbd">r</kbd>
-            <span>refresh; when offline, retry now</span>
-          </div>
-          <div className="keys-dialog-row">
-            <kbd className="kbd">i</kbd>
-            <span>open or close the detail pane</span>
-          </div>
+          {EVERYWHERE.map(([key, does]) => (
+            <div className="keys-dialog-row" key={key}>
+              <kbd className="kbd">{keyLabel(key)}</kbd>
+              <span>{does}</span>
+            </div>
+          ))}
           <h3>Esc, innermost first</h3>
           <ol className="keys-dialog-esc">
             <li>close the open dialog or palette</li>

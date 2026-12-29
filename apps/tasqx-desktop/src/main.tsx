@@ -10,6 +10,7 @@ import './styles/shell.css';
 import './styles/palette.css';
 import './styles/rail.css';
 import './styles/keystrip.css';
+import './styles/step-bar.css';
 import './styles/close-dialog.css';
 // The data screens' sheets keep this order: of two equal rules the later one wins.
 import './styles/screens/screen.css';

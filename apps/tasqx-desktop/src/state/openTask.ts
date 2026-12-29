@@ -1,13 +1,13 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
-import type { Annotation, TaskDetail, TaskRow } from '../api/types';
-import { oldest } from './annotations';
+import type { TaskDetail, TaskRow } from '../api/types';
+import { ANNOTATIONS_PAGE, getTask } from './annotations';
 import type { EditDrafts } from './editDrafts';
 import { ChangedError, claimInTheWay, guardOnClaim, guardOnStanding, isBehind } from './guard';
-import type { ClaimedError } from './guard';
-import type { Guard } from './guard';
+import type { ClaimedError, Guard } from './guard';
 import type { PaneFields, PaneHost } from './paneFields';
 import { idle, landed } from './slice';
+import { Steps } from './steps';
 import type { DashboardState } from './store';
 
 /**
@@ -16,13 +16,6 @@ import type { DashboardState } from './store';
  * and reads; the daemon may give a freed one to another task, so it only ever
  * asks "which task has this number now".
  */
-
-/**
- * How many annotations one `task.get` brings back. Without a limit the daemon
- * returns the whole history in one page (D63) and `annotations_next_offset` is
- * always null, so "Show older" would have nothing to show.
- */
-export const ANNOTATIONS_PAGE = 20;
 
 /** The key of what `press` sends, for its refusal. */
 export const ACTIONS = 'actions';
@@ -50,6 +43,8 @@ export class OpenTask {
   private readonly copies = new Map<string, TaskDetail>();
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
   private asked = { task: '', size: 0 };
+  /** What the writes here made, and undo and redo. */
+  readonly steps = new Steps(() => this.client(), (id) => this.refreshById(id));
 
   constructor(
     private readonly host: TaskHost,
@@ -66,6 +61,7 @@ export class OpenTask {
     this.asked = { task: '', size: 0 };
     this.rowRead.clear();
     this.copies.clear();
+    this.steps.forget();
   }
 
   /** The task the pane shows, unless the selection has moved on from it. */
@@ -76,7 +72,7 @@ export class OpenTask {
 
   /** Read one task by its uuid, for `select`. Throws what the daemon said. */
   find(id: string): Promise<TaskDetail> {
-    return this.get(this.client(), id, []);
+    return getTask(this.client(), id, []);
   }
 
   /** Show the very task that was found, under its number: asked for by that number it may be another one (D329). */
@@ -97,7 +93,7 @@ export class OpenTask {
     this.show({ loading: true, error: null });
     try {
       const open = this.open();
-      this.land(await this.get(this.client(), shortId, open?.annotations ?? []), read);
+      this.land(await getTask(this.client(), shortId, open?.annotations ?? []), read);
     } catch (err) {
       const error = toApiError(err);
       if (read !== this.loader) return;
@@ -119,7 +115,7 @@ export class OpenTask {
     const read = ++this.reads;
     const open = this.open();
     try {
-      const task = await this.get(client, id, open?.id === id ? open.annotations : [], this.asked.task === id ? this.asked.size : 0);
+      const task = await getTask(client, id, open?.id === id ? open.annotations : [], this.asked.task === id ? this.asked.size : 0);
       this.land(task, read);
       return task;
     } catch (err) {
@@ -153,26 +149,12 @@ export class OpenTask {
     this.asked = { task: open.id, size: open.annotations.length + ANNOTATIONS_PAGE };
     this.show({ loading: true, error: null });
     try {
-      this.land(await this.get(this.client(), open.id, open.annotations, this.asked.size), read);
+      this.land(await getTask(this.client(), open.id, open.annotations, this.asked.size), read);
     } catch (err) {
       if (toApiError(err).code === 'not_found') return this.lost(open.id, read);
       if (read !== this.loader) return;
       this.loader = 0;
       this.show({ loading: false, error: toApiError(err) });
-    }
-  }
-
-  /**
-   * The one `task.get` the pane makes. It reaches back at least as far as the
-   * annotations already loaded: a refresh must not fold away the older ones
-   * someone is reading, and a new one must not push the last of them out.
-   */
-  private async get(client: ApiClient, ref: number | string, loaded: Annotation[], limit = 0): Promise<TaskDetail> {
-    const reach = oldest(loaded);
-    for (let size = Math.max(ANNOTATIONS_PAGE, loaded.length, limit); ; size += ANNOTATIONS_PAGE) {
-      const task = await client.request<TaskDetail>('task.get', { ref, annotations_limit: size });
-      const least = oldest(task.annotations);
-      if (task.annotations_next_offset === null || reach === undefined || least === undefined || least <= reach) return task;
     }
   }
 
@@ -226,7 +208,11 @@ export class OpenTask {
    * `expected_rev` cannot refuse, so there the task is read just before; what
    * lands between that read and the write is not seen.
    */
-  async write<T = unknown>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
+  write<T = unknown>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
+    return this.steps.hold(this.send<T>(id, method, params, guard));
+  }
+
+  private async send<T>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
     const client = this.client();
     const compared = guard !== undefined && client.supportsParam(method, 'expected_rev');
     let rev = guard?.rev ?? 0;
@@ -234,12 +220,17 @@ export class OpenTask {
       const now = await this.fields.comparing(id, () => this.refreshById(guard.id));
       if (now._rev !== rev && !guard.same(now)) throw new ChangedError(guard, now);
     }
+    // The task that is changed: a blocker is removed from the other end too.
+    const subject = guard?.id ?? id;
     for (;;) {
       guard?.still?.();
+      const before = compared ? rev : this.copies.get(subject)?._rev;
       try {
         const result = await client.request<T>(method, compared ? { ...params, expected_rev: rev } : params);
         this.fields.acknowledge(id);
-        await this.reread(id);
+        const now = await this.reread(id);
+        const changed = subject === id ? now : await this.reread(subject);
+        if (changed !== null) void this.steps.wrote(method, changed, before);
         return result;
       } catch (err) {
         // No answer is said now: the read may get none either.
@@ -282,8 +273,10 @@ export class OpenTask {
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
-  create(fields: Record<string, unknown>): Promise<Created> {
-    return this.client().request<Created>('task.add', fields);
+  async create(fields: Record<string, unknown>): Promise<Created> {
+    const made = await this.steps.hold(this.client().request<Created>('task.add', fields));
+    void this.steps.wrote('task.add', made, 0);
+    return made;
   }
 
   private client(): ApiClient {
