@@ -1090,7 +1090,7 @@ seconds. <code>Ctrl Z</code> still works then, and on a Mac <code>⌘ Z</code>.<
 <p><code>Ctrl Z</code> takes back the last change you made to a task anywhere, so one from the command
 line too. The line names the task that came back. In a text field these keys change only
 the text, and they do nothing while a question or a dialog is open.</p>
-<p>When something later stands on a change, it is not undone, and the line says why. Reopening
+<p>When something later stands on a change, it is not undone, and the line says what. Reopening
 a task, a check, a new blocker, a link and the removal of a note cannot be undone. See
 <a href="#wiki-working-on-tasks--tasqx-undo">tasqx undo</a>.</p>
 <h2 id="wiki-desktop-app--sync">Sync</h2>

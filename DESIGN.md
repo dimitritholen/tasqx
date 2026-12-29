@@ -22787,7 +22787,11 @@ only when the undone step had one. The numbers of the next occurrence and of a n
   decided on, nobody else wrote in between, and the newest step of that task and operation is ours. Else the
   line has no button, because it could take back the change of another.
 - *Checks, a new blocker, a link and a removed note give no line*: undo never takes them back, and the pane
-  says so before it removes one. Reopening does, and its Undo gives the reason of the core.
+  says so before it removes one. A reopen has a line without a button, as has any step that `event.steps`
+  calls `refused` right after it was made.
+- *A refusal is in the app's words*, because nobody there knows a step by its number. The later step that is in
+  the way comes as data, and `event.steps` says what it did. Every other reason is only a sentence for a
+  terminal, so there the line names the change and that it stays.
 - *An `undo` is one line in the activity list*: what it wrote beside itself has `undoes` and is left out, for
   a task and a clock as for a note (D389, D392).
 - *A daemon without `event.redo` or the `step` of `event.revert` is sent nothing*; the line says to update it.
