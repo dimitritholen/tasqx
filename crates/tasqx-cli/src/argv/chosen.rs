@@ -69,6 +69,7 @@ mod tests {
             ("done -hx 2", false),
             ("done -é", true),
             ("modify -old +ready --priority L", true),
+            ("modify -pH 2", false),
             ("done -h", false),
             ("tag +old -x", false),
         ] {
