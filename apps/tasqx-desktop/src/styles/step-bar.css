@@ -1,0 +1,29 @@
+/* What the last change did, in a row over the key strip (D395). Empty it takes no height, but stays there for a screen reader. */
+.step-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  grid-row: 2;
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+}
+
+.step-bar:has(p) {
+  padding: var(--space-1) 14px;
+  border-top: var(--border-width) solid var(--step-edge, var(--border-control));
+  background: var(--bg-raised);
+}
+
+.step-bar-refused {
+  --step-edge: var(--color-warning);
+}
+
+.step-bar > [role='status'] {
+  flex: 1;
+  min-width: 0;
+  max-height: 30vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

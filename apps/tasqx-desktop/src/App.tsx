@@ -41,6 +41,7 @@ import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
+import { StepBar } from './screens/StepBar';
 import { ListSummary } from './screens/ListSummary';
 import { SyncPanel } from './screens/SyncPanel';
 import { CARDS, openFilter } from './screens/cards';
@@ -122,11 +123,7 @@ function ConnectedApp() {
       }),
       { id: 'refresh', title: 'Refresh', hint: 'r', run: refresh },
       // The dashboard's cards, reachable without the dashboard.
-      ...CARDS.map((card) => ({
-        id: `filter-${card.id}`,
-        title: `Tasks: ${card.label}`,
-        run: () => openFilter(card.filter),
-      })),
+      ...CARDS.map(({ id, label, filter }) => ({ id: `filter-${id}`, title: `Tasks: ${label}`, run: () => openFilter(filter) })),
     ],
     [controller, refresh],
   );
@@ -166,6 +163,7 @@ function ConnectedApp() {
         keys={screenKeys(route.screen, chartKeys)}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
+        stepBar={<StepBar />}
         paneSubject={paneSubject(route, dashboard)}
         paneKey={paneKey(route, dashboard)}
         banner={

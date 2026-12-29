@@ -1,6 +1,6 @@
 import { connected } from '../test/connected';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-import { ANNOTATIONS_PAGE } from './openTask';
+import { ANNOTATIONS_PAGE } from './annotations';
 import { DashboardStore, selectCards, selectRow, type DashboardState } from './store';
 
 function note(id: string): { id: string; body: string; created: string } {

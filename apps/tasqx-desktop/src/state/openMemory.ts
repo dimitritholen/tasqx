@@ -5,7 +5,7 @@ import { annotationOwner } from './annotationOwner';
 import { idleMemoryDetail } from './initialState';
 import type { FilesDone, MemoryFiles, RefreshResult } from './memoryFiles';
 import { splitNodeId } from './nodeId';
-import { ANNOTATIONS_PAGE } from './openTask';
+import { ANNOTATIONS_PAGE } from './annotations';
 import { ReadOrder } from './readOrder';
 import { idle, landed } from './slice';
 import type { DashboardState, MemoryDetail } from './store';
