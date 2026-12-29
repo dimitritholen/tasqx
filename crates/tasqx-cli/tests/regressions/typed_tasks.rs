@@ -100,6 +100,7 @@ const TAGS: &[Typed] = &[
 ];
 
 const MODIFY: &[Typed] = &[
+    ("modify -pH 2", "modified", "2.priority=H"),
     ("modify 2 --priority L", "modified", "2.priority=L"),
     (
         "modify 2 3 --priority L",
