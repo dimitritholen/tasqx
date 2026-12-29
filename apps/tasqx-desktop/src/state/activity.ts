@@ -84,15 +84,18 @@ const word = (payload: EventRow['payload'], key: string): string | undefined => 
   return typeof value === 'string' ? value : undefined;
 };
 
+/** What a line says of an event. */
+type Said = Pick<EventRow, 'entity' | 'entity_id' | 'op' | 'payload'>;
+
 /** The short id of an event's task; undefined while it is still being read. That it is gone counts for more than the number its event has. */
-function shortId(event: EventRow, names: Names): TaskName | undefined {
+function shortId(event: Said, names: Names): TaskName | undefined {
   const known = names.tasks.get(event.entity_id);
   if (known === null || typeof known === 'number') return known;
   const own = event.payload?.['short_id'];
   return typeof own === 'number' ? own : known;
 }
 
-function subject(event: EventRow, names: Names): string {
+function subject(event: Said, names: Names): string {
   const { entity, payload } = event;
   if (entity === 'project') {
     const name = word(payload, 'name') ?? names.projects.get(event.entity_id);
@@ -108,7 +111,7 @@ function subject(event: EventRow, names: Names): string {
 }
 
 /** `Changed #3: due, title`: which fields a modify wrote. */
-function fields(event: EventRow): string {
+function fields(event: Said): string {
   if (event.entity !== 'task' || event.op !== 'modify') return '';
   const names = Object.keys(event.payload ?? {}).filter((key) => key !== 'before' && key !== 'after');
   return names.length === 0 ? '' : `: ${names.join(', ')}`;
@@ -124,7 +127,7 @@ export interface ActivityLine {
   task: { id: string; shortId: number } | null;
 }
 
-export function activityLine(event: EventRow, names: Names): ActivityLine {
+export function activityLine(event: Said, names: Names): ActivityLine {
   const [sentence, icon] = SENTENCES[event.entity]?.[event.op] ?? [`${event.op} %`, 'edit'];
   const [before = '', rest] = sentence.split('%');
   const after = (rest ?? '') + fields(event);
@@ -156,12 +159,12 @@ export type ActivityItem = { events: EventRow[]; more: boolean };
 
 /**
  * The tail as things the user did: a run of imports is one item (D328), and
- * the removal an `undo` wrote beside itself, marked `undoes`, is that undo (D389).
+ * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389, D392).
  */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
   for (const event of events) {
-    if (event.op === 'annotation.remove' && word(event.payload, 'undoes') !== undefined) continue;
+    if (word(event.payload, 'undoes') !== undefined) continue;
     const last = items.at(-1)?.events;
     if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
     else items.push({ events: [event], more: false });
