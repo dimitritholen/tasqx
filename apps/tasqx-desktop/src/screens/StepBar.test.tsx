@@ -24,7 +24,7 @@ async function tasks(script: Script = {}, hash = '#/tasks?sel=7'): Promise<Harne
       'core.capabilities': CAPABILITIES,
       'task.get': () => taskDetail({ ...TASK, _rev: rev }),
       'task.done': () => ({ short_id: 7, _rev: ++rev }),
-      'event.steps': { steps: [{ step: 4, events: [DONE] }] },
+      'event.steps': { next: 4, steps: [{ step: 4, state: 'undoable', why: null, tasks: [TASK], events: [DONE] }] },
       'event.revert': UNDONE,
       ...script,
     }),
@@ -115,7 +115,7 @@ it('a refusal says why and stays until it is closed; anything else goes after a 
   expect(said()).toBe('');
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await wait(60_000);
-  expect(said()).toBe('Step 5 changed it later');
+  expect(said()).toBe('This cannot be undone: Done #7 “Fix the login”. Nothing was changed.');
   fireEvent.click(within(bar()).getByRole('button', { name: 'Dismiss this message' }));
   expect(said()).toBe('');
 });

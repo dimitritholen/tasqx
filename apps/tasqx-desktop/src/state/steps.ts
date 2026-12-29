@@ -1,7 +1,9 @@
 import type { ApiClient } from '../api/client';
 import { maybeSaved, toApiError } from '../api/envelope';
+import type { ApiError } from '../api/envelope';
 import type { EventRow, TaskDetail } from '../api/types';
-import { activityLine } from './activity';
+import { redoneText, refusedText, sentence, undoneText } from './stepWords';
+import type { Named, Press, Redone, StepList, Undone } from './stepWords';
 
 /**
  * Undo and redo, step by step, and what is said of the last change (D395). The
@@ -11,64 +13,28 @@ import { activityLine } from './activity';
 export interface StepSaid {
   seq: number;
   text: string;
-  /** The step an Undo beside the text takes back; null where there is none to offer. */
+  /** The step an Undo beside the text takes back; null where there is none, or where it does not go back. */
   step: number | null;
   refused: boolean;
 }
 
 type Words = Omit<StepSaid, 'seq'>;
-type Named = Pick<TaskDetail, 'id' | 'short_id' | 'title'>;
-type Payload = EventRow['payload'];
 
-interface Undone {
-  changes: { short_id: number; title: string; reverted: { op: string }; restored: { fields?: Payload } | null }[];
-}
-interface Redone {
-  step: number;
-  op: string;
-  tasks: Named[];
-  events: EventRow[];
-}
-
-/** Changes that `undo` never takes back are not here: the pane asks about those first, or says them itself. Reopening is, as its button is one of the lifecycle's. */
+/** Changes that `undo` never takes back are not here: the pane asks about those first, or says them itself. */
 const SAID = new Set(
   ['add', 'done', 'cancel', 'reopen', 'start', 'stop', 'modify'].map((op) => `task.${op}`).concat('tag.add', 'tag.remove', 'annotation.add', 'annotation.update', 'dependency.remove'),
 );
 
 /** How far back the step of a write that just landed can be: other sessions write too. */
 const RECENT = 5;
+/** How far back the two steps of a refusal are looked for; each is tried by the daemon. */
+const LOOK_BACK = 20;
 
 const TOO_OLD = 'The tasqx daemon is older than this app and does not number its steps, so nothing can be undone or redone here. Update tasqx and restart its daemon.';
 
 const hasSteps = (client: ApiClient): boolean => client.supports('event.redo') && client.supportsParam('event.revert', 'step');
 
-/** A message of the daemon is a line of its own here, so it begins like one. */
-const asLine = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-const refusal = (text: string): Words => ({ text: asLine(text), step: null, refused: true });
-
-/** A change in the words of the activity list, with the title. */
-function sentence(op: string, payload: Payload, { short_id: shortId, title }: Omit<Named, 'id'>): string {
-  const { before, after } = activityLine({ entity: 'task', entity_id: '', op, payload }, { tasks: new Map([['', shortId]]), projects: new Map() });
-  return `${before}#${shortId} “${title}”${after}`;
-}
-
-function andMore(tasks: number[]): string {
-  const more = new Set(tasks).size - 1;
-  return more < 1 ? '' : `, and ${more} more ${more === 1 ? 'task' : 'tasks'}`;
-}
-
-/** The change that was written last speaks for the step, as in the daemon's own answer. */
-function undoneText({ changes }: Undone): string {
-  const { reverted, restored, ...task } = changes[0]!;
-  return `Undone: ${sentence(reverted.op, restored?.fields ?? null, task)}${andMore(changes.map((each) => each.short_id))}`;
-}
-
-function redoneText({ op, tasks, events }: Redone): string {
-  const last = events.filter((event) => event.op === op).at(-1);
-  const task = tasks.find(({ id }) => id === last?.entity_id) ?? tasks[0]!;
-  return `Redone: ${sentence(op, last?.payload ?? null, task)}${andMore(tasks.map((each) => each.short_id))}`;
-}
+const refusal = (text: string): Words => ({ text, step: null, refused: true });
 
 export class Steps {
   private said: StepSaid | null = null;
@@ -117,14 +83,14 @@ export class Steps {
   /** Take back `step`, or else the newest one that is left. */
   undo(step?: number): Promise<void> {
     if (this.said !== null && this.said.step === step) this.put({ ...this.said, step: null });
-    return this.press(step !== undefined, async (client) => {
+    return this.press({ step, does: 'undone' }, async (client) => {
       const answer = await client.request<Undone>('event.revert', step === undefined ? {} : { step });
       return { text: undoneText(answer), step: null, refused: false };
     });
   }
 
   redo(): Promise<void> {
-    return this.press(false, async (client) => {
+    return this.press({ does: 'redone' }, async (client) => {
       const answer = await client.request<Redone>('event.redo', {});
       return { text: redoneText(answer), step: answer.step, refused: false };
     });
@@ -149,15 +115,15 @@ export class Steps {
    * is one higher after the steps were read, the newest one here is ours.
    */
   private async madeBy(client: ApiClient, op: string, id: string, rev: number | undefined): Promise<Words | null> {
-    const { steps } = await client.request<{ steps: { step: number; events: EventRow[] }[] }>('event.steps', { limit: RECENT });
+    const { steps } = await client.request<StepList>('event.steps', { limit: RECENT });
     const now = await this.read(id);
     if (now._rev === rev) return null;
     const isIt = (event: EventRow) => event.entity_id === id && event.op === op;
     const made = rev !== undefined && now._rev === rev + 1 ? steps.find(({ events }) => events.some(isIt)) : undefined;
-    return { text: sentence(op, made?.events.find(isIt)?.payload ?? null, now), step: made?.step ?? null, refused: false };
+    return { text: sentence(op, made?.events.find(isIt)?.payload ?? null, now), step: made?.state === 'undoable' ? made.step : null, refused: false };
   }
 
-  private async press(isNamed: boolean, ask: (client: ApiClient) => Promise<Words>): Promise<void> {
+  private async press(what: Press, ask: (client: ApiClient) => Promise<Words>): Promise<void> {
     const { era } = this;
     this.ready = Promise.all([this.ready, ...this.writes]);
     await this.ready;
@@ -166,15 +132,24 @@ export class Steps {
         const client = this.client();
         return hasSteps(client) ? await ask(client) : refusal(TOO_OLD);
       } catch (err) {
-        const error = toApiError(err);
-        // Whoever pressed on could not know whether this one went.
-        if (maybeSaved(error)) this.era += 1;
-        // Without a step it says that nothing is left, which is no failure.
-        if (error.code !== 'not_found' || isNamed) return refusal(error.message);
-        const text = asLine(error.message);
-        return this.said?.text === text ? null : { text, step: null, refused: false };
+        return this.refused(toApiError(err), what);
       }
     }, era);
+  }
+
+  /** What to say of a press that did nothing. The words of the core name steps and commands of a terminal. */
+  private async refused(error: ApiError, press: Press): Promise<Words | null> {
+    // Whoever pressed on could not know whether this one went.
+    if (maybeSaved(error)) this.era += 1;
+    if (error.code === 'not_found' && press.step === undefined) {
+      const text = `Nothing left to ${press.does === 'undone' ? 'undo' : 'redo'}.`;
+      return this.said?.text === text ? null : { text, step: null, refused: false };
+    }
+    if (error.code !== 'conflict' && error.code !== 'not_found') return refusal(error.message);
+    const inTheWay = error.data?.['data'] as { step?: number | null } | undefined;
+    // Without the list there is still a refusal to tell.
+    const list = await this.client().request<StepList>('event.steps', { limit: LOOK_BACK }).catch(() => ({ next: null, steps: [] }));
+    return refusal(refusedText(list, inTheWay?.step, press));
   }
 
   /** One at a time, in the order they were asked for. */

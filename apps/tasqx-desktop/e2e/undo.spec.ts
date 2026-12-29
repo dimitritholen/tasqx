@@ -78,7 +78,7 @@ test('a refusal says why, changes nothing, and is not under the pane of a small 
   await expect(undo(page)).toBeVisible();
   world.app.cli('reopen', '4');
   await undo(page).click();
-  await expect(said(page)).toContainText('#4');
+  await expect(said(page)).toHaveText('Reopened #4 “Book the room” later, so this cannot be undone. Nothing was changed.');
   await expect(bar(page)).toHaveClass(/refused/);
   expect(statusOf(4)).toBe('pending');
   const dismiss = bar(page).getByRole('button', { name: 'Dismiss this message' });
@@ -87,7 +87,7 @@ test('a refusal says why, changes nothing, and is not under the pane of a small 
 });
 
 /** The revision tells whose step it is, so an operation that raised it by two would lose its button. */
-test('every change of a task has the button', async ({ page }) => {
+test('every change of a task has the button, but a reopen, which cannot be undone', async ({ page }) => {
   await open(page, 4, 'Book the room');
   const pane = inspector(page);
   await pane.getByPlaceholder('Add an annotation').fill('Ask for a projector');
@@ -106,6 +106,11 @@ test('every change of a task has the button', async ({ page }) => {
   await expect(said(page)).toHaveText('Cancelled #4 “Book the big room”');
   await undo(page).click();
   await expect(said(page)).toHaveText('Undone: Cancelled #4 “Book the big room”');
+  await press(page, 'Done');
+  await expect(undo(page)).toBeVisible();
+  await press(page, 'Reopen');
+  await expect(said(page)).toHaveText('Reopened #4 “Book the big room”');
+  await expect(undo(page)).toHaveCount(0);
   expect(statusOf(4)).toBe('pending');
 });
 

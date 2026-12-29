@@ -185,7 +185,7 @@ seconds. `Ctrl Z` still works then, and on a Mac `⌘ Z`.
 line too. The line names the task that came back. In a text field these keys change only
 the text, and they do nothing while a question or a dialog is open.
 
-When something later stands on a change, it is not undone, and the line says why. Reopening
+When something later stands on a change, it is not undone, and the line says what. Reopening
 a task, a check, a new blocker, a link and the removal of a note cannot be undone. See
 [tasqx undo](Working-on-Tasks.md#tasqx-undo).
 
