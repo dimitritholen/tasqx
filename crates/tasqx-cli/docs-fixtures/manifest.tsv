@@ -214,6 +214,8 @@ done-question	tui	100	16	done 44-49	-	-
 done-question-slim	tui	46	16	done 44-49	-	-
 modify-question	tui	100	16	modify +ci --priority L	-	-
 modify-question-slim	tui	46	16	modify +ci --priority L	-	-
+modify-move-due	tui	100	16	modify +ops --move-due 1w	-	-
+modify-move-due-slim	tui	46	16	modify +ops --move-due 1w	-	-
 # --- API reference request/response pairs (#647) ---
 #
 # One row per JSON API method whose answer is reproducible: the `stdin` column

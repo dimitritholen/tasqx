@@ -59,6 +59,7 @@ mod when;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use calendar::moved_by;
 pub(crate) use duration::{duration_if_positive, parse_signed_duration};
 pub use duration::{duration_secs, parse_duration};
 pub use duration_text::iso_duration;

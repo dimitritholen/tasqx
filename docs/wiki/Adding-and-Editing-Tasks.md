@@ -75,7 +75,7 @@ tasqx modify 42 43 --priority L --due friday
 ```
 
 All of them change, or none does, and one `tasqx undo` takes it back. Put the numbers
-together, before the flags. A due date with a sign, such as `+1w`, needs one task at a
+together, before the flags. A due date with a sign, such as `--due +1w`, needs one task at a
 time, and so do `--expected-rev`, `--holder` and `--force-claim`. A title that
 starts with a number goes in quotes: `tasqx modify 42 "3 apples"`.
 
@@ -88,6 +88,18 @@ tasqx modify +old --priority L
 
 Every word after a filter is part of that filter. So `+old` chooses tasks here. To add a tag,
 use the flag `--tag`.
+
+To move a due date from where it is, use `--move-due` with days, weeks, months or years:
+
+```console
+tasqx modify 42 43 --move-due 1w
+tasqx modify +old --move-due -2d
+```
+
+Each task moves from its own date. A due day stays a day, and a due time stays the same time
+on the clock. A reminder such as `-1h` moves along; `scheduled` and `wait` do not. When you
+type the number of a task without a due date, nothing is changed and the command names that
+task. A range or a filter leaves such tasks out, and the question says how many.
 
 `modify` refuses a detail without a value, such as `due:`. Nothing changes then.
 

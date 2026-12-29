@@ -20,6 +20,10 @@ pub(crate) struct Found {
     pub(crate) closed: u64,
     /// Numbers in a range that no task has.
     pub(crate) unused: u64,
+    /// Tasks without the due date that has to move.
+    pub(crate) undated: u64,
+    /// The tasks that were named by a number of their own.
+    pub(crate) typed: Vec<i64>,
 }
 
 /// What the words of a command choose. It can be read again after the question.
@@ -106,6 +110,8 @@ fn by_filter(be: &mut Backend, filter: &str, most: u64) -> Result<Found, ApiErro
         rows: every_task(be, &asked, most)?,
         closed,
         unused: 0,
+        undated: 0,
+        typed: Vec::new(),
     })
 }
 
@@ -146,6 +152,8 @@ fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiError> {
         rows,
         closed,
         unused: size(ranges).saturating_sub(used),
+        undated: 0,
+        typed: alone,
     })
 }
 
@@ -199,6 +207,22 @@ impl Found {
     /// The tasks that get a line of their own.
     pub(crate) fn first(&self) -> &[Value] {
         &self.rows[..self.rows.len().min(render::SHOWN)]
+    }
+
+    /// Leave out the tasks without a due date. One that was typed stays, so that
+    /// it is refused by its number.
+    pub(crate) fn only_dated(mut self) -> Result<Found, ApiError> {
+        let all = self.rows.len();
+        let typed = |row: &Value| self.typed.iter().any(|n| row["short_id"] == *n);
+        self.rows.retain(|row| !row["due"].is_null() || typed(row));
+        self.undated = (all - self.rows.len()) as u64;
+        match self.rows.is_empty() {
+            false => Ok(self),
+            true => Err(ApiError::bad_request(format!(
+                "there is no due date to move in {}",
+                render::tasks(all)
+            ))),
+        }
     }
 }
 

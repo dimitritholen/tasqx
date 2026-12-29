@@ -11,7 +11,7 @@ use super::support::{db_path, fresh_config_dir};
 use crate::common::raw_bin;
 
 mod tables;
-use tables::{Typed, CHOSEN, DONE_CANCEL, MODIFY, TAGS};
+use tables::{Typed, CHOSEN, DONE_CANCEL, MODIFY, MOVES, TAGS};
 
 struct Seed {
     dir: PathBuf,
@@ -139,7 +139,15 @@ fn run_named(tag: &str, dir: &Path, line: &str) -> (bool, String) {
 }
 
 fn check(tag: &'static str, table: &[Typed]) {
+    check_after(tag, &[], table);
+}
+
+/// Run `table`, each line on a store where the lines of `first` have run.
+fn check_after(tag: &'static str, first: &[&str], table: &[Typed]) {
     let seed = seed(tag);
+    for line in first {
+        assert!(run(tag, &seed.dir, &words(line)).0, "{line}");
+    }
     let copy = seed.dir.join("seed.db");
     std::fs::copy(db_path(tag), &copy).expect("copy the store");
     let state = || tasks(&run(tag, &seed.dir, &words("export")).1);
@@ -193,6 +201,12 @@ fn a_tag_of_digits_in_a_filter_is_no_task() {
     let (ok, said) = run(tag, &dir, &words("done '(+2)' --yes"));
     assert!(ok, "{said}");
     assert_eq!(changes(&before, &state()), "1.status=done 1.tags=2,old");
+}
+
+#[test]
+fn what_people_type_to_move_due_dates() {
+    let due = ["modify 1 --due 2027-01-31", "modify 3 --due 2027-01-05"];
+    check_after("typed-moves", &due, MOVES);
 }
 
 /// More tasks than a list has by itself, and one of them is closed.

@@ -32,6 +32,9 @@ Options:
       --socket <SOCKET>
           Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
 
+      --move-due <OFFSET>
+          Move the due date from where it is, by days, weeks, months or years: 3d, 1w, -2mo, 1y. Each task moves from its own date
+
       --no-daemon
           Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
 
@@ -87,13 +90,15 @@ EXAMPLES
   tasqx modify 42 --clear due --clear remind    # clear fields
   tasqx modify 42 43 --priority L    # several tasks, with flags
   tasqx modify +ci --priority L    # shows the open ones, and asks
+  tasqx modify +ops --move-due 1w    # each a week after its own date
   tasqx modify 42 repeat:"every monday"    # set a recurrence
 
 NOTE  Setting is `due:friday`/`--due friday`; removal is only ever `--clear <field>` — there is no magic empty value.
       Bare words replace the title, and the old one is printed under the card. A field without a value (`modify 4 due:`) is a `bad_request`: nothing changes.
       `--clear` covers the steering fields only. `modify 42 +api` adds a tag; taking one off is `tasqx untag 42 api`.
       `title` and `status` are absent from `--clear` on purpose: a task without a title is not a task, and lifecycle moves through `start`/`done`/`cancel` so their invariants hold. Naming a field in both a set and a `--clear` is a `bad_request`, not a precedence puzzle.
-      Numbers after the first are more tasks: all of them change as one step, or none does. The change is then made with flags, and a due date with a sign (`+1w`), --expected-rev, --holder and --force-claim are refused: those are for one task. A title that starts with a number goes in quotes: `modify 2 "3 apples"`.
+      Numbers after the first are more tasks: all of them change as one step, or none does. The change is then made with flags, and a due date with a sign (`+1w`; `--move-due` moves each from its own date), --expected-rev, --holder and --force-claim are refused: those are for one task. A title that starts with a number goes in quotes: `modify 2 "3 apples"`.
+      `--move-due` takes days, weeks, months or years: `3d`, `1w`, `-2mo`, `1y`. A day stays a day, a time stays the same on the clock, and a relative reminder moves along; `scheduled` and `wait` stay. A task without a due date is refused when you typed its number, and left out of a range or a filter.
       A range (`3-6`) or a filter is read as by `done`, and asks first. Behind a filter every word is a part of it, `+x` and `due:friday` also: the change is only what the flags say. `-t` there adds a tag; in `tasqx list`, `-t` means without the tag `t`.
       `--expected-rev` fails with conflict (exit 5) if the task moved on.
 

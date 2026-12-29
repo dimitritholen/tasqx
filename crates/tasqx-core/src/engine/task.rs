@@ -33,6 +33,7 @@ mod list_lean;
 mod list_window;
 mod modify;
 mod modify_plan;
+mod move_due;
 mod next;
 mod note_text;
 mod refusal;

@@ -46,6 +46,7 @@ fn a_reminder_on_a_day_is_that_day_and_one_before_the_due_date_stays_so() {
         };
         let mut asked = Asked {
             parsed: parse_add(&[], flags, ParseContext::Modify).expect("a flag"),
+            move_due: None,
             clear: Vec::new(),
             expected_rev: None,
             holder: None,

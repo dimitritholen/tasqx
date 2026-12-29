@@ -123,6 +123,10 @@ pub(crate) struct Modify {
     /// Due date — natural language ok (friday, "in 3 days", eom, -1d).
     #[arg(long, allow_hyphen_values = true)]
     pub(crate) due: Option<String>,
+    /// Move the due date from where it is, by days, weeks, months or years: 3d,
+    /// 1w, -2mo, 1y. Each task moves from its own date.
+    #[arg(long, value_name = "OFFSET", allow_hyphen_values = true)]
+    pub(crate) move_due: Option<String>,
     /// Scheduled date — natural language ok.
     #[arg(long, allow_hyphen_values = true)]
     pub(crate) scheduled: Option<String>,

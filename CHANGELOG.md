@@ -12,6 +12,8 @@ where the binaries, checksums and installers are.
   as one step, or none does. A tag of only digits now needs its plus: `tasqx tag 2 +2026` (D393).
 - `done`, `cancel` and `modify` take a range or a filter: `tasqx done 3-6`, `tasqx cancel project:web +old`.
   The tasks are shown first, and only a `y` changes them. `--yes` leaves out the question (D393).
+- `tasqx modify 1 3 --move-due 1w` moves each due date from where it is, also with a range or a
+  filter; in the API it is `set: {move_due: "1w"}` (D393).
 - `modify` with a field and a tag is one step, so one `undo` takes both back. With `--json` its
   `_rev` is then the last one, after the tag (D393).
 - `modify` prints the title it replaced, after `was`, and `task.modify` answers it as
