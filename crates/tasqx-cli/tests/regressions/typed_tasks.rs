@@ -320,6 +320,11 @@ const CHOSEN: &[Typed] = &[
         "2.status=cancelled",
     ),
     ("done -2 --yes", "'-2'", ""),
+    (
+        "done -2fa --yes",
+        "3 tasks",
+        "1.status=done 2.status=done 3.status=done",
+    ),
     ("done +nobody --yes", "no task to change", ""),
     (
         "done +old --tool x --yes",
@@ -495,6 +500,19 @@ fn what_people_type_to_modify_tasks() {
 #[test]
 fn what_people_type_to_choose_tasks() {
     check("typed-chosen", CHOSEN);
+}
+
+/// `+2` in brackets is the tag, also when there is a task 2.
+#[test]
+fn a_tag_of_digits_in_a_filter_is_no_task() {
+    let tag = "typed-digits";
+    let dir = seed(tag).dir;
+    let state = || tasks(&run(tag, &dir, &words("export")).1);
+    let before = state();
+    assert!(run(tag, &dir, &words("tag 1 +2")).0);
+    let (ok, said) = run(tag, &dir, &words("done '(+2)' --yes"));
+    assert!(ok, "{said}");
+    assert_eq!(changes(&before, &state()), "1.status=done 1.tags=2,old");
 }
 
 /// More tasks than a list has by itself, and one of them is closed.

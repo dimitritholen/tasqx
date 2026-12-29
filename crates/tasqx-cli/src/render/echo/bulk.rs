@@ -218,12 +218,11 @@ fn consequences(task: &Value, ids: &[i64], (told, now): (Told, Timestamp)) -> Ve
     for result in task["results"].as_array().into_iter().flatten() {
         if let Some(next) = result.get("spawned") {
             let due = field_ts(next, "due").map(|d| format!(", due {}", due_cell(d, now)));
-            let next = match told {
-                // Its number is only known once it is made.
+            out.push(match told {
+                // Its number and its date are only known once it is made.
                 Told::Before => "comes back".to_string(),
-                Told::After => format!("next is #{}", sid(next)),
-            };
-            out.push(format!("{next}{}", due.unwrap_or_default()));
+                Told::After => format!("next is #{}{}", sid(next), due.unwrap_or_default()),
+            });
         }
         let numbers = |key: &str| {
             let all = result[key].as_array().into_iter().flatten();

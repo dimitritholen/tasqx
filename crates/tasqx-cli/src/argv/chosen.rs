@@ -24,10 +24,10 @@ pub(super) fn takes_a_filter(cmd: &clap::Command, name: &str, rest: &[OsString])
         let value_follows = match word.strip_prefix("--") {
             Some("") => return false,
             Some(long) => !long.contains('=') && long_value_follows(sub, long),
-            None if word.starts_with('-') => match declared_short(sub, word) {
-                Some(c) => short_takes_value(sub, c),
+            None if word.starts_with('-') => match short_in(sub, word) {
+                Some(c) => word.len() == 2 && short_takes_value(sub, c),
                 // `-2` can also be a slip for task 2, so that stays an error.
-                None => return !word[1..].starts_with(|c: char| c.is_ascii_digit()),
+                None => return !word[1..].chars().all(|c| c.is_ascii_digit()),
             },
             None => return is_filter(word),
         };
@@ -36,6 +36,12 @@ pub(super) fn takes_a_filter(cmd: &clap::Command, name: &str, rest: &[OsString])
         }
     }
     false
+}
+
+/// The short flag at the front of `word`, with its value or not: `-p` and `-pH`.
+fn short_in(cmd: &clap::Command, word: &str) -> Option<char> {
+    let end = word.char_indices().nth(2).map_or(word.len(), |(i, _)| i);
+    declared_short(cmd, &word[..end])
 }
 
 #[cfg(test)]
@@ -56,6 +62,10 @@ mod tests {
             ("done -old +ready", true),
             ("cancel --yes -old", true),
             ("done -2", false),
+            ("done -2fa", true),
+            ("done -h2 +old", true),
+            ("done -hx 2", false),
+            ("done -é", true),
             ("done -h", false),
             ("tag +old -x", false),
         ] {

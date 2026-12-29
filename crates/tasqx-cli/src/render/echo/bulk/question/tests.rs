@@ -64,9 +64,9 @@ fn no_line_is_wider_than_a_narrow_screen() {
     }
 }
 
-/// The number of the next one is only known once it is made.
+/// The number and the date of the next one are only known once it is made.
 #[test]
-fn a_repeating_task_comes_back_and_gets_no_number_yet() {
+fn a_repeating_task_comes_back_and_gets_no_number_and_no_date_yet() {
     let next = json!({ "short_id": 9, "due": "2026-09-20T00:00:00Z" });
     let task = json!({ "short_id": 1, "title": LONG, "results": [{ "spawned": next }] });
     let found = Found {
@@ -82,6 +82,6 @@ fn a_repeating_task_comes_back_and_gets_no_number_yet() {
         &found,
         now(),
     );
-    assert!(text.contains("comes back, due "), "{text}");
-    assert!(!text.contains("#9"), "{text}");
+    assert!(text.contains("comes back\n"), "{text}");
+    assert!(!text.contains("#9") && !text.contains("due"), "{text}");
 }

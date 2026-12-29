@@ -24,7 +24,7 @@ fn finish(be: &mut Backend, ask: Ask) -> CmdOutcome {
 }
 
 fn open(be: &mut Backend) -> usize {
-    let found = Choice::Filter("+old".into()).read(be);
+    let found = Choice::Filter("+old".into()).read(be, u64::MAX);
     found.expect("a list").rows.len()
 }
 
@@ -107,9 +107,11 @@ fn a_task_that_changes_while_the_question_is_open_stops_all_of_it() {
 }
 
 #[test]
-fn an_import_that_changes_a_title_or_a_tag_at_the_same_revision_stops_it_too() {
-    let outcome = a_yes_after(|be| import_with(be, "title", json!("Close the shop")));
-    is_refused_for_2(outcome, 2);
+fn an_import_that_changes_a_task_at_the_same_revision_stops_it_too() {
+    for (field, new) in [("title", "Close the shop"), ("priority", "H")] {
+        let outcome = a_yes_after(|be| import_with(be, field, json!(new)));
+        is_refused_for_2(outcome, 2);
+    }
     let outcome = a_yes_after(|be| import_with(be, "tags", json!(["new"])));
     is_refused_for_2(outcome, 1);
 }
@@ -120,6 +122,20 @@ fn a_task_that_was_not_shown_is_no_obstacle_and_stays_as_it_is() {
     let (outcome, open) = a_yes_after(|be| drop(be.call("task.add", &new).expect("a task")));
     assert_eq!(outcome.expect("two tasks").0["count"], 2);
     assert_eq!(open, 1);
+}
+
+/// A clock that runs is no change of the task.
+#[test]
+fn time_that_passes_while_the_question_is_open_stops_nothing() {
+    let (outcome, open) = a_yes_after(|be| import_with(be, "tracked_seconds", json!(300)));
+    assert_eq!((outcome.is_ok(), open), (true, 0));
+}
+
+#[test]
+fn a_filter_with_too_many_tasks_is_refused_by_the_total_of_its_first_page() {
+    let read = Choice::Filter("+old".into()).read(&mut store(), 1);
+    let e = read.err().expect("two tasks are more than one");
+    assert!(e.message.contains("that is 2 tasks"), "{}", e.message);
 }
 
 #[test]
