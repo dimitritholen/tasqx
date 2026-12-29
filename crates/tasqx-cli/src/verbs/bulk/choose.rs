@@ -31,20 +31,18 @@ pub(crate) enum Choice {
 impl Choice {
     /// The chosen tasks in the order of their numbers, or why there are none.
     pub(crate) fn find(&self, be: &mut Backend) -> Result<Found, ApiError> {
-        let found = self.read(be)?;
+        let found = self.read(be, MAX_TASK_LIST_LIMIT)?;
         match found.rows.len() as u64 {
             0 => Err(self.none(found.closed)),
-            total if total > MAX_TASK_LIST_LIMIT => Err(ApiError::bad_request(format!(
-                "that is {total} tasks, and one command changes at most {MAX_TASK_LIST_LIMIT}"
-            ))),
-            _ => Ok(found),
+            total => at_most(MAX_TASK_LIST_LIMIT, total).map(|()| found),
         }
     }
 
-    /// The tasks it chooses now, however many.
-    pub(crate) fn read(&self, be: &mut Backend) -> Result<Found, ApiError> {
+    /// The tasks it chooses now. A filter that has more than `most` is refused
+    /// before all of them are read.
+    pub(crate) fn read(&self, be: &mut Backend, most: u64) -> Result<Found, ApiError> {
         match self {
-            Choice::Filter(filter) => by_filter(be, filter),
+            Choice::Filter(filter) => by_filter(be, filter, most),
             Choice::Numbers(picked) => by_number(be, picked),
         }
     }
@@ -92,7 +90,7 @@ fn refused(e: tasqx_core::filter::FilterError) -> ApiError {
 }
 
 /// The tasks of `filter`; without a status in it, only the open ones.
-fn by_filter(be: &mut Backend, filter: &str) -> Result<Found, ApiError> {
+fn by_filter(be: &mut Backend, filter: &str, most: u64) -> Result<Found, ApiError> {
     let any = Filter::parse(filter, now_ts())
         .map_err(refused)?
         .constrains_status();
@@ -105,7 +103,7 @@ fn by_filter(be: &mut Backend, filter: &str) -> Result<Found, ApiError> {
         }
     };
     Ok(Found {
-        rows: every_task(be, &asked)?,
+        rows: every_task(be, &asked, most)?,
         closed,
         unused: 0,
     })
@@ -114,7 +112,7 @@ fn by_filter(be: &mut Backend, filter: &str) -> Result<Found, ApiError> {
 /// The tasks of numbers and ranges. A range takes only the open ones in it; a
 /// number that stands by itself is taken as it was typed.
 fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiError> {
-    let all = every_task(be, "status:any")?;
+    let all = every_task(be, "status:any", u64::MAX)?;
     let number = |row: &Value| row["short_id"].as_i64().unwrap_or_default();
     let (mut ranges, mut alone) = (Vec::new(), Vec::new());
     for task in picked.tasks() {
@@ -151,12 +149,22 @@ fn by_number(be: &mut Backend, picked: &Picked) -> Result<Found, ApiError> {
     })
 }
 
+fn at_most(most: u64, total: u64) -> Result<(), ApiError> {
+    match total > most {
+        false => Ok(()),
+        true => Err(ApiError::bad_request(format!(
+            "that is {total} tasks, and one command changes at most {most}"
+        ))),
+    }
+}
+
 /// Every task of `filter`, in the order of the numbers: that one stays the same
 /// from page to page.
-fn every_task(be: &mut Backend, filter: &str) -> Result<Vec<Value>, ApiError> {
+fn every_task(be: &mut Backend, filter: &str, most: u64) -> Result<Vec<Value>, ApiError> {
     let mut all = Vec::new();
     loop {
         let rows = page(be, filter, MAX_TASK_LIST_LIMIT, all.len())?;
+        at_most(most, rows["total"].as_u64().unwrap_or(0))?;
         let rows = rows["tasks"].as_array().cloned().unwrap_or_default();
         let last = (rows.len() as u64) < MAX_TASK_LIST_LIMIT;
         all.extend(rows);

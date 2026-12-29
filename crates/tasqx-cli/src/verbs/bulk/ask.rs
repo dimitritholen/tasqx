@@ -1,5 +1,6 @@
 //! The question before a filter or a range changes its tasks.
 
+use std::collections::HashMap;
 use std::io::{BufRead, IsTerminal, Write};
 
 use serde_json::{json, Value};
@@ -98,8 +99,8 @@ fn entry(row: &Value) -> Value {
     json!({ "ref": task, "expected_rev": row["_rev"] })
 }
 
-/// Refuse when a task is no longer what the question showed. An import can
-/// change a title or a tag and leave the revision as it is.
+/// Refuse when a task is no longer what the question read of it. An import can
+/// change it and leave the revision as it is.
 fn still_as_shown(be: &mut Backend, choice: &Choice, shown: &[Value]) -> Result<(), ApiError> {
     let stopped = |e: ApiError| {
         ApiError::new(
@@ -108,15 +109,20 @@ fn still_as_shown(be: &mut Backend, choice: &Choice, shown: &[Value]) -> Result<
             e.data,
         )
     };
-    let now = choice.read(be).map_err(stopped)?.rows;
-    let same = |a: &Value, b: &Value| {
-        let mut fields = ["id", "short_id", "_rev", "title"].iter();
-        fields.all(|field| a[field] == b[field])
+    let now = choice.read(be, u64::MAX).map_err(stopped)?.rows;
+    let now: HashMap<_, _> = now.iter().map(|row| (row["id"].as_str(), row)).collect();
+    // A clock that runs and a wait that ends change these without anybody.
+    let by_itself = |field: &str| ["status", "tracked"].contains(&field);
+    let same = |row: &Value| {
+        let (fields, other) = (row.as_object(), now.get(&row["id"].as_str()));
+        let mut fields = fields.into_iter().flatten();
+        other.is_some_and(|other| fields.all(|(f, was)| by_itself(f) || other[f] == *was))
     };
-    let gone = shown
+    let gone: Vec<_> = shown
         .iter()
-        .filter(|row| !now.iter().any(|other| same(row, other)));
-    let gone: Vec<_> = gone.map(|row| format!("#{}", row["short_id"])).collect();
+        .filter(|row| !same(row))
+        .map(|row| format!("#{}", row["short_id"]))
+        .collect();
     if gone.is_empty() {
         return Ok(());
     }
