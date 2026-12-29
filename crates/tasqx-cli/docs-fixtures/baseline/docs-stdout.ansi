@@ -1069,6 +1069,8 @@ quarter.</p>
 <p>Press <code>?</code> to see the keys of the screen you are on. These work everywhere:</p>
 <table class="grid"><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>Ctrl K</code></td><td>Find a task, or run a command</td></tr>
+<tr><td><code>Ctrl Z</code></td><td>Undo your last change to a task. Press again for the one before it</td></tr>
+<tr><td><code>Ctrl Y</code> or <code>Ctrl Shift Z</code></td><td>Redo what you undid last</td></tr>
 <tr><td><code>g</code>, then a letter</td><td>Go to a screen, for example <code>g t</code> for Tasks</td></tr>
 <tr><td><code>i</code></td><td>Open or close the task pane</td></tr>
 <tr><td><code>r</code></td><td>Load again. When offline, try to connect now</td></tr>
@@ -1081,6 +1083,16 @@ button of a form.</p>
 quotes, brackets or <code>or</code> gives an empty form. When the filter hides the task you made,
 a line above the list says so and names its project; press <strong>Open</strong> there to read the
 task. With a form still open, <code>n</code> goes back to it and keeps what you typed.</p>
+<h2 id="wiki-desktop-app--undo-and-redo">Undo and redo</h2>
+<p>After a change to a task, a line at the bottom says what it did, with an <strong>Undo</strong> button
+that takes back that change, also when others came after it. The line goes away after 20
+seconds. <code>Ctrl Z</code> still works then, and on a Mac <code>⌘ Z</code>.</p>
+<p><code>Ctrl Z</code> takes back the last change you made to a task anywhere, so one from the command
+line too. The line names the task that came back. In a text field these keys change only
+the text, and they do nothing while a question or a dialog is open.</p>
+<p>When something later stands on a change, it is not undone, and the line says why. Reopening
+a task, a check, a new blocker, a link and the removal of a note cannot be undone. See
+<a href="#wiki-working-on-tasks--tasqx-undo">tasqx undo</a>.</p>
 <h2 id="wiki-desktop-app--sync">Sync</h2>
 <p><strong>Settings</strong>, Sync, shows where the shared copy is, when this computer last synced, and
 if the copy is encrypted. Press <strong>Sync now</strong> to sync. The app then says what came in and

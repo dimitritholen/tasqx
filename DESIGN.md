@@ -22718,3 +22718,39 @@ only when the undone step had one. The numbers of the next occurrence and of a n
 
 **Where:** `crates/tasqx-core/src/engine/undo/{redo,again,same}.rs`, `Redo` in
 `crates/tasqx-core/src/storage/steps.rs`.
+
+### D395 — The desktop app undoes and redoes by step, with keys and with a button on a line that says what a change did (task #746; builds on D391 and D394, extends D307 and D329)
+
+**Decision.**
+- *`Ctrl+Z` sends `event.revert {}` and `Ctrl+Y` or `Ctrl+Shift+Z` sends `event.redo`*, `⌘` on macOS, on
+  every screen. So it takes back the person's newest step, also one from the CLI, and the message names it.
+- *One at a time, in the order pressed.* Each waits for the answer to the one before it and for the writes
+  that were out. A press that got no answer drops those behind it, because nobody knows whether it went. A
+  held key is one press.
+- *Not while text has the focus* (D307), nor while a dialog, a question in the page or a menu is open.
+- *One line over the key strip says what the last change, undo or redo did*, in the words of the activity
+  list. It is a row of the shell: it covers nothing, the rows above it keep their place, and the pane of a
+  small window ends above it. It is a status, takes no focus, and the next one replaces it. After 20 seconds
+  it goes, but not while the pointer or the focus is in it. A refusal stays until it is dismissed.
+- *Its Undo button names its step*, so it takes back that one after later changes too, or says why not.
+- *The step of a write is looked up.* No write answers with its number, so the app reads `event.steps` and
+  then the task. Every write the app sends raises the revision by one. When it is one higher than the write was
+  decided on, nobody else wrote in between, and the newest step of that task and operation is ours. Else the
+  line has no button, because it could take back the change of another.
+- *Checks, a new blocker, a link and a removed note give no line*: undo never takes them back, and the pane
+  says so before it removes one. Reopening does, and its Undo gives the reason of the core.
+- *An `undo` is one line in the activity list*: what it wrote beside itself has `undoes` and is left out, for
+  a task and a clock as for a note (D389, D392).
+- *A daemon without `event.redo` or the `step` of `event.revert` is sent nothing*; the line says to update it.
+
+**Why.** Undo by step was there for the CLI only, and a slip with one key in the list had to be put right by hand.
+
+**Rejected: a card that floats over the screen.** It lies on the list or on the pane, and on a small window on both.
+**Rejected: a notice over the screen, as for a refused press.** It moves the rows from under the pointer at every change.
+**Rejected: the revision as the guard, as the board does.** It refuses as soon as anything else changed.
+
+**Limits.** A redo reads in the activity list as the change that was done again: only `steps.redoes` knows it (D394),
+and no answer gives that. An undo of several tasks gives one line per task there.
+
+**Where:** `apps/tasqx-desktop/src/state/{steps,openTask,activity}.ts`, `src/screens/StepBar.tsx`,
+`src/styles/step-bar.css`; tests beside them and in `e2e/undo.spec.ts`.

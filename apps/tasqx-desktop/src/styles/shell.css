@@ -7,7 +7,7 @@
   display: grid;
   flex: 1;
   grid-template-columns: var(--sb) minmax(0, 1fr) auto auto;
-  grid-template-rows: minmax(0, 1fr) var(--keystrip-height);
+  grid-template-rows: minmax(0, 1fr) auto var(--keystrip-height);
   min-width: 0;
   height: 100vh;
 }
@@ -496,12 +496,11 @@ html[data-theme='system'] .brand-on-light {
   width: var(--pane-width-narrow);
 }
 
-/* Below 760px the pane overlays the list instead of squeezing it. */
+/* Below 760px the pane overlays the list instead of squeezing it. Its row ends at line 2, or it covers the step bar and the keys. */
 .inspector[data-overlay='true'] {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: var(--keystrip-height);
+  position: absolute;
+  inset: 0 0 0 auto;
+  grid-area: 1 / 1 / 2 / -1;
   z-index: 15;
   width: min(360px, calc(100vw - 72px));
   box-shadow: var(--shadow-pane);
