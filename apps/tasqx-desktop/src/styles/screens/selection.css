@@ -29,6 +29,11 @@
   content: '✓';
 }
 
+/* Room for the mark, within the column. */
+.task-row-picked .cell-rail {
+  justify-items: end;
+}
+
 /* Only the open task has the edge. */
 .task-row-picked:not([aria-current='true']) {
   box-shadow: none;
