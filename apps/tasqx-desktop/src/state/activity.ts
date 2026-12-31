@@ -175,12 +175,13 @@ function isSameItem(item: EventRow[], event: EventRow): boolean {
  * The tail as things the user did: a run of imports is one item (D328), and
  * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389, D392).
  * One step is one item for all the tasks it did the same to, also when it is
- * undone (D396, D397).
+ * undone (D396, D397). The next occurrence is part of the completion that made it.
  */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
   for (const event of events) {
-    if (word(event.payload, 'undoes') !== undefined) continue;
+    const from = word(event.payload, 'spawned_from');
+    if (word(event.payload, 'undoes') !== undefined || events.some(({ op, entity_id: id }) => op === 'done' && id === from)) continue;
     const last = items.at(-1)?.events;
     if (last === undefined || !isSameItem(last, event)) items.push({ events: [event], more: false });
     // An undo has an event for each change it took back, so maybe more of one task.
