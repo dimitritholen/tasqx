@@ -55,6 +55,13 @@ test('Ctrl and Shift choose rows, no row moves, and one yes, one Undo and one Ct
 test('a task that refuses is named, and the rest goes on without it', async ({ page }) => {
   await world.app.open(page, `${byTitle}%2Bwall&sel=6`);
   await row(page, 'Hang the picture').click({ modifiers: ['ControlOrMeta'] });
+  // The check mark of the row does not touch the sign of its state.
+  const room = await row(page, 'Hang the picture').evaluate((node) => {
+    const mark = getComputedStyle(node, '::before');
+    const sign = node.querySelector('[aria-label="blocked"]')!.getBoundingClientRect().left - node.getBoundingClientRect().left;
+    return sign - parseFloat(mark.left) - parseFloat(mark.width);
+  });
+  expect(room).toBeGreaterThanOrEqual(2);
   await row(page, 'Paint the wall').press('d');
   await expect(question(page)).toContainText('blocked by #5');
   await expect(question(page)).not.toContainText('force');
