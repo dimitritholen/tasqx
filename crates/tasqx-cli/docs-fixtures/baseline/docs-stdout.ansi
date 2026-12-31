@@ -1064,7 +1064,8 @@ cannot change, for example because something blocks it, it says which and why. T
 changes at all, until you take that task out of the selection.</p>
 <p>Under those buttons you can give all of them another project, priority or due date, and add or
 remove tags. Fill in only what has to change and press <strong>Change…</strong>. Type <code>none</code> as the due date
-to clear it. You can remove a tag only when all the selected tasks have it.</p>
+to clear it. You can remove a tag only when all the selected tasks have it. What you filled in
+stays until you send it, or until you end the selection with <strong>Clear</strong> or <code>Esc</code>.</p>
 <p>It is one change: one <strong>Undo</strong>, or one <code>Ctrl Z</code>, brings all of them back.</p>
 <p>A task that leaves the list, because it was completed somewhere else or because you changed
 the filter, leaves the selection too. Another page or another order changes nothing. When you
