@@ -8,7 +8,7 @@ export interface LostWrite {
   what: true | string;
 }
 
-const ADDED: Record<string, string> = { 'task.add': 'a new task', 'note.add': 'a note', 'memory.add': 'a memory document', 'memory.import': 'an import into memory', 'memory.refresh': 'a refresh of memory from its files', 'link.add': 'a link', 'project.create': 'a new project', 'event.revert': 'an undo', 'event.redo': 'a redo' };
+const ADDED: Record<string, string> = { 'task.add': 'a new task', 'note.add': 'a note', 'memory.add': 'a memory document', 'memory.import': 'an import into memory', 'memory.refresh': 'a refresh of memory from its files', 'link.add': 'a link', 'project.create': 'a new project', 'event.revert': 'an undo', 'event.redo': 'a redo', 'task.bulk': 'a change to several tasks' };
 const CHANGED: Record<string, string> = { note: 'a note', memory: 'a memory document' };
 
 /** A write of a project, which has no title or number to be named by. */

@@ -75,12 +75,25 @@ describe('activityItems', () => {
     expect(activityItems([undo, beside, own], 20).map((item) => item.events)).toEqual([[undo], [own]]);
   });
 
-  it('an undo of two changes to a task is one item, and two undos are two', () => {
-    const undo = (step: number | null, task = 'a') => ({ ...ev('undo'), entity_id: task, step });
+  const at = (op: string, step: number | null, task = 'a') => ({ ...ev(op), entity_id: task, step });
+
+  it('an undo of a step is one item with each task once, and two undos are two', () => {
+    const undo = (step: number | null, task = 'a') => at('undo', step, task);
     const [tag, priority, other, before] = [undo(9), undo(9), undo(9, 'b'), undo(8)];
-    expect(activityItems([tag, priority, other, before], 20).map((item) => item.events)).toEqual([[tag], [other], [before]]);
+    expect(activityItems([tag, priority, other, before], 20).map((item) => item.events)).toEqual([[tag, other], [before]]);
     // An older daemon does not say, so each stands for itself.
     expect(activityItems([undo(null), undo(null)], 20)).toHaveLength(2);
+  });
+
+  it('what one step did to several tasks is one item, which may go on past a full tail', () => {
+    const [a, b, c, own, older] = [at('done', 9), at('done', 9, 'b'), at('done', 9, 'c'), at('modify', 9), at('done', 8, 'b')];
+    expect(activityItems([a, b, c, own, older], 20)).toEqual([
+      { events: [a, b, c], more: false },
+      { events: [own], more: false },
+      { events: [older], more: false },
+    ]);
+    expect(activityItems([older, a, b, c], 4).at(-1)).toEqual({ events: [a, b, c], more: true });
+    expect(activityItems([at('done', null), at('done', null, 'b')], 20)).toHaveLength(2);
   });
 
   it('does not mix kinds', () => {

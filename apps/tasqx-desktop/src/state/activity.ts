@@ -141,6 +141,11 @@ export function activityLine(event: Said, names: Names): ActivityLine {
   };
 }
 
+/** `Done 3 tasks`: one step on several, none of them named. */
+export function severalLine(op: string, count: number): string {
+  return SENTENCES['task']![op]![0].replace('%', `${count} tasks`);
+}
+
 /**
  * The tasks these events are about that the daemon has to be asked for, each
  * once: those nothing names yet, and those that may be gone. Only undoing the
@@ -154,27 +159,32 @@ export function tasksToAsk(events: EventRow[], tasks: Names['tasks'], doubted: R
   return [...new Set(ask.map((event) => event.entity_id))];
 }
 
-/** One line of the panel: an event, or several imports in a row. `more`: the run may go on before the oldest event read. */
+/** One line of the panel: an event, several imports in a row, or what one step did to several tasks, an event of each. `more`: it may go on before the oldest event read. */
 export type ActivityItem = { events: EventRow[]; more: boolean };
+
+/** Whether `event` goes with `item`, whose events came right after it. */
+function isSameItem(item: EventRow[], event: EventRow): boolean {
+  const [first] = item as [EventRow, ...EventRow[]];
+  if (first.op !== event.op || first.entity !== event.entity) return false;
+  if (event.op === 'import') return true;
+  if (event.entity !== 'task' || typeof event.step !== 'number' || event.step !== first.step) return false;
+  return event.op === 'undo' || !item.some((each) => each.entity_id === event.entity_id);
+}
 
 /**
  * The tail as things the user did: a run of imports is one item (D328), and
  * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389, D392).
- * So is what else it took back of the same task in one step (D396).
+ * One step is one item for all the tasks it did the same to, also when it is
+ * undone (D396, D397).
  */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
-  const undone = new Set<string>();
   for (const event of events) {
     if (word(event.payload, 'undoes') !== undefined) continue;
-    if (event.op === 'undo' && typeof event.step === 'number') {
-      const undo = `${event.step} ${event.entity_id}`;
-      if (undone.has(undo)) continue;
-      undone.add(undo);
-    }
     const last = items.at(-1)?.events;
-    if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
-    else items.push({ events: [event], more: false });
+    if (last === undefined || !isSameItem(last, event)) items.push({ events: [event], more: false });
+    // An undo has an event for each change it took back, so maybe more of one task.
+    else if (event.op === 'import' || !last.some((each) => each.entity_id === event.entity_id)) last.push(event);
   }
   const oldest = items.at(-1);
   if (oldest !== undefined && oldest.events.length > 1 && events.length >= limit) oldest.more = true;

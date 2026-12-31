@@ -84,18 +84,23 @@ export async function keepListed(store: DashboardStore, client: ApiClient): Prom
 
 /**
  * Hold the selection to the list while there is one: a read when it begins, on
- * another filter, after a lost connection and after events, one at a time. It
- * ends with the screen, and when another task is opened.
+ * another filter, after a lost connection and after events, one at a time. Not
+ * under an open question, whose yes the revisions guard. It ends with the
+ * screen, and when another task is opened.
  */
 export function useKeptSelection({ filter, sel }: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
-  const { rows } = useSeveral();
-  const holds = rows.length > 0 && state.status === 'live';
+  const { rows, asking } = useSeveral();
+  const holds = rows.length > 0 && asking === null && state.status === 'live';
 
+  useEffect(() => () => store.task.several.ask(null), [filter, store]);
   useEffect(() => {
     if (!holds) return;
-    const read = () => void store.reads.run('selection', () => keepListed(store, client));
+    const read = () =>
+      void store.reads.run('selection', async () => {
+        if (store.task.several.get().asking === null) await keepListed(store, client);
+      });
     read();
     return store.reads.watch('page', read);
   }, [client, filter, holds, store]);

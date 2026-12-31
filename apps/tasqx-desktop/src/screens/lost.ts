@@ -43,6 +43,7 @@ function taskName(store: DashboardStore, id: string): string {
 function changeTo(store: DashboardStore, id: string): string {
   const project = store.getState().projects.data.find((each) => each.id === id);
   if (project !== undefined) return projectChange(project);
+  if (id === 'task.bulk') return 'a change to several tasks';
   return `a change to ${taskName(store, id)}`;
 }
 

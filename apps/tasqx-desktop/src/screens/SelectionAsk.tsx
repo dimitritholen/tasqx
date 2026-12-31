@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useConnection } from '../api';
+import { ApiError, toApiError } from '../api/envelope';
+import { bulkParams, reasonsOf, tryBulk } from '../state/bulk';
+import type { Reason } from '../state/bulk';
+import type { BulkMethod, Picked } from '../state/selection';
+import { useStore } from '../state/store';
+import { Button } from '../ui/primitives';
+import { PaneAsk } from './PaneAsk';
+import { Refusal } from './paneParts';
+import { useWrite } from './paneWrites';
+import { keepListed } from './selecting';
+
+/** The question before a change of several tasks (D397): what happens to which, tried by the daemon, and the yes to exactly that. */
+
+/** As many as the CLI names before the same question (D393). */
+const SHOWN = 20;
+
+const WORDS: Record<BulkMethod, { asks: (count: number) => string; then: string; verb: string }> = {
+  'task.done': { asks: (count) => `Mark ${count} tasks done?`, then: 'They leave the working list. One Undo brings them all back.', verb: 'Mark done' },
+  'task.cancel': { asks: (count) => `Cancel ${count} tasks?`, then: 'They leave the working list and keep everything on them. One Undo brings them all back.', verb: 'Cancel tasks' },
+};
+
+/** What the daemon said of the change on `rows`, as they were read right before. */
+interface Trial {
+  rows: Picked[];
+  reasons: Reason[];
+  failed: ApiError | null;
+}
+
+function useTrial(method: BulkMethod): { trial: Trial | null; tryAgain: () => Promise<void> } {
+  const { store } = useStore();
+  const { client } = useConnection();
+  const [trial, setTrial] = useState<Trial | null>(null);
+  const newest = useRef(0);
+  const check = useCallback(async () => {
+    const mine = (newest.current += 1);
+    const said = await tryBulk(client, method, () => keepListed(store, client)).then(
+      (tried): Trial => ({ ...tried, failed: null }),
+      (err: unknown): Trial => ({ rows: store.task.several.get().rows, reasons: [], failed: toApiError(err) }),
+    );
+    if (mine === newest.current) setTrial(said);
+  }, [client, method, store]);
+  useEffect(() => {
+    void check();
+    return () => void (newest.current += 1);
+  }, [check]);
+  const tryAgain = (): Promise<void> => {
+    setTrial(null);
+    return check();
+  };
+  return { trial, tryAgain };
+}
+
+function waitingFor(trial: Trial | null): string | undefined {
+  if (trial === null) return 'Checking what happens to these tasks.';
+  if (trial.failed !== null) return 'This could not be checked, so nothing can be changed yet.';
+  return trial.reasons.length > 0 ? 'Nothing is changed while one of them refuses. Take it out of the selection to go on without it.' : undefined;
+}
+
+function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => void }) {
+  return (
+    <ul className="pane-ask-tasks">
+      {rows.slice(0, SHOWN).map((row) => (
+        <li key={row.id}>
+          <span className="pane-id">#{row.short_id}</span>
+          <span className="pane-ask-title">{row.title}</span>
+          {onTake !== undefined && (
+            <Button size="sm" aria-label={`Take #${row.short_id} out of the selection`} onClick={() => onTake(row)}>
+              Take out
+            </Button>
+          )}
+        </li>
+      ))}
+      {rows.length > SHOWN && <li>and {rows.length - SHOWN} more</li>}
+    </ul>
+  );
+}
+
+export function SelectionAsk({ method }: { method: BulkMethod }) {
+  const { several, steps } = useStore().store.task;
+  const { trial, tryAgain } = useTrial(method);
+  const question = useMemo(() => ({ key: method, label: '' }), [method]);
+  const close = () => several.ask(null);
+  const ask = { question, keep: close, finish: close, write: useWrite('task.bulk', method) };
+  const { asks, then, verb } = WORDS[method];
+  const { rows, reasons, failed } = trial ?? { rows: several.get().rows, reasons: [], failed: null };
+
+  async function send(still: () => void): Promise<null> {
+    try {
+      await steps.send('task.bulk', bulkParams(method, rows), undefined, still);
+    } catch (err) {
+      if (reasonsOf(err, rows) === null) throw err;
+      await tryAgain();
+      throw new ApiError('conflict', 'it changed since it was read');
+    }
+    // Another question may be open by now: this answer does not close that one.
+    still();
+    return null;
+  }
+
+  function take({ id }: Picked): void {
+    several.drop(id);
+    void tryAgain();
+  }
+
+  return (
+    <PaneAsk ask={ask} label={asks(rows.length)} subject={JSON.stringify([rows, reasons])} waiting={waitingFor(trial)} method="task.bulk" verb={verb} keepLabel="Keep them" done="" send={send}>
+      <p>
+        <strong>{asks(rows.length)}</strong>
+        {reasons.length === 0 && ` ${then}`}
+      </p>
+      {failed !== null && <Refusal error={failed} />}
+      {reasons.map(({ why, tasks }) => (
+        <div key={why}>
+          <p>
+            {tasks.length === 1 ? 'This one refuses' : `These ${tasks.length} refuse`}: {why}.
+          </p>
+          <Names rows={tasks} onTake={take} />
+        </div>
+      ))}
+      {reasons.length === 0 && <Names rows={rows} />}
+    </PaneAsk>
+  );
+}

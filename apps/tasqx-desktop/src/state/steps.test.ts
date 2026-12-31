@@ -53,6 +53,14 @@ it.each([
   expect(made.get()).toMatchObject({ text, step, refused: false });
 });
 
+it('says what was done to several tasks with their number', () => {
+  const { it: made } = steps({});
+  for (const [method, text] of [['task.done', 'Done 3 tasks'], ['task.cancel', 'Cancelled 3 tasks']]) {
+    made.wrote('task.bulk', { changes: [{ method, params: {} }] }, { result: { count: 3 }, step: 8 });
+    expect(made.get()).toMatchObject({ text, step: 8, refused: false });
+  }
+});
+
 it('names a task whose title is not known by its number', () => {
   const { it: made } = steps({});
   made.wrote('task.cancel', {}, { result: seven, step: 8 });

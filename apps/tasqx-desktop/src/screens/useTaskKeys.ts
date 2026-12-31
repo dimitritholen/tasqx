@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { useConnection } from '../api';
+import { usePane } from '../shell/pane';
 import { useShortcuts } from '../shell/shortcuts';
 import type { Binding } from '../shell/shortcuts';
 import { useStore } from '../state/store';
@@ -28,23 +29,34 @@ function rowActionsFocused(sel: number | null): boolean {
   return subject === String(sel);
 }
 
-/** `s` and `d`, on the open task. Never while several are selected. */
+/** `s` and `d`: on the open task, or `d` as a question over all that are selected. */
 function useRowKeys(): Binding[] {
   const { state, store } = useStore();
-  const { writable } = useWrites();
+  const { writable, can } = useWrites();
+  const pane = usePane();
   const { sel } = state.route;
   const rows = state.tasks.data;
+  const bulk = can('task.bulk', 'dry_run');
   return useMemo(() => {
+    const { several } = store.task;
+    const isSeveral = () => several.get().rows.length > 0;
     const press = (key: string, methodFor: (status: string) => string) => {
-      if (store.task.several.get().rows.length > 0 || !rowActionsFocused(sel) || pressPaneKey(key)) return;
+      if (!rowActionsFocused(sel) || pressPaneKey(key)) return;
       const row = rows.find((candidate) => candidate.short_id === sel);
       if (row !== undefined && writable) void store.task.press(row, methodFor(row.status));
     };
+    const askDone = () => {
+      const from = document.activeElement;
+      if (from?.closest('[data-row-actions]') == null) return;
+      // A daemon that cannot is said to be too old in the pane.
+      if (!pane.shown) pane.open(from as HTMLElement);
+      if (bulk) several.ask('task.done');
+    };
     return [
-      { keys: 's', run: () => press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
-      { keys: 'd', run: () => press('d', () => 'task.done') },
+      { keys: 's', run: () => !isSeveral() && press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
+      { keys: 'd', run: () => (isSeveral() ? askDone() : press('d', () => 'task.done')) },
     ];
-  }, [rows, sel, store, writable]);
+  }, [bulk, pane, rows, sel, store, writable]);
 }
 
 interface Screen {

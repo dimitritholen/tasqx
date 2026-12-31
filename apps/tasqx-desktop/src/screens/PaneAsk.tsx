@@ -93,7 +93,7 @@ export function useAsk(
 }
 
 export interface PaneAskProps {
-  ask: Ask;
+  ask: Pick<Ask, 'question' | 'finish' | 'keep' | 'write'>;
   /** The group's name: what is about to happen, to what. */
   label: string;
   /** What the reader was shown of the item. If it changes, the question is asked again. */

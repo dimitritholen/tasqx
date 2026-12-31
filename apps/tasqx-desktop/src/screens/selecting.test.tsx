@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 
-import { click, count, keys, many, pane, pause, readsOfAll, row, selected, selecting } from '../test/selecting';
+import { bulks, click, count, inPane, keys, many, pane, pause, readsOfAll, row, selected, selecting } from '../test/selecting';
 import { taskRow } from '../test/scripted';
 
 /** Which tasks are selected, by mouse and by keys, and what happens to them when the list changes (D397). */
@@ -216,5 +216,19 @@ describe('when the list changes', () => {
     expect(selected()).toEqual([2]);
     expect(count()).toBe('');
     expect(window.location.hash).toContain('sel=2');
+  });
+
+  it('nothing is read while a question over the selection is open', async () => {
+    const { it } = await selecting(many(3));
+    await click(it, 2, 'Control');
+    await keys(it, 'd');
+    expect(bulks(it, true)).toHaveLength(1);
+    it.transport.clearCalls();
+    act(() => it.transport.pushEvent({ op: 'modify', entity: 'task', entity_id: 'uuid-2', short_id: 2, _rev: 2 }));
+    await pause(400);
+    expect(readsOfAll(it)).toEqual([]);
+    await it.user.click(inPane('Keep them'));
+    await pause();
+    expect(readsOfAll(it)).toHaveLength(1);
   });
 });

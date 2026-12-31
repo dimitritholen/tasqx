@@ -22795,9 +22795,9 @@ only when the undone step had one. The numbers of the next occurrence and of a n
 - *A refusal is in the app's words, and says only what is always true*, because nobody there knows a step by its
   number. After a later change it says that the task was changed again. Every other reason is only a sentence
   for a terminal, so there the line says no more than that the change stays.
-- *An `undo` is one line per task in the activity list*: what it wrote beside itself has `undoes` and is left
-  out, for a task and a clock as for a note (D389, D392), and the changes it took back of one task have one
-  `step` (D396).
+- *An `undo` is one line in the activity list*: what it wrote beside itself has `undoes` and is left out, for a
+  task and a clock as for a note (D389, D392), and the changes it took back have one `step` (D396). Of several
+  tasks too, since D397.
 - *A daemon without `event.redo` or the `step` of `event.revert` is sent nothing*; the line says to update it.
   While the app is not connected it says that instead.
 
@@ -22812,7 +22812,48 @@ from `event.steps`, which was wrong for a step of two changes, and for a note th
 **Rejected: the revision as the guard, as the board does.** It refuses as soon as anything else changed.
 
 **Limits.** A redo reads in the activity list as the change that was done again: only `steps.redoes` knows it (D394),
-and `event.list` does not give that. An undo of several tasks gives one line per task there.
+and `event.list` does not give that.
 
 **Where:** `apps/tasqx-desktop/src/state/{steps,openTask,activity}.ts`, `src/screens/StepBar.tsx`,
 `src/styles/step-bar.css`; tests beside them and in `e2e/undo.spec.ts`.
+
+### D397 — On Tasks several tasks can be selected, and completed or cancelled in one step (task #746; builds on D393, D395 and D396, extends D307 and D329)
+
+**Decision.**
+- *One selected task is the open one, as before, and in the address.* From the second on there is a selection
+  beside it, in memory only: each task with its number, title and revision. One that is left is the open one again.
+- *`Ctrl`+click adds or takes out, `Shift`+click selects from the task chosen last*, `⌘` on macOS, where `Ctrl`
+  with a click is the right click. The first of these starts from the open task. A range keeps what was selected
+  before its first task was chosen. `Shift` or `Ctrl` with an arrow and `Space` do the same by key.
+- *`Ctrl+A` takes all that the filter gives, on every page, up to 10,000*: `task.list` gives no more in one call,
+  and as many revisions fit in one `task.bulk`. With more it selects none and says the number.
+- *The count stands in the top bar, with Change and Clear.* That bar has a fixed height and is always in view, so
+  no row moves. It is a status, and the grid says that several rows can be selected. A selected row has a check
+  mark, and the open row an edge.
+- *The selection is always part of the list.* The list is read again when the selection starts, for another filter
+  and after events, one read at a time, and what is not in it leaves the selection. Another page or order changes
+  nothing. Not while a question is open: there the revisions guard the yes. Another screen, or a task opened from
+  somewhere else, ends it.
+- *The pane asks before it changes anything.* `task.bulk` with `dry_run` tries it on the tasks as they are read right
+  before. The question has the count and names twenty, as the CLI does (D393). The yes sends the same tasks and
+  revisions. If one of them changed, nothing is written and the question says how it is now.
+- *A refusal names its tasks, each reason once, and there is no yes.* A button beside each takes that one out of the
+  selection.
+- *It is one step*: one line that says "Done 3 tasks", with one Undo (D395), and one line in the activity list, also
+  for its undo.
+- *A call with `dry_run` is a read for the client*: it does not hold the window, and without an answer there is nothing
+  to check.
+- *A daemon without `task.bulk` lets you select*, and the pane says to update it.
+
+**Why.** Ten tasks to clear away took ten times the same two keys, and ten undos.
+
+**Rejected: a line over the list for the count.** It moves the rows from under the pointer, as the notice of D395.
+**Rejected: one button that leaves out all that refuse.** Then something else happens than what was asked.
+**Rejected: the selection in the address.** Thousands of ids do not fit, and a link to a selection means nothing later.
+**Rejected: `d` on the open row while several are selected.** The reader sees a selection and changes one task.
+
+**Limits.** The activity list reads the last 20 events, so a larger step says "at least 19 more tasks".
+
+**Where:** `apps/tasqx-desktop/src/state/{selection,bulk}.ts`,
+`src/screens/{selecting,useTableKeys,useTaskKeys}.ts`, `src/screens/{SelectionPane,SelectionAsk}.tsx`; tests beside
+them and in `e2e/selecting.spec.ts`.

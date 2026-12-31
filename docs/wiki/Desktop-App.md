@@ -124,6 +124,32 @@ its repository. Give the folder of the repository and press **Check**. It works 
 a document of that repository: the one its source starts with, or, when its source
 names none, its project. A path whose first folder is gone too is left out.
 
+## Selecting several tasks
+
+On Tasks you can select several tasks and complete or cancel them at once.
+
+| With the mouse | With the keys | What it does |
+|---|---|---|
+| `Ctrl` click | `Ctrl ↑` or `Ctrl ↓` to go there, then `Space` | Add a task to the selection, or take it out |
+| `Shift` click | `Shift ↑` or `Shift ↓` | Select everything from the task you chose last |
+| | `Ctrl A` | Select all tasks that the filter gives, on every page, up to 10,000 |
+| **Clear**, or a click on a task | `Esc` | Go back to one task |
+
+On a Mac, use `⌘` for `Ctrl`. The bar at the top says how many tasks are selected. Each of
+them has a check mark in the list; the open task keeps its edge on the left.
+
+Press **Change** beside the count, or Enter, to open the pane on the selection, and choose
+**Done** or **Cancel tasks** there. `d` in the list asks to complete all of them. The app first
+shows which tasks it would change, and nothing changes before you say yes. When one of them
+cannot change, for example because something blocks it, it says which and why. Then nothing
+changes at all, until you take that task out of the selection.
+
+It is one change: one **Undo**, or one `Ctrl Z`, brings all of them back.
+
+A task that leaves the list, because it was completed somewhere else or because you changed
+the filter, leaves the selection too. Another page or another order changes nothing. When you
+open another screen, the selection ends.
+
 ## The task pane
 
 Select a task and press `i`, or press Enter. The pane opens on the right.
@@ -164,7 +190,7 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
 | `r` | Load again. When offline, try to connect now |
-| `Esc` | Close the dialog, leave the text field, close the pane, then clear the filter, or on Graph the selection. One at a time |
+| `Esc` | Close the dialog, leave the text field, close the pane, go back from several selected tasks to one, then clear the filter; on Graph clear the selection. One at a time |
 
 In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
 `d` marks it done. A letter does nothing while you type in a text field or are on a
