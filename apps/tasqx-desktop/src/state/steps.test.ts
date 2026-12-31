@@ -78,7 +78,24 @@ it('says nothing of a write that changed nothing, nor of one the pane has its ow
 it('names what came back, the task, and how many more', async () => {
   const { it: made } = steps({ 'event.revert': () => undone(1, 2, 2, 3) });
   await made.undo();
-  expect(made.get()?.text).toBe('Undone: Done #1 “Task 1”, and 2 more tasks');
+  expect(made.get()?.text).toBe('Undone: Done 3 tasks');
+});
+
+const all = { fields: { due: null, priority: 'H', project: 'x', before: {}, after: {} } };
+it.each([
+  ['several tasks', [change(3, all, 'modify'), change(2, all, 'modify'), change(3, {}, 'tag.add'), change(2, {}, 'tag.add')], 'Changed 2 tasks: tags, project, priority, due'],
+  ['one task', [change(3, { fields: { due: null } }, 'modify'), change(3, {}, 'tag.remove'), change(3, {}, 'tag.add')], 'Changed #3 “Task 3”: tags, due'],
+  ['the tags of several tasks', [change(3, {}, 'tag.add'), change(2, {}, 'tag.add')], 'Changed 2 tasks: tags'],
+  ['the tags of one task', [change(3, {}, 'tag.add')], 'Tagged #3 “Task 3”'],
+  ['one task that ended another', [change(3, {}, 'start'), change(2, {}, 'stop')], 'Started #3 “Task 3”, and 1 more task'],
+])('an undo and a redo of %s name every kind of change in it', async (_, changes, text) => {
+  const tasks = [...new Set(changes.map((each) => each.short_id))].map((id) => ({ id: `t${id}`, short_id: id, title: `Task ${id}` }));
+  const events = changes.map(({ short_id: id, reverted: { op }, restored }) => event(op, restored['fields'] ?? {}, `t${id}`)).reverse();
+  const { it: made } = steps({ 'event.revert': () => ({ step: 4, changes }), 'event.redo': () => ({ step: 5, op: changes[0]!.reverted.op, tasks, events }) });
+  await made.undo();
+  expect(made.get()?.text).toBe(`Undone: ${text}`);
+  await made.redo();
+  expect(made.get()?.text).toBe(`Redone: ${text}`);
 });
 
 it('counts the task a note went back to and the next occurrence that is gone', async () => {

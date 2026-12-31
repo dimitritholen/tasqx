@@ -13,11 +13,10 @@ interface Table {
   rowRefs: RefObject<(HTMLDivElement | null)[]>;
   /** Whether several of its rows can be selected. */
   multiple: boolean;
-  onMove: (at: number) => void;
 }
 
 /** The keys of a task table, for the row that has the focus. */
-export function useTableKeys({ rows, rowRefs, multiple, onMove }: Table): (event: KeyboardEvent<HTMLDivElement>) => void {
+export function useTableKeys({ rows, rowRefs, multiple }: Table): (event: KeyboardEvent<HTMLDivElement>) => void {
   const { store } = useStore();
   const pane = usePane();
 
@@ -30,9 +29,8 @@ export function useTableKeys({ rows, rowRefs, multiple, onMove }: Table): (event
     if (by === undefined || (mod && event.key.length === 1)) return;
     event.preventDefault();
     const next = Math.max(0, Math.min(rows.length - 1, at + by));
-    onMove(next);
     const choice: Choice = shift ? 'range' : 'one';
-    if (!mod) choose(store, rows, next, choice);
+    if (!mod) choose(store, rows, next, choice, at);
     rowRefs.current[next]?.focus();
   }
 

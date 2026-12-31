@@ -49,8 +49,9 @@ function useRowKeys(): Binding[] {
     const askDone = () => {
       if (several.get().at === 'reading') return;
       // A daemon that cannot is said to be too old in the pane.
+      const fromPane = document.activeElement?.closest('.inspector') != null;
       if (!pane.shown) pane.open();
-      if (bulk) several.ask(DONE);
+      if (bulk) several.ask(DONE, fromPane);
     };
     // Held down it is still the one press: what it was for may be over by its repeat.
     return [
