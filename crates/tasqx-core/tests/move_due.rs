@@ -158,7 +158,10 @@ fn what_cannot_move_is_refused_and_named() {
     let change = json!({ "method": "task.modify", "params": { "set": { "move_due": "1w" } } });
     let bulk = json!({ "tasks": [{ "ref": n }, { "ref": bare }], "changes": [change] });
     let no = call(&e, "task.bulk", bulk).expect_err("one has no date");
-    let named = format!("#{bare}: there is no due date to move");
-    assert!(no.message.contains(&named), "{}", no.message);
+    let named = format!("#{bare} has no due date to move");
+    assert_eq!(no.message, format!("nothing was changed: {named}"));
+    let alone = json!({ "ref": bare, "set": { "move_due": "1w" } });
+    let no = call(&e, "task.modify", alone).expect_err("it has no date");
+    assert_eq!(no.message, named);
     assert_eq!(task(&e, n)["due"], "2026-03-27T00:00:00Z");
 }

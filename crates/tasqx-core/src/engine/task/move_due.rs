@@ -33,7 +33,9 @@ pub(super) fn with_moved_due(mut set: Set, task: &Task) -> Result<Set, ApiError>
         return Ok(set);
     };
     let due = task.due.as_deref().and_then(parse_ts);
-    let due = due.ok_or_else(|| ApiError::bad_request("there is no due date to move"))?;
+    let due = due.ok_or_else(|| {
+        ApiError::bad_request(format!("#{} has no due date to move", task.short_id))
+    })?;
     let moved = by.as_str().and_then(|by| moved_by(due, by));
     let moved = moved
         .ok_or_else(|| ApiError::bad_request(format!("{by} moves the due date out of range")))?;
