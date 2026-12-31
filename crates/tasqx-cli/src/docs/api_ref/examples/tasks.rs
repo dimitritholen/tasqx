@@ -7,7 +7,7 @@ pub(super) const TASKS: &[Example] = &[
         method: "task.add",
         request: r#"{"tasqx":"1","id":"a1","method":"task.add","params":{"title":"Draft the Q4 roadmap","project":"website","priority":"H","due":"friday","tags":["planning"]}}"#,
         fixture: "",
-        response: r#"{"id":"a1","ok":true,"result":{"due":"2026-09-18T00:00:00Z","id":"019f7c0a-3d51-7c42-9a08-1f0c4e5b62d7","project":"website","recurrence":null,"scheduled":null,"short_id":62,"similar":[],"similar_skipped":false,"status":"pending","tags":["planning"],"title":"Draft the Q4 roadmap","urgency":16.6},"tasqx":"1"}"#,
+        response: r#"{"id":"a1","ok":true,"result":{"due":"2026-09-18T00:00:00Z","id":"019f7c0a-3d51-7c42-9a08-1f0c4e5b62d7","project":"website","recurrence":null,"scheduled":null,"short_id":62,"similar":[],"similar_skipped":false,"status":"pending","tags":["planning"],"title":"Draft the Q4 roadmap","urgency":16.6},"step":412,"tasqx":"1"}"#,
         why: "a new task's v7 id is half clock and half entropy, so no pin can reproduce it. The CLI's own `add` echo, which prints the short id, is captured instead.",
     },
     Example {
@@ -63,7 +63,7 @@ pub(super) const TASKS: &[Example] = &[
         method: "task.release",
         request: r#"{"tasqx":"1","id":"rl1","method":"task.release","params":{"ref":"47","actor":"builder-2"}}"#,
         fixture: "",
-        response: r#"{"id":"rl1","ok":true,"result":{"_rev":3,"forced":false,"released_by":"builder-2","short_id":47,"title":"Renew the TLS certificate for api.example.dev"},"tasqx":"1"}"#,
+        response: r#"{"id":"rl1","ok":true,"result":{"_rev":3,"forced":false,"released_by":"builder-2","short_id":47,"title":"Renew the TLS certificate for api.example.dev"},"step":412,"tasqx":"1"}"#,
         why: "the demo store holds no claim to give up, and the manifest runs each row against a fresh copy of it; `task.release` in the conformance suite pins its shape.",
     },
     Example {
@@ -140,7 +140,7 @@ pub(super) const TASKS: &[Example] = &[
         method: "annotation.add",
         request: r#"{"tasqx":"1","id":"an1","method":"annotation.add","params":{"ref":"51","body":"Ruling: the guide ships WITH the 3.0 release."}}"#,
         fixture: "",
-        response: r#"{"id":"an1","ok":true,"result":{"annotation":{"body":"Ruling: the guide ships WITH the 3.0 release.","created":"2026-09-16T09:00:00Z","id":"019f7c0a-3d51-7401-a1e6-c040f1ddbe51"},"short_id":51},"tasqx":"1"}"#,
+        response: r#"{"id":"an1","ok":true,"result":{"annotation":{"body":"Ruling: the guide ships WITH the 3.0 release.","created":"2026-09-16T09:00:00Z","id":"019f7c0a-3d51-7401-a1e6-c040f1ddbe51"},"short_id":51},"step":412,"tasqx":"1"}"#,
         why: "the note's id is minted fresh, v7, half of it random. The `tasqx annotate` screen is captured instead.",
     },
     Example {
@@ -161,14 +161,14 @@ pub(super) const TASKS: &[Example] = &[
         method: "annotation.update",
         request: r#"{"tasqx":"1","id":"au1","method":"annotation.update","params":{"ref":"51","annotation_id":"019f7c0a-3d51-7401-a1e6-c040f1ddbe51","body":"Ruling: the guide ships AFTER the 3.0 release."}}"#,
         fixture: "",
-        response: r#"{"id":"au1","ok":true,"result":{"_rev":7,"annotation":{"body":"Ruling: the guide ships AFTER the 3.0 release.","created":"2026-09-16T09:00:00Z","id":"019f7c0a-3d51-7401-a1e6-c040f1ddbe51"},"short_id":51},"tasqx":"1"}"#,
+        response: r#"{"id":"au1","ok":true,"result":{"_rev":7,"annotation":{"body":"Ruling: the guide ships AFTER the 3.0 release.","created":"2026-09-16T09:00:00Z","id":"019f7c0a-3d51-7401-a1e6-c040f1ddbe51"},"short_id":51},"step":412,"tasqx":"1"}"#,
         why: "the note it edits has an id minted fresh, v7, half of it random, so no fixed request can name it.",
     },
     Example {
         method: "check.add",
         request: r#"{"tasqx":"1","id":"ca1","method":"check.add","params":{"ref":"51","body":"Every renamed symbol has a row in the table"}}"#,
         fixture: "",
-        response: r#"{"id":"ca1","ok":true,"result":{"check":{"body":"Every renamed symbol has a row in the table","created":"2026-09-16T09:00:00Z","evidence":null,"id":"019f7c0a-3d51-7a90-b0c1-52f0a7d3c611","modified":"2026-09-16T09:00:00Z","position":4,"state":"open"},"short_id":51},"tasqx":"1"}"#,
+        response: r#"{"id":"ca1","ok":true,"result":{"check":{"body":"Every renamed symbol has a row in the table","created":"2026-09-16T09:00:00Z","evidence":null,"id":"019f7c0a-3d51-7a90-b0c1-52f0a7d3c611","modified":"2026-09-16T09:00:00Z","position":4,"state":"open"},"short_id":51},"step":412,"tasqx":"1"}"#,
         why: "the criterion's id is minted fresh, v7, half of it random.",
     },
     Example {

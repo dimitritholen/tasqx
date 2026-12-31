@@ -287,8 +287,10 @@ It is JSON-RPC-shaped but deliberately minimal.
 
 **Success**
 ```json
-{ "tasqx": "1", "id": "c1", "ok": true, "result": { } }
+{ "tasqx": "1", "id": "c1", "ok": true, "result": { }, "step": 413 }
 ```
+- `step` — the number of the step the call wrote (D390), as `event.revert {step}` takes it.
+  Absent when the call wrote none (D396).
 
 **Error** — stable, machine-first:
 ```json
@@ -22520,6 +22522,22 @@ again, so the first sync after an undo would take the text a redo needs.
 
 **Where:** `crates/tasqx-core/src/storage/steps.rs`, `crates/tasqx-core/src/engine/undo/steps.rs`,
 `crates/tasqx-core/src/mcp/defaults.rs`, `crates/tasqx-cli/src/render/history/steps.rs`.
+
+### D396 — A write answers with the number of its step, in the envelope (task #746; builds on D390, amends §4)
+
+**Decision.** A success envelope has `step` beside `result`: the number of the step the call wrote. It is absent
+when the call wrote none: a read, a rehearsal (`dry_run`), a note saved without a change, or a sync or import (D390).
+For `event.revert` and `event.redo` it is the step of the undo or the redo itself. The `step` in the *result* of
+`event.revert` stays the one that was taken back.
+
+**Why.** A client that offers to undo what it just did had to look its step up afterwards. Another write can land in
+between, the lookup can fail, and a save that changed nothing looked like the change of another client.
+
+**Rejected: a key in every `result`.** The number belongs to the call and not to what it answers. It would change
+the frozen shape of every write, the `--json` of the CLI and every MCP answer, where nothing takes it.
+
+**Where:** `dispatch_numbered` in `crates/tasqx-core/src/dispatch.rs`, `crates/tasqx-core/src/dispatch/envelope.rs`,
+`OneStep::wrote` in `crates/tasqx-core/src/storage/steps.rs`.
 
 ### D391 — `undo` takes back a whole step, one after the other, and a named one from under later ones (task #744; replaces the single step of D54, amends D170, D215 and D390)
 

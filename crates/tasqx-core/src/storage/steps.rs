@@ -72,7 +72,7 @@ pub(crate) fn redoing(
         step: None,
         redo: Some(redo),
     };
-    let _outer = OneStep(CALL.replace(Some(call)));
+    let outer = OneStep(CALL.replace(Some(call)));
     let out = run();
     let wrote = CALL.with_borrow_mut(|call| {
         let Call { step, redo, .. } = call.as_mut()?;
@@ -82,6 +82,14 @@ pub(crate) fn redoing(
         redo.wrote
             .take()
             .filter(|_| step.is_some() || redo.rehearse)
+    });
+    let step = outer.wrote();
+    drop(outer);
+    // The redo is what the outer call wrote: `event.redo` has no other step.
+    CALL.with_borrow_mut(|call| {
+        if let Some(call) = call {
+            call.step = step.or(call.step);
+        }
     });
     match wrote {
         Some(wrote) => Ok(Some(wrote)),
@@ -144,6 +152,13 @@ pub(crate) fn caller() -> String {
 /// The call that ran before, put back on unwind too: the daemon catches a
 /// panicking dispatch and keeps the thread.
 pub(crate) struct OneStep(Option<Call>);
+
+impl OneStep {
+    /// The step that the call running under this guard wrote and committed.
+    pub(crate) fn wrote(&self) -> Option<i64> {
+        taken()
+    }
+}
 
 impl Drop for OneStep {
     fn drop(&mut self) {
