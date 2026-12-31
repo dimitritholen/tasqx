@@ -22850,10 +22850,14 @@ and `event.list` does not give that.
   selection.
 - *One form changes the project, the priority, the due date and the tags.* What is left alone stays as it is on each
   task, and `none` clears a date. It goes to the same question, which has each change on a line, as one `task.bulk`.
-  What was typed goes with the selection it was typed for.
+  What was typed stays until it is sent, or until the reader ends the selection with Clear or `Esc`. A refresh or
+  another screen does not take it, and no other task gets it unseen: the question comes first.
 - *The date is read once, before the question.* The trial answers what it comes to, and the yes sends that, also after
-  midnight. A date with a sign is refused, as in the CLI (D393). One that cannot be read is said once, as a fault of
-  the change and not of the tasks.
+  midnight. A date with a sign in any of its words is refused, as in the CLI (D393). One that cannot be read is said
+  once, as a fault of the change and not of the tasks. A task that refuses for itself, as one with a reminder that
+  hangs on its date, is named like any other.
+- *A task goes by its id, or by its number where the id is no UUID*, as in the CLI (D393): one from an import can read
+  as the number of another task.
 - *Only a tag that all of them have can be removed*, as the daemon refuses the whole step for one task without it.
 - *It is one step*: one line that says "Done 3 tasks", with one Undo (D395), and one line in the activity list, also
   for its undo. Fields and tags that one step changed are one line there: "Changed #3 and 2 more tasks: tags, due", also
@@ -22870,7 +22874,8 @@ and `event.list` does not give that.
 **Rejected: the selection in the address.** Thousands of ids do not fit, and a link to a selection means nothing later.
 **Rejected: `d` on the open row while several are selected.** The reader sees a selection and changes one task.
 
-**Limits.** The activity list reads the last 20 events, so a larger step says "at least 19 more tasks".
+**Limits.** The activity list reads the last 20 events, so a larger step says "at least 19 more tasks". A tag that
+some of the tasks had already can be undone but not redone (D394).
 
 **Where:** `apps/tasqx-desktop/src/state/{selection,bulk,bulkChange}.ts`,
 `src/screens/{selecting,useTableKeys,useTaskKeys}.ts`, `src/screens/{SelectionPane,SelectionForm,SelectionAsk}.tsx`; tests beside

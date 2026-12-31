@@ -149,7 +149,8 @@ changes at all, until you take that task out of the selection.
 
 Under those buttons you can give all of them another project, priority or due date, and add or
 remove tags. Fill in only what has to change and press **Change…**. Type `none` as the due date
-to clear it. You can remove a tag only when all the selected tasks have it.
+to clear it. You can remove a tag only when all the selected tasks have it. What you filled in
+stays until you send it, or until you end the selection with **Clear** or `Esc`.
 
 It is one change: one **Undo**, or one `Ctrl Z`, brings all of them back.
 
