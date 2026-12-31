@@ -64,6 +64,47 @@ fn one_call_is_one_step_with_all_it_wrote() {
     assert_eq!(all[0]["tasks"].as_array().unwrap().len(), 2);
 }
 
+/// What the envelope answers beside `result`.
+fn answered(e: &Engine, method: &str, params: Value) -> Option<Value> {
+    let request = json!({ "tasqx": "1", "method": method, "params": params });
+    let answer = handle_envelope(e, &request.to_string());
+    assert_eq!(answer["ok"], true, "{method}: {answer}");
+    answer.get("step").cloned()
+}
+
+#[test]
+fn an_answer_says_which_step_the_call_wrote() {
+    let e = engine();
+    let a = add(&e, "first");
+    let note = json!({ "ref": a, "body": "a note" });
+    assert_eq!(answered(&e, "annotation.add", note), Some(json!(2)));
+    let bulk = json!({ "tasks": [{ "ref": a }], "changes": [
+        { "method": "tag.add", "params": { "tags": ["x"] } }] });
+    let mut rehearsal = bulk.clone();
+    rehearsal["dry_run"] = json!(true);
+    assert_eq!(answered(&e, "task.bulk", rehearsal), None);
+    assert_eq!(answered(&e, "task.bulk", bulk), Some(json!(3)));
+    // The undo and the redo are steps too: this is the number of theirs.
+    assert_eq!(answered(&e, "event.revert", json!({})), Some(json!(4)));
+    assert_eq!(answered(&e, "event.redo", json!({})), Some(json!(5)));
+    assert_eq!(steps(&e)[0]["step"], 5);
+}
+
+#[test]
+fn an_answer_names_no_step_when_the_call_wrote_nothing() {
+    let e = engine();
+    let a = add(&e, "first");
+    call(&e, "annotation.add", json!({ "ref": a, "body": "same" })).expect("note");
+    let task = call(&e, "task.get", json!({ "ref": a })).expect("get");
+    let id = &task["annotations"][0]["id"];
+    let same = json!({ "ref": a, "annotation_id": id, "body": "same" });
+    assert_eq!(answered(&e, "annotation.update", same), None);
+    assert_eq!(answered(&e, "task.get", json!({ "ref": a })), None);
+    // It rehearses an undo and a redo, and keeps neither.
+    call(&e, "event.revert", json!({})).expect("undo");
+    assert_eq!(answered(&e, "event.steps", json!({})), None);
+}
+
 #[test]
 fn a_refused_call_takes_no_number() {
     let e = engine();
