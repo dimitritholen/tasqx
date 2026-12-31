@@ -96,7 +96,7 @@ function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => voi
   );
 }
 
-export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
+export function SelectionAsk({ asking, nth }: { asking: BulkChange[]; nth: number }) {
   const { store } = useStore();
   const { several, steps } = store.task;
   const { trial, tryAgain } = useTrial(asking);
@@ -106,7 +106,7 @@ export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
   // Another question may be open by the time of the answer: that one stays.
   const finish = () => {
     const now = several.get();
-    if (now.at === 'asking' && now.changes === asking) close();
+    if (now.at === 'asking' && now.nth === nth) close();
   };
   const words = WORDS[method];
   // The write of the form takes along what was typed in it.
@@ -142,7 +142,9 @@ export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
         {reasons.length === 0 && ` ${then}`}
       </p>
       {changeLines(changes).map((line) => (
-        <p key={line}>{line}</p>
+        <p key={line} className="pane-ask-change">
+          {line}
+        </p>
       ))}
       {failed !== null && <Refusal error={failed} />}
       {reasons.map(({ why, tasks }) => (

@@ -53,11 +53,16 @@ export function changesOf({ project, priority, due, add, remove }: BulkFields, c
 
 const FIELDS: Record<string, string> = { project: 'Project', priority: 'Priority', due: 'Due' };
 
-/** `Due: 2026-10-12` and `Add +a +b`: each change on a line. */
+/** What a cleared field is called: a project can have the name none. */
+export const CLEARED: Record<string, string> = { project: 'No project', priority: 'No priority', due: 'No due date' };
+
+const SPELLED: Record<string, (value: string) => string> = { project: quoted, due: typedDate };
+
+/** `Project: “house”`, `No due date` and `Add +a +b`: each change on a line. */
 export function changeLines(changes: BulkChange[]): string[] {
   return changes.flatMap(({ method, params: { set = {}, tags = [] } }) =>
     method === 'task.modify'
-      ? Object.entries(set).map(([field, value]) => `${FIELDS[field]}: ${value === null ? 'none' : field === 'due' ? typedDate(value) : value}`)
+      ? Object.entries(set).map(([field, value]) => (value === null ? CLEARED[field]! : `${FIELDS[field]}: ${SPELLED[field]?.(value) ?? value}`))
       : tags.length > 0
         ? [`${method === 'tag.add' ? 'Add' : 'Remove'} ${tags.map((tag) => `+${tag}`).join(' ')}`]
         : [],

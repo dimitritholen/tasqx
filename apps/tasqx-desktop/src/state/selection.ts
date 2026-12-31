@@ -10,7 +10,7 @@ import type { BulkChange } from './bulkChange';
 export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | 'tags' | '_rev'>;
 
 /** `reading` is all that the filter gives, on its way: until it is here nothing else happens to a task. `asking` is the question over the tasks. */
-type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; changes: BulkChange[] };
+type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; changes: BulkChange[]; nth: number };
 
 export type Several = Stage & {
   /** None, or at least two. While reading, what was selected before. */
@@ -29,6 +29,8 @@ export class Selection {
   private choice = 0;
   /** The number of the open task, as the last choice left it. */
   private open: number | null = null;
+  /** How many questions there were: the same change can be asked again, of other tasks. */
+  private asked = 0;
   private readonly listeners = new Set<() => void>();
 
   readonly get = (): Several => this.now;
@@ -118,7 +120,7 @@ export class Selection {
 
   ask(changes: BulkChange[]): void {
     const { at, rows } = this.now;
-    if (at === 'several') this.hold(rows, { at: 'asking', changes });
+    if (at === 'several') this.hold(rows, { at: 'asking', changes, nth: (this.asked += 1) });
   }
 
   /** The question goes, the tasks stay. */

@@ -159,6 +159,24 @@ it('the answer to a yes leaves a question that was opened after it alone, and th
   expect(server.rows).toHaveLength(4);
 });
 
+it('the answer to Done leaves a newer question about Done for other tasks open', async () => {
+  const { it } = await opened(4, 2);
+  const run = it.transport.script['task.bulk'] as (params: Record<string, unknown>) => unknown;
+  const answer = held();
+  it.transport.script['task.bulk'] = (params: Record<string, unknown>) => (params['dry_run'] === true ? run(params) : answer.answer());
+  await it.user.click(inPane(/^Done/));
+  await pause();
+  await it.user.click(inPane('Mark done'));
+  await pause();
+  await click(it, 3);
+  await click(it, 4, 'Control');
+  await it.user.click(inPane(/^Done/));
+  await pause();
+  await answer.release(new ScriptedStep(5, { count: 2, tasks: [] }));
+  expect(screen.getByText('Done 2 tasks')).toBeVisible();
+  expect(question()).toHaveTextContent('#3');
+});
+
 it('a daemon without task.bulk lets you select, and the pane says what to update', async () => {
   const { it } = await opened(3, 2, { 'core.capabilities': EDIT_CAPABILITIES });
   expect(pane()).toHaveTextContent('The tasqx daemon is older than this app and cannot change several tasks at once. Update tasqx and restart its daemon.');
