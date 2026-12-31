@@ -6,6 +6,7 @@ import { useNow } from '../state/useNow';
 import { Icon } from '../ui/icons';
 import { cx } from '../ui/primitives';
 import type { NavCount, SavedView } from './AppShell';
+import type { Several } from '../state/selection';
 import type { KeyHint } from './KeyStrip';
 import { formatRoute } from './router';
 import type { Screen } from './router';
@@ -234,9 +235,11 @@ const SEVERAL_KEYS: KeyHint[] = [
 
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
  *  `chart`: the arrows of the chart that has the focus, last because the strip drops keys from the end. */
-export function screenKeys(screen: Screen, chart?: KeyHint[], isSeveral = false): KeyHint[] {
+export function screenKeys(screen: Screen, chart?: KeyHint[], selection: Several['at'] = 'none'): KeyHint[] {
   if (chart) return [...screenKeys(screen), ...chart];
-  if (isSeveral) return SEVERAL_KEYS;
+  if (selection === 'reading') return [{ keys: 'Esc', label: 'stop selecting', esc: true }];
+  if (selection === 'asking') return [{ keys: 'Esc', label: 'close the question', esc: true }];
+  if (selection === 'several') return SEVERAL_KEYS;
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },

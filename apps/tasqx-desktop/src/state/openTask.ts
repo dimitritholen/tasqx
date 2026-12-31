@@ -45,7 +45,10 @@ export class OpenTask {
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
   private asked = { task: '', size: 0 };
   /** What the writes here made, and undo and redo. */
-  readonly steps = new Steps(() => this.client());
+  readonly steps = new Steps(
+    () => this.client(),
+    () => this.several.get().at === 'reading',
+  );
   /** Several tasks at once, where not one but more are selected. */
   readonly several = new Selection();
 

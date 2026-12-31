@@ -12,7 +12,7 @@ function stuck() {
   return { request } as unknown as ApiClient;
 }
 
-it('a page that says it is its own next one is the last, for the selection and for the charts', async () => {
-  expect(await readListed(stuck(), { filter: 'all', sort: [] })).toHaveLength(2);
+it('a page that says it is its own next one is the last for the charts, and an error for the selection', async () => {
+  await expect(readListed(stuck(), { filter: 'all', sort: [] })).rejects.toThrow('The list could not be read to its end');
   expect((await loadCharts(stuck(), null, true)).tasks).toHaveLength(2);
 });

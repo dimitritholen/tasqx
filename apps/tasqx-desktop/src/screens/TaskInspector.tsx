@@ -102,7 +102,7 @@ function PaneContent({ task, draft, away, root }: PaneContentProps) {
 /** The pane of one task, or of several while more are selected. In one frame, which keeps the focus when the one becomes the other. */
 export function TaskInspector() {
   const { state } = useStore();
-  const several = useSeveral().rows.length > 0;
+  const several = useSeveral().at !== 'none';
   const { data, loading, error } = state.selected;
   const { sel } = state.route;
   const root = useRef<HTMLDivElement>(null);

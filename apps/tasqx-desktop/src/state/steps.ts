@@ -24,6 +24,7 @@ type Words = Omit<StepSaid, 'seq'>;
 const LOOK_BACK = 20;
 
 const TOO_OLD = 'The tasqx daemon is older than this app and does not number its steps, so nothing can be undone or redone here. Update tasqx and restart its daemon.';
+const HELD = 'Tasks are still being selected, so nothing was changed. Try again when they are.';
 const AWAY = 'The app is not connected to the daemon now. Nothing was sent; undo and redo work again when it is.';
 
 const hasSteps = (client: ApiClient): boolean => client.supports('event.redo') && client.supportsParam('event.revert', 'step');
@@ -48,7 +49,11 @@ export class Steps {
   private readonly writes = new Set<Promise<void>>();
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly client: () => ApiClient) {}
+  /** `isHeld`: whether no task may be changed now, whoever asks. */
+  constructor(
+    private readonly client: () => ApiClient,
+    private readonly isHeld = () => false,
+  ) {}
 
   readonly get = (): StepSaid | null => this.said;
 
@@ -74,6 +79,7 @@ export class Steps {
    * undo, which names no step, could take this one.
    */
   hold<T>(write: () => Promise<T>): Promise<T> {
+    if (this.isHeld()) return Promise.reject(new ApiError('unavailable', HELD));
     const { store } = this;
     const inTurn = (): Promise<T> => {
       if (store !== this.store) throw new ApiError('unavailable', 'Another task file is open by now, so nothing was sent.');
@@ -140,6 +146,10 @@ export class Steps {
 
   /** One at a time, in the order they were asked for. */
   private press(what: Press, ask: (client: ApiClient) => Promise<Words>): Promise<void> {
+    if (this.isHeld()) {
+      this.refuse(HELD);
+      return Promise.resolve();
+    }
     const { era, store } = this;
     this.pressing += 1;
     this.wait(this.unsent + 1);

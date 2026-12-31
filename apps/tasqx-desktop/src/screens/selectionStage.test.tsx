@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { held } from '../test/pane';
-import { fails } from '../test/scripted';
+import { fails, taskList } from '../test/scripted';
 import { bulks, click, count, inPane, keys, many, pane, pause, question, readsOfAll, row, selected, selecting } from '../test/selecting';
 import type { Server } from '../test/selecting';
 import type { Harness } from '../test/harness';
@@ -9,16 +9,23 @@ import type { Harness } from '../test/harness';
 /** Where a selection is between one task and an answer: being read, held, asked about (D397). */
 
 /** Ctrl+A on row 1, whose answer waits. */
-async function reading(hash = '#/tasks?sel=1') {
+async function reading(hash = '#/tasks?sel=1', before?: (it: Harness) => Promise<void>) {
   const made = await selecting(many(3), hash);
+  await before?.(made.it);
   const list = made.it.transport.script['task.list'] as (params: Record<string, unknown>) => unknown;
   const answer = held();
-  made.it.transport.script['task.list'] = (params: Record<string, unknown>) => ((params['fields'] as string[] | undefined)?.includes('_rev') ? answer.answer() : list(params));
-  act(() => row(1).focus());
+  let isAsked = false;
+  // Only this one read waits: those after it are of what is shown then.
+  made.it.transport.script['task.list'] = (params: Record<string, unknown>) => {
+    if (isAsked || params['limit'] !== 10_000) return list(params);
+    isAsked = true;
+    return answer.answer();
+  };
+  if (before === undefined) act(() => row(1).focus());
   await keys(made.it, '{Control>}a{/Control}');
-  const release = async () => {
+  const release = async (answered = list({ filter: '@working', limit: 10_000 })) => {
     made.it.transport.script['task.list'] = list;
-    await answer.release(list({ filter: '@working', limit: 10_000 }));
+    await answer.release(answered);
     await pause();
   };
   return { ...made, release };
@@ -52,6 +59,75 @@ describe('while Ctrl+A is still being read', () => {
     expect(window.location.hash).toContain('filter=all');
   });
 
+  it('the pane waits too, so no button of the one task is left to press', async () => {
+    const { it, release } = await reading('#/tasks?sel=1', async (made) => {
+      await made.user.keyboard('i');
+      await pause();
+      act(() => inPane(/^Done/).focus());
+    });
+    expect(within(pane()).getByRole('heading', { level: 2 })).toHaveTextContent('Selecting all…');
+    expect(within(pane()).queryByRole('button', { name: /^Done/ })).toBeNull();
+    await keys(it, '{Enter}');
+    expect(it.transport.countOf('task.done')).toBe(0);
+    await release();
+    expect(inPane(/^Done/)).toBeVisible();
+  });
+
+  it('the pane waits also when nothing was selected before', async () => {
+    await reading('#/tasks', async (made) => void (await made.user.keyboard('i')));
+    expect(within(pane()).getByRole('heading', { level: 2 })).toHaveTextContent('Selecting all…');
+  });
+
+  it('nothing else changes a task either, and that is said', async () => {
+    const { it, release } = await reading();
+    for (const change of [() => it.store.task.press(many(1)[0]!, 'task.stop'), () => it.store.task.steps.undo(), () => it.store.task.steps.redo()]) await act(async () => void (await change()));
+    expect(it.transport.countOf('task.stop') + it.transport.countOf('event.revert') + it.transport.countOf('event.redo')).toBe(0);
+    expect(screen.getAllByText(/Tasks are still being selected, so nothing was changed/).length).toBeGreaterThan(0);
+    await release();
+    await act(async () => void (await it.store.task.steps.undo()));
+    expect(it.transport.countOf('event.revert')).toBe(1);
+  });
+
+  it.each(['filter=%2Bweb&sel=1', 'sort=due&sel=1'])('another view (%s) drops it, and what was selected before is held to that view', async (view) => {
+    const { server, release } = await reading();
+    server.rows = many(3).map((each) => ({ ...each, tags: each.short_id === 1 ? ['web'] : [] }));
+    act(() => void (window.location.hash = `#/tasks?${view}`));
+    await pause();
+    // The one task that the view before had, which this one does not have.
+    await release(taskList([many(3)[2]!]));
+    expect(window.location.hash).toContain('sel=1');
+    expect(selected()).toEqual([1]);
+  });
+
+  it('several that were selected before lose what is not in the new view', async () => {
+    const { server, release } = await reading('#/tasks?sel=1', async (made) => {
+      await click(made, 2, 'Control');
+      await click(made, 3, 'Control');
+    });
+    server.rows = many(3).map((each) => ({ ...each, tags: each.short_id === 2 ? [] : ['web'] }));
+    act(() => void (window.location.hash = '#/tasks?filter=%2Bweb&sel=1'));
+    await pause();
+    expect(count()).toBe('All 2 selected');
+    await release();
+    expect(selected()).toEqual([1, 3]);
+    expect(count()).toBe('All 2 selected');
+  });
+
+  it('the strip says only what Escape does', async () => {
+    await reading();
+    expect(screen.getByTestId('key-strip').querySelector('.keystrip-keys')).toHaveTextContent(/^Escstop selecting$/);
+  });
+
+  it('a list that never ends is said to be unreadable, and nothing of it is selected', async () => {
+    const { it } = await selecting(many(3));
+    const list = it.transport.script['task.list'] as (params: Record<string, unknown>) => object;
+    it.transport.script['task.list'] = (params: Record<string, unknown>) => (params['limit'] === 10_000 ? { ...list(params), next_offset: 0 } : list(params));
+    act(() => row(1).focus());
+    await keys(it, '{Control>}a{/Control}');
+    expect(selected()).toEqual([1]);
+    expect(screen.getByText(/The list could not be read to its end/)).toBeVisible();
+  });
+
   it('a read that fails ends it too: d is of the row again', async () => {
     const { it } = await selecting(many(3));
     const list = it.transport.script['task.list'] as (params: Record<string, unknown>) => unknown;
@@ -62,6 +138,38 @@ describe('while Ctrl+A is still being read', () => {
     await keys(it, 'd');
     expect(it.transport.countOf('task.done')).toBe(1);
   });
+});
+
+it('a d that is held down is one press: its repeat does nothing to a row', async () => {
+  const { it } = await selecting(many(3));
+  act(() => row(1).focus());
+  for (const key of ['d', 's']) fireEvent.keyDown(row(1), { key, repeat: true });
+  await pause();
+  expect(it.transport.countOf('task.done') + it.transport.countOf('task.start')).toBe(0);
+});
+
+it('Escape under a question goes back to the selection, wherever the focus is, and the strip names nothing else', async () => {
+  const { it } = await selecting(many(3));
+  await click(it, 2, 'Control');
+  await keys(it, 'd');
+  expect(question()).toBeVisible();
+  expect(screen.getByTestId('key-strip').querySelector('.keystrip-keys')).toHaveTextContent(/^Escclose the question$/);
+  act(() => row(2).focus());
+  await keys(it, '{Escape}');
+  expect(within(pane()).queryByRole('group', { name: /tasks/ })).toBeNull();
+  expect(count()).toBe('2 selected');
+});
+
+it('a task that is gone is named as it was, and never by its id', async () => {
+  const { it } = await selecting(many(3));
+  await click(it, 2, 'Control');
+  await click(it, 3, 'Control');
+  await keys(it, 'd');
+  it.transport.script['task.bulk'] = () => fails('not_found', 'nothing was changed: …', { refused: [{ short_id: null, code: 'not_found', message: 'no task with id uuid-2', data: { id: 'uuid-2' } }] });
+  await it.user.click(inPane('Mark done'));
+  await pause();
+  expect(question()).toHaveTextContent('This one refuses: no longer there.#2Task 2');
+  expect(question()).not.toHaveTextContent('uuid');
 });
 
 it('the key strip says what the keys do with several, and Esc is the same with the pane open and the focus in it', async () => {

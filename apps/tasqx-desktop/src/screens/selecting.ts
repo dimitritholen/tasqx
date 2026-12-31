@@ -63,8 +63,10 @@ export function choose(store: DashboardStore, page: Picked[], at: number, choice
 
 /** Select everything the filter gives, on all pages. */
 export async function chooseAll(store: DashboardStore, client: ApiClient): Promise<void> {
+  // By the address, as `openTask`: the read is of the view that the reader sees.
+  const view = routeStateOf(currentRoute().query);
   try {
-    const rows = await store.task.several.all(() => readListed(client, store.getRoute(), MOST));
+    const rows = await store.task.several.all(() => readListed(client, view, MOST));
     if (rows !== null) openLast(store, rows);
   } catch (err) {
     store.task.steps.refuse(toApiError(err).message);
@@ -99,12 +101,14 @@ export async function keepListed(store: DashboardStore, client: ApiClient): Prom
  * under an open question, whose yes the revisions guard. It ends with the
  * screen, and when another task is opened.
  */
-export function useKeptSelection({ filter, sel }: RouteState): void {
+export function useKeptSelection({ filter, sort, sel }: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
   const { shown } = usePane();
   const holds = useSeveral().at === 'several' && state.status === 'live';
 
+  const order = sort.join();
+  useEffect(() => () => store.task.several.endReading(), [filter, order, store]);
   useEffect(() => () => store.task.several.endAsking(), [filter, store]);
   // Nobody sees a question whose pane is closed.
   useEffect(() => {

@@ -51,9 +51,10 @@ function useRowKeys(): Binding[] {
       if (!pane.shown) pane.open();
       if (bulk) several.ask('task.done');
     };
+    // Held down it is still the one press: what it was for may be over by its repeat.
     return [
-      { keys: 's', run: () => isOne() && press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
-      { keys: 'd', run: () => (isOne() ? press('d', () => 'task.done') : askDone()) },
+      { keys: 's', run: ({ repeat }) => !repeat && isOne() && press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
+      { keys: 'd', run: ({ repeat }) => !repeat && (isOne() ? press('d', () => 'task.done') : askDone()) },
     ];
   }, [bulk, pane, rows, sel, store, writable]);
 }
