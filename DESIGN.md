@@ -22834,10 +22834,14 @@ and `event.list` does not give that.
   and after events, one read at a time, and what is not in it leaves the selection. Another page or order changes
   nothing. Not while a question is open: there the revisions guard the yes. Another screen, or a task opened from
   somewhere else, ends it.
-- *One state says where it is*: none, all of the filter still being read, several, or asked about. While `Ctrl+A` is
-  read, `d` and `s` leave the open row alone. Closing the pane ends the question. The pane needs no open task for it.
-- *`Esc` takes it back before it closes the pane*, or drops a `Ctrl+A` that is still being read. The key strip says so,
-  and that `d` is of the selection.
+- *One state says where it is*: none, all of the filter still being read, several, or asked about. Closing the pane
+  ends the question. The pane needs no open task for it.
+- *While `Ctrl+A` is read nothing changes a task*, by key, button or menu: all changes, undo and redo go through one
+  place, which refuses them and says why. The pane shows that it waits. The read is only for the filter, the order and
+  the store it was asked for: when one of them changes it is dropped, and what was selected before is held to the new
+  list. A list that cannot be read to its end is an error, not a shorter selection.
+- *`Esc` takes it back before it closes the pane*, or drops a `Ctrl+A` that is still being read, or
+  closes the question. The key strip names only the keys that work at that moment.
 - *The pane asks before it changes anything.* `task.bulk` with `dry_run` tries it on the tasks as they are read right
   before. The question has the count and names twenty, as the CLI does (D393). The yes sends the same tasks and
   revisions. If one of them changed, nothing is written and the question says how it is now. With one task left there
