@@ -150,6 +150,7 @@ fn what_cannot_move_is_refused_and_named() {
             "days, weeks",
         ),
         (json!({ "move_due": "8000y" }), "out of range"),
+        (json!({ "duedate": "1w" }), ", move_due)"),
     ] {
         let no = call(&e, "task.modify", json!({ "ref": n, "set": set })).expect_err("no");
         assert!(no.message.contains(says), "{set}: {}", no.message);

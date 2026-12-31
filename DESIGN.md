@@ -22631,7 +22631,8 @@ tell it from work somebody did there.
   that reads the event back moves it twice. `scheduled` and `wait` stay. A task without a due date is
   refused when its number was typed; a range or a filter leaves it out and says how many. It is not
   in the schema of the MCP tool. Rejected: a signed `--due` that moves when there are several tasks,
-  as the same text would then mean two things.
+  as the same text would then mean two things. Accepted limit: when the time zone of the computer
+  changes while the question is open, the dates that are written can differ from those it showed.
 - *A field and a tag on one task* go through it too, so they are one step.
 - *An older daemon does not know the method.* The CLI says so and asks to restart it. It does not
   fall back to a call for each task, which stops halfway.
