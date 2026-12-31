@@ -107,6 +107,11 @@ export class Steps {
     if (text !== null) this.say({ text, step: neverGoesBack(method, params) ? null : step, refused: false });
   }
 
+  /** Say why something that was pressed did nothing. */
+  refuse(text: string): void {
+    this.say(refusal(text));
+  }
+
   /** Take back `step`, or else the newest one that is left. */
   undo(step?: number): Promise<void> {
     if (this.said !== null && this.said.step === step) this.put({ ...this.said, step: null });

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { useConnection } from '../api';
 import { useShortcuts } from '../shell/shortcuts';
 import type { Binding } from '../shell/shortcuts';
 import { useStore } from '../state/store';
@@ -7,6 +8,7 @@ import { FILTER_INPUT_ID } from './FilterField';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
 import { setPage } from './route';
+import { chooseAll } from './selecting';
 
 /**
  * Row commands (`d`, `s`) act on the selected task only where focus is on it
@@ -26,7 +28,7 @@ function rowActionsFocused(sel: number | null): boolean {
   return subject === String(sel);
 }
 
-/** `s` and `d`, on the open task. */
+/** `s` and `d`, on the open task. Never while several are selected. */
 function useRowKeys(): Binding[] {
   const { state, store } = useStore();
   const { writable } = useWrites();
@@ -34,7 +36,7 @@ function useRowKeys(): Binding[] {
   const rows = state.tasks.data;
   return useMemo(() => {
     const press = (key: string, methodFor: (status: string) => string) => {
-      if (!rowActionsFocused(sel) || pressPaneKey(key)) return;
+      if (store.task.several.get().rows.length > 0 || !rowActionsFocused(sel) || pressPaneKey(key)) return;
       const row = rows.find((candidate) => candidate.short_id === sel);
       if (row !== undefined && writable) void store.task.press(row, methodFor(row.status));
     };
@@ -54,6 +56,8 @@ interface Screen {
 
 /** The keys of the Tasks screen. */
 export function useTaskKeys({ page, atEnd, newTask }: Screen): void {
+  const { store } = useStore();
+  const { client } = useConnection();
   const rowKeys = useRowKeys();
   const bindings = useMemo<Binding[]>(
     () => [
@@ -68,8 +72,9 @@ export function useTaskKeys({ page, atEnd, newTask }: Screen): void {
       },
       { keys: 'n', run: () => newTask?.() },
       ...rowKeys,
+      { keys: 'mod+a', run: () => void chooseAll(store, client) },
     ],
-    [atEnd, newTask, page, rowKeys],
+    [atEnd, client, newTask, page, rowKeys, store],
   );
   useShortcuts(bindings);
 }

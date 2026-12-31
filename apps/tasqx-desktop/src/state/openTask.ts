@@ -6,6 +6,7 @@ import type { EditDrafts } from './editDrafts';
 import { ChangedError, claimInTheWay, guardOnClaim, guardOnStanding, isBehind } from './guard';
 import type { ClaimedError, Guard } from './guard';
 import type { PaneFields, PaneHost } from './paneFields';
+import { Selection } from './selection';
 import { idle, landed } from './slice';
 import { Steps } from './steps';
 import type { DashboardState } from './store';
@@ -45,6 +46,8 @@ export class OpenTask {
   private asked = { task: '', size: 0 };
   /** What the writes here made, and undo and redo. */
   readonly steps = new Steps(() => this.client());
+  /** Several tasks at once, where not one but more are selected. */
+  readonly several = new Selection();
 
   constructor(
     private readonly host: TaskHost,
@@ -62,6 +65,7 @@ export class OpenTask {
     this.rowRead.clear();
     this.copies.clear();
     this.steps.forget();
+    this.several.clear();
   }
 
   /** The task the pane shows, unless the selection has moved on from it. */

@@ -17,6 +17,7 @@ import './styles/screens/screen.css';
 import './styles/screens/cards.css';
 import './styles/screens/table-pane.css';
 import './styles/screens/task-table.css';
+import './styles/screens/selection.css';
 import './styles/screens/tasks.css';
 import './styles/screens/filter-bar.css';
 import './styles/screens/projects.css';

@@ -11,6 +11,8 @@ import { useFocusKeeper } from './paneFocus';
 import { TaskEditor } from './TaskEditing';
 import { NotReadYet } from './NotReadYet';
 import { Unanswered } from './paneParts';
+import { SelectionPane } from './SelectionPane';
+import { useSeveral } from './selecting';
 import { LeftForGoneTask } from './TaskLeft';
 import { TaskView } from './TaskView';
 
@@ -97,8 +99,10 @@ function PaneContent({ task, draft, away, root }: PaneContentProps) {
   return <TaskView key={task.id} task={task} loading={loading} root={root} />;
 }
 
+/** The pane of one task, or of several while more are selected. In one frame, which keeps the focus when the one becomes the other. */
 export function TaskInspector() {
   const { state } = useStore();
+  const several = useSeveral().rows.length > 0;
   const { data, loading, error } = state.selected;
   const { sel } = state.route;
   const root = useRef<HTMLDivElement>(null);
@@ -106,9 +110,9 @@ export function TaskInspector() {
   // Until something answers to the number again, it is the task it was typed for.
   const draft = task !== null ? state.drafts[task.id] : Object.values(state.drafts).find((each) => each.shortId === sel);
   // Which task this is, whatever number it goes by.
-  const subject = task?.id ?? draft?.id ?? sel;
+  const subject = several ? 'selection' : (task?.id ?? draft?.id ?? sel);
   useFocusKeeper(root);
-  useEditFocus(root, subject, draft !== undefined);
+  useEditFocus(root, subject, draft !== undefined && !several);
   // The next task starts at its top, not where the last one was scrolled to.
   useEffect(() => {
     const body = root.current?.querySelector('.pane-b');
@@ -124,18 +128,18 @@ export function TaskInspector() {
       tabIndex={-1}
       data-subject={subject ?? undefined}
       // Row actions act on what the pane shows: never on a task that is still being edited, read or gone.
-      data-task-subject={task !== null && draft === undefined && error === null ? task.short_id : undefined}
+      data-task-subject={!several && task !== null && draft === undefined && error === null ? task.short_id : undefined}
       aria-busy={waiting || loading || undefined}
     >
       {/* On a short window the pane scrolls whole: this stays, and says which task the keys act on. */}
-      {(task !== null || draft !== undefined) && (
+      {!several && (task !== null || draft !== undefined) && (
         <div className="pane-bar" aria-hidden="true">
           <span className="pane-id">#{sel}</span>
           <span className="pane-bar-title">{task?.title ?? draft?.base.title}</span>
         </div>
       )}
-      <PaneContent task={task} draft={draft} away={away} root={root} />
-      {typeof subject === 'string' && <Unanswered task={subject} />}
+      {several ? <SelectionPane /> : <PaneContent task={task} draft={draft} away={away} root={root} />}
+      {!several && typeof subject === 'string' && <Unanswered task={subject} />}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import type { MouseEvent, Ref } from 'react';
 
 import type { TaskDetail, TaskRow } from '../api/types';
 import { dueCell, typedDate } from '../state/due';
@@ -11,31 +11,36 @@ interface RowProps {
   now: number;
   /** Its place in the whole result, which counts the header. */
   rowIndex: number;
-  /** The task that is open: the one selected. */
+  /** The task that is open: the only one selected, or the one the selection began at. */
   isOpen: boolean;
+  /** Whether it is one of several; null where not several are selected. */
+  picked: boolean | null;
   /** The detail to open in place, while the pane is closed. */
   detail: TaskDetail | null | undefined;
   columns: number;
   isTabStop: boolean;
   rowRef: Ref<HTMLDivElement>;
-  onChoose: () => void;
+  onChoose: (event: MouseEvent<HTMLDivElement>) => void;
   onFocus: () => void;
   onBlur: () => void;
 }
 
-export function TaskTableRow({ row, now, rowIndex, isOpen, detail, columns, isTabStop, rowRef, onChoose, onFocus, onBlur }: RowProps) {
+export function TaskTableRow({ row, now, rowIndex, isOpen, picked, detail, columns, isTabStop, rowRef, onChoose, onFocus, onBlur }: RowProps) {
   const due = dueCell(row, now);
   const opens = isOpen && detail !== undefined;
   return (
     <div
-      className={cx('task-row', opens && 'task-row-open')}
+      className={cx('task-row', opens && 'task-row-open', picked && 'task-row-picked')}
       role="row"
       ref={rowRef}
       aria-rowindex={rowIndex}
-      aria-selected={isOpen}
+      aria-selected={picked ?? isOpen}
+      aria-current={(picked !== null && isOpen) || undefined}
       data-short-id={row.short_id}
       data-task-id={row.id}
       tabIndex={isTabStop ? 0 : -1}
+      // Shift with a press would select the text between the two rows.
+      onMouseDown={(event) => event.shiftKey && event.preventDefault()}
       onClick={onChoose}
       onFocus={onFocus}
       onBlur={onBlur}

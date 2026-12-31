@@ -9,8 +9,9 @@ import { relativeTime } from '../state/relative';
 import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
 import { cx, EmptyState, ErrorState, Skeleton } from '../ui/primitives';
-import { setSelection, setSort, sortKeyOf, toggleSort } from './route';
+import { setSort, sortKeyOf, toggleSort } from './route';
 import type { SortKey } from './route';
+import { choiceOf, choose, useSeveral } from './selecting';
 import { TaskTableRow } from './TaskTableRow';
 import { useListEntry } from './useListEntry';
 import { useTableKeys } from './useTableKeys';
@@ -82,10 +83,11 @@ export type OwnRows = { rows: TaskRow[]; now: number };
  * The table and its in-table states. `empty` is what the screen shows when the
  * page came back with nothing, because only the screen knows whether that is
  * an empty store or a filter that excludes everything. `preview` shows the
- * first `limit` rows only, of `own` where the dashboard's set is in.
+ * first `limit` rows only, of `own` where the dashboard's set is in; only a
+ * whole list can have several of its rows selected.
  */
 export function TaskTable({ label, empty, preview }: { label: string; empty?: ReactNode; preview?: { limit: number; own?: OwnRows } }) {
-  const { state } = useStore();
+  const { state, store } = useStore();
   const { state: connection } = useConnection();
   const refresh = useRefresh();
   const pane = usePane();
@@ -93,6 +95,9 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const { limit, own } = preview ?? {};
+  const multiple = preview === undefined;
+  const { ids } = useSeveral();
+  const several = ids.size > 0;
   const clock = useNow(30_000);
   const stopped = usePageStopped();
   const now = own?.now ?? stopped ?? clock;
@@ -102,9 +107,9 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const term = sort[0] ?? '';
   // The list's one Tab stop is the selected row when it is on this page, so
   // Tab into the list lands where row commands act (D307); else the last row
-  // that had focus.
+  // that had focus, as while several are selected.
   const selIndex = rows.findIndex((row) => row.short_id === sel);
-  const stop = selIndex >= 0 ? selIndex : rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
+  const stop = selIndex >= 0 && !several ? selIndex : rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
   // Before the first copy lands the table is loading, not empty: with no
   // connection yet, "no tasks" would be a claim about the store nobody read.
   const noCopy = connection.status !== 'live' && state.summary.data.report === null;
@@ -125,7 +130,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
     (next ?? document.getElementById('main-content'))?.focus();
   }, [rows]);
 
-  const onKeyDown = useTableKeys({ rows, rowRefs, onMove: setFocused });
+  const onKeyDown = useTableKeys({ rows, rowRefs, multiple, onMove: setFocused });
 
   // A refused filter is not a failed load: Retry would be refused the same way,
   // and the screen that owns the field says so there (D307).
@@ -146,6 +151,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
         className="task-table"
         role="grid"
         aria-label={label}
+        aria-multiselectable={multiple || undefined}
         data-row-actions
         aria-rowcount={(own?.rows.length ?? state.taskPage.total) + 1}
         aria-busy={loading || connection.stale || undefined}
@@ -183,13 +189,19 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
               now={now}
               rowIndex={state.taskPage.offset + at + 2}
               isOpen={row.short_id === sel}
+              picked={several ? ids.has(row.id) : null}
               detail={pane.shown ? undefined : state.selected.data}
               columns={COLUMNS.length}
               isTabStop={at === Math.max(stop, 0)}
               rowRef={(node) => {
                 rowRefs.current[at] = node;
               }}
-              onChoose={() => setSelection(row.short_id)}
+              onChoose={(event) => {
+                const choice = multiple ? choiceOf(event) : 'one';
+                if (choice === null) return;
+                event.currentTarget.focus();
+                choose(store, rows, at, choice);
+              }}
               onFocus={() => {
                 held.current = { id: row.short_id, at };
                 setFocused(at);

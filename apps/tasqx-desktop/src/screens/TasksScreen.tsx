@@ -16,6 +16,7 @@ import { SortField } from './SortField';
 import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
 import { NoMatch, StoreEmpty } from './TasksEmpty';
+import { useKeptSelection } from './selecting';
 import { useNewTaskForm } from './useNewTaskForm';
 import { useTaskKeys } from './useTaskKeys';
 
@@ -91,14 +92,20 @@ export function TasksScreen() {
   const atStart = page === 0;
   const atEnd = taskPage.next_offset === null;
   useTaskKeys({ page, atEnd, newTask: creating || (writable && canCreate) ? newTask : null });
+  useKeptSelection(target);
 
-  // The last link of the Esc chain on this screen: a filter that is not the default is cleared.
-  const clearFilter = useCallback(() => {
+  // The last links of the Esc chain on this screen: a selection of several, then a filter that is not the default.
+  const clearOne = useCallback(() => {
+    const { several } = store.task;
+    if (several.get().rows.length > 0) {
+      several.clear();
+      return true;
+    }
     if (target.filter === DEFAULT_ROUTE.filter) return false;
     setFilter(DEFAULT_ROUTE.filter);
     return true;
-  }, [target.filter]);
-  useEscapeFallback(clearFilter);
+  }, [store, target.filter]);
+  useEscapeFallback(clearOne);
 
   const blockedShown = tasks.data.filter((row) => row.blocked).length;
   const behind = isPageBehind(store, target);

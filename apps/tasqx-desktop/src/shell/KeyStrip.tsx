@@ -102,7 +102,7 @@ export function KeysDialog({
         </div>
         <p className="keys-dialog-lede">
           Keys belong to the focused mode. Single letters act on the focused list or pane and are off while a text field
-          has focus. Bindings are case-sensitive and none needs Shift.
+          has focus. Bindings are case-sensitive; only selecting more tasks uses Shift.
         </p>
         <div className="keys-dialog-cols">
           <h3>This screen</h3>
@@ -127,7 +127,7 @@ export function KeysDialog({
             <li>close the open dialog or palette</li>
             <li>leave the text field</li>
             <li>close the pane</li>
-            <li>clear the filter, or on Graph the selection</li>
+            <li>go back from several selected tasks to one, then clear the filter; on Graph clear the selection</li>
           </ol>
           <p className="keys-dialog-lede">One Esc does one of these, then stops. Closing a dialog, palette or pane puts focus back on what opened it.</p>
         </div>
