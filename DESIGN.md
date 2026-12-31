@@ -22865,6 +22865,12 @@ and `event.list` does not give that.
   for one task. A next occurrence has no line beside the completion that made it.
 - *A call with `dry_run` is a read for the client*: it does not hold the window, and without an answer there is nothing
   to check.
+- *Who works with the keyboard keeps their place.* When the pane closes, the focus goes to the row that had it last,
+  and not to the open task or the button that opened the pane. It does so too after Clear, and after a question that was
+  asked from the list, however that ends; one that was asked in the pane leaves the focus there. If that row is gone it
+  is the next one that is left, or else the one before. One hook of the shell decides this (`useFocusBeside`).
+- *An undo and a redo are said in the words of the change*: "Undone: Changed 3 tasks: tags, due", tags first and the
+  fields in the order of the form. Where one step did different things, the newest one still speaks for it (D395).
 - *A daemon without `task.bulk` lets you select*, and the pane says to update it.
 
 **Why.** Ten tasks to clear away took ten times the same two keys, and ten undos.

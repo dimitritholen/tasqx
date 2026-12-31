@@ -41,10 +41,10 @@ test('Ctrl and Shift choose rows, no row moves, and one yes, one Undo and one Ct
   await expect(count(page)).toBeEmpty();
   expect([1, 2, 3, 4].map(statusOf)).toEqual(['done', 'pending', 'done', 'done']);
   await page.locator('.step-bar').getByRole('button', { name: 'Undo' }).click();
-  await expect(said(page)).toContainText('and 2 more tasks');
+  await expect(said(page)).toHaveText('Undone: Done 3 tasks');
   expect([1, 3, 4].map(statusOf)).toEqual(['pending', 'pending', 'pending']);
   await page.keyboard.press('ControlOrMeta+y');
-  await expect(said(page)).toHaveText(/^Redone: Done .* and 2 more tasks$/);
+  await expect(said(page)).toHaveText('Redone: Done 3 tasks');
   expect([1, 3, 4].map(statusOf)).toEqual(['done', 'done', 'done']);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(said(page)).toHaveText(/^Undone: /);
@@ -103,6 +103,7 @@ test('fields and tags of several tasks change in one step, and one Undo takes ba
   await page.keyboard.press('d');
   await expect(page.locator('.activity-item').first()).toContainText(/Changed #\d and 1 more task: tags, due, project/);
   await page.keyboard.press('ControlOrMeta+z');
+  await expect(said(page)).toHaveText('Undone: Changed 2 tasks: tags, project, due');
   await expect(page.locator('.activity-item').first()).toContainText(/Undid a change to #\d and 1 more task/);
   for (const id of [6, 7]) expect(read(id)).toMatchObject({ project: null, due: null, tags: ['wall'] });
 });

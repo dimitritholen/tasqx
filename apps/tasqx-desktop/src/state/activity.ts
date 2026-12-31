@@ -110,10 +110,13 @@ function subject(event: Said, names: Names): string {
   return id === undefined ? 'a task' : `#${id}`;
 }
 
-/** `Changed #3: due, title`: which fields a modify wrote. */
+/** Which fields a modify wrote. */
+export const fieldNames = (payload: EventRow['payload']): string[] => Object.keys(payload ?? {}).filter((key) => key !== 'before' && key !== 'after');
+
+/** `Changed #3: due, title`. */
 function fields(event: Said): string {
   if (event.entity !== 'task' || event.op !== 'modify') return '';
-  const names = Object.keys(event.payload ?? {}).filter((key) => key !== 'before' && key !== 'after');
+  const names = fieldNames(event.payload);
   return names.length === 0 ? '' : `: ${names.join(', ')}`;
 }
 
@@ -164,7 +167,7 @@ export function tasksToAsk(events: EventRow[], tasks: Names['tasks'], doubted: R
 export type ActivityItem = { events: EventRow[]; more: boolean };
 
 /** What the reader does as one change of a task, in as many events as there are kinds. */
-const EDITS = new Set(['modify', 'tag.add', 'tag.remove']);
+export const EDITS: ReadonlySet<string> = new Set(['modify', 'tag.add', 'tag.remove']);
 
 const edited = ({ op, payload }: EventRow): EventRow['payload'] => (op === 'modify' ? payload : { tags: true });
 

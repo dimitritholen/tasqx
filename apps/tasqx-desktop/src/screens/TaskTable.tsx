@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
@@ -13,6 +13,7 @@ import { setSort, sortKeyOf, toggleSort } from './route';
 import type { SortKey } from './route';
 import { choiceOf, choose, useSeveral } from './selecting';
 import { TaskTableRow } from './TaskTableRow';
+import { useLastRow } from './useLastRow';
 import { useListEntry } from './useListEntry';
 import { useTableKeys } from './useTableKeys';
 
@@ -91,7 +92,6 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const { state: connection } = useConnection();
   const refresh = useRefresh();
   const pane = usePane();
-  const [focused, setFocused] = useState(0);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const { limit, own } = preview ?? {};
@@ -105,11 +105,12 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const rows = useMemo(() => data.slice(0, limit), [data, limit]);
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';
+  const last = useLastRow(rows, rowRefs);
   // The list's one Tab stop is the selected row when it is on this page, so
   // Tab into the list lands where row commands act (D307); else the last row
   // that had focus, as while several are selected.
   const selIndex = rows.findIndex((row) => row.short_id === sel);
-  const stop = selIndex >= 0 && !several ? selIndex : rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
+  const stop = selIndex >= 0 && !several ? selIndex : rows.length === 0 ? -1 : last.place;
   // Before the first copy lands the table is loading, not empty: with no
   // connection yet, "no tasks" would be a claim about the store nobody read.
   const noCopy = connection.status !== 'live' && state.summary.data.report === null;
@@ -117,20 +118,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
 
   useListEntry(rowRefs, () => selIndex);
 
-  // An event can take the focused row off the list (D307). The browser then
-  // drops focus on the body, where no list key works: it goes to the row now
-  // in that place instead, or to the screen when none is left.
-  const held = useRef<{ id: number; at: number } | null>(null);
-  useLayoutEffect(() => {
-    const was = held.current;
-    if (was === null || rows.some((row) => row.short_id === was.id)) return;
-    held.current = null;
-    if (document.activeElement !== document.body) return;
-    const next = rowRefs.current[Math.min(was.at, rows.length - 1)];
-    (next ?? document.getElementById('main-content'))?.focus();
-  }, [rows]);
-
-  const onKeyDown = useTableKeys({ rows, rowRefs, multiple, onMove: setFocused });
+  const onKeyDown = useTableKeys({ rows, rowRefs, multiple });
 
   // A refused filter is not a failed load: Retry would be refused the same way,
   // and the screen that owns the field says so there (D307).
@@ -202,11 +190,8 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                 event.currentTarget.focus();
                 choose(store, rows, at, choice);
               }}
-              onFocus={() => {
-                held.current = { id: row.short_id, at };
-                setFocused(at);
-              }}
-              onBlur={() => void (held.current = null)}
+              onFocus={() => last.onFocus(at)}
+              onBlur={last.onBlur}
             />
           ))}
       </div>

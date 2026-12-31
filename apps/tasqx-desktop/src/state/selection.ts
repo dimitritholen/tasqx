@@ -10,7 +10,7 @@ import type { BulkChange } from './bulkChange';
 export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | 'tags' | '_rev'>;
 
 /** `reading` is all that the filter gives, on its way: until it is here nothing else happens to a task. `asking` is the question over the tasks. */
-type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; changes: BulkChange[]; nth: number };
+type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; changes: BulkChange[]; nth: number; fromPane: boolean };
 
 export type Several = Stage & {
   /** None, or at least two. While reading, what was selected before. */
@@ -77,13 +77,13 @@ export class Selection {
     return this.choose(rows);
   }
 
-  /** Select from the row chosen last up to the one `at`, of `page` as it is shown. What was selected before that row was chosen stays. */
-  stretch(page: Picked[], at: number, open: Picked[]): Picked[] {
+  /** Select from the row chosen last up to the one `at`, of `page` as it is shown. What was selected before that row was chosen stays. `near`: where the range starts if that row is not on the page. */
+  stretch(page: Picked[], at: number, open: Picked[], near = at): Picked[] {
     const { id, base } = this.from ?? { id: open[0]?.id, base: open };
     const start = page.findIndex((row) => row.id === id);
-    // Chosen on another page, or gone: this row is the first of a new range.
-    const from = start < 0 ? at : start;
-    this.from = start < 0 ? { id: page[at]!.id, base: this.selected(open) } : { id: id!, base };
+    // Chosen on another page, or gone: a new range.
+    const from = start < 0 ? near : start;
+    this.from = start < 0 ? { id: page[near]!.id, base: this.selected(open) } : { id: id!, base };
     const range = page.slice(Math.min(from, at), Math.max(from, at) + 1);
     const inRange = new Set(range.map((row) => row.id));
     return this.choose([...this.from.base.filter((row) => !inRange.has(row.id)), ...range]);
@@ -118,9 +118,10 @@ export class Selection {
     return this.hold(kept(this.now.rows), this.now);
   }
 
-  ask(changes: BulkChange[]): void {
+  /** `fromPane`: where the focus was, which stays there when the question goes. */
+  ask(changes: BulkChange[], fromPane = true): void {
     const { at, rows } = this.now;
-    if (at === 'several') this.hold(rows, { at: 'asking', changes, nth: (this.asked += 1) });
+    if (at === 'several') this.hold(rows, { at: 'asking', changes, nth: (this.asked += 1), fromPane });
   }
 
   /** The question goes, the tasks stay. */

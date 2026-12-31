@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
 import { ApiError, toApiError } from '../api/envelope';
+import { useBackAtEnd } from '../shell/pane';
 import { bulkParams, reasonsOf, tryBulk } from '../state/bulk';
 import type { Reason } from '../state/bulk';
 import { BULK, changeLines } from '../state/bulkChange';
@@ -96,10 +97,11 @@ function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => voi
   );
 }
 
-export function SelectionAsk({ asking, nth }: { asking: BulkChange[]; nth: number }) {
+export function SelectionAsk({ asking, nth, fromPane }: { asking: BulkChange[]; nth: number; fromPane: boolean }) {
   const { store } = useStore();
   const { several, steps } = store.task;
   const { trial, tryAgain } = useTrial(asking);
+  useBackAtEnd('.inspector', !fromPane);
   const { method } = asking[0]!;
   const question = useMemo(() => ({ key: method, label: '' }), [method]);
   const close = () => several.endAsking();

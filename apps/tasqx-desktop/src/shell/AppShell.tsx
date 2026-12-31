@@ -13,7 +13,7 @@ import type { Command } from './CommandPalette';
 import { KeysDialog, KeyStrip } from './KeyStrip';
 import type { KeyHint, StripMode } from './KeyStrip';
 import { clampInspector, inspectorMax, setLayout, useLayout, useViewport } from './layout';
-import { PaneContext, restoreFocus, runEscapeFallback, selectedRow } from './pane';
+import { PaneContext, runEscapeFallback, useFocusBeside } from './pane';
 import type { PaneControl } from './pane';
 import { formatRoute, navigate } from './router';
 import type { Screen } from './router';
@@ -126,7 +126,7 @@ export function AppShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const dragging = useRef(false);
-  const opener = useRef<Element | null>(null);
+  const { back, opened, onFocus } = useFocusBeside();
   const mainRef = useRef<HTMLElement>(null);
 
   const takesEsc = keys.some((hint) => hint.esc);
@@ -135,21 +135,20 @@ export function AppShell({
   const width = viewport === 'wide' ? clampInspector(layout.inspectorWidth) : undefined;
 
   const openPane = useCallback((from?: HTMLElement | null) => {
-    opener.current = from ?? document.activeElement;
+    opened(from);
     setLayout({ inspectorOpen: true });
-  }, []);
+  }, [opened]);
 
   const closePane = useCallback(() => {
     setLayout({ inspectorOpen: false });
-    restoreFocus(opener.current, () => selectedRow() ?? mainRef.current);
-    opener.current = null;
-  }, []);
+    back();
+  }, [back]);
 
   useEffect(() => {
     if (paneKey !== null) setLayout({ inspectorOpen: true });
   }, [paneKey]);
 
-  const pane = useMemo<PaneControl>(() => ({ shown: paneShown, open: openPane, close: closePane }), [paneShown, openPane, closePane]);
+  const pane = useMemo<PaneControl>(() => ({ shown: paneShown, open: openPane, close: closePane, back }), [paneShown, openPane, closePane, back]);
 
   const togglePane = useCallback(
     (from?: HTMLElement | null) => (paneShown ? closePane() : openPane(from)),
@@ -171,8 +170,7 @@ export function AppShell({
           const active = document.activeElement;
           if (active instanceof HTMLElement && active.matches('input, textarea, select, [contenteditable="true"]')) {
             active.blur();
-            restoreFocus(selectedRow(), () => mainRef.current);
-            return;
+            return back();
           }
           return paneShown && !takesEsc ? closePane() : void runEscapeFallback();
         },
@@ -182,7 +180,7 @@ export function AppShell({
       ...CHORDS.map((item) => ({ keys: item.chord, run: go(item.screen) })),
       { keys: 'r', run: () => onRefresh?.() },
     ];
-  }, [closePane, inspector, keysOpen, onRefresh, paletteOpen, paneShown, takesEsc, togglePane]);
+  }, [back, closePane, inspector, keysOpen, onRefresh, paletteOpen, paneShown, takesEsc, togglePane]);
   useShortcuts(bindings);
 
   // The pane toggle is the shell's, because only the shell knows the pane.
@@ -366,7 +364,7 @@ export function AppShell({
               />
             )}
           </header>
-          <main className="app-center" id="main-content" ref={mainRef} tabIndex={-1}>
+          <main className="app-center" id="main-content" ref={mainRef} tabIndex={-1} onFocus={onFocus}>
             {banner}
             {children}
           </main>

@@ -1,9 +1,10 @@
 import type { ApiError } from '../api/envelope';
 import type { EventRow, TaskDetail } from '../api/types';
 import { isMac } from '../platform';
-import { activityLine, severalLine } from './activity';
+import { activityLine, EDITS, fieldNames, severalLine } from './activity';
 import { changedNames } from './bulkChange';
 import type { BulkChange } from './bulkChange';
+import { EDIT_FIELDS } from './edit';
 
 /** Steps in words (D395): the sentences of the activity list, with titles. Nobody in the app knows a step by its number. */
 
@@ -64,19 +65,53 @@ function andMore(tasks: number[]): string {
   return more < 1 ? '' : `, and ${more} more ${more === 1 ? 'task' : 'tasks'}`;
 }
 
-/** The change that was written last speaks for the step, as in the daemon's own answer. */
+/** What a step did, or took back, to one task. */
+interface Did {
+  op: string;
+  payload: Payload;
+  task: About;
+}
+
+/** The kinds of change in the order of the forms, tags first. The daemon has them by letter. */
+function editNames(did: Did[]): string[] {
+  const names = new Set(did.flatMap(({ op, payload }) => (op === 'modify' ? fieldNames(payload) : ['tags'])));
+  const known = ['tags', ...EDIT_FIELDS].filter((name) => names.delete(name));
+  return [...known, ...names];
+}
+
+/** `did` in the words of the message of the change itself, newest first; null where one change has to speak for the rest. */
+function wholeStep(did: Did[]): string | null {
+  const [newest] = did as [Did, ...Did[]];
+  const count = new Set(did.map(({ task }) => task.short_id)).size;
+  if (did.length > 1 && did.every(({ op }) => EDITS.has(op))) {
+    const names = editNames(did);
+    return count > 1 ? `${severalLine('modify', count)}: ${names.join(', ')}` : sentence('modify', Object.fromEntries(names.map((name) => [name, true])), newest.task);
+  }
+  return count > 1 && did.every(({ op }) => op === newest.op) ? severalLine(newest.op, count) : null;
+}
+
+/** The change that was written last speaks for a step of more than one kind, as in the daemon's own answer. */
+function stepText(did: Did[], reached: number[]): string {
+  const { op, payload, task } = did[0]!;
+  return wholeStep(did) ?? sentence(op, payload, task) + andMore(reached);
+}
+
 export function undoneText({ changes }: Undone): string {
-  const { reverted, restored, ...task } = changes[0]!;
+  const did = changes.map(({ reverted, restored, ...task }) => ({ op: reverted.op, payload: restored?.fields ?? null, task }));
   // The task a note went back to, and the next occurrence that is gone again.
   const reached = changes.flatMap((each) => [each.short_id, each.restored?.task, each.restored?.removed_spawn]);
-  const tasks = reached.filter((id) => id !== undefined);
-  return `Undone: ${sentence(reverted.op, restored?.fields ?? null, task)}${andMore(tasks)}`;
+  return `Undone: ${stepText(did, reached.filter((id) => id !== undefined))}`;
 }
 
 export function redoneText({ op, tasks, events }: Redone): string {
-  const last = events.filter((event) => event.op === op).at(-1);
-  const task = tasks.find(({ id }) => id === last?.entity_id) ?? tasks[0]!;
-  return `Redone: ${sentence(op, last?.payload ?? null, task)}${andMore(tasks.map((each) => each.short_id))}`;
+  const taskOf = (id: string) => tasks.find((task) => task.id === id);
+  const isPart = (event: EventRow) => event.op === op || (EDITS.has(op) && EDITS.has(event.op));
+  const did = events.filter(isPart).flatMap((event) => {
+    const task = taskOf(event.entity_id);
+    return task === undefined ? [] : [{ op: event.op, payload: event.payload, task }];
+  });
+  if (did.length === 0) did.push({ op, payload: null, task: tasks[0]! });
+  return `Redone: ${stepText(did.reverse(), tasks.map((each) => each.short_id))}`;
 }
 
 /**

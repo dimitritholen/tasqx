@@ -35,7 +35,7 @@ export function SelectionPane() {
         {offered && now.at === 'several' && <SelectionForm rows={now.rows} onAsk={(changes) => several.ask(changes)} />}
         {now.at === 'asking' && (
           <div className="pane-cancel" data-focus-group="selection">
-            <SelectionAsk key={now.nth} asking={now.changes} nth={now.nth} />
+            <SelectionAsk key={now.nth} asking={now.changes} nth={now.nth} fromPane={now.fromPane} />
           </div>
         )}
       </div>

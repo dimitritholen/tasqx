@@ -1,22 +1,25 @@
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
+import type { FocusEvent } from 'react';
 
 import { setLayout } from './layout';
 import { navigate } from './router';
 
 /**
  * The detail pane as the screens see it (D307): closed by default, opened by
- * Enter on a row or `i`, closed by Esc, and focus goes back to whatever opened
- * it. The shell owns the state; a screen only asks.
+ * Enter on a row or `i`, closed by Esc, and focus goes back to where the reader
+ * was beside it. The shell owns the state; a screen only asks.
  */
 export type PaneControl = {
   /** Whether the pane is on screen now (open, and the screen has a subject for it). */
   shown: boolean;
-  /** Open the pane; `opener` gets focus back when it closes. */
+  /** Open the pane. `opener` gets focus back when it closes, unless a row has it after that; null is the open task. */
   open: (opener?: HTMLElement | null) => void;
   close: () => void;
+  /** Give the focus back to where it was beside the pane: the row that had it last, or the nearest that is left. */
+  back: () => void;
 };
 
-export const PaneContext = createContext<PaneControl>({ shown: false, open: () => {}, close: () => {} });
+export const PaneContext = createContext<PaneControl>({ shown: false, open: () => {}, close: () => {}, back: () => {} });
 
 export function usePane(): PaneControl {
   return useContext(PaneContext);
@@ -55,6 +58,40 @@ export function restoreFocus(target: Element | null | undefined, instead?: () =>
 export function selectedRow(): HTMLElement | null {
   const open = '[role="row"][aria-current="true"]';
   return document.querySelector<HTMLElement>(open) ?? document.querySelector<HTMLElement>('[role="row"][aria-selected="true"]');
+}
+
+const ROW = '[role="row"]';
+
+/** Where the focus was last beside the pane: a row of the list, or what opened the pane. The one place that decides where it goes back to. */
+export function useFocusBeside() {
+  const beside = useRef<Element | null>(null);
+  const back = useCallback(() => {
+    const was = beside.current;
+    // The list's one Tab stop is the row now in the place of one that went.
+    const nearest = () => (was?.matches(ROW) === true ? document.querySelector<HTMLElement>(`#main-content ${ROW}[tabindex="0"]`) : null);
+    restoreFocus(was, () => nearest() ?? selectedRow() ?? document.getElementById('main-content'));
+  }, []);
+  const opened = useCallback((from?: HTMLElement | null) => {
+    if (from !== undefined) beside.current = from;
+    else if (beside.current?.isConnected !== true) beside.current = document.activeElement;
+  }, []);
+  const onFocus = ({ target }: FocusEvent) => {
+    if (target.matches(ROW)) beside.current = target;
+  };
+  return { back, opened, onFocus };
+}
+
+/** When what `isOn` goes, it takes no focus along: what had it `within`, or nothing any more, gives it back to the list. */
+export function useBackAtEnd(within: string, isOn = true): void {
+  const { back } = usePane();
+  useLayoutEffect(() => {
+    if (!isOn) return;
+    return () => {
+      const active = document.activeElement;
+      // After this commit: during it React hears no focus event, and the list would not know that it has the focus.
+      if (active === null || active === document.body || active.closest(within) !== null) queueMicrotask(back);
+    };
+  }, [back, isOn, within]);
 }
 
 /**

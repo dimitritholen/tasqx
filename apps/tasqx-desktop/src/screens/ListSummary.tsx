@@ -1,7 +1,7 @@
 import { countOf, OVERDUE_FILTER, pageKey } from '../api/baseline';
 import type { ApiClient } from '../api/client';
 import { narrowed } from '../api/filter';
-import { usePane } from '../shell/pane';
+import { useBackAtEnd, usePane } from '../shell/pane';
 import { TasksSummary } from '../shell/ShellParts';
 import { useStore } from '../state/store';
 import { useLiveRead } from '../state/useLiveRead';
@@ -29,6 +29,8 @@ function SelectionLine({ total }: { total: number }) {
   const { at, rows } = useSeveral();
   const count = rows.length;
   const pane = usePane();
+  // The buttons go with the selection, whatever ended it.
+  useBackAtEnd('.selection-line', count > 0);
   return (
     <div className="selection-line">
       <div role="status" data-testid="selection-count">
@@ -36,7 +38,7 @@ function SelectionLine({ total }: { total: number }) {
       </div>
       {count > 0 && (
         <>
-          <Button size="sm" aria-label={`Change the ${count} selected tasks`} aria-expanded={pane.shown} onClick={(event) => (pane.shown ? pane.close() : pane.open(event.currentTarget))}>
+          <Button size="sm" aria-label={`Change the ${count} selected tasks`} aria-expanded={pane.shown} onClick={() => (pane.shown ? pane.close() : pane.open())}>
             Change
           </Button>
           <Button size="sm" variant="ghost" aria-label="Clear the selection" onClick={() => letGo(store)}>
