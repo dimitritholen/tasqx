@@ -1,20 +1,19 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
 import { isRefusedQuery } from '../api/baseline';
 import type { TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
-import { dueCell, typedDate } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
 import { cx, EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { setSelection, setSort, sortKeyOf, toggleSort } from './route';
 import type { SortKey } from './route';
-import { ContextLine, Rail, Tags } from './TaskCells';
-import { UrgencyMeter } from './UrgencyMeter';
+import { TaskTableRow } from './TaskTableRow';
 import { useListEntry } from './useListEntry';
+import { useTableKeys } from './useTableKeys';
 
 /**
  * The one task table: the dashboard's working set and the Tasks page are the
@@ -126,33 +125,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
     (next ?? document.getElementById('main-content'))?.focus();
   }, [rows]);
 
-  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
-    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    // Only a focused row drives the table; a header's sort button keeps Enter.
-    if (!(event.target instanceof HTMLDivElement) || event.target.getAttribute('role') !== 'row') return;
-    // Steps start from the row that has focus, wherever the Tab stop is.
-    const at = rowRefs.current.indexOf(event.target);
-    if (at < 0) return;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const row = rows[at];
-      if (row === undefined) return;
-      setSelection(row.short_id);
-      // Enter reads the row: it opens the pane, and Esc brings focus back here.
-      pane.open(event.target);
-      return;
-    }
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = Math.max(0, Math.min(rows.length - 1, at + step));
-    setFocused(next);
-    // Focus and selection move together (roving tabindex, one Tab stop).
-    const row = rows[next];
-    if (row !== undefined && row.short_id !== sel) setSelection(row.short_id);
-    rowRefs.current[next]?.focus();
-  }
+  const onKeyDown = useTableKeys({ rows, rowRefs, onMove: setFocused });
 
   // A refused filter is not a failed load: Retry would be refused the same way,
   // and the screen that owns the field says so there (D307).
@@ -203,54 +176,27 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
         </div>
         {skeleton && <SkeletonRows />}
         {!skeleton &&
-          rows.map((row, at) => {
-            const selected = row.short_id === sel;
-            const due = dueCell(row, now);
-            return (
-              <div
-                className={cx('task-row', selected && !pane.shown && 'task-row-open')}
-                role="row"
-                key={row.short_id}
-                ref={(node) => {
-                  rowRefs.current[at] = node;
-                }}
-                aria-rowindex={state.taskPage.offset + at + 2}
-                aria-selected={selected}
-                data-short-id={row.short_id}
-                data-task-id={row.id}
-                tabIndex={at === Math.max(stop, 0) ? 0 : -1}
-                onClick={() => setSelection(row.short_id)}
-                onFocus={() => {
-                  held.current = { id: row.short_id, at };
-                  setFocused(at);
-                }}
-                onBlur={() => void (held.current = null)}
-              >
-                <span className="cell-rail" role="gridcell">
-                  <Rail row={row} now={now} />
-                </span>
-                <span className="cell-id" role="gridcell">
-                  {row.short_id}
-                </span>
-                <span className="cell-title" role="gridcell" title={row.title}>
-                  {row.title}
-                </span>
-                <span className="cell-proj" role="gridcell">
-                  {row.project ?? ''}
-                </span>
-                <span className="cell-tags" role="gridcell">
-                  <Tags tags={row.tags} />
-                </span>
-                <span className="cell-urg" role="gridcell">
-                  <UrgencyMeter urgency={row.urgency} priority={row.priority} />
-                </span>
-                <span className={cx('cell-due', `due-${due.tone}`)} role="gridcell" title={row.due === null ? undefined : typedDate(row.due)}>
-                  {due.text}
-                </span>
-                {selected && !pane.shown && <ContextLine row={row} detail={state.selected.data} now={now} columns={COLUMNS.length} />}
-              </div>
-            );
-          })}
+          rows.map((row, at) => (
+            <TaskTableRow
+              key={row.short_id}
+              row={row}
+              now={now}
+              rowIndex={state.taskPage.offset + at + 2}
+              isOpen={row.short_id === sel}
+              detail={pane.shown ? undefined : state.selected.data}
+              columns={COLUMNS.length}
+              isTabStop={at === Math.max(stop, 0)}
+              rowRef={(node) => {
+                rowRefs.current[at] = node;
+              }}
+              onChoose={() => setSelection(row.short_id)}
+              onFocus={() => {
+                held.current = { id: row.short_id, at };
+                setFocused(at);
+              }}
+              onBlur={() => void (held.current = null)}
+            />
+          ))}
       </div>
     </div>
   );
