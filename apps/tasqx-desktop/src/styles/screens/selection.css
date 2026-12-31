@@ -85,6 +85,11 @@
   padding: 0;
 }
 
+/* A name with two spaces in it is another name. */
+.pane-ask-change {
+  white-space: pre-wrap;
+}
+
 .pane-ask-tasks {
   display: flex;
   flex-direction: column;

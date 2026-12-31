@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 
-import { BULK, changesOf, NONE, quoted, tickedTags, UNCHANGED, unquoted } from '../state/bulkChange';
+import { BULK, changesOf, CLEARED, NONE, quoted, tickedTags, UNCHANGED, unquoted } from '../state/bulkChange';
 import type { BulkChange, BulkFields } from '../state/bulkChange';
 import type { Picked } from '../state/selection';
 import { Field } from '../ui/primitives';
@@ -53,7 +53,7 @@ export function SelectionForm({ rows, onAsk }: { rows: Picked[]; onAsk: (changes
       <Field label="Project">
         <select value={values.project} onChange={change('project')}>
           <option value="">Leave as it is</option>
-          <option value={NONE}>None</option>
+          <option value={NONE}>{CLEARED['project']}</option>
           {projects.map((name) => (
             <option key={name} value={quoted(name)}>
               {name}
@@ -66,7 +66,7 @@ export function SelectionForm({ rows, onAsk }: { rows: Picked[]; onAsk: (changes
           <option value="">Leave as it is</option>
           {PRIORITIES.map(({ value, label }) => (
             <option key={label} value={value || NONE}>
-              {label}
+              {value === '' ? CLEARED['priority'] : label}
             </option>
           ))}
         </select>

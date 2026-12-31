@@ -23,14 +23,14 @@ it('sends only what was chosen, as one step, after a question that says it all',
   const { it } = await opened(tagged(['web', 'old'], ['old'], ['old', 'api']));
   expect(ask()).toBeDisabled();
   await it.user.selectOptions(field('Project'), 'tasqx');
-  await it.user.selectOptions(field('Priority'), 'None');
+  await it.user.selectOptions(field('Priority'), 'No priority');
   await it.user.type(field('Due'), 'fri');
   await it.user.type(field('Add tags'), '+new now');
   await it.user.click(field('+old'));
   await it.user.click(ask());
   await pause();
   expect(question()).toHaveTextContent('Change 3 tasks?');
-  for (const line of ['Project: tasqx', 'Priority: none', 'Due: 2027-01-01', 'Add +new +now', 'Remove +old', '#2']) expect(question()).toHaveTextContent(line);
+  for (const line of ['Project: “tasqx”', 'No priority', 'Due: 2027-01-01', 'Add +new +now', 'Remove +old', '#2']) expect(question()).toHaveTextContent(line);
   await it.user.click(inPane('Change tasks'));
   await pause();
   // The day is the one the question showed, also when the yes comes after midnight.
@@ -58,7 +58,7 @@ it('none clears the due date', async () => {
   await it.user.type(field('Due'), 'none');
   await it.user.click(ask());
   await pause();
-  expect(question()).toHaveTextContent('Due: none');
+  expect(question()).toHaveTextContent('No due date');
   expect(bulks(it, true)[0]!['changes']).toEqual([{ method: 'task.modify', params: { set: { due: null } } }]);
 });
 
@@ -209,7 +209,7 @@ describe('what was typed', () => {
 
 it('the choice of None counts as something typed', async () => {
   const { it } = await opened();
-  await it.user.selectOptions(field('Project'), 'None');
+  await it.user.selectOptions(field('Project'), 'No project');
   expect(whatIsLost(it.store, 0).unsaved).toEqual([{ what: 'a change to several tasks', text: 'Project: none' }]);
 });
 
@@ -220,6 +220,16 @@ it.each(['a  b', ' none ', 'none'])('the project “%s” is sent by its exact n
   await it.user.click(ask());
   await pause();
   expect(bulks(it, true)[0]!['changes']).toEqual([{ method: 'task.modify', params: { set: { project: name } } }]);
+});
+
+it.each([['none', 'none'], ['no project', null], ['two  spaces', 'two  spaces']])('the question tells the project “%s” from no project', async (choice, sent) => {
+  const { it } = await opened(many(3), { 'project.list': { count: 1, store_empty: false, projects: [project(sent ?? 'x')] } });
+  const options = [...(field('Project') as HTMLSelectElement).options];
+  await it.user.selectOptions(field('Project'), options[sent === null ? 1 : 2]!);
+  await it.user.click(ask());
+  await pause();
+  const line = [...question().querySelectorAll('p')][1]!;
+  expect(line.textContent).toBe(sent === null ? 'No project' : `Project: “${choice}”`);
 });
 
 it('a ticked tag is removed as it is, with the plus that it begins with', async () => {

@@ -11,6 +11,7 @@ const world = scratchApp((seed) => {
   seed.cli('dep', '7', '5');
   seed.bulk(['Bulk 1', '+bulk'], Array.from({ length: 59 }, (_, at) => `Bulk ${at + 2}`)); // #8 to #67
   seed.cli('init', 'house');
+  seed.cli('init', 'old  house');
 });
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Tasks' });
@@ -78,13 +79,20 @@ test('fields and tags of several tasks change in one step, and one Undo takes ba
   await world.app.open(page, `${byTitle}%2Bwall&sel=6`);
   await row(page, 'Hang the picture').click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('button', { name: 'Change the 2 selected tasks' }).click();
+  // Both of its spaces are there to be read.
+  await inspector(page).getByLabel('Project').selectOption('“old  house”');
+  await inspector(page).getByLabel('Due').fill('none');
+  await button(page, 'Change…').click();
+  expect(await question(page).innerText()).toContain('Project: “old  house”');
+  await expect(question(page)).toContainText('No due date');
+  await button(page, 'Keep them').click();
   await inspector(page).getByLabel('Project').selectOption('house');
   await inspector(page).getByLabel('Due').fill('2027-03-05');
   await inspector(page).getByLabel('Add tags').fill('+paint');
   expect((await inspector(page).getByLabel('+wall').boundingBox())!.width).toBeLessThan(24);
   await inspector(page).getByLabel('+wall').check();
   await button(page, 'Change…').click();
-  for (const line of ['Change 2 tasks?', 'Project: house', 'Due: 2027-03-05', 'Add +paint', 'Remove +wall']) await expect(question(page)).toContainText(line);
+  for (const line of ['Change 2 tasks?', 'Project: “house”', 'Due: 2027-03-05', 'Add +paint', 'Remove +wall']) await expect(question(page)).toContainText(line);
   expect(read(6).project).toBeNull();
   await button(page, 'Change tasks').click();
   await expect(said(page)).toHaveText('Changed 2 tasks: tags, project, due');
