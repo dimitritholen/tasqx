@@ -87,6 +87,9 @@ it('a selection without an open task is enough for the pane', async () => {
   await keys(it, '{Control>}a{/Control}');
   await it.user.click(screen.getByRole('button', { name: 'Change the 3 selected tasks' }));
   expect(within(pane()).getByRole('heading', { level: 2 })).toHaveTextContent('3 tasks selected');
+  // The strip names d, so it asks from the button that was just pressed too.
+  await keys(it, 'd');
+  expect(question()).toHaveTextContent('Mark 3 tasks done?');
   await it.user.click(inPane('Close pane'));
   act(() => row(2).focus());
   await keys(it, 'd');

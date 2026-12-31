@@ -29,7 +29,7 @@ function rowActionsFocused(sel: number | null): boolean {
   return subject === String(sel);
 }
 
-/** `s` and `d`: on the open task, or `d` as a question over all that are selected. */
+/** `s` and `d`: on the open task, or `d` as a question over all that are selected, which can be asked from anywhere. */
 function useRowKeys(): Binding[] {
   const { state, store } = useStore();
   const { writable, can } = useWrites();
@@ -46,10 +46,9 @@ function useRowKeys(): Binding[] {
       if (row !== undefined && writable) void store.task.press(row, methodFor(row.status));
     };
     const askDone = () => {
-      const from = document.activeElement;
-      if (several.get().at === 'reading' || from?.closest('[data-row-actions]') == null) return;
+      if (several.get().at === 'reading') return;
       // A daemon that cannot is said to be too old in the pane.
-      if (!pane.shown) pane.open(from as HTMLElement);
+      if (!pane.shown) pane.open();
       if (bulk) several.ask('task.done');
     };
     return [
