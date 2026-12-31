@@ -13,6 +13,14 @@ pub const EVENT_ROW: &[FieldDoc] = &[
     n("actor", "string", "Who did it, when the caller said, or null."),
 ];
 
+/// What `event.list` adds to a row, and an export does not.
+pub const EVENT_OF_STEP: &[FieldDoc] = &[n(
+    "step",
+    "integer",
+    "The step it is part of, as `event.revert` takes it. Null for what a sync, an import, the \
+     daemon by itself or a tasqx from before the steps wrote.",
+)];
+
 /// What `event.list {statuses: true}` adds to a row.
 pub const EVENT_STATUSES: &[FieldDoc] = &[
     o(
@@ -137,6 +145,7 @@ pub(super) const SHAPES: &[MethodShape] = &[
         &[
             ("result", R_EVENT_LIST),
             ("result.events[]", EVENT_ROW),
+            ("result.events[]", EVENT_OF_STEP),
             ("result.events[]", EVENT_STATUSES),
         ],
     ),
