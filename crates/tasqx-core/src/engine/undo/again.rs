@@ -124,6 +124,11 @@ fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
         let call = json!({ "method": method, "params": params });
         of_task.push((&change.payload["added"], call));
     }
+    let mut dues = json!({});
+    if calls.values().any(|other| other != &calls[tasks[0]]) {
+        // `move_due` gives each task a date of its own.
+        dues = take_dues(&mut calls);
+    }
     let changes = &calls[tasks[0]];
     if calls.values().any(|other| other != changes) {
         return refused("it did not change all of its tasks in the same way");
@@ -134,9 +139,22 @@ fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
         .map(|id| Ok(json!({ "ref": number_of(tx, &json!(id))? })));
     let refs: Vec<Value> = refs.collect::<Result<_, ApiError>>()?;
     Ok(Again {
-        run: Engine::task_bulk,
-        params: json!({ "tasks": refs, "changes": changes }),
+        run: Engine::task_bulk_with_dues,
+        params: json!({ "tasks": refs, "changes": changes, "dues": dues }),
     })
+}
+
+/// Take the due dates out of `calls`, by the id of their task.
+fn take_dues(calls: &mut HashMap<&str, Vec<(&Value, Value)>>) -> Value {
+    let mut dues = json!({});
+    for (id, of_task) in calls {
+        for (_, call) in of_task {
+            if let Some(due) = call["params"]["set"].get_mut("due") {
+                dues[*id] = due.take();
+            }
+        }
+    }
+    dues
 }
 
 /// A change whose call the log tells with something beside it, such as its note,
