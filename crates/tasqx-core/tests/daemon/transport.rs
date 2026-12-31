@@ -4,9 +4,10 @@
 use crate::support::{ok, start_daemon, unique_target};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
+use std::sync::Barrier;
 use std::thread;
 use std::time::Duration;
-use tasqx_core::daemon;
+use tasqx_core::{daemon, handle_envelope, Engine};
 
 #[test]
 fn transport_round_trip_initialize_add_list() {
@@ -140,47 +141,55 @@ fn a_reply_larger_than_one_socket_buffer_arrives_whole() {
     let _ = std::fs::remove_file(&db);
 }
 
+/// One of two clients: a write and a read, 25 times. What the writes answered.
+fn adds_and_lists(c: &mut daemon::Conn, client: u64, both: &Barrier) -> Vec<Value> {
+    let mut made = Vec::new();
+    for i in 0..25u64 {
+        let title = json!({ "title": format!("c{client}-t{i}") });
+        both.wait(); // Or the writes hardly ever overlap.
+        let add = c.request("task.add", &title).unwrap();
+        // The response id must equal the request id this client sent:
+        // 1,3,5,... (add), 2,4,6,... (list).
+        assert_eq!(add["id"], json!(2 * i + 1), "add id correlates");
+        assert_eq!(add["ok"], true);
+
+        let pending = json!({ "filter": "status:pending" });
+        let list = c.request("task.list", &pending).unwrap();
+        assert_eq!(list["id"], json!(2 * i + 2), "list id correlates");
+        assert_eq!(list["ok"], true);
+        made.push(add);
+    }
+    made
+}
+
+/// D396: whatever the other client wrote in between.
+fn each_answer_names_the_step_of_its_own_task(c: &mut daemon::Conn, made: &[Value]) {
+    let listed = c.request("event.steps", &json!({ "limit": 50 })).unwrap();
+    let steps = ok(&listed)["steps"].as_array().unwrap();
+    for answer in made {
+        let step = steps.iter().find(|row| row["step"] == answer["step"]);
+        let tasks = &step.expect("the step is in the list")["tasks"];
+        assert_eq!(tasks[0]["short_id"], ok(answer)["short_id"], "{answer}");
+    }
+}
+
 #[test]
 fn two_clients_concurrent_no_deadlock_and_ids_match() {
     let (db, sock) = unique_target();
     let shutdown = start_daemon(&db, &sock);
 
-    let mut handles = Vec::new();
-    for client in 0..2u64 {
-        let sock = sock.clone();
-        handles.push(thread::spawn(move || {
-            let mut c = daemon::try_connect(&sock).expect("connect");
-            for i in 0..25u64 {
-                // A mix of a write and a read per iteration.
-                let add = c
-                    .request("task.add", &json!({ "title": format!("c{client}-t{i}") }))
-                    .unwrap();
-                // The response id must equal the request id this client sent.
-                let sent_add_id = 2 * i + 1; // ids: 1,3,5,... (add), 2,4,6,... (list)
-                assert_eq!(
-                    add.get("id"),
-                    Some(&json!(sent_add_id)),
-                    "add id correlates"
-                );
-                assert_eq!(add.get("ok"), Some(&Value::Bool(true)));
-
-                let list = c
-                    .request("task.list", &json!({ "filter": "status:pending" }))
-                    .unwrap();
-                let sent_list_id = 2 * i + 2;
-                assert_eq!(
-                    list.get("id"),
-                    Some(&json!(sent_list_id)),
-                    "list id correlates"
-                );
-                assert_eq!(list.get("ok"), Some(&Value::Bool(true)));
-            }
-        }));
-    }
-    for h in handles {
-        h.join()
-            .expect("client thread panicked (deadlock/corruption?)");
-    }
+    let both = Barrier::new(2);
+    let made: Vec<Value> = thread::scope(|s| {
+        let clients = [0, 1].map(|n| {
+            let (both, sock) = (&both, &sock);
+            s.spawn(move || {
+                let mut c = daemon::try_connect(sock).expect("connect");
+                adds_and_lists(&mut c, n, both)
+            })
+        });
+        let done = clients.map(|c| c.join().expect("client panicked (deadlock/corruption?)"));
+        done.into_iter().flatten().collect()
+    });
 
     // Both clients committed 25 adds each → 50 pending tasks, no lost writes.
     let mut c = daemon::try_connect(&sock).expect("connect");
@@ -196,8 +205,39 @@ fn two_clients_concurrent_no_deadlock_and_ids_match() {
         .unwrap()
         .len();
     assert_eq!(n, 50, "all concurrent writes landed exactly once");
+    each_answer_names_the_step_of_its_own_task(&mut c, &made);
 
     shutdown.store(true, Ordering::Relaxed);
+    let _ = std::fs::remove_file(&db);
+}
+
+fn adds(engine: &Engine, title: &str) -> Value {
+    let request = json!({ "tasqx": "1", "method": "task.add", "params": { "title": title } });
+    handle_envelope(engine, &request.to_string())
+}
+
+/// The same when the other client writes in the one place that two daemon
+/// clients hardly ever hit: after the commit and before the answer (D396).
+#[test]
+fn a_write_right_after_the_commit_is_not_taken_for_ours() {
+    let (db, _sock) = unique_target();
+    let mut ours = Engine::open(&db).expect("our store");
+    let theirs = Engine::open(&db).expect("their store");
+    let (tell, told) = std::sync::mpsc::channel();
+    let codes = rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE;
+    let after_commit = move |e: rusqlite::trace::TraceEvent<'_>| {
+        if let rusqlite::trace::TraceEvent::Profile(done, _) = e {
+            if done.sql() == "COMMIT" {
+                tell.send(adds(&theirs, "theirs")).expect("the test waits");
+            }
+        }
+    };
+    let conn = ours.conn_mut();
+    conn.trace_v2(codes, Some(after_commit)).expect("trace");
+    let first = adds(&ours, "ours");
+    let second = told.try_recv().expect("theirs landed in between");
+    assert_eq!((&first["step"], &second["step"]), (&json!(1), &json!(2)));
+    drop(ours);
     let _ = std::fs::remove_file(&db);
 }
 

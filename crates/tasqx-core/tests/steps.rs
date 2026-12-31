@@ -103,6 +103,35 @@ fn an_answer_names_no_step_when_the_call_wrote_nothing() {
     // It rehearses an undo and a redo, and keeps neither.
     call(&e, "event.revert", json!({})).expect("undo");
     assert_eq!(answered(&e, "event.steps", json!({})), None);
+    // Of a task that runs already, only that a branch was seen: no step in the list.
+    let b = add(&e, "second");
+    call(&e, "task.start", json!({ "ref": b })).expect("start");
+    let newest = steps(&e)[0]["step"].clone();
+    let seen = json!({ "event": "opened", "branch": format!("task/{b}-x"),
+                       "pr": "https://github.com/o/r/pull/7" });
+    assert_eq!(answered(&e, "git.event", seen), None);
+    assert_eq!(steps(&e)[0]["step"], newest);
+}
+
+#[test]
+fn the_log_says_which_events_one_step_wrote() {
+    let e = engine();
+    let a = add(&e, "first");
+    let changes = json!([
+        { "method": "task.modify", "params": { "set": { "priority": "H" } } },
+        { "method": "tag.add", "params": { "tags": ["x"] } }]);
+    let both = json!({ "tasks": [{ "ref": a }], "changes": changes });
+    call(&e, "task.bulk", both).expect("bulk");
+    call(&e, "event.revert", json!({})).expect("undo");
+    call(&e, "event.revert", json!({})).expect("undo the add");
+    let log = call(&e, "event.list", json!({ "ops": ["undo"] })).expect("log");
+    let of = |n: usize| log["events"][n]["step"].as_i64();
+    assert_eq!([of(0), of(1), of(2)], [Some(4), Some(3), Some(3)]);
+    e.conn()
+        .execute("UPDATE events SET step = NULL", [])
+        .expect("as an older tasqx wrote them");
+    let log = call(&e, "event.list", json!({})).expect("log");
+    assert_eq!(log["events"][0].get("step"), Some(&Value::Null));
 }
 
 #[test]

@@ -143,7 +143,7 @@ pub(super) const STORE: &[Row] = &[
          promises no events older than roughly that instant. <code>order: \"append\"</code> \
          lists by the order the store appended the events instead of by their time-ordered id, \
          which an imported or synced event can break; it cannot be combined with \
-         <code>from</code> (D256). With <code>statuses: true</code> each event also says what \
+         <code>from</code> (D256). <code>step</code> is the step an event is part of (D396). With <code>statuses: true</code> each event also says what \
          status it found its task in and left it in (D369).",
     ),
     (

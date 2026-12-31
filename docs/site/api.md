@@ -31,8 +31,10 @@ instead. It takes the same requests, one per line.
 `ok` says whether it worked. If it did, there is a `result`. If not, there is an
 `error`.
 
-A call that changed something also answers with `step`, the number of that change.
-`event.revert` takes it to undo exactly that one, and `tasqx undo` does too.
+An answer can also have a `step`: the number of the step that the call wrote. A step is
+what one call changed, and `tasqx undo --list` shows them. Not every change is one: an
+import has no step. `event.revert` takes the number, and has its own rules for which
+steps it can undo.
 
 <!-- generated: api-response -->
 

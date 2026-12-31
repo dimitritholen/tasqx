@@ -140,8 +140,14 @@ const R_STORE_IMPORT: Shape = &[&[
 ]];
 const R_EVENT_LIST: Shape = &[&[
     req("count", Ty::Int),
-    req_of("events", Ty::Array, &[EVENT_ROW, EVENT_STATUSES]),
+    req_of(
+        "events",
+        Ty::Array,
+        &[EVENT_ROW, EVENT_OF_STEP, EVENT_STATUSES],
+    ),
 ]];
+/// D396: not in an export, whose rows are else the same.
+const EVENT_OF_STEP: &[Field] = &[nul("step", Ty::Int)];
 /// `statuses: true` (D369): what an event found its task as and left it as.
 const EVENT_STATUSES: &[Field] = &[opt("status_before", Ty::Str), opt("status_after", Ty::Str)];
 const R_EVENT_STEPS: Shape = &[&[
