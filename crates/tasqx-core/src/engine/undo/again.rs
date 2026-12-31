@@ -144,15 +144,16 @@ fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
     })
 }
 
-/// Take the due dates out of `calls`, by the id of their task.
+/// Take the due dates out of `calls`: by the id of their task, one for each of its
+/// changes, because a step can move a date more than once.
 fn take_dues(calls: &mut HashMap<&str, Vec<(&Value, Value)>>) -> Value {
     let mut dues = json!({});
     for (id, of_task) in calls {
-        for (_, call) in of_task {
-            if let Some(due) = call["params"]["set"].get_mut("due") {
-                dues[*id] = due.take();
-            }
-        }
+        let own = of_task.iter_mut().map(|(_, call)| {
+            let due = call.pointer_mut("/params/set/due");
+            due.map_or(Value::Null, Value::take)
+        });
+        dues[*id] = own.collect();
     }
     dues
 }

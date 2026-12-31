@@ -92,6 +92,11 @@ tag.add | task.bulk {"tasks":[{"ref":1},{"ref":2}],"changes":[{"method":"task.mo
 tag.add | task.bulk {"tasks":[{"ref":1},{"ref":7}],"changes":[{"method":"tag.add","params":{"tags":["old"]}}]} | back
 tag.add | task.bulk {"tasks":[{"ref":1},{"ref":6}],"changes":[{"method":"tag.add","params":{"tags":["old"]}}]} | refused: in the same way
 modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1mo"}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1d"}}},{"method":"task.modify","params":{"set":{"move_due":"1d"}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"due":"2030-02-01"}}},{"method":"task.modify","params":{"set":{"move_due":"1d"}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1d"}}},{"method":"task.modify","params":{"set":{"due":"2030-02-01"}}},{"method":"task.modify","params":{"set":{"move_due":"1d"}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1d"}}},{"method":"task.modify","params":{"set":{"due":null,"remind":null}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1d"}}},{"method":"tag.add","params":{"tags":["many"]}}]} | back
 modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"tag.add","params":{"tags":["old"]}},{"method":"task.modify","params":{"set":{"move_due":"1w"}}}]} | refused: in the same way
 tag.remove | task.bulk {"tasks":[{"ref":1},{"ref":7}],"changes":[{"method":"tag.remove","params":{"tags":["old"]}}]} | back
 "#;

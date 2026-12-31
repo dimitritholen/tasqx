@@ -129,8 +129,9 @@ impl Engine {
         self.run_bulk(&bulk_ask(p)?, &Set::new())
     }
 
-    /// [`Engine::task_bulk`] for a `redo`, with the due date of each task by its
-    /// id in `dues`: a moved date is another one on each. The API has no such param.
+    /// [`Engine::task_bulk`] for a `redo`, with the due dates of each task by its
+    /// id in `dues`, one for each change: a moved date is another one on
+    /// each. The API has no such param.
     pub(in crate::engine) fn task_bulk_with_dues(&self, p: &Value) -> Result<Value, ApiError> {
         self.run_bulk(&bulk_ask(p)?, req_object(p, "dues")?)
     }
@@ -199,11 +200,12 @@ impl Engine {
     fn bulk_change(
         &self,
         tx: &Transaction,
-        (changes, due): (&[Change], Option<&Value>),
+        (changes, dues): (&[Change], Option<&Value>),
         task: &Task,
     ) -> Result<Value, ApiError> {
         let mut results = Vec::with_capacity(changes.len());
-        for change in changes {
+        for (place, change) in changes.iter().enumerate() {
+            let due = dues.and_then(|dues| dues.get(place));
             // Again for each change: the one before it moved the revision.
             let now = self.task_by_id_on(tx, &task.id)?;
             results.push(self.run_change(tx, now, (change, due))?);
