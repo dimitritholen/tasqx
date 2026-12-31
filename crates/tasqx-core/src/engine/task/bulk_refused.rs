@@ -45,7 +45,9 @@ impl Refused {
     fn reasons(&self) -> String {
         let mut by_reason: Vec<(&str, Vec<String>)> = Vec::new();
         for (task, e) in &self.0 {
+            // Some reasons name their task by themselves.
             let task = task.map(|n| format!("#{n}"));
+            let task = task.filter(|t| !e.message.starts_with(&format!("{t} ")));
             match by_reason.iter_mut().find(|(why, _)| *why == e.message) {
                 Some((_, tasks)) => tasks.extend(task),
                 None => by_reason.push((&e.message, task.into_iter().collect())),

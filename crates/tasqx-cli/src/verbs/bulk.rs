@@ -72,7 +72,9 @@ fn name_all(e: ApiError) -> ApiError {
     let mut by_reason: Vec<(&str, Vec<String>)> = Vec::new();
     for one in refused {
         let why = one["message"].as_str().unwrap_or_default();
+        // Some reasons name their task by themselves.
         let task = one["short_id"].as_i64().map(|n| format!("#{n}"));
+        let task = task.filter(|t| !why.starts_with(&format!("{t} ")));
         match by_reason.iter_mut().find(|(reason, _)| *reason == why) {
             Some((_, tasks)) => tasks.extend(task),
             None => by_reason.push((why, task.into_iter().collect())),
