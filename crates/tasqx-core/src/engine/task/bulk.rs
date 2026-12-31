@@ -129,20 +129,20 @@ impl Engine {
         self.run_bulk(&bulk_ask(p)?, &Set::new())
     }
 
-    /// [`Engine::task_bulk`] for a `redo`, with the due dates of each task by its
-    /// id in `dues`, one for each change: a moved date is another one on
-    /// each. The API has no such param.
-    pub(in crate::engine) fn task_bulk_with_dues(&self, p: &Value) -> Result<Value, ApiError> {
-        self.run_bulk(&bulk_ask(p)?, req_object(p, "dues")?)
+    /// [`Engine::task_bulk`] for a `redo`, with what each task has for itself by its
+    /// id in `own`, one value for each change: a moved date is another one on each,
+    /// and so are the tags that were new. The API has no such param.
+    pub(in crate::engine) fn task_bulk_with_own(&self, p: &Value) -> Result<Value, ApiError> {
+        self.run_bulk(&bulk_ask(p)?, req_object(p, "own")?)
     }
 
-    fn run_bulk(&self, ask: &BulkAsk, dues: &Set) -> Result<Value, ApiError> {
+    fn run_bulk(&self, ask: &BulkAsk, own: &Set) -> Result<Value, ApiError> {
         let tx = self.begin_mutation()?;
         let mut refused = Refused::default();
         let tasks = self.bulk_tasks(&tx, ask, &mut refused)?;
         let mut rows = Vec::with_capacity(tasks.len());
         for task in &tasks {
-            match self.bulk_change(&tx, (&ask.changes, dues.get(&task.id)), task) {
+            match self.bulk_change(&tx, (&ask.changes, own.get(&task.id)), task) {
                 Ok(row) => rows.push(row),
                 Err(e) => {
                     refused.add(Some(task.short_id), e)?;
@@ -200,15 +200,15 @@ impl Engine {
     fn bulk_change(
         &self,
         tx: &Transaction,
-        (changes, dues): (&[Change], Option<&Value>),
+        (changes, own): (&[Change], Option<&Value>),
         task: &Task,
     ) -> Result<Value, ApiError> {
         let mut results = Vec::with_capacity(changes.len());
         for (place, change) in changes.iter().enumerate() {
-            let due = dues.and_then(|dues| dues.get(place));
+            let own = own.and_then(|own| own.get(place));
             // Again for each change: the one before it moved the revision.
             let now = self.task_by_id_on(tx, &task.id)?;
-            results.push(self.run_change(tx, now, (change, due))?);
+            results.push(self.run_change(tx, now, (change, own))?);
         }
         let now = self.task_by_id_on(tx, &task.id)?;
         Ok(json!({
@@ -223,12 +223,12 @@ impl Engine {
         &self,
         tx: &Transaction,
         task: Task,
-        (change, due): (&Change, Option<&Value>),
+        (change, own): (&Change, Option<&Value>),
     ) -> Result<Value, ApiError> {
         match change {
             Change::Modify(ask) => {
                 let mut ask = ask.clone();
-                if let (Some(own), Some(shared)) = (due, ask.set.get_mut("due")) {
+                if let (Some(own), Some(shared)) = (own, ask.set.get_mut("due")) {
                     shared.clone_from(own);
                 }
                 self.modify_within(tx, &task, ask)
@@ -236,7 +236,10 @@ impl Engine {
             // Without the hints, which advise on the completion of one task.
             Change::Done(ask) => self.done_within(tx, task, ask).map(|(out, _)| out),
             Change::Cancel(ask) => self.cancel_within(tx, &task, ask),
-            Change::TagAdd(ask) => self.tag_add_within(tx, &task, ask),
+            Change::TagAdd(ask) => match own {
+                Some(tags) => self.tag_add_within(tx, &task, &tag_ask(&json!({ "tags": tags }))?),
+                None => self.tag_add_within(tx, &task, ask),
+            },
             Change::TagRemove(ask) => self.tag_remove_within(tx, &task, ask),
         }
     }

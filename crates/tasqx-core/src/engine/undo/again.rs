@@ -109,7 +109,7 @@ fn plain(change: &Change) -> Result<Option<(&'static str, Run, Value)>, ApiError
 fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
     let forced = newest_first.iter().any(|c| c.payload["forced"] == true);
     let mut tasks: Vec<&str> = Vec::new();
-    let mut calls: HashMap<&str, Vec<(&Value, Value)>> = HashMap::new();
+    let mut calls: HashMap<&str, Vec<Value>> = HashMap::new();
     for change in newest_first.iter().rev() {
         let (method, params) = match plain(change)? {
             Some((method, _, params)) => (method, params),
@@ -121,41 +121,47 @@ fn bulk(tx: &Transaction, newest_first: &[&Change]) -> Result<Again, ApiError> {
             tasks.push(id);
             Vec::new()
         });
-        let call = json!({ "method": method, "params": params });
-        of_task.push((&change.payload["added"], call));
+        of_task.push(json!({ "method": method, "params": params }));
     }
-    let mut dues = json!({});
+    let mut own = json!({});
     if calls.values().any(|other| other != &calls[tasks[0]]) {
-        // `move_due` gives each task a date of its own.
-        dues = take_dues(&mut calls);
+        own = take_own(&mut calls, tasks[0]);
     }
     let changes = &calls[tasks[0]];
     if calls.values().any(|other| other != changes) {
         return refused("it did not change all of its tasks in the same way");
     }
-    let changes: Vec<&Value> = changes.iter().map(|(_, call)| call).collect();
     let refs = tasks
         .iter()
         .map(|id| Ok(json!({ "ref": number_of(tx, &json!(id))? })));
     let refs: Vec<Value> = refs.collect::<Result<_, ApiError>>()?;
     Ok(Again {
-        run: Engine::task_bulk_with_dues,
-        params: json!({ "tasks": refs, "changes": changes, "dues": dues }),
+        run: Engine::task_bulk_with_own,
+        params: json!({ "tasks": refs, "changes": changes, "own": own }),
     })
 }
 
-/// Take the due dates out of `calls`: by the id of their task, one for each of its
-/// changes, because a step can move a date more than once.
-fn take_dues(calls: &mut HashMap<&str, Vec<(&Value, Value)>>) -> Value {
-    let mut dues = json!({});
+/// What each task has for itself in `calls`, by its id, with one value for each of
+/// its changes, because a step can move a date more than once: the date that
+/// `move_due` came to, and the tags that were new on it. In `calls` all of them
+/// have those of `first` then.
+fn take_own(calls: &mut HashMap<&str, Vec<Value>>, first: &str) -> Value {
+    let shared = calls[first].clone();
+    let mut own = json!({});
     for (id, of_task) in calls {
-        let own = of_task.iter_mut().map(|(_, call)| {
-            let due = call.pointer_mut("/params/set/due");
-            due.map_or(Value::Null, Value::take)
+        let values = of_task.iter_mut().zip(&shared).map(|(call, shared)| {
+            let at = match call["method"] == "tag.add" {
+                true => "/params/tags",
+                false => "/params/set/due",
+            };
+            match (call.pointer_mut(at), shared.pointer(at)) {
+                (Some(value), Some(shared)) => std::mem::replace(value, shared.clone()),
+                _ => Value::Null,
+            }
         });
-        dues[*id] = own.collect();
+        own[*id] = values.collect();
     }
-    dues
+    own
 }
 
 /// A change whose call the log tells with something beside it, such as its note,
