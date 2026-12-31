@@ -6,7 +6,7 @@ import { bulkParams, reasonsOf, tryBulk } from '../state/bulk';
 import type { Reason } from '../state/bulk';
 import { BULK, changeLines } from '../state/bulkChange';
 import type { BulkChange } from '../state/bulkChange';
-import { FORM } from '../state/paneFields';
+import { FORM, NotSent } from '../state/paneFields';
 import type { Picked } from '../state/selection';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
@@ -103,8 +103,15 @@ export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
   const { method } = asking[0]!;
   const question = useMemo(() => ({ key: method, label: '' }), [method]);
   const close = () => several.endAsking();
-  const ask = { question, keep: close, finish: close, write: useWrite(BULK, method) };
-  const { asks, then, verb } = WORDS[method] ?? CHANGE;
+  // Another question may be open by the time of the answer: that one stays.
+  const finish = () => {
+    const now = several.get();
+    if (now.at === 'asking' && now.changes === asking) close();
+  };
+  const words = WORDS[method];
+  // The write of the form takes along what was typed in it.
+  const ask = { question, keep: close, finish, write: useWrite(BULK, words === undefined ? FORM : method) };
+  const { asks, then, verb } = words ?? CHANGE;
   const { rows, changes, reasons, failed } = trial ?? { rows: several.get().rows, changes: asking, reasons: [], failed: null };
 
   async function send(still: () => void): Promise<null> {
@@ -117,13 +124,10 @@ export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
       // With one task left there is no question any more to say it in.
       if (several.get().at === 'none') {
         steps.refuse(`Nothing was changed. ${refused.map(inOneLine).join(' ')}`);
-        return null;
+        throw new NotSent();
       }
       throw new ApiError('conflict', 'it changed since it was read');
     }
-    // Another question may be open by now: this answer does not close that one.
-    still();
-    store.fields.discard(BULK, FORM);
     return null;
   }
 

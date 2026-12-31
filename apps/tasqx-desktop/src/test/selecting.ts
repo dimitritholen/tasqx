@@ -22,7 +22,7 @@ export interface Server {
 }
 
 interface Entry {
-  ref: string;
+  ref: string | number;
   expected_rev: number;
 }
 
@@ -42,7 +42,7 @@ const FRIDAY = '2027-01-01T00:00:00Z';
 
 function bulk(server: Server, params: Record<string, unknown>) {
   const changes = params['changes'] as BulkChange[];
-  const tasks = (params['tasks'] as Entry[]).map((entry) => ({ entry, row: server.rows.find((row) => row.id === entry.ref)! }));
+  const tasks = (params['tasks'] as Entry[]).map((entry) => ({ entry, row: server.rows.find((row) => row.short_id === entry.ref || row.id === entry.ref)! }));
   const refused = tasks.flatMap(({ entry, row }) => {
     const why = row._rev === entry.expected_rev ? server.against.get(row.short_id) : { message: 'expected_rev 1 but task is at rev 2', data: { current: row._rev } };
     return why === undefined ? [] : [{ short_id: row.short_id, code: 'conflict', data: null, ...why }];
@@ -99,6 +99,9 @@ export async function keys(it: Harness, pressed: string): Promise<void> {
   await it.user.keyboard(pressed);
   await pause();
 }
+
+/** The tasks of a bulk: by their number, as `uuid-1` is no id that names a task for certain. */
+export const refs = (...ids: number[]) => ids.map((id) => ({ ref: id, expected_rev: 1 }));
 
 /** The requests for everything the filter gives, to hold a selection against. */
 export const readsOfAll = (it: Harness) => it.transport.calls.filter(({ method, params }) => method === 'task.list' && (params['fields'] as string[] | undefined)?.includes('_rev') === true);

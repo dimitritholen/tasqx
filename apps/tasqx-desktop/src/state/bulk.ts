@@ -24,9 +24,14 @@ export function readListed(client: ApiClient, { filter, sort }: Pick<RouteState,
   });
 }
 
-/** The changes on exactly these tasks, each at the revision that was read. */
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/**
+ * The changes on exactly these tasks, each at the revision that was read. By
+ * the id, but one from an import can read as the number of another task.
+ */
 export const bulkParams = (changes: BulkChange[], rows: Picked[]) => ({
-  tasks: rows.map(({ id, _rev }) => ({ ref: id, expected_rev: _rev })),
+  tasks: rows.map(({ id, short_id: shortId, _rev }) => ({ ref: UUID.test(id) ? id : shortId, expected_rev: _rev })),
   changes,
 });
 
@@ -35,7 +40,7 @@ interface RefusedTask {
   short_id: number | null;
   code: string;
   message: string;
-  data: { claimed_by?: string; current?: number; id?: string } | null;
+  data: { claimed_by?: string; current?: number; id?: string; short_id?: number } | null;
 }
 
 /** Why some tasks refuse: each reason once, with its tasks. */
@@ -61,15 +66,15 @@ function reasonOf({ short_id: shortId, message, data }: RefusedTask): string {
 export function reasonsOf(err: unknown, rows: Picked[]): Reason[] | null {
   const refused = (toApiError(err).data?.['data'] as { refused?: RefusedTask[] } | null | undefined)?.refused;
   if (refused === undefined) return null;
-  // What cannot be read, as a date, is wrong with the change: each task says it, and none is to blame.
-  const unread = refused.find(({ code }) => code === 'bad_request');
+  // A date that cannot be read is wrong with the change: each task says it, and none is to blame.
+  const unread = refused.find(({ message }) => /^(could not parse date|date out of range): /.test(message));
   if (unread !== undefined) throw new ApiError('bad_request', unread.message);
   const named = new Map<number | string | undefined, Picked>(rows.flatMap((row) => [[row.short_id, row], [row.id, row]]));
   const reasons = new Map<string, Picked[]>();
   for (const each of refused) {
     const why = reasonOf(each);
     const tasks = reasons.get(why) ?? [];
-    const task = named.get(each.short_id ?? each.data?.id);
+    const task = named.get(each.short_id ?? each.data?.id ?? each.data?.short_id);
     if (task !== undefined) tasks.push(task);
     reasons.set(why, tasks);
   }
