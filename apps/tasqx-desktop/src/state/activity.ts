@@ -127,10 +127,11 @@ export interface ActivityLine {
   task: { id: string; shortId: number } | null;
 }
 
-export function activityLine(event: Said, names: Names): ActivityLine {
+/** `others` stands behind its subject: ` and 4 more tasks`. */
+export function activityLine(event: Said, names: Names, others = ''): ActivityLine {
   const [sentence, icon] = SENTENCES[event.entity]?.[event.op] ?? [`${event.op} %`, 'edit'];
   const [before = '', rest] = sentence.split('%');
-  const after = (rest ?? '') + fields(event);
+  const after = others + (rest ?? '') + fields(event);
   const id = event.entity === 'task' ? shortId(event, names) : null;
   return {
     text: rest === undefined ? before : before + subject(event, names) + after,
@@ -162,13 +163,19 @@ export function tasksToAsk(events: EventRow[], tasks: Names['tasks'], doubted: R
 /** One line of the panel: an event, several imports in a row, or what one step did to several tasks, an event of each. `more`: it may go on before the oldest event read. */
 export type ActivityItem = { events: EventRow[]; more: boolean };
 
+/** What the reader does as one change of a task, in as many events as there are kinds. */
+const EDITS = new Set(['modify', 'tag.add', 'tag.remove']);
+
+const edited = ({ op, payload }: EventRow): EventRow['payload'] => (op === 'modify' ? payload : { tags: true });
+
 /** Whether `event` goes with `item`, whose events came right after it. */
 function isSameItem(item: EventRow[], event: EventRow): boolean {
   const [first] = item as [EventRow, ...EventRow[]];
-  if (first.op !== event.op || first.entity !== event.entity) return false;
+  const isEdit = EDITS.has(event.op) && EDITS.has(first.op);
+  if ((first.op !== event.op && !isEdit) || first.entity !== event.entity) return false;
   if (event.op === 'import') return true;
   if (event.entity !== 'task' || typeof event.step !== 'number' || event.step !== first.step) return false;
-  return event.op === 'undo' || !item.some((each) => each.entity_id === event.entity_id);
+  return event.op === 'undo' || isEdit || !item.some((each) => each.entity_id === event.entity_id);
 }
 
 /**
@@ -183,9 +190,14 @@ export function activityItems(events: EventRow[], limit: number): ActivityItem[]
     const from = word(event.payload, 'spawned_from');
     if (word(event.payload, 'undoes') !== undefined || events.some(({ op, entity_id: id }) => op === 'done' && id === from)) continue;
     const last = items.at(-1)?.events;
-    if (last === undefined || !isSameItem(last, event)) items.push({ events: [event], more: false });
-    // An undo has an event for each change it took back, so maybe more of one task.
-    else if (event.op === 'import' || !last.some((each) => each.entity_id === event.entity_id)) last.push(event);
+    if (last === undefined || !isSameItem(last, event)) {
+      items.push({ events: [event], more: false });
+      continue;
+    }
+    const at = event.op === 'import' ? -1 : last.findIndex((each) => each.entity_id === event.entity_id);
+    if (at < 0) last.push(event);
+    // An undo has an event for each change it took back, and is said once.
+    else if (event.op !== 'undo') last[at] = { ...last[at]!, op: 'modify', payload: { ...edited(event), ...edited(last[at]!) } };
   }
   const oldest = items.at(-1);
   if (oldest !== undefined && oldest.events.length > 1 && events.length >= limit) oldest.more = true;

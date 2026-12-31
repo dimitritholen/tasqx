@@ -4,6 +4,7 @@ import { useConnection } from '../api';
 import { usePane } from '../shell/pane';
 import { useShortcuts } from '../shell/shortcuts';
 import type { Binding } from '../shell/shortcuts';
+import { DONE } from '../state/bulkChange';
 import { useStore } from '../state/store';
 import { FILTER_INPUT_ID } from './FilterField';
 import { pressPaneKey } from './paneFocus';
@@ -49,7 +50,7 @@ function useRowKeys(): Binding[] {
       if (several.get().at === 'reading') return;
       // A daemon that cannot is said to be too old in the pane.
       if (!pane.shown) pane.open();
-      if (bulk) several.ask('task.done');
+      if (bulk) several.ask(DONE);
     };
     // Held down it is still the one press: what it was for may be over by its repeat.
     return [

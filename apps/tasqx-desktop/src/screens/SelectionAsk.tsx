@@ -4,7 +4,10 @@ import { useConnection } from '../api';
 import { ApiError, toApiError } from '../api/envelope';
 import { bulkParams, reasonsOf, tryBulk } from '../state/bulk';
 import type { Reason } from '../state/bulk';
-import type { BulkMethod, Picked } from '../state/selection';
+import { BULK, changeLines } from '../state/bulkChange';
+import type { BulkChange } from '../state/bulkChange';
+import { FORM } from '../state/paneFields';
+import type { Picked } from '../state/selection';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { PaneAsk } from './PaneAsk';
@@ -17,7 +20,14 @@ import { keepListed, takeOut } from './selecting';
 /** As many as the CLI names before the same question (D393). */
 const SHOWN = 20;
 
-const WORDS: Record<BulkMethod, { asks: (count: number) => string; then: string; verb: string }> = {
+interface Words {
+  asks: (count: number) => string;
+  then: string;
+  verb: string;
+}
+
+const CHANGE: Words = { asks: (count) => `Change ${count} tasks?`, then: 'One Undo takes it all back.', verb: 'Change tasks' };
+const WORDS: Partial<Record<BulkChange['method'], Words>> = {
   'task.done': { asks: (count) => `Mark ${count} tasks done?`, then: 'They leave the working list. One Undo brings them all back.', verb: 'Mark done' },
   'task.cancel': { asks: (count) => `Cancel ${count} tasks?`, then: 'They leave the working list and keep everything on them. One Undo brings them all back.', verb: 'Cancel tasks' },
 };
@@ -25,23 +35,24 @@ const WORDS: Record<BulkMethod, { asks: (count: number) => string; then: string;
 /** What the daemon said of the change on `rows`, as they were read right before. */
 interface Trial {
   rows: Picked[];
+  changes: BulkChange[];
   reasons: Reason[];
   failed: ApiError | null;
 }
 
-function useTrial(method: BulkMethod): { trial: Trial | null; tryAgain: () => Promise<void> } {
+function useTrial(changes: BulkChange[]): { trial: Trial | null; tryAgain: () => Promise<void> } {
   const { store } = useStore();
   const { client } = useConnection();
   const [trial, setTrial] = useState<Trial | null>(null);
   const newest = useRef(0);
   const check = useCallback(async () => {
     const mine = (newest.current += 1);
-    const said = await tryBulk(client, method, () => keepListed(store, client)).then(
+    const said = await tryBulk(client, changes, () => keepListed(store, client)).then(
       (tried): Trial => ({ ...tried, failed: null }),
-      (err: unknown): Trial => ({ rows: store.task.several.get().rows, reasons: [], failed: toApiError(err) }),
+      (err: unknown): Trial => ({ rows: store.task.several.get().rows, changes, reasons: [], failed: toApiError(err) }),
     );
     if (mine === newest.current) setTrial(said);
-  }, [client, method, store]);
+  }, [changes, client, store]);
   useEffect(() => {
     void check();
     return () => void (newest.current += 1);
@@ -85,19 +96,20 @@ function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => voi
   );
 }
 
-export function SelectionAsk({ method }: { method: BulkMethod }) {
+export function SelectionAsk({ asking }: { asking: BulkChange[] }) {
   const { store } = useStore();
   const { several, steps } = store.task;
-  const { trial, tryAgain } = useTrial(method);
+  const { trial, tryAgain } = useTrial(asking);
+  const { method } = asking[0]!;
   const question = useMemo(() => ({ key: method, label: '' }), [method]);
   const close = () => several.endAsking();
-  const ask = { question, keep: close, finish: close, write: useWrite('task.bulk', method) };
-  const { asks, then, verb } = WORDS[method];
-  const { rows, reasons, failed } = trial ?? { rows: several.get().rows, reasons: [], failed: null };
+  const ask = { question, keep: close, finish: close, write: useWrite(BULK, method) };
+  const { asks, then, verb } = WORDS[method] ?? CHANGE;
+  const { rows, changes, reasons, failed } = trial ?? { rows: several.get().rows, changes: asking, reasons: [], failed: null };
 
   async function send(still: () => void): Promise<null> {
     try {
-      await steps.send('task.bulk', bulkParams(method, rows), undefined, still);
+      await steps.send(BULK, bulkParams(changes, rows), undefined, still);
     } catch (err) {
       const refused = reasonsOf(err, rows);
       if (refused === null) throw err;
@@ -111,6 +123,7 @@ export function SelectionAsk({ method }: { method: BulkMethod }) {
     }
     // Another question may be open by now: this answer does not close that one.
     still();
+    store.fields.discard(BULK, FORM);
     return null;
   }
 
@@ -119,11 +132,14 @@ export function SelectionAsk({ method }: { method: BulkMethod }) {
   }
 
   return (
-    <PaneAsk ask={ask} label={asks(rows.length)} subject={JSON.stringify([rows, reasons])} waiting={waitingFor(trial)} method="task.bulk" verb={verb} keepLabel="Keep them" done="" send={send}>
+    <PaneAsk ask={ask} label={asks(rows.length)} subject={JSON.stringify([rows, changes, reasons])} waiting={waitingFor(trial)} method={BULK} verb={verb} keepLabel="Keep them" done="" send={send}>
       <p>
         <strong>{asks(rows.length)}</strong>
         {reasons.length === 0 && ` ${then}`}
       </p>
+      {changeLines(changes).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
       {failed !== null && <Refusal error={failed} />}
       {reasons.map(({ why, tasks }) => (
         <div key={why}>

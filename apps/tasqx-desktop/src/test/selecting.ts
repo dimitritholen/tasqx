@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 
 import type { TaskRow } from '../api/types';
+import type { BulkChange } from '../state/bulkChange';
 import { baselineScript, live } from './harness';
 import type { Harness } from './harness';
 import { EDIT_CAPABILITIES, fails, ScriptedStep, taskDetail, taskList, taskRow } from './scripted';
@@ -17,7 +18,7 @@ export const BULK_CAPABILITIES = {
 export interface Server {
   rows: TaskRow[];
   /** What the daemon has against a change of a task, by its number. */
-  against: Map<number, { message: string; data?: unknown }>;
+  against: Map<number, { code?: string; message: string; data?: unknown }>;
 }
 
 interface Entry {
@@ -36,16 +37,21 @@ function listOf(server: Server, params: Record<string, unknown>) {
   return taskList(rows, { total: all.length, next_offset: next < all.length ? next : null });
 }
 
+/** What the daemon makes of any date. */
+const FRIDAY = '2027-01-01T00:00:00Z';
+
 function bulk(server: Server, params: Record<string, unknown>) {
+  const changes = params['changes'] as BulkChange[];
   const tasks = (params['tasks'] as Entry[]).map((entry) => ({ entry, row: server.rows.find((row) => row.id === entry.ref)! }));
   const refused = tasks.flatMap(({ entry, row }) => {
     const why = row._rev === entry.expected_rev ? server.against.get(row.short_id) : { message: 'expected_rev 1 but task is at rev 2', data: { current: row._rev } };
     return why === undefined ? [] : [{ short_id: row.short_id, code: 'conflict', data: null, ...why }];
   });
   if (refused.length > 0) return fails('conflict', 'nothing was changed: …', { refused });
-  const result = { count: tasks.length, dry_run: params['dry_run'] === true, tasks: tasks.map(({ row }) => ({ short_id: row.short_id, title: row.title, _rev: row._rev + 1, results: [{}] })) };
+  const result = { count: tasks.length, dry_run: params['dry_run'] === true, tasks: tasks.map(({ row }) => ({ short_id: row.short_id, title: row.title, _rev: row._rev + 1, results: changes.map(({ params: { set } }) => (set === undefined ? {} : { set: set['due'] == null ? set : { ...set, due: FRIDAY } })) })) };
   if (params['dry_run'] === true) return result;
-  server.rows = server.rows.filter((row) => !tasks.some((task) => task.row === row));
+  const isLast = changes.some(({ method }) => method === 'task.done' || method === 'task.cancel');
+  server.rows = server.rows.flatMap((row) => (!tasks.some((task) => task.row === row) ? [row] : isLast ? [] : [{ ...row, _rev: row._rev + 1 }]));
   return new ScriptedStep(4, result);
 }
 

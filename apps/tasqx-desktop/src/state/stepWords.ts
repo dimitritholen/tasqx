@@ -2,6 +2,8 @@ import type { ApiError } from '../api/envelope';
 import type { EventRow, TaskDetail } from '../api/types';
 import { isMac } from '../platform';
 import { activityLine, severalLine } from './activity';
+import { changedNames } from './bulkChange';
+import type { BulkChange } from './bulkChange';
 
 /** Steps in words (D395): the sentences of the activity list, with titles. Nobody in the app knows a step by its number. */
 
@@ -42,8 +44,10 @@ const DECIDED = new Map<unknown, string>([['accept', 'accept'], ['decline', 'can
 /** What a write did, from what was sent and answered; null for one that has no line. `title` is what the task was called before it. */
 export function wroteText(method: string, params: Record<string, unknown>, result: unknown, title?: string): string | null {
   if (method === 'task.bulk') {
-    const [change] = params['changes'] as { method: string }[];
-    return severalLine(SAID.get(change!.method)!, (result as { count: number }).count);
+    const changes = params['changes'] as [BulkChange, ...BulkChange[]];
+    const { count } = result as { count: number };
+    const op = SAID.get(changes[0].method)!;
+    return op === 'done' || op === 'cancel' ? severalLine(op, count) : `${severalLine('modify', count)}: ${changedNames(changes).join(', ')}`;
   }
   const op = method === 'task.triage' ? DECIDED.get(params['action']) : SAID.get(method);
   if (op === undefined) return null;

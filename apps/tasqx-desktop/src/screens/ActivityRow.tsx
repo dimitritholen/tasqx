@@ -107,14 +107,13 @@ function others({ events, more }: ActivityItem): string {
   return count === 0 ? '' : ` and ${more ? 'at least ' : ''}${count} more ${count === 1 && !more ? 'task' : 'tasks'}`;
 }
 
-function Sentence({ line, rest, open }: { line: ActivityLine; rest: string; open: OpenActivityTask }) {
-  if (line.task === null) return <span className="activity-text">{line.text + rest}</span>;
+function Sentence({ line, open }: { line: ActivityLine; open: OpenActivityTask }) {
+  if (line.task === null) return <span className="activity-text">{line.text}</span>;
   return (
     <span className="activity-text">
       {line.before}
       <TaskLink task={line.task} open={open} />
       {line.after}
-      {rest}
     </span>
   );
 }
@@ -122,13 +121,13 @@ function Sentence({ line, rest, open }: { line: ActivityLine; rest: string; open
 /** One event as a sentence, or the same one on several tasks, or a run of imports. */
 export function ActivityRow({ item, names, now, open }: { item: ActivityItem; names: Names; now: number; open: OpenActivityTask }) {
   const [event] = item.events as [EventRow, ...EventRow[]];
-  const line = activityLine(event, names);
   const rest = others(item);
+  const line = activityLine(event, names, rest);
   const isRun = event.op === 'import' && rest !== '';
   return (
-    <li className="activity-item" data-row tabIndex={-1} title={isRun ? undefined : `${line.text}${rest} · ${relativeTime(event.ts, now).absolute}`}>
+    <li className="activity-item" data-row tabIndex={-1} title={isRun ? undefined : `${line.text} · ${relativeTime(event.ts, now).absolute}`}>
       <Icon name={line.icon} />
-      {isRun ? <Imports item={item} names={names} open={open} /> : <Sentence line={line} rest={rest} open={open} />}
+      {isRun ? <Imports item={item} names={names} open={open} /> : <Sentence line={line} open={open} />}
       <time className="activity-when" dateTime={event.ts}>
         {when(event.ts, now)}
       </time>

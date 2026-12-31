@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 
+import { splitTags } from '../state/bulkChange';
 import type { Created } from '../state/openTask';
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
@@ -9,7 +10,6 @@ import { useForm } from './paneWrites';
 import { setSelection } from './route';
 import type { Prefill } from './route';
 import { DATE_HINT, PRIORITIES, useProjectNames } from './taskFields';
-import { splitTags } from './TaskTags';
 import { WriteButton } from './WriteButton';
 
 export interface NewTaskFormProps {

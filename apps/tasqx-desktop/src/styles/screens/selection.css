@@ -5,7 +5,7 @@
   display: contents;
 }
 
-.topbar-summary:has(.selection-line button) {
+.topbar-summary:has(.selection-line [role='status']:not(:empty)) {
   display: flex;
   flex: none;
   align-items: center;
@@ -51,6 +51,17 @@
 
 .pane-selection-hint {
   padding: var(--space-3) var(--space-4);
+}
+
+.pane-remove-tags {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pane-remove-tags legend {
+  padding: 0;
 }
 
 .pane-ask-tasks {
