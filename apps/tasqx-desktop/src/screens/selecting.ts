@@ -67,13 +67,17 @@ function openLast(store: DashboardStore, rows: Picked[]): void {
   if (rows.length === 1) open(store, rows[0]!.short_id);
 }
 
-/** Choose the row `at` of `page`; with a key, from the row `near` it. */
-export function choose(store: DashboardStore, page: Picked[], at: number, choice: Choice, near = at): void {
+/** Select up to the row `at` of `page`; a new range starts at `near`. */
+export function stretch(store: DashboardStore, page: Picked[], at: number, near = at): void {
+  openLast(store, store.task.several.stretch(page, at, openTask(store), near));
+}
+
+/** Choose the row `at` of `page`. */
+export function choose(store: DashboardStore, page: Picked[], at: number, choice: Choice): void {
   const row = page[at]!;
   if (choice === 'one') return open(store, row.short_id);
-  const { several } = store.task;
-  const from = openTask(store);
-  const rows = choice === 'add' ? several.toggle(row, from) : several.stretch(page, at, from, near);
+  if (choice === 'range') return stretch(store, page, at);
+  const rows = store.task.several.toggle(row, openTask(store));
   if (rows.length === 0) open(store, null);
   openLast(store, rows);
 }

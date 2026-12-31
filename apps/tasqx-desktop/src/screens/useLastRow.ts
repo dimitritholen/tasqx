@@ -4,10 +4,7 @@ import type { RefObject } from 'react';
 import type { TaskRow } from '../api/types';
 
 /** The row that had the focus last, in the list as it was then. */
-interface Last {
-  at: number;
-  rows: TaskRow[];
-}
+type Last = { at: number; rows: TaskRow[] };
 
 /** Where that row is now, or the nearest one that is left: the next, else the one before. */
 function placeIn(rows: TaskRow[], { at, rows: was }: Last): number {
