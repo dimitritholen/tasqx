@@ -190,7 +190,7 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
 | `r` | Load again. When offline, try to connect now |
-| `Esc` | Close the dialog, leave the text field, close the pane, go back from several selected tasks to one, then clear the filter; on Graph clear the selection. One at a time |
+| `Esc` | Close the dialog, leave the text field, go back from several selected tasks to one, close the pane, then clear the filter; on Graph clear the selection. One at a time |
 
 In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
 `d` marks it done. A letter does nothing while you type in a text field or are on a
