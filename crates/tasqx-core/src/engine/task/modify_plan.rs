@@ -230,7 +230,7 @@ impl Engine {
                 }
                 other => {
                     return Err(ApiError::bad_request(format!(
-                        "field not modifiable: {other} (modifiable: {})",
+                        "field not modifiable: {other} (modifiable: {}, move_due)",
                         Self::MODIFIABLE_FIELDS.join(", ")
                     )));
                 }
