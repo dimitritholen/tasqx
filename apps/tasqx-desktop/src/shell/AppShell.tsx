@@ -129,6 +129,7 @@ export function AppShell({
   const opener = useRef<Element | null>(null);
   const mainRef = useRef<HTMLElement>(null);
 
+  const takesEsc = keys.some((hint) => hint.esc);
   const paneShown = inspector !== undefined && layout.inspectorOpen && paneSubject;
   const rail = viewport === 'floor' || (viewport === 'narrow' && paneShown) || (viewport === 'wide' && layout.sidebarCollapsed);
   const width = viewport === 'wide' ? clampInspector(layout.inspectorWidth) : undefined;
@@ -162,9 +163,8 @@ export function AppShell({
       {
         keys: 'Escape',
         global: true,
-        // Innermost first, one thing per press: the palette and the keys sheet
-        // stop their own Esc, then a text field is left, then the pane closes,
-        // then the screen's own (a filter cleared).
+        // Innermost first, one thing per press: the palette and the keys sheet stop their own Esc, then a text field
+        // is left, then a screen that names Esc among its keys, then the pane closes, then the screen's own (a filter cleared).
         run: () => {
           if (paletteOpen) return setPaletteOpen(false);
           if (keysOpen) return setKeysOpen(false);
@@ -174,8 +174,7 @@ export function AppShell({
             restoreFocus(selectedRow(), () => mainRef.current);
             return;
           }
-          if (paneShown) return closePane();
-          runEscapeFallback();
+          return paneShown && !takesEsc ? closePane() : void runEscapeFallback();
         },
       },
       { keys: '?', run: () => setKeysOpen(true) },
@@ -183,7 +182,7 @@ export function AppShell({
       ...CHORDS.map((item) => ({ keys: item.chord, run: go(item.screen) })),
       { keys: 'r', run: () => onRefresh?.() },
     ];
-  }, [closePane, inspector, keysOpen, onRefresh, paletteOpen, paneShown, togglePane]);
+  }, [closePane, inspector, keysOpen, onRefresh, paletteOpen, paneShown, takesEsc, togglePane]);
   useShortcuts(bindings);
 
   // The pane toggle is the shell's, because only the shell knows the pane.
@@ -261,7 +260,7 @@ export function AppShell({
       ]
     : [
         ...keys.filter((hint) => hint.sheet !== true && !(readOnly && hint.write)),
-        ...(inspector === undefined
+        ...(inspector === undefined || (paneShown && takesEsc)
           ? []
           : // The pane hint leads the strip at the window floor, so it is never the one cut.
             [paneShown ? { keys: 'Esc', label: 'close pane', esc: true } : { keys: 'i', label: 'pane', esc: true }]),

@@ -26,12 +26,13 @@ async function loadCounts(client: ApiClient, filter: string): Promise<ListCounts
 /** How many are selected, with what a mouse needs to go on or to stop. The status is there before its text, or a screen reader misses it. */
 function SelectionLine({ total }: { total: number }) {
   const { several } = useStore().store.task;
-  const count = useSeveral().rows.length;
+  const { at, rows } = useSeveral();
+  const count = rows.length;
   const pane = usePane();
   return (
     <div className="selection-line">
       <div role="status" data-testid="selection-count">
-        {count > 0 && (count === total ? `All ${count} selected` : `${count} selected`)}
+        {at === 'reading' ? 'Selecting all…' : count > 0 && (count === total ? `All ${count} selected` : `${count} selected`)}
       </div>
       {count > 0 && (
         <>
@@ -51,12 +52,12 @@ function SelectionLine({ total }: { total: number }) {
 export function ListSummary() {
   const { route, taskPage, tasks } = useStore().state;
   const { filter } = route;
-  const isSeveral = useSeveral().rows.length > 0;
+  const isOne = useSeveral().at === 'none';
   const { data, fresh } = useLiveRead('list-counts', filter, 'page', (client) => loadCounts(client, filter));
   return (
     <>
       <SelectionLine total={taskPage.total} />
-      {!isSeveral && (
+      {isOne && (
         <TasksSummary
           filter={filter}
           total={taskPage.total}

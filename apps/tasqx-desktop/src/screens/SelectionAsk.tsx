@@ -10,7 +10,7 @@ import { Button } from '../ui/primitives';
 import { PaneAsk } from './PaneAsk';
 import { Refusal } from './paneParts';
 import { useWrite } from './paneWrites';
-import { keepListed } from './selecting';
+import { keepListed, takeOut } from './selecting';
 
 /** The question before a change of several tasks (D397): what happens to which, tried by the daemon, and the yes to exactly that. */
 
@@ -59,6 +59,13 @@ function waitingFor(trial: Trial | null): string | undefined {
   return trial.reasons.length > 0 ? 'Nothing is changed while one of them refuses. Take it out of the selection to go on without it.' : undefined;
 }
 
+/** `#2 “Its title” and 3 more: changed just now.` */
+function inOneLine({ why, tasks }: Reason): string {
+  const [first, ...more] = tasks;
+  const names = first === undefined ? '' : `#${first.short_id} “${first.title}”${more.length > 0 ? ` and ${more.length} more` : ''}: `;
+  return `${names}${why}.`;
+}
+
 function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => void }) {
   return (
     <ul className="pane-ask-tasks">
@@ -79,10 +86,11 @@ function Names({ rows, onTake }: { rows: Picked[]; onTake?: (row: Picked) => voi
 }
 
 export function SelectionAsk({ method }: { method: BulkMethod }) {
-  const { several, steps } = useStore().store.task;
+  const { store } = useStore();
+  const { several, steps } = store.task;
   const { trial, tryAgain } = useTrial(method);
   const question = useMemo(() => ({ key: method, label: '' }), [method]);
-  const close = () => several.ask(null);
+  const close = () => several.endAsking();
   const ask = { question, keep: close, finish: close, write: useWrite('task.bulk', method) };
   const { asks, then, verb } = WORDS[method];
   const { rows, reasons, failed } = trial ?? { rows: several.get().rows, reasons: [], failed: null };
@@ -91,8 +99,14 @@ export function SelectionAsk({ method }: { method: BulkMethod }) {
     try {
       await steps.send('task.bulk', bulkParams(method, rows), undefined, still);
     } catch (err) {
-      if (reasonsOf(err, rows) === null) throw err;
+      const refused = reasonsOf(err, rows);
+      if (refused === null) throw err;
       await tryAgain();
+      // With one task left there is no question any more to say it in.
+      if (several.get().at === 'none') {
+        steps.refuse(`Nothing was changed. ${refused.map(inOneLine).join(' ')}`);
+        return null;
+      }
       throw new ApiError('conflict', 'it changed since it was read');
     }
     // Another question may be open by now: this answer does not close that one.
@@ -101,8 +115,7 @@ export function SelectionAsk({ method }: { method: BulkMethod }) {
   }
 
   function take({ id }: Picked): void {
-    several.drop(id);
-    void tryAgain();
+    if (takeOut(store, id)) void tryAgain();
   }
 
   return (

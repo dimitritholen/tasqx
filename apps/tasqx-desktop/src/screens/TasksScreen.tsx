@@ -96,11 +96,7 @@ export function TasksScreen() {
 
   // The last links of the Esc chain on this screen: a selection of several, then a filter that is not the default.
   const clearOne = useCallback(() => {
-    const { several } = store.task;
-    if (several.get().rows.length > 0) {
-      several.clear();
-      return true;
-    }
+    if (store.task.several.back()) return true;
     if (target.filter === DEFAULT_ROUTE.filter) return false;
     setFilter(DEFAULT_ROUTE.filter);
     return true;

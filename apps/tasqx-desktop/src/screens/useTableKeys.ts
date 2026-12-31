@@ -38,13 +38,9 @@ export function useTableKeys({ rows, rowRefs, multiple, onMove }: Table): (event
 
   /** What a key does to the selection itself; whether it was one of those. */
   function select(event: KeyboardEvent, at: number): boolean {
-    const has = store.task.several.get().rows.length > 0;
-    if (event.key === ' ') choose(store, rows, at, 'add');
-    else if (event.key === 'Escape' && has) store.task.several.clear();
-    else return false;
+    if (event.key !== ' ') return false;
+    choose(store, rows, at, 'add');
     event.preventDefault();
-    // One press does one thing: the pane does not close with it.
-    event.stopPropagation();
     return true;
   }
 
@@ -60,7 +56,7 @@ export function useTableKeys({ rows, rowRefs, multiple, onMove }: Table): (event
     if (event.key !== 'Enter') return step(event, at);
     if (mod) return;
     event.preventDefault();
-    if (store.task.several.get().rows.length === 0) choose(store, rows, at, 'one');
+    if (store.task.several.get().at === 'none') choose(store, rows, at, 'one');
     // Enter reads the row, or the selection: it opens the pane, and Esc brings focus back here.
     pane.open(event.target);
   };

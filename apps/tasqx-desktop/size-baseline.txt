@@ -22,8 +22,8 @@ src/screens/MemoryScreen.tsx	lines	73	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
 src/screens/TaskTable.tsx	lines	109	TaskTable
-src/screens/TasksScreen.tsx	lines	77	TasksScreen
-src/shell/AppShell.tsx	file	413
+src/screens/TasksScreen.tsx	lines	73	TasksScreen
+src/shell/AppShell.tsx	file	412
 src/shell/AppShell.tsx	lines	284	AppShell
 src/shell/KeyStrip.tsx	lines	76	KeysDialog
 src/shell/shortcuts.ts	depth	4	onKeyDown

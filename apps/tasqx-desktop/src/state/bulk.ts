@@ -46,7 +46,7 @@ export interface Reason {
   tasks: Picked[];
 }
 
-const CHANGED = 'it changed just now';
+const CHANGED = 'changed just now';
 
 /** How often a task may change between the read and the check after it. */
 const TRIES = 3;

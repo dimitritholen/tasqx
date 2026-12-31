@@ -9,18 +9,20 @@ import type { TaskRow } from '../api/types';
 export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | '_rev'>;
 export type BulkMethod = 'task.done' | 'task.cancel';
 
-export interface Several {
-  /** None, or at least two. */
+/** `reading` is all that the filter gives, on its way: until it is here nothing else happens to a task. `asking` is the question over the tasks. */
+type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; method: BulkMethod };
+
+export type Several = Stage & {
+  /** None, or at least two. While reading, what was selected before. */
   rows: Picked[];
   ids: ReadonlySet<string>;
-  /** What the reader is asked to say yes to. */
-  asking: BulkMethod | null;
-}
+};
 
-const NONE: Several = { rows: [], ids: new Set(), asking: null };
+const NONE: Several = { at: 'none', rows: [], ids: new Set() };
+const HELD: Stage = { at: 'several' };
 
 export class Selection {
-  private now = NONE;
+  private now: Several = NONE;
   /** Where Shift stretches from, and what was selected when that row was chosen. */
   private from: { id: string; base: Picked[] } | null = null;
   /** Bumped by every choice: a "select all" that is overtaken lands nowhere. */
@@ -52,6 +54,14 @@ export class Selection {
     this.put(NONE);
   }
 
+  /** One step back: from what is still being read to what was selected, or else to one task. Whether there was one. */
+  back(): boolean {
+    const { at, rows } = this.now;
+    if (at === 'reading') this.choose(rows);
+    else if (at !== 'none') this.clear();
+    return at !== 'none';
+  }
+
   /** Add `row` or take it out. Each choice starts from `open` while nothing else is selected, and answers what is selected now. */
   toggle(row: Picked, open: Picked[]): Picked[] {
     const was = this.selected(open);
@@ -75,10 +85,18 @@ export class Selection {
   /** Select what `read` brings, unless something else was chosen by then: null. */
   async all(read: () => Promise<Picked[]>): Promise<Picked[] | null> {
     const mine = (this.choice += 1);
-    const rows = await read();
-    if (mine !== this.choice) return null;
-    this.from = null;
-    return this.choose(rows);
+    const { rows, ids } = this.now;
+    this.put({ at: 'reading', rows, ids });
+    try {
+      const all = await read();
+      if (mine !== this.choice) return null;
+      this.from = null;
+      return this.choose(all);
+    } catch (err) {
+      if (mine !== this.choice) return null;
+      this.choose(rows);
+      throw err;
+    }
   }
 
   /** Keep only what is in `listed`, in its newest copy: the answer can be older than what is held. */
@@ -90,16 +108,17 @@ export class Selection {
         return read === undefined ? [] : [read._rev < row._rev ? row : read];
       });
     if (this.from !== null) this.from = { ...this.from, base: kept(this.from.base) };
-    return this.hold(kept(this.now.rows), this.now.asking);
+    return this.hold(kept(this.now.rows), this.now);
   }
 
-  /** Take one task out from within the question, which then is about the rest. */
-  drop(id: string): void {
-    this.keep(this.now.rows.filter((row) => row.id !== id));
+  ask(method: BulkMethod): void {
+    const { at, rows } = this.now;
+    if (at === 'several') this.hold(rows, { at: 'asking', method });
   }
 
-  ask(asking: BulkMethod | null): void {
-    if (this.now.rows.length > 0 && this.now.asking !== asking) this.put({ ...this.now, asking });
+  /** The question goes, the tasks stay. */
+  endAsking(): void {
+    if (this.now.at === 'asking') this.hold(this.now.rows, HELD);
   }
 
   private selected(open: Picked[]): Picked[] {
@@ -109,11 +128,11 @@ export class Selection {
   /** A question was about the tasks selected before, so it goes. */
   private choose(rows: Picked[]): Picked[] {
     this.choice += 1;
-    return this.hold(rows, null);
+    return this.hold(rows, HELD);
   }
 
-  private hold(rows: Picked[], asking: BulkMethod | null): Picked[] {
-    this.put(rows.length < 2 ? NONE : { rows, ids: new Set(rows.map(({ id }) => id)), asking });
+  private hold(rows: Picked[], stage: Stage): Picked[] {
+    this.put(rows.length < 2 ? NONE : { ...stage, rows, ids: new Set(rows.map(({ id }) => id)) });
     return rows;
   }
 

@@ -12,6 +12,7 @@ import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { useFocusAfterSwitch } from './shell/pane';
 import { formatRoute, navigate, useRoute } from './shell/router';
 import type { Route, Screen } from './shell/router';
+import type { KeyHint } from './shell/KeyStrip';
 import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { useUpdateCheckOnStart } from './shell/updates';
@@ -41,6 +42,7 @@ import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { Notices } from './screens/Notices';
+import { useSeveral } from './screens/selecting';
 import { StepBar } from './screens/StepBar';
 import { ListSummary } from './screens/ListSummary';
 import { SyncPanel } from './screens/SyncPanel';
@@ -130,7 +132,7 @@ function ConnectedApp() {
   );
 
   const { cards, running, now, stands } = useShell();
-  const chartKeys = useChartKeys();
+  const keys = useScreenKeys(route.screen);
   // The baseline has landed at least once in this window: there is a copy to show.
   const hasCopy = dashboard.summary.data.report !== null;
   // Whether the screen in view has one is its own matter (#127); Settings shows nothing it read.
@@ -161,11 +163,11 @@ function ConnectedApp() {
         }
         connection={<ConnectionLine state={state} />}
         summary={cold ? undefined : screenSummary(route, dashboard, cards)}
-        keys={screenKeys(route.screen, chartKeys)}
+        keys={keys}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
         stepBar={<StepBar />}
-        paneSubject={paneSubject(route, dashboard)}
+        paneSubject={usePaneSubject(route, dashboard)}
         paneKey={paneKey(route, dashboard)}
         banner={
           <>
@@ -197,6 +199,12 @@ function ConnectedApp() {
   );
 }
 
+function useScreenKeys(screen: Screen): KeyHint[] {
+  const chart = useChartKeys();
+  const isSeveral = useSeveral().at !== 'none';
+  return screenKeys(screen, chart, isSeveral);
+}
+
 /** The pane of a screen. Keyed on the store by its caller: what it read is that store's (D336). */
 function Inspector({ screen }: { screen: Screen }) {
   const { state, store } = useStore();
@@ -217,9 +225,11 @@ function screenSummary({ screen, query }: Route, state: DashboardState, cards: C
  * Whether the pane has anything to show (D307): it closes itself when nothing
  * is selected. Tasks and the dashboard open the selection in place instead.
  */
-function paneSubject(route: Route, state: DashboardState): boolean {
+function usePaneSubject(route: Route, state: DashboardState): boolean {
+  const isSeveral = useSeveral().rows.length > 0;
   const { screen } = route;
   const key = paneKey(route, state);
+  if (isSeveral) return true;
   if (screen === 'tasks' || screen === 'dashboard') return state.route.sel !== null;
   return key !== null;
 }

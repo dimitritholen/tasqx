@@ -4,6 +4,7 @@ import { useConnection } from '../api';
 import type { ApiClient } from '../api/client';
 import { toApiError } from '../api/envelope';
 import { isMac } from '../platform';
+import { usePane } from '../shell/pane';
 import { currentRoute } from '../shell/router';
 import { MOST, readListed } from '../state/bulk';
 import type { Picked, Several } from '../state/selection';
@@ -70,13 +71,23 @@ export async function chooseAll(store: DashboardStore, client: ApiClient): Promi
   }
 }
 
+/** Take one task out from within the question, which then is about the rest. Whether there is a rest to ask about. */
+export function takeOut(store: DashboardStore, id: string): boolean {
+  const { several } = store.task;
+  const rows = several.keep(several.get().rows.filter((row) => row.id !== id));
+  openLast(store, rows);
+  return rows.length > 1;
+}
+
 /** Read the list again and let go of what is not in it any more. Answers what is still selected. */
 export async function keepListed(store: DashboardStore, client: ApiClient): Promise<Picked[]> {
   const { filter, sort } = store.getRoute();
   const { several } = store.task;
   const listed = await readListed(client, { filter, sort });
   // Of the filter before this one: the read for the new one is on its way.
-  if (store.getRoute().filter !== filter || several.get().rows.length === 0) return several.get().rows;
+  const { at, rows: held } = several.get();
+  // Or a choice since: then this read is not about it.
+  if (store.getRoute().filter !== filter || at === 'none' || at === 'reading') return held;
   const rows = several.keep(listed);
   openLast(store, rows);
   return rows;
@@ -91,15 +102,19 @@ export async function keepListed(store: DashboardStore, client: ApiClient): Prom
 export function useKeptSelection({ filter, sel }: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
-  const { rows, asking } = useSeveral();
-  const holds = rows.length > 0 && asking === null && state.status === 'live';
+  const { shown } = usePane();
+  const holds = useSeveral().at === 'several' && state.status === 'live';
 
-  useEffect(() => () => store.task.several.ask(null), [filter, store]);
+  useEffect(() => () => store.task.several.endAsking(), [filter, store]);
+  // Nobody sees a question whose pane is closed.
+  useEffect(() => {
+    if (!shown) store.task.several.endAsking();
+  }, [shown, store]);
   useEffect(() => {
     if (!holds) return;
     const read = () =>
       void store.reads.run('selection', async () => {
-        if (store.task.several.get().asking === null) await keepListed(store, client);
+        if (store.task.several.get().at === 'several') await keepListed(store, client);
       });
     read();
     return store.reads.watch('page', read);

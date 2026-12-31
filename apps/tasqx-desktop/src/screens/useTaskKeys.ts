@@ -39,7 +39,7 @@ function useRowKeys(): Binding[] {
   const bulk = can('task.bulk', 'dry_run');
   return useMemo(() => {
     const { several } = store.task;
-    const isSeveral = () => several.get().rows.length > 0;
+    const isOne = () => several.get().at === 'none';
     const press = (key: string, methodFor: (status: string) => string) => {
       if (!rowActionsFocused(sel) || pressPaneKey(key)) return;
       const row = rows.find((candidate) => candidate.short_id === sel);
@@ -47,14 +47,14 @@ function useRowKeys(): Binding[] {
     };
     const askDone = () => {
       const from = document.activeElement;
-      if (from?.closest('[data-row-actions]') == null) return;
+      if (several.get().at === 'reading' || from?.closest('[data-row-actions]') == null) return;
       // A daemon that cannot is said to be too old in the pane.
       if (!pane.shown) pane.open(from as HTMLElement);
       if (bulk) several.ask('task.done');
     };
     return [
-      { keys: 's', run: () => !isSeveral() && press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
-      { keys: 'd', run: () => (isSeveral() ? askDone() : press('d', () => 'task.done')) },
+      { keys: 's', run: () => isOne() && press('s', (status) => (status === 'active' ? 'task.stop' : 'task.start')) },
+      { keys: 'd', run: () => (isOne() ? press('d', () => 'task.done') : askDone()) },
     ];
   }, [bulk, pane, rows, sel, store, writable]);
 }
