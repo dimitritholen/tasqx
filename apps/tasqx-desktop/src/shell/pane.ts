@@ -12,7 +12,7 @@ import { navigate } from './router';
 export type PaneControl = {
   /** Whether the pane is on screen now (open, and the screen has a subject for it). */
   shown: boolean;
-  /** Open the pane. `opener` gets focus back when it closes, unless a row has it after that; null is the open task. */
+  /** Open the pane. An `opener` gets focus back when it closes, unless a row has it after that; null is the open task. Without one it is the row that has or had it. */
   open: (opener?: HTMLElement | null) => void;
   close: () => void;
   /** Give the focus back to where it was beside the pane: the row that had it last, or the nearest that is left. */
