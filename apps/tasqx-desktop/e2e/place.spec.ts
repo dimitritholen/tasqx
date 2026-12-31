@@ -120,6 +120,13 @@ for (const [name, close] of Object.entries(CLOSED_BY)) {
   });
 }
 
+test('the pane opened with its button in the bar gives the focus to the row too', async ({ page }) => {
+  await selectThree(page);
+  await page.getByRole('button', { name: 'Show inspector' }).click();
+  await inspector(page).getByRole('button', { name: 'Close pane' }).click();
+  await goesOnFromFour(page);
+});
+
 test('the pane closed with Escape gives the focus to the row that had it last, not to the one that opened it', async ({ page }) => {
   await row(page, 2).click();
   await page.keyboard.press('Enter');

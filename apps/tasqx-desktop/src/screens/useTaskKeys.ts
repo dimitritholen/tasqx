@@ -48,8 +48,8 @@ function useRowKeys(): Binding[] {
     };
     const askDone = () => {
       if (several.get().at === 'reading') return;
-      // A daemon that cannot is said to be too old in the pane.
       const fromPane = document.activeElement?.closest('.inspector') != null;
+      // A daemon that cannot is said to be too old in the pane.
       if (!pane.shown) pane.open();
       if (bulk) several.ask(DONE, fromPane);
     };

@@ -150,10 +150,7 @@ export function AppShell({
 
   const pane = useMemo<PaneControl>(() => ({ shown: paneShown, open: openPane, close: closePane, back }), [paneShown, openPane, closePane, back]);
 
-  const togglePane = useCallback(
-    (from?: HTMLElement | null) => (paneShown ? closePane() : openPane(from)),
-    [paneShown, openPane, closePane],
-  );
+  const togglePane = useCallback(() => (paneShown ? closePane() : openPane()), [paneShown, openPane, closePane]);
 
   const bindings = useMemo<Binding[]>(() => {
     const go = (target: Screen) => () => navigate({ screen: target, query: {} });
@@ -176,7 +173,7 @@ export function AppShell({
         },
       },
       { keys: '?', run: () => setKeysOpen(true) },
-      ...(inspector === undefined ? [] : [{ keys: 'i', run: () => togglePane() }]),
+      ...(inspector === undefined ? [] : [{ keys: 'i', run: togglePane }]),
       ...CHORDS.map((item) => ({ keys: item.chord, run: go(item.screen) })),
       { keys: 'r', run: () => onRefresh?.() },
     ];
@@ -185,7 +182,7 @@ export function AppShell({
 
   // The pane toggle is the shell's, because only the shell knows the pane.
   const paletteCommands = commands.map((command) =>
-    command.id === 'toggle-inspector' ? { ...command, run: () => togglePane() } : command,
+    command.id === 'toggle-inspector' ? { ...command, run: togglePane } : command,
   );
 
   function resize(next: number): void {
@@ -360,7 +357,7 @@ export function AppShell({
                 title={paneShown ? 'Close the detail pane (Esc)' : 'Open the detail pane (i)'}
                 aria-keyshortcuts="i"
                 aria-pressed={paneShown}
-                onClick={(event) => togglePane(event.currentTarget)}
+                onClick={togglePane}
               />
             )}
           </header>
