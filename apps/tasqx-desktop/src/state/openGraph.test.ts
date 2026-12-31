@@ -7,6 +7,7 @@ import type { GraphModel, GraphRequest } from './graph';
 import { syncGraphModel } from './graphSync';
 import { initialState } from './initialState';
 import { OpenGraph } from './openGraph';
+import { Steps } from './steps';
 
 const ROOT = 'task:a';
 const request: GraphRequest = { ...DEFAULT_GRAPH_REQUEST, root: ROOT };
@@ -30,7 +31,7 @@ function opened() {
         }),
       ),
   } as unknown as ApiClient;
-  const graph = new OpenGraph({ read: () => state, client: () => client, set: (patch) => void (state = { ...state, ...patch }) });
+  const graph = new OpenGraph({ read: () => state, client: () => client, set: (patch) => void (state = { ...state, ...patch }), steps: () => new Steps(() => client) });
   const ids = () => state.graph.data?.nodes.map((node) => node.id).slice(1);
   return { graph, asks, ids, state: () => state, close: () => void (state = initialState()) };
 }

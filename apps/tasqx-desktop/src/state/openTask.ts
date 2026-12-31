@@ -207,13 +207,17 @@ export class OpenTask {
    * reader saw, it goes ahead on that one. A daemon that takes no
    * `expected_rev` cannot refuse, so there the task is read just before; what
    * lands between that read and the write is not seen.
+   *
+   * A guard with `still` alone compares nothing: a link and a tag go by a key
+   * that nothing else can have.
    */
-  write<T = unknown>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
+  write<T = unknown>(id: string, method: string, params: Record<string, unknown>, guard?: Guard | Pick<Guard, 'still'>): Promise<T> {
     return this.steps.hold(() => this.send<T>(id, method, params, guard));
   }
 
-  private async send<T>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
+  private async send<T>(id: string, method: string, params: Record<string, unknown>, asked?: Guard | Pick<Guard, 'still'>): Promise<T> {
     const client = this.client();
+    const guard = asked !== undefined && 'rev' in asked ? asked : undefined;
     const compared = guard !== undefined && client.supportsParam(method, 'expected_rev');
     let rev = guard?.rev ?? 0;
     if (guard !== undefined && !compared) {
@@ -223,7 +227,7 @@ export class OpenTask {
     // The task that is changed: a blocker is removed from the other end too.
     const subject = guard?.id ?? id;
     for (;;) {
-      guard?.still?.();
+      asked?.still?.();
       try {
         const answer = await client.ask<T>(method, compared ? { ...params, expected_rev: rev } : params);
         this.fields.acknowledge(id);

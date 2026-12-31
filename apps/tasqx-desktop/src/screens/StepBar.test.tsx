@@ -143,7 +143,7 @@ it('a refusal says why and stays until it is closed; anything else goes after a 
   expect(said()).toBe('');
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await wait(60_000);
-  expect(said()).toBe('This cannot be undone: Done #7 “Fix the login”. Nothing was changed. Ctrl+Z cannot go further back than this.');
+  expect(said()).toBe('Your last change cannot be undone, and Ctrl+Z does not skip it. Nothing was changed.');
   fireEvent.click(within(bar()).getByRole('button', { name: 'Dismiss this message' }));
   expect(said()).toBe('');
 });

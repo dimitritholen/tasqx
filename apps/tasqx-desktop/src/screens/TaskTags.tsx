@@ -67,7 +67,7 @@ export function TaskTags({ task }: { task: TaskDetail }) {
           method="tag.remove"
           verb="Remove tag"
           done={`Removed +${ask.key}.`}
-          send={async () => void (await store.task.write(task.id, 'tag.remove', { ref: task.id, tags: [ask.key] }))}
+          send={async (still) => void (await store.task.write(task.id, 'tag.remove', { ref: task.id, tags: [ask.key] }, { still }))}
         >
           <p>
             Remove <span className="mono">+{ask.key}</span> from #{id}?

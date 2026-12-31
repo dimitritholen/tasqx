@@ -68,6 +68,8 @@ export function CloseGuard() {
 function Asking({ asked, onStay }: { asked: number; onStay: () => void }) {
   const { store } = useStore();
   const { client } = useConnection();
+  const { steps } = store.task;
+  useSyncExternalStore(steps.subscribe, steps.waiting);
   const lost = whatIsLost(store, useSyncExternalStore(client.onWrites, client.writesOut));
   // Which asking it was refused at: the next one starts afresh.
   const [refused, setRefused] = useState(0);

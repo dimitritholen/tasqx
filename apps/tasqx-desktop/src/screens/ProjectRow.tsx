@@ -44,7 +44,7 @@ function ArchiveAsk({ project, counts, ask }: ProjectRowProps) {
   const subject = archiveSubject(project, count);
   async function archive(still: Still): Promise<string | null> {
     await counts.check(project, subject, still);
-    const { answer, holds } = await writeProject<Archived>(client, store, 'project.archive', { name });
+    const { answer, holds } = await writeProject<Archived>({ client, store }, 'project.archive', { name }, still);
     return holds((now) => now.archived) ? archivedLine(answer) : null;
   }
   return (
@@ -98,11 +98,11 @@ function useTurns({ project: { id, name }, ask }: ProjectRowProps) {
   const unarchive = useWrite(id, 'unarchive');
   const error: ApiError | null = use.error ?? unarchive.error;
   async function onUse(): Promise<void> {
-    const { answer, holds } = await writeProject<Used>(client, store, 'project.use', { name });
+    const { answer, holds } = await writeProject<Used>({ client, store }, 'project.use', { name });
     if (holds((now) => now.default)) ask.say(usedLine(answer));
   }
   async function onUnarchive(): Promise<void> {
-    const { answer, holds } = await writeProject<Unarchived>(client, store, 'project.unarchive', { name });
+    const { answer, holds } = await writeProject<Unarchived>({ client, store }, 'project.unarchive', { name });
     if (holds((now) => !now.archived)) ask.say(unarchivedLine(answer));
   }
   return { use, unarchive, error, onUse, onUnarchive };

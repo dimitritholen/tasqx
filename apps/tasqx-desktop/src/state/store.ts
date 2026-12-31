@@ -184,7 +184,7 @@ export class DashboardStore {
   /** What is open beside the Memory list. */
   readonly openMemory = new OpenMemory({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch), steps: () => this.task.steps });
   /** The neighbourhood on the Graph screen. */
-  readonly graph = new OpenGraph({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
+  readonly graph = new OpenGraph({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch), steps: () => this.task.steps });
   /** The selected task: its reads and its writes. */
   readonly task: OpenTask = new OpenTask(
     { ...this.paneHost, client: () => this.client, patchRow: (row) => this.patchRow(row) },
@@ -434,14 +434,14 @@ export class DashboardStore {
   }
 
   async addNote(body: string): Promise<Note> {
-    const note = await this.requireClient().request<Note>('note.add', { body });
+    const note = await this.task.steps.send<Note>('note.add', { body });
     void this.reloadNotes();
     return note;
   }
 
   /** Archive or unarchive, pinned to the revision on screen (D75). */
   async setNoteStatus(note: Note, status: Note['status']): Promise<void> {
-    const updated = await this.requireClient().request<Note>('note.update', {
+    const updated = await this.task.steps.send<Note>('note.update', {
       id: note.id,
       status,
       expected_rev: note._rev,
@@ -451,7 +451,7 @@ export class DashboardStore {
   }
 
   async promoteNote(note: Note, to: 'task' | 'memory'): Promise<NotePromoteResult> {
-    const result = await this.requireClient().request<NotePromoteResult>('note.promote', {
+    const result = await this.task.steps.send<NotePromoteResult>('note.promote', {
       id: note.id,
       to,
       expected_rev: note._rev,
@@ -462,7 +462,7 @@ export class DashboardStore {
   }
 
   async removeNote(note: Note): Promise<void> {
-    await this.requireClient().request('note.remove', { id: note.id });
+    await this.task.steps.send('note.remove', { id: note.id });
     if (this.state.selectedNote?.id === note.id) this.set({ selectedNote: null });
     await this.reloadNotes();
   }

@@ -1091,9 +1091,9 @@ line.</p>
 <p><code>Ctrl Z</code> takes back the last change you made to a task anywhere, so one from the command
 line too. The line names the task that came back. In a text field these keys change only
 the text, and they do nothing while a question or a dialog is open.</p>
-<p>When something later stands on a change, it is not undone, and the line says what. <code>Ctrl Z</code>
-never skips your last change to undo an older one: when that change cannot be undone, the
-line says so and nothing changes.</p>
+<p>A change is not undone when the task was changed again after it in a way that stands on it,
+and the line says so. <code>Ctrl Z</code> never skips your last change to undo an older one: when that
+change cannot be undone, the line says so and nothing changes.</p>
 <p>There is no <strong>Undo</strong> button after you reopen a task, or start one that somebody else had
 claimed, because those cannot be undone. A check, a new blocker, a link and the removal of a
 note cannot be undone either, and have no line. The button also goes when the change is

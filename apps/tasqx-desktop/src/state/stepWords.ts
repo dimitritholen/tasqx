@@ -1,3 +1,4 @@
+import type { ApiError } from '../api/envelope';
 import type { EventRow, TaskDetail } from '../api/types';
 import { isMac } from '../platform';
 import { activityLine } from './activity';
@@ -23,19 +24,6 @@ export interface Redone {
 export interface Press {
   step?: number;
   does: 'undone' | 'redone';
-}
-
-/** One row of `event.steps`, and what it answers with it. */
-export interface StepRow {
-  step: number;
-  state: 'undoable' | 'refused' | 'undone' | 'undo' | 'redoable';
-  why: string | null;
-  tasks: Named[];
-  events: EventRow[];
-}
-export interface StepList {
-  next: number | null;
-  steps: StepRow[];
 }
 
 /** A change in the words of the activity list, with the title. */
@@ -83,26 +71,17 @@ export function redoneText({ op, tasks, events }: Redone): string {
   return `Redone: ${sentence(op, last?.payload ?? null, task)}${andMore(tasks.map((each) => each.short_id))}`;
 }
 
-/** What `step` did to one of the tasks, by what it wrote last there; an undo is named by what it took back. */
-function didTo({ events, tasks }: StepRow, among: Named[]): string | null {
-  const task = tasks.find(({ id }) => among.some((each) => each.id === id)) ?? tasks[0];
-  const last = events.filter((event) => event.entity_id === task?.id).at(-1);
-  if (task === undefined || last === undefined) return null;
-  const reverted = last.payload?.['reverted_op'];
-  return sentence(typeof reverted === 'string' ? reverted : last.op, null, task);
-}
-
 /**
- * Why a press was refused. The core gives the later step that is in the way as
- * data, and any other reason only as a sentence for a terminal.
+ * Why a press was refused. The words of the core name steps and commands of a
+ * terminal, so this says only what is true of every such refusal. The one over
+ * a later change has data, and the task in its sentence.
  */
-export function refusedText({ next, steps }: StepList, later: unknown, press: Press): string {
-  const ours = steps.find((row) => (press.does === 'redone' ? row.state === 'undo' && row.why !== null : row.step === (press.step ?? next)));
-  const inTheWay = steps.find(({ step }) => step === later);
+export function refusedText({ data, message }: ApiError, { step, does }: Press): string {
+  if (data?.['data'] !== undefined) {
+    const task = / on (#\d+) \(`/.exec(message)?.[1] ?? 'The task';
+    return `${task} was changed again after that, so this cannot be ${does}. Nothing was changed.`;
+  }
   // The key never goes on to an older step by itself (D391).
-  const stuck = press.does === 'undone' && press.step === undefined ? ` ${isMac() ? '⌘Z' : 'Ctrl+Z'} cannot go further back than this.` : '';
-  const then = inTheWay && didTo(inTheWay, ours?.tasks ?? []);
-  if (then) return `${then} later, so this cannot be ${press.does}. Nothing was changed.${stuck}`;
-  const what = ours && didTo(ours, []);
-  return `This cannot be ${press.does}${what ? `: ${what}` : ''}. Nothing was changed.${stuck}`;
+  if (does === 'undone' && step === undefined) return `Your last change cannot be undone, and ${isMac() ? '⌘Z' : 'Ctrl+Z'} does not skip it. Nothing was changed.`;
+  return `This cannot be ${does}. Nothing was changed.`;
 }

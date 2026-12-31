@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/envelope';
@@ -154,42 +154,32 @@ it('a write that was refused does not hold an undo up; one that got no answer ta
 
 it('says once that nothing is left, and not as an error', async () => {
   const { it: made } = steps({ 'event.revert': throws(new ApiError('not_found', 'there is nothing to undo — every step of yours is undone')) });
-  const heard = vi.fn();
-  made.subscribe(heard);
+  const heard = new Set<unknown>();
+  made.subscribe(() => heard.add(made.get()));
   await made.undo();
   await made.undo();
   expect(made.get()).toMatchObject({ text: 'Nothing left to undo.', refused: false });
-  expect(heard).toHaveBeenCalledTimes(1);
+  // Nothing, and then one message: said again it would be another one.
+  expect([...heard]).toEqual([null, made.get()]);
 });
 
-const task = (id: string, short: number, title: string) => ({ id, short_id: short, title });
-const LOG = {
-  next: 8,
-  steps: [
-    { step: 9, state: 'undoable', why: null, tasks: [task('other', 3, 'Other'), task(ID, 7, 'Fix the login')], events: [event('modify', {}, 'other'), event('reopen')] },
-    { step: 8, state: 'refused', why: 'x', tasks: [task(ID, 7, 'Fix the login')], events: [event('done')] },
-    { step: 6, state: 'undo', why: 'x', tasks: [task(ID, 7, 'Fix the login')], events: [event('undo', { reverted_op: 'tag.add' })] },
-  ],
-};
-
+const LATER = 'step 9 later changed what step 8 changed on #4 (`done`, then `reopen`), so undoing step 8 would undo that too. Nothing was changed.';
 it.each([
-  ['the change in the way, on the task they share', 'conflict', { step: 9 }, 8, 'Reopened #7 “Fix the login” later, so this cannot be undone. Nothing was changed.'],
-  ['what stays, and that the key stops there, when the core gives only a sentence', 'conflict', undefined, undefined, 'This cannot be undone: Done #7 “Fix the login”. Nothing was changed. Ctrl+Z cannot go further back than this.'],
-  ['no more than that, for a step that is not in the list', 'not_found', undefined, 1, 'This cannot be undone. Nothing was changed.'],
-] as const)('a refusal names %s, and no step', async (...[, code, data, step, text]) => {
-  const { it: made } = steps({ 'event.revert': throws(new ApiError(code, 'step 9 later changed `x`', { data })), 'event.steps': () => LOG });
+  ['the task of a later change, that it gives', LATER, { step: 9 }, 8, '#4 was changed again after that, so this cannot be undone. Nothing was changed.'],
+  ['a later change of a sync, without a task when there is none in it', 'it changed', { step: null }, 8, 'The task was changed again after that, so this cannot be undone. Nothing was changed.'],
+  ['nothing else for a button', 'step 8 holds `reopen`', undefined, 8, 'This cannot be undone. Nothing was changed.'],
+  ['that the key stops there', 'step 8 holds `reopen` on #4', undefined, undefined, 'Your last change cannot be undone, and Ctrl+Z does not skip it. Nothing was changed.'],
+] as const)('a refusal says %s', async (...[, message, data, step, text]) => {
+  const { methods, it: made } = steps({ 'event.revert': throws(new ApiError('conflict', message, data && { data })) });
   await made.undo(step);
   expect(made.get()).toMatchObject({ text, refused: true, step: null });
+  expect(methods()).toEqual(['event.revert']);
 });
 
-it('a refused redo names what the undo had taken back; without the list it is still a refusal', async () => {
-  const conflict = throws(new ApiError('conflict', 'step 5 cannot be redone'));
-  const { it: made } = steps({ 'event.redo': conflict, 'event.steps': () => LOG });
+it('a refused redo says so', async () => {
+  const { it: made } = steps({ 'event.redo': throws(new ApiError('conflict', 'step 5 cannot be redone')) });
   await made.redo();
-  expect(made.get()?.text).toBe('This cannot be redone: Tagged #7 “Fix the login”. Nothing was changed.');
-  const { it: blind } = steps({ 'event.redo': conflict, 'event.steps': conflict });
-  await blind.redo();
-  expect(blind.get()?.text).toBe('This cannot be redone. Nothing was changed.');
+  expect(made.get()?.text).toBe('This cannot be redone. Nothing was changed.');
 });
 
 it('drops the presses that waited behind an undo that got no answer', async () => {

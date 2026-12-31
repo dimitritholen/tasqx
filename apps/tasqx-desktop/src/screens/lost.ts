@@ -225,6 +225,9 @@ export function whatIsLost(store: DashboardStore, writesOut: number): Lost {
   const sending = new Set([...out].map((key) => names.get(key) ?? changeTo(store, key.split(':', 1)[0]!)));
   const others = writesOut - sending.size;
   if (others > 0) sending.add(sending.size === 0 ? 'a change' : 'another change');
+  // An undo that waits for its turn is not among what is out yet.
+  const waiting = store.task.steps.waiting();
+  if (waiting > 0) sending.add(waiting === 1 ? 'an undo or redo' : `${waiting} undos or redos`);
   const elsewhere = unansweredElsewhere(state).map(({ name, label }): Named => ({ what: name, store: { went: 'sent to', label } }));
   const here = (what: string): Named => ({ what });
   return {

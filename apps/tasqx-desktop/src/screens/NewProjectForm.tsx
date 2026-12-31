@@ -43,7 +43,7 @@ function useNewProject({ onClose, onCreated }: NewProjectFormProps) {
     const fields = { name: values.name.trim(), ...(description === '' ? {} : { description }) };
     const from = document.activeElement;
     const made = await run(async () => {
-      const { answer, holds } = await writeProject<Created>(client, store, 'project.create', fields);
+      const { answer, holds } = await writeProject<Created>({ client, store }, 'project.create', fields);
       if (holds((now, all) => !now.archived && defaultOf(all) === (answer.default ? answer.name : answer.current_default))) onCreated(createdLine(answer));
     });
     // Closed or left meanwhile: there is nothing here to put right.

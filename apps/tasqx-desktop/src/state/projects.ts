@@ -24,14 +24,14 @@ export interface Written<T> {
  * refusal, as that says that the list on screen is behind.
  */
 export async function writeProject<T>(
-  client: ApiClient,
-  store: DashboardStore,
+  { client, store }: { client: ApiClient; store: DashboardStore },
   method: string,
   params: { name: string; description?: string },
+  still?: () => void,
 ): Promise<Written<T>> {
   let answer: T;
   try {
-    answer = await client.request<T>(method, params);
+    answer = await store.task.steps.send<T>(method, params, undefined, still);
   } catch (err) {
     void refreshProjects(client, store);
     throw err;

@@ -28,12 +28,15 @@ export async function promoteEdge(host: GraphHost, client: ApiClient, edgeId: st
   if (edge === undefined || edge.kind !== 'inferred') {
     throw new ApiError('bad_request', `desktop client: ${edgeId} is not an inferred edge on screen`);
   }
-  const rev = await nodeRev(client, edge.from);
-  const link = await client.request<LinkAddResult>('link.add', {
-    from: edge.from,
-    to: edge.to,
-    relation,
-    ...(rev !== null && client.supportsParam('link.add', 'expected_rev') ? { expected_rev: rev } : {}),
+  // An undo that is out can change that revision, so it is read in turn too.
+  const link = await host.steps().hold(async () => {
+    const rev = await nodeRev(client, edge.from);
+    return client.request<LinkAddResult>('link.add', {
+      from: edge.from,
+      to: edge.to,
+      relation,
+      ...(rev !== null && client.supportsParam('link.add', 'expected_rev') ? { expected_rev: rev } : {}),
+    });
   });
   const structural: GraphEdgeRow = {
     id: `link:${link.id}`,
