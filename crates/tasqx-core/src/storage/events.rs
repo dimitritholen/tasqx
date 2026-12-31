@@ -32,7 +32,7 @@ pub fn insert_event(
     let step = if op == "briefed" {
         None
     } else {
-        steps::current(tx)?
+        steps::current(tx, op)?
     };
     tx.execute(
         "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor, step) \

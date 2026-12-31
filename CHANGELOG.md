@@ -16,8 +16,9 @@ where the binaries, checksums and installers are.
   `_rev` is then the last one, after the tag (D393).
 - `modify` prints the title it replaced, after `was`, and `task.modify` answers it as
   `previous_title`.
-- An answer of the JSON API has `step` beside `result` when the call changed something: the number that
-  `event.revert` takes to undo exactly that change (D396).
+- An answer of the JSON API has `step` beside `result` when the call wrote a step: its number, as
+  `tasqx undo --list` shows it. The rows of `event.list` have it too. Whether a step can be undone
+  is for `event.revert` to say (D396).
 
 ### Fixed
 

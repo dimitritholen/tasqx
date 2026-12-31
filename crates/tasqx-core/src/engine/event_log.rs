@@ -109,13 +109,13 @@ impl Engine {
         // `engine/undo.rs`, whose header sets the two side by side.
         let order_by = if append { "rowid" } else { "id" };
         let sql = format!(
-            "SELECT id, entity, entity_id, op, payload, ts, actor FROM events \
+            "SELECT id, entity, entity_id, op, payload, ts, actor, step FROM events \
              {where_sql} ORDER BY {order_by} DESC LIMIT {limit_ph}"
         );
         let statuses = opt_bool(p, "statuses")?.unwrap_or(false);
         let mut stmt = self.conn.prepare(&sql)?;
         let mut out = Vec::new();
-        let rows = stmt.query_map(rusqlite::params_from_iter(binds), event_row)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds), listed_row)?;
         for r in rows {
             let mut ev = r?;
             if statuses {
@@ -151,6 +151,14 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// A row with the step that wrote it (D396), which no export has: the number
+/// counts in this store only.
+fn listed_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let mut ev = event_row(r)?;
+    ev["step"] = json!(r.get::<_, Option<i64>>(7)?);
+    Ok(ev)
 }
 
 /// One row of the log, in the shape the export writes it too.

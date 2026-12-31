@@ -289,8 +289,8 @@ It is JSON-RPC-shaped but deliberately minimal.
 ```json
 { "tasqx": "1", "id": "c1", "ok": true, "result": { }, "step": 413 }
 ```
-- `step` — the number of the step the call wrote (D390), as `event.revert {step}` takes it.
-  Absent when the call wrote none (D396).
+- `step` — optional: the number of the step the call wrote (D390). Absent when it wrote none that
+  `event.steps` lists (D396).
 
 **Error** — stable, machine-first:
 ```json
@@ -22526,9 +22526,12 @@ again, so the first sync after an undo would take the text a redo needs.
 ### D396 — A write answers with the number of its step, in the envelope (task #746; builds on D390, amends §4)
 
 **Decision.** A success envelope has `step` beside `result`: the number of the step the call wrote. It is absent
-when the call wrote none: a read, a rehearsal (`dry_run`), a note saved without a change, or a sync or import (D390).
+when the call wrote none: a read, a rehearsal (`dry_run`), a note saved without a change, or a sync or import (D390),
+also when that changed tasks. Nor does an answer name a step that `event.steps` leaves out, one that only saw a commit.
+The number promises no undo: D391 has the rules for that, and refuses a `project.create`, for one.
 For `event.revert` and `event.redo` it is the step of the undo or the redo itself. The `step` in the *result* of
-`event.revert` stays the one that was taken back.
+`event.revert` stays the one that was taken back. A row of `event.list` has the `step` it is part of, or null, so a
+reader can show what one call wrote as one thing. An export has it on no row (D390).
 
 **Why.** A client that offers to undo what it just did had to look its step up afterwards. Another write can land in
 between, the lookup can fail, and a save that changed nothing looked like the change of another client.

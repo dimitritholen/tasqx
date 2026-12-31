@@ -219,7 +219,11 @@ pub(in crate::docs) const OBJECTS: [Object; 12] = [
                the ops it cannot reverse.",
         namespaces: &["event"],
         linked: &[],
-        groups: &[("", "", d::EVENT_ROW), ("", "", d::EVENT_STATUSES)],
+        groups: &[
+            ("", "", d::EVENT_ROW),
+            ("", "", d::EVENT_OF_STEP),
+            ("", "", d::EVENT_STATUSES),
+        ],
         example: ("event.list", "/events/0", &[]),
     },
     Object {

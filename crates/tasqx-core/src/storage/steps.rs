@@ -20,8 +20,16 @@ pub(crate) const PERSON: &str = "user";
 
 struct Call {
     actor: String,
-    step: Option<i64>,
+    step: Option<Step>,
     redo: Option<Redo>,
+}
+
+#[derive(Clone, Copy)]
+struct Step {
+    id: i64,
+    /// Whether it wrote more than that a commit was seen: `event.steps` leaves
+    /// out a step that did not (D390), so no answer names it either (D396).
+    listed: bool,
 }
 
 /// What `redo` runs again (D394), while it does.
@@ -83,7 +91,7 @@ pub(crate) fn redoing(
             .take()
             .filter(|_| step.is_some() || redo.rehearse)
     });
-    let step = outer.wrote();
+    let step = taken();
     drop(outer);
     // The redo is what the outer call wrote: `event.redo` has no other step.
     CALL.with_borrow_mut(|call| {
@@ -102,7 +110,7 @@ pub(crate) fn redoing(
 pub(crate) fn redone() -> Option<(i64, Option<i64>)> {
     CALL.with_borrow(|call| {
         let call = call.as_ref()?;
-        Some((call.redo.as_ref()?.step, call.step))
+        Some((call.redo.as_ref()?.step, call.step.map(|step| step.id)))
     })
 }
 
@@ -156,7 +164,7 @@ pub(crate) struct OneStep(Option<Call>);
 impl OneStep {
     /// The step that the call running under this guard wrote and committed.
     pub(crate) fn wrote(&self) -> Option<i64> {
-        taken()
+        taken().filter(|step| step.listed).map(|step| step.id)
     }
 }
 
@@ -166,27 +174,35 @@ impl Drop for OneStep {
     }
 }
 
-/// The step the running call writes under; `None` outside a call, as for a
+/// The step the running call writes `op` under; `None` outside a call, as for a
 /// sync, an import and what the daemon does by itself.
-pub(super) fn current(tx: &Transaction) -> Result<Option<i64>, ApiError> {
+pub(super) fn current(tx: &Transaction, op: &str) -> Result<Option<i64>, ApiError> {
     CALL.with_borrow_mut(|call| {
         let Some(call) = call else {
             return Ok(None);
         };
-        if call.step.is_none() {
-            let redoes = call.redo.as_ref().map(|redo| redo.step);
-            call.redo.as_ref().map_or(Ok(()), |redo| redo.begin(tx))?;
-            tx.prepare_cached("INSERT INTO steps(actor, redoes) VALUES (?1, ?2)")?
-                .execute(params![call.actor, redoes])?;
-            call.step = Some(tx.last_insert_rowid());
-        }
-        Ok(call.step)
+        let mut step = match call.step {
+            Some(step) => step,
+            None => {
+                let redoes = call.redo.as_ref().map(|redo| redo.step);
+                call.redo.as_ref().map_or(Ok(()), |redo| redo.begin(tx))?;
+                tx.prepare_cached("INSERT INTO steps(actor, redoes) VALUES (?1, ?2)")?
+                    .execute(params![call.actor, redoes])?;
+                Step {
+                    id: tx.last_insert_rowid(),
+                    listed: false,
+                }
+            }
+        };
+        step.listed |= op != "git.ref";
+        call.step = Some(step);
+        Ok(Some(step.id))
     })
 }
 
 /// Forgets a step taken inside a transaction that did not commit, because its
 /// number is free again for another process.
-pub(crate) struct Uncommitted(Option<i64>);
+pub(crate) struct Uncommitted(Option<Step>);
 
 impl Uncommitted {
     pub(crate) fn begin() -> Uncommitted {
@@ -208,7 +224,7 @@ impl Drop for Uncommitted {
     }
 }
 
-fn taken() -> Option<i64> {
+fn taken() -> Option<Step> {
     CALL.with_borrow(|call| call.as_ref().and_then(|c| c.step))
 }
 
