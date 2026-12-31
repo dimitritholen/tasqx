@@ -5,7 +5,7 @@ use std::ops::Deref;
 
 use serde_json::{json, Map, Value};
 
-use super::{check_params, dispatch, API_VERSION, DAEMON_METHODS};
+use super::{check_params, dispatch_numbered, API_VERSION, DAEMON_METHODS};
 use crate::daemon::SyncHost;
 use crate::engine::{import_looking_between, import_request, switch_asked, Engine};
 use crate::error::{ApiError, ErrorBody};
@@ -68,20 +68,20 @@ pub(crate) fn handle_envelope_taking<E: Deref<Target = Engine>>(
     };
     let params = req.params.unwrap_or_else(|| json!({}));
     match crate::storage::as_actor(actor, || run(&req.method, &params, sync, engine)) {
-        Ok(result) => success_envelope(id, result),
+        Ok((result, step)) => success_envelope(id, result, step),
         Err(e) => error_envelope(id, &e),
     }
 }
 
 /// Run one call, taking the engine as late as the method allows and for no
-/// longer than it is used.
+/// longer than it is used. With the step it wrote (D396).
 fn run<E: Deref<Target = Engine>>(
     method: &str,
     params: &Value,
     sync: Option<&dyn SyncHost>,
     engine: impl Fn() -> E,
-) -> Result<Value, ApiError> {
-    match (method, sync) {
+) -> Result<(Value, Option<i64>), ApiError> {
+    let result = match (method, sync) {
         (_, Some(host)) if DAEMON_METHODS.contains(&method) => ask_host(host, method, params),
         ("memory.import", _) => {
             check_params(method, params)?;
@@ -95,8 +95,9 @@ fn run<E: Deref<Target = Engine>>(
             let probed = docs.probe();
             engine().land_refresh(&probed)
         }
-        _ => dispatch(&engine(), method, params),
-    }
+        _ => return dispatch_numbered(&engine(), method, params),
+    };
+    result.map(|result| (result, None))
 }
 
 /// One of [`DAEMON_METHODS`], answered by who has the syncs of this daemon.
@@ -122,7 +123,7 @@ struct Envelope {
     actor: Option<Value>,
 }
 
-fn success_envelope(id: Value, result: Value) -> Value {
+fn success_envelope(id: Value, result: Value, step: Option<i64>) -> Value {
     let mut m = Map::new();
     m.insert("tasqx".into(), Value::String(API_VERSION.into()));
     if !id.is_null() {
@@ -130,6 +131,9 @@ fn success_envelope(id: Value, result: Value) -> Value {
     }
     m.insert("ok".into(), Value::Bool(true));
     m.insert("result".into(), result);
+    if let Some(step) = step {
+        m.insert("step".into(), json!(step));
+    }
     Value::Object(m)
 }
 

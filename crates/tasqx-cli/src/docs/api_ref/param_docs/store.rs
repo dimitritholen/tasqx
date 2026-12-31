@@ -253,7 +253,7 @@ pub(super) const STORE: &[ParamDoc] = &[
         "step",
         "integer",
         "",
-        "The step to take back, by its number in <code>event.steps</code>. Without it: your newest step that is not undone.",
+        "The step to take back, by its number: <code>event.steps</code> lists them, and a write answers with it as <code>step</code> beside <code>result</code>. Without it: your newest step that is not undone.",
     ),
     (
         "event.steps",

@@ -32,8 +32,22 @@ pub const DAEMON_METHODS: [&str; 3] = ["sync.status", "sync.start", "sync.automa
 /// The single dispatch table. Routes a method name + params to a handler.
 /// This is the load-bearing seam every surface shares.
 pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
+    dispatch_numbered(engine, method, params).map(|(result, _)| result)
+}
+
+/// [`dispatch`] with the step the call wrote (D396): `None` when it wrote none.
+fn dispatch_numbered(
+    engine: &Engine,
+    method: &str,
+    params: &Value,
+) -> Result<(Value, Option<i64>), ApiError> {
     check_params(method, params)?;
-    let _step = storage::one_step(method);
+    let call = storage::one_step(method);
+    let result = route(engine, method, params)?;
+    Ok((result, call.wrote()))
+}
+
+fn route(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
     match method {
         "project.create" => engine.project_create(params),
         "task.add" => engine.task_add(params),
@@ -70,6 +84,13 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
         "tokens.recompute" => engine.token_recompute(params),
         "dependency.add" => engine.dependency_add(params),
         "dependency.remove" => engine.dependency_remove(params),
+        other => dispatch_knowledge(engine, other, params),
+    }
+}
+
+/// The methods over the memory, the links to it and the notes.
+fn dispatch_knowledge(engine: &Engine, method: &str, params: &Value) -> Result<Value, ApiError> {
+    match method {
         "link.add" => engine.link_add(params),
         "link.remove" => engine.link_remove(params),
         "link.list" => engine.link_list(params),

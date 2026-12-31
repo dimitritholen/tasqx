@@ -31,6 +31,9 @@ instead. It takes the same requests, one per line.
 `ok` says whether it worked. If it did, there is a `result`. If not, there is an
 `error`.
 
+A call that changed something also answers with `step`, the number of that change.
+`event.revert` takes it to undo exactly that one, and `tasqx undo` does too.
+
 <!-- generated: api-response -->
 
 ## Errors

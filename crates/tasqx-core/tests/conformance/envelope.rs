@@ -2,15 +2,17 @@
 
 use crate::cases;
 use crate::coverage::key_set;
-use crate::vocabulary::{check_shape, req, Shape, Ty};
+use crate::vocabulary::{check_shape, opt, req, Shape, Ty};
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, handle_envelope, Engine, API_VERSION};
 
+/// `step` is there when the call wrote one (D396).
 const E_SUCCESS: Shape = &[&[
     req("tasqx", Ty::Str),
     req("id", Ty::Str),
     req("ok", Ty::Bool),
     req("result", Ty::Object),
+    opt("step", Ty::Int),
 ]];
 
 /// The stdio call that sent no `id`: §4 makes `id` optional there, and the
