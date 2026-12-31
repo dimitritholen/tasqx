@@ -22850,6 +22850,7 @@ and `event.list` does not give that.
   selection.
 - *One form changes the project, the priority, the due date and the tags.* What is left alone stays as it is on each
   task, and `none` clears a date. It goes to the same question, which has each change on a line, as one `task.bulk`.
+  Clearing has words of its own there, as "No project", and a name is in quotes: a project can be called none.
   What was typed stays until it is sent, or until the reader ends the selection with Clear or `Esc`. A refresh or
   another screen does not take it, and no other task gets it unseen: the question comes first.
 - *The date is read once, before the question.* The trial answers what it comes to, and the yes sends that, also after
