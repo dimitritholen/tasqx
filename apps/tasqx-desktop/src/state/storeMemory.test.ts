@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react';
 
 import { connected } from '../test/connected';
-import { fails, linkRow, MEMORY_CAPABILITIES, memoryDoc, memoryHit, taskDetail } from '../test/scripted';
+import { fails, linkRow, MEMORY_CAPABILITIES, memoryDoc, memoryHit, ScriptedStep, taskDetail } from '../test/scripted';
 import { DEFAULT_MEMORY_FILTERS } from './memory';
 import { DashboardStore } from './store';
 
@@ -136,7 +136,7 @@ describe('DashboardStore memory', () => {
       'core.capabilities': MEMORY_CAPABILITIES,
       'task.get': taskDetail({ short_id: 5, title: 'Ship it', annotations_total: 1 }),
       'link.list': { count: 0, total: 0, next_offset: null, links: [] },
-      'annotation.add': { short_id: 5, annotation: { id: 'a2', body: 'noted', created: '2026-09-20T00:00:00.000Z' } },
+      'annotation.add': new ScriptedStep(3, { short_id: 5, annotation: { id: 'a2', body: 'noted', created: '2026-09-20T00:00:00.000Z' } }),
       'annotation.remove': { id: 'a2', removed: '2026-09-20T00:00:01.000Z' },
     });
     await store.selectMemoryAnnotation('a1', 5);
@@ -144,6 +144,7 @@ describe('DashboardStore memory', () => {
 
     await store.openMemory.annotate('uuid-5', 'noted');
     await waitFor(() => expect(transport.methods).toEqual(['annotation.add', 'task.get', 'link.list']));
+    expect(store.task.steps.get()).toMatchObject({ text: 'Annotated #5 “Ship it”', step: 3 });
 
     transport.clearCalls();
     await store.openMemory.removeAnnotation('uuid-5', 'a2');

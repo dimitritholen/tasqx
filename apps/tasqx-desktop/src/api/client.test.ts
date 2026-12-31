@@ -48,7 +48,7 @@ describe('parseFrame', () => {
     const frame = parseFrame('{"tasqx":"1","id":"c1-1","ok":true,"result":{"tasks":[]}}');
     expect(frame).toEqual({
       kind: 'response',
-      response: { id: 'c1-1', ok: true, result: { tasks: [] } },
+      response: { id: 'c1-1', ok: true, result: { tasks: [] }, step: null },
     });
   });
 
@@ -88,6 +88,15 @@ describe('ApiClient', () => {
     await client.connect();
     await client.subscribe();
     expect(at(t.sent, 0)).toBe(`{"method":"subscribe","id":"${lastId(t)}","params":{"sync":true}}`);
+  });
+
+  it('answers the step a call wrote, and null for one that wrote none', async () => {
+    const { t, client } = await connected({ ...CAPS, methods: ['task.add'] });
+    const [wrote, not] = [client.ask('task.add', {}), client.ask('task.add', {})];
+    t.pushLine(JSON.stringify({ tasqx: '1', id: sentId(t, t.sent.length - 2), ok: true, result: { short_id: 1 }, step: 12 }));
+    respond(t, lastId(t), { short_id: 2 });
+    await expect(wrote).resolves.toMatchObject({ result: { short_id: 1 }, step: 12 });
+    await expect(not).resolves.toMatchObject({ result: { short_id: 2 }, step: null });
   });
 
   it('rejects a subscribe the daemon did not acknowledge', async () => {
@@ -281,12 +290,12 @@ describe('ApiClient', () => {
     });
 
     it('says of a change that it may already be saved, and of a read that it may still come', async () => {
-      const { client } = await connected({ ...CAPS, methods: ['task.get', 'note.list', 'task.add', 'annotation.move', 'project.use'] });
-      const said = ['task.get', 'note.list', 'task.add', 'annotation.move', 'project.use'].map((method) => outcome(client.request(method)));
+      const { client } = await connected({ ...CAPS, methods: ['task.get', 'note.list', 'event.steps', 'task.add', 'annotation.move', 'project.use'] });
+      const said = ['task.get', 'note.list', 'event.steps', 'task.add', 'annotation.move', 'project.use'].map((method) => outcome(client.request(method)));
       await vi.advanceTimersByTimeAsync(30_000);
       const read = expect.stringMatching(/did not answer in 30 s; it may still be working on it$/);
       const change = expect.stringMatching(/did not answer in 30 s; the change may already be saved, so check before you try again$/);
-      expect(said.map(({ is }) => is)).toEqual([read, read, change, change, change]);
+      expect(said.map(({ is }) => is)).toEqual([read, read, read, change, change, change]);
     });
 
     it.each([

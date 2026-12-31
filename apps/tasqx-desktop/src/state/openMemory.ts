@@ -8,6 +8,7 @@ import { splitNodeId } from './nodeId';
 import { ANNOTATIONS_PAGE } from './annotations';
 import { ReadOrder } from './readOrder';
 import { idle, landed } from './slice';
+import type { Steps } from './steps';
 import type { DashboardState, MemoryDetail } from './store';
 
 type Selection = NonNullable<DashboardState['memorySelection']>;
@@ -31,6 +32,7 @@ export interface MemoryHost {
   read: () => DashboardState;
   client: () => ApiClient | null;
   set: (patch: Partial<DashboardState>) => void;
+  steps: () => Steps;
 }
 
 /** The explicit links of an item, or null when they could not be read: an endpoint may not have them yet (D160). */
@@ -133,7 +135,7 @@ export class OpenMemory {
   /** `annotation.add`. It is saved once this resolves; the read after it goes on. Refused for a task that is gone, it says so. */
   async annotate(task: string, body: string): Promise<void> {
     try {
-      await this.client().request('annotation.add', { ref: task, body });
+      await this.host.steps().send('annotation.add', { ref: task, body }, this.isOn(task) ? this.held().task?.title : undefined);
     } catch (err) {
       if (toApiError(err).code === 'not_found' && this.isOn(task)) this.gone();
       throw err;

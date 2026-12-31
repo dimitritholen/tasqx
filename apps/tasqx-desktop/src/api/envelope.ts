@@ -37,8 +37,14 @@ export interface ApiErrorBody {
   [key: string]: unknown;
 }
 
+/** What a call answered, and the step it wrote (D396): null when it wrote none, or the daemon does not say. */
+export interface Answer<T> {
+  result: T;
+  step: number | null;
+}
+
 export type ApiResponse<T> =
-  | { id: string; ok: true; result: T }
+  | ({ id: string; ok: true } & Answer<T>)
   | { id: string; ok: false; error: ApiErrorBody };
 
 /** `core.capabilities {}` — the gate every other method is checked against. */
@@ -161,7 +167,7 @@ function parseResponse(value: Record<string, unknown>): ParsedFrame {
   const id = String(rawId);
   const ok = value['ok'];
   if (typeof ok !== 'boolean') return malformed('response without a boolean ok');
-  if (ok) return { kind: 'response', response: { id, ok, result: value['result'] } };
+  if (ok) return { kind: 'response', response: { id, ok, result: value['result'], step: typeof value['step'] === 'number' ? value['step'] : null } };
   const error = value['error'];
   if (!isRecord(error)) return malformed('failed response without an error body');
   return { kind: 'response', response: { id, ok, error: toErrorBody(error) } };

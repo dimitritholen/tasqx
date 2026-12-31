@@ -182,7 +182,7 @@ export class DashboardStore {
   readonly fields = new PaneFields(this.paneHost);
   readonly edits: EditDrafts = new EditDrafts(this.paneHost, this.fields, () => this.task);
   /** What is open beside the Memory list. */
-  readonly openMemory = new OpenMemory({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
+  readonly openMemory = new OpenMemory({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch), steps: () => this.task.steps });
   /** The neighbourhood on the Graph screen. */
   readonly graph = new OpenGraph({ read: () => this.state, client: () => this.client, set: (patch) => this.set(patch) });
   /** The selected task: its reads and its writes. */

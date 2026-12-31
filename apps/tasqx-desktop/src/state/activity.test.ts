@@ -75,6 +75,14 @@ describe('activityItems', () => {
     expect(activityItems([undo, beside, own], 20).map((item) => item.events)).toEqual([[undo], [own]]);
   });
 
+  it('an undo of two changes to a task is one item, and two undos are two', () => {
+    const undo = (step: number | null, task = 'a') => ({ ...ev('undo'), entity_id: task, step });
+    const [tag, priority, other, before] = [undo(9), undo(9), undo(9, 'b'), undo(8)];
+    expect(activityItems([tag, priority, other, before], 20).map((item) => item.events)).toEqual([[tag], [other], [before]]);
+    // An older daemon does not say, so each stands for itself.
+    expect(activityItems([undo(null), undo(null)], 20)).toHaveLength(2);
+  });
+
   it('does not mix kinds', () => {
     expect(activityItems([imported, imported, ev('import', null, 'note')], 20)).toHaveLength(2);
   });

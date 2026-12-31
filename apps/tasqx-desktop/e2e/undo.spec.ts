@@ -45,15 +45,15 @@ test('Ctrl+Z pressed quickly goes back that many steps, whoever of the same pers
   world.app.cli('done', '4');
   await expect(row(page, 'Book the room')).toHaveCount(0);
   const answered = sent(page, 'event.revert', 3);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('ControlOrMeta');
   for (let n = 0; n < 3; n += 1) await page.keyboard.press('z');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('ControlOrMeta');
   await answered;
   await expect(said(page)).toHaveText('Undone: Done #2 “Call the printer”');
   for (const title of ['Call the printer', 'Order the paper', 'Book the room']) await expect(row(page, title)).toBeVisible();
-  await page.keyboard.press('Control+y');
+  await page.keyboard.press('ControlOrMeta+y');
   await expect(said(page)).toHaveText('Redone: Done #2 “Call the printer”');
-  await page.keyboard.press('Control+Shift+Z');
+  await page.keyboard.press('ControlOrMeta+Shift+Z');
   await expect(said(page)).toHaveText('Redone: Done #3 “Order the paper”');
   expect([2, 3, 4].map(statusOf)).toEqual(['done', 'done', 'pending']);
   await undo(page).click();
@@ -65,7 +65,7 @@ test('in a text field the keys edit the text', async ({ page }) => {
   await page.keyboard.press('n');
   const title = page.getByRole('textbox', { name: 'Title' });
   await title.pressSequentially('Paint');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(title).not.toHaveValue('Paint');
   await expect(said(page)).toBeEmpty();
   expect(statusOf(2)).toBe('done');
@@ -86,7 +86,6 @@ test('a refusal says why, changes nothing, and is not under the pane of a small 
   await expect(said(page)).toBeEmpty();
 });
 
-/** The revision tells whose step it is, so an operation that raised it by two would lose its button. */
 test('every change of a task has the button, but a reopen, which cannot be undone', async ({ page }) => {
   await open(page, 4, 'Book the room');
   const pane = inspector(page);
@@ -101,7 +100,7 @@ test('every change of a task has the button, but a reopen, which cannot be undon
   await expect(undo(page)).toBeVisible();
   await pane.getByRole('button', { name: 'More actions for #4' }).click();
   await pane.getByRole('menuitem', { name: 'Cancel task…' }).click();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await pane.getByRole('button', { name: 'Cancel task' }).click();
   await expect(said(page)).toHaveText('Cancelled #4 “Book the big room”');
   await undo(page).click();
@@ -120,7 +119,36 @@ test('the activity list shows the undo of a start as one line', async ({ page })
   await expect(lines.first()).toBeVisible();
   world.app.cli('start', '4');
   await expect(lines.first()).toContainText('Started #4');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(lines.first()).toContainText('Undid a change to #4');
   await expect(lines.nth(1)).toContainText('Started #4');
+});
+
+test('one step with two changes is undone as one line, a second press as another', async ({ page }) => {
+  await world.app.open(page);
+  const lines = page.getByRole('region', { name: 'Activity' }).getByRole('listitem');
+  await expect(lines.first()).toBeVisible();
+  world.app.cli('annotate', '4', 'Before it');
+  world.app.cli('modify', '4', '!H', '+big');
+  await expect(lines.first()).toContainText('#4');
+  const answered = sent(page, 'event.revert', 2);
+  await page.keyboard.down('ControlOrMeta');
+  for (let n = 0; n < 2; n += 1) await page.keyboard.press('z');
+  await page.keyboard.up('ControlOrMeta');
+  await answered;
+  for (const n of [0, 1]) await expect(lines.nth(n)).toContainText('Undid a change to #4');
+  await expect(lines.nth(2)).not.toContainText('Undid');
+});
+
+test('an undo in the CLI takes the button away, and a note that moves back counts both tasks', async ({ page }) => {
+  await open(page, 4, 'Book the big room');
+  await press(page, 'Done');
+  await expect(undo(page)).toBeVisible();
+  world.app.cli('undo');
+  await expect(undo(page)).toHaveCount(0);
+  await expect(said(page)).toHaveText('Done #4 “Book the big room”');
+  const { annotations } = world.app.json<{ annotations: { id: string }[] }>('show', '4');
+  world.app.cli('annotate', '4', '--move', annotations[0]!.id, '--to', '1');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(said(page)).toHaveText('Undone: Moved a note to #1 “Write the brief”, and 1 more task');
 });

@@ -44,7 +44,7 @@ export class OpenTask {
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
   private asked = { task: '', size: 0 };
   /** What the writes here made, and undo and redo. */
-  readonly steps = new Steps(() => this.client(), (id) => this.refreshById(id));
+  readonly steps = new Steps(() => this.client());
 
   constructor(
     private readonly host: TaskHost,
@@ -209,7 +209,7 @@ export class OpenTask {
    * lands between that read and the write is not seen.
    */
   write<T = unknown>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
-    return this.steps.hold(this.send<T>(id, method, params, guard));
+    return this.steps.hold(() => this.send<T>(id, method, params, guard));
   }
 
   private async send<T>(id: string, method: string, params: Record<string, unknown>, guard?: Guard): Promise<T> {
@@ -224,14 +224,13 @@ export class OpenTask {
     const subject = guard?.id ?? id;
     for (;;) {
       guard?.still?.();
-      const before = compared ? rev : this.copies.get(subject)?._rev;
       try {
-        const result = await client.request<T>(method, compared ? { ...params, expected_rev: rev } : params);
+        const answer = await client.ask<T>(method, compared ? { ...params, expected_rev: rev } : params);
         this.fields.acknowledge(id);
-        const now = await this.reread(id);
-        const changed = subject === id ? now : await this.reread(subject);
-        if (changed !== null) void this.steps.wrote(method, changed, before);
-        return result;
+        this.steps.wrote(method, params, answer, this.copies.get(subject)?.title);
+        await this.reread(id);
+        if (subject !== id) await this.reread(subject);
+        return answer.result;
       } catch (err) {
         // No answer is said now: the read may get none either.
         if (maybeSaved(toApiError(err))) {
@@ -273,10 +272,8 @@ export class OpenTask {
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
-  async create(fields: Record<string, unknown>): Promise<Created> {
-    const made = await this.steps.hold(this.client().request<Created>('task.add', fields));
-    void this.steps.wrote('task.add', made, 0);
-    return made;
+  create(fields: Record<string, unknown>): Promise<Created> {
+    return this.steps.send<Created>('task.add', fields);
   }
 
   private client(): ApiClient {

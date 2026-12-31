@@ -123,7 +123,8 @@ function ConnectedApp() {
       }),
       { id: 'refresh', title: 'Refresh', hint: 'r', run: refresh },
       // The dashboard's cards, reachable without the dashboard.
-      ...CARDS.map(({ id, label, filter }) => ({ id: `filter-${id}`, title: `Tasks: ${label}`, run: () => openFilter(filter) })),
+      // The filter is read at the press: that of what was done names a day.
+      ...CARDS.map((card) => ({ id: `filter-${card.id}`, title: `Tasks: ${card.label}`, run: () => openFilter(card.filter) })),
     ],
     [controller, refresh],
   );
