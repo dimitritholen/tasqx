@@ -213,6 +213,16 @@ const PANE_KEYS: KeyHint[] = [
   { keys: 'a', label: 'annotate the task in the pane', write: true, sheet: true },
 ];
 
+/** How several rows are selected (D397). The strip has no room for them. */
+const SELECT_KEYS: KeyHint[] = [
+  { keys: 'mod+click', label: 'add a task to the selection, or take it out', sheet: true },
+  { keys: 'Shift click', label: 'select up to there', sheet: true },
+  { keys: 'Shift ↑↓', label: 'select more or fewer', sheet: true },
+  { keys: 'mod+↑↓', label: 'move without selecting', sheet: true },
+  { keys: 'Space', label: 'select this row too, or take it out', sheet: true },
+  { keys: 'mod+a', label: 'select all that the filter gives, on every page', sheet: true },
+];
+
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
  *  `chart`: the arrows of the chart that has the focus, last because the strip drops keys from the end. */
 export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
@@ -227,6 +237,7 @@ export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
       { keys: 'd', label: 'done', write: true },
       { keys: '[ ]', label: 'page' },
       { keys: '?', label: 'keys' },
+      ...SELECT_KEYS,
       ...PANE_KEYS,
     ];
   }

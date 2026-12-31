@@ -51,9 +51,10 @@ export function restoreFocus(target: Element | null | undefined, instead?: () =>
   instead?.()?.focus();
 }
 
-/** The row that holds the selection, which is where a closed pane or a left field gives focus back. */
+/** The row of the open task, also among several selected ones: that is where a closed pane or a left field gives focus back. */
 export function selectedRow(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[role="row"][aria-selected="true"]');
+  const open = '[role="row"][aria-current="true"]';
+  return document.querySelector<HTMLElement>(open) ?? document.querySelector<HTMLElement>('[role="row"][aria-selected="true"]');
 }
 
 /**

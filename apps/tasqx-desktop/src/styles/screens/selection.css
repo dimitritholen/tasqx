@@ -1,0 +1,45 @@
+/* --- Several tasks selected (D397) ----------------------------------------
+   The count stands in the top bar, whose height never changes, so no row moves
+   when a selection starts or ends. */
+.selection-line {
+  display: contents;
+}
+
+.topbar-summary:has(.selection-line button) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  overflow: visible;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* A check mark and the band: told apart without colour too. */
+.task-row-picked {
+  position: relative;
+}
+
+.task-row-picked::before {
+  position: absolute;
+  top: calc((var(--row-comfortable) - 16px) / 2);
+  left: calc(var(--space-1) + var(--space-half));
+  font: 700 var(--fs-label) / 16px var(--font-mono);
+  content: '✓';
+}
+
+/* Only the open task has the edge. */
+.task-row-picked:not([aria-current='true']) {
+  box-shadow: none;
+}
+
+.task-row-picked:not([aria-current='true']):focus-visible {
+  box-shadow:
+    inset 0 0 0 var(--focus-width) var(--focus-ring),
+    inset 0 0 0 4px var(--bg-canvas);
+}
+
+.task-row[aria-current='true']:not(.task-row-picked, :focus-visible) {
+  box-shadow: inset 4px 0 0 var(--text-accent);
+}
