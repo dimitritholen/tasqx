@@ -87,10 +87,15 @@ it.each([
   ['one task', [change(3, { fields: { due: null } }, 'modify'), change(3, {}, 'tag.remove'), change(3, {}, 'tag.add')], 'Changed #3 “Task 3”: tags, due'],
   ['the tags of several tasks', [change(3, {}, 'tag.add'), change(2, {}, 'tag.add')], 'Changed 2 tasks: tags'],
   ['the tags of one task', [change(3, {}, 'tag.add')], 'Tagged #3 “Task 3”'],
+  ['the fields of one task', [change(3, { fields: { due: null, project: 'x' } }, 'modify')], 'Changed #3 “Task 3”: project, due'],
+  ['one task that had the tag', [change(3, { fields: { priority: 'H' } }, 'modify'), change(3, { removed: [] }, 'tag.add')], 'Changed #3 “Task 3”: priority'],
+  ['tasks of which one had the tag', [change(3, { removed: [] }, 'tag.add'), change(2, { removed: ['wall'] }, 'tag.add')], 'Changed 2 tasks: tags'],
+  ['tasks that all had the tag', [change(3, { removed: [] }, 'tag.add'), change(2, { removed: [] }, 'tag.add')], 'Changed 2 tasks: tags'],
+  ['three kinds, one of them no edit', [change(3, {}, 'tag.add'), change(3, {}, 'done'), change(2, { fields: { priority: 'H' } }, 'modify')], 'Tagged #3 “Task 3”, and 1 more task'],
   ['one task that ended another', [change(3, {}, 'start'), change(2, {}, 'stop')], 'Started #3 “Task 3”, and 1 more task'],
 ])('an undo and a redo of %s name every kind of change in it', async (_, changes, text) => {
   const tasks = [...new Set(changes.map((each) => each.short_id))].map((id) => ({ id: `t${id}`, short_id: id, title: `Task ${id}` }));
-  const events = changes.map(({ short_id: id, reverted: { op }, restored }) => event(op, restored['fields'] ?? {}, `t${id}`)).reverse();
+  const events = changes.map(({ short_id: id, reverted: { op }, restored }) => event(op, restored['fields'] ?? { added: restored['removed'] }, `t${id}`)).reverse();
   const { it: made } = steps({ 'event.revert': () => ({ step: 4, changes }), 'event.redo': () => ({ step: 5, op: changes[0]!.reverted.op, tasks, events }) });
   await made.undo();
   expect(made.get()?.text).toBe(`Undone: ${text}`);
@@ -260,4 +265,12 @@ it('says nothing of the store that was open before', async () => {
   made.forget();
   await pressed;
   expect(made.get()).toBeNull();
+});
+
+it('a redo of repeating tasks counts them, and not the occurrences that follow', async () => {
+  const tasks = [1, 2, 3, 4].map((n) => ({ id: `t${n}`, short_id: n, title: `Task ${n}` }));
+  const events = [event('done', {}, 't1'), event('add', { spawned_from: 't1' }, 't3'), event('done', {}, 't2'), event('add', { spawned_from: 't2' }, 't4')];
+  const { it: made } = steps({ 'event.redo': () => ({ step: 5, op: 'done', tasks, events }) });
+  await made.redo();
+  expect(made.get()?.text).toBe('Redone: Done 2 tasks');
 });

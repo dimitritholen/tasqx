@@ -7,6 +7,7 @@ import { expect, inspector, scratchApp, test } from './harness';
 const world = scratchApp((seed) => {
   seed.bulk(['Row 1', '+row'], Array.from({ length: 11 }, (_, at) => `Row ${at + 2}`)); // #1 to #12
   seed.cli('dep', '10', '12');
+  seed.bulk(['Page 1', '+page'], Array.from({ length: 51 }, (_, at) => `Page ${at + 2}`)); // #13 to #64
 });
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Tasks' });
@@ -33,7 +34,7 @@ async function goesOnFromFour(page: Page): Promise<void> {
   await expect(row(page, 6)).toBeFocused();
 }
 
-test.beforeEach(({ page }) => world.app.open(page, '#/tasks?sort=short_id&filter=status:pending'));
+test.beforeEach(({ page }) => world.app.open(page, '#/tasks?sort=short_id&filter=status:pending%20%2Brow'));
 
 for (const key of ['Enter', 'Escape']) {
   for (const pane of ['closed', 'open']) {
@@ -142,3 +143,61 @@ test('the pane closed with Escape gives the focus to the row that had it last, n
   await page.keyboard.press('Shift+ArrowDown');
   await expect(count(page)).toHaveText('3 selected');
 });
+
+test('a row that goes while the pane has the focus leaves its place to the next one, not to the open task', async ({ page }) => {
+  await row(page, 2).click();
+  await page.keyboard.press('i');
+  await expect(title(page, 'Row 2')).toBeVisible();
+  await row(page, 2).focus();
+  await page.keyboard.press('ControlOrMeta+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+ArrowDown');
+  await expect(row(page, 4)).toBeFocused();
+  await inspector(page).getByRole('button', { name: 'Close pane' }).focus();
+  world.app.cli('done', '4');
+  await expect(row(page, 4)).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(row(page, 5)).toBeFocused();
+  world.app.cli('reopen', '4');
+});
+
+for (const end of ['Clear', 'Keep']) {
+  test(`${end} gives the focus to a row, also when none had it before`, async ({ page }) => {
+    await grid(page).getByRole('button', { name: /^Urgency/ }).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(count(page)).toHaveText(/^All \d+ selected$/);
+    if (end === 'Clear') await page.getByRole('button', { name: 'Clear the selection' }).focus();
+    else {
+      await page.keyboard.press('d');
+      await expect(question(page).getByRole('button', { name: 'Keep them' })).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    await expect(row(page, 1)).toBeFocused();
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(row(page, 2)).toBeFocused();
+    await expect(count(page)).toHaveText(/\d+ selected$/);
+  });
+}
+
+const onPage = (page: Page, id: number) => grid(page).getByRole('row').filter({ has: page.getByText(`Page ${id}`, { exact: true }) });
+
+for (const typing of [false, true]) {
+  test(`when the last page goes, ${typing ? 'a field keeps the focus' : 'the last row of the page before it has the focus'}`, async ({ page }) => {
+    await world.app.open(page, '#/tasks?page=1&sort=short_id&filter=status:pending%20%2Bpage');
+    await onPage(page, 51).click();
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(count(page)).toHaveText('2 selected');
+    if (typing) {
+      await page.keyboard.press('/');
+      world.app.cli('done', '63', '64');
+    } else {
+      await page.keyboard.press('d');
+      await expect(question(page).getByRole('button', { name: 'Mark done' })).toBeEnabled();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+    }
+    await expect(onPage(page, 50)).toBeVisible();
+    if (typing) await expect(page.getByRole('textbox', { name: /filter/i })).toBeFocused();
+    else await expect(onPage(page, 50)).toBeFocused();
+    world.app.cli('undo');
+  });
+}

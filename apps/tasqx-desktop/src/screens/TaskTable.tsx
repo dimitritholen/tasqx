@@ -105,7 +105,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const rows = useMemo(() => data.slice(0, limit), [data, limit]);
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';
-  const last = useLastRow(rows, rowRefs);
+  const last = useLastRow(rows, rowRefs, state.taskPage.total);
   // The list's one Tab stop is the selected row when it is on this page, so
   // Tab into the list lands where row commands act (D307); else the last row
   // that had focus, as while several are selected.
@@ -190,8 +190,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                 event.currentTarget.focus();
                 choose(store, rows, at, choice);
               }}
-              onFocus={() => last.onFocus(at)}
-              onBlur={last.onBlur}
+              {...last.row(at)}
             />
           ))}
       </div>
