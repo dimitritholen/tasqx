@@ -2,7 +2,7 @@ import type { ApiClient } from '../api/client';
 import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { Answer } from '../api/envelope';
 import { redoneText, refusedText, undoneText, wroteText } from './stepWords';
-import type { Press, Redone, StepList, Undone } from './stepWords';
+import type { Press, Redone, Undone } from './stepWords';
 
 /**
  * Undo and redo, step by step, and what is said of the last change (D395). The
@@ -20,7 +20,7 @@ export interface StepSaid {
 
 type Words = Omit<StepSaid, 'seq'>;
 
-/** How far back a step is looked for; the daemon tries to undo each one it lists. */
+/** How far back `recheck` looks for a step; the daemon tries to undo each one it lists. */
 const LOOK_BACK = 20;
 
 const TOO_OLD = 'The tasqx daemon is older than this app and does not number its steps, so nothing can be undone or redone here. Update tasqx and restart its daemon.';
@@ -43,12 +43,17 @@ export class Steps {
   /** The newest press, done when it is answered; how many are not. */
   private last: Promise<void> = Promise.resolve();
   private pressing = 0;
+  /** How many of those are not sent yet. */
+  private unsent = 0;
   private readonly writes = new Set<Promise<void>>();
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly client: () => ApiClient) {}
 
   readonly get = (): StepSaid | null => this.said;
+
+  /** How many presses wait for their turn: closed now, the window would lose them. */
+  readonly waiting = (): number => this.unsent;
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -57,7 +62,7 @@ export class Steps {
 
   forget(): void {
     this.store += 1;
-    this.era += 1;
+    this.drop();
     this.dismiss();
   }
 
@@ -86,9 +91,10 @@ export class Steps {
     return sent;
   }
 
-  /** Send one change to a task, which has this `title`, and say what it did. */
-  send<T>(method: string, params: Record<string, unknown>, title?: string): Promise<T> {
+  /** Send one change in its turn, unless `still` throws by then, and say what it did to the task with this `title`. */
+  send<T>(method: string, params: Record<string, unknown>, title?: string, still?: () => void): Promise<T> {
     return this.hold(async () => {
+      still?.();
       const answer = await this.client().ask<T>(method, params);
       this.wrote(method, params, answer, title);
       return answer.result;
@@ -121,7 +127,8 @@ export class Steps {
   async recheck(): Promise<void> {
     const { said } = this;
     if (said === null || said.step === null || this.pressing > 0) return;
-    const { steps } = await this.list();
+    const list = async () => this.client().request<{ steps: { step: number; state: string }[] }>('event.steps', { limit: LOOK_BACK });
+    const { steps } = await list().catch(() => ({ steps: [] }));
     const isBack = steps.some(({ step, state }) => step === said.step && state === 'undone');
     if (isBack && this.said === said) this.put({ ...said, step: null });
   }
@@ -130,9 +137,12 @@ export class Steps {
   private press(what: Press, ask: (client: ApiClient) => Promise<Words>): Promise<void> {
     const { era, store } = this;
     this.pressing += 1;
+    this.wait(this.unsent + 1);
     this.last = Promise.all([this.last, ...this.writes])
       .then(async () => {
-        const words = era === this.era ? await this.answer(what, ask, store) : null;
+        if (era !== this.era) return;
+        this.wait(this.unsent - 1);
+        const words = await this.answer(what, ask, store);
         if (words !== null && store === this.store) this.say(words);
       })
       .finally(() => void (this.pressing -= 1));
@@ -153,27 +163,26 @@ export class Steps {
 
   /** Whoever pressed on after a change that got no answer could not know whether it went. */
   private lost(error: ApiError, store: number): void {
-    if (maybeSaved(error) && store === this.store) this.era += 1;
+    if (maybeSaved(error) && store === this.store) this.drop();
   }
 
-  /** What to say of a press that did nothing. The words of the core name steps and commands of a terminal. */
-  private async refused(error: ApiError, press: Press): Promise<Words | null> {
+  private drop(): void {
+    this.era += 1;
+    this.wait(0);
+  }
+
+  private wait(unsent: number): void {
+    this.unsent = unsent;
+    this.tell();
+  }
+
+  /** What to say of a press that did nothing. */
+  private refused(error: ApiError, press: Press): Words | null {
     if (error.code === 'not_found' && press.step === undefined) {
       const text = `Nothing left to ${press.does === 'undone' ? 'undo' : 'redo'}.`;
       return this.said?.text === text ? null : { text, step: null, refused: false };
     }
-    if (error.code !== 'conflict' && error.code !== 'not_found') return refusal(error.message);
-    const inTheWay = error.data?.['data'] as { step?: number | null } | undefined;
-    return refusal(refusedText(await this.list(), inTheWay?.step, press));
-  }
-
-  /** The newest steps. It only adds to what is said: the daemon refuses what cannot be undone, with or without it. */
-  private async list(): Promise<StepList> {
-    try {
-      return await this.client().request<StepList>('event.steps', { limit: LOOK_BACK });
-    } catch {
-      return { next: null, steps: [] };
-    }
+    return refusal(error.code === 'conflict' || error.code === 'not_found' ? refusedText(error, press) : error.message);
   }
 
   private say(words: Words): void {
@@ -183,6 +192,10 @@ export class Steps {
   private put(said: StepSaid | null): void {
     if (said === this.said) return;
     this.said = said;
+    this.tell();
+  }
+
+  private tell(): void {
     for (const listener of [...this.listeners]) listener();
   }
 }

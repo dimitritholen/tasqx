@@ -146,7 +146,7 @@ export class OpenMemory {
   /** `annotation.remove`; the task re-read shows the tombstone (D113) in its place. Refused as not there, the task may be gone: it is read to tell. */
   async removeAnnotation(task: string, annotationId: string): Promise<void> {
     try {
-      await this.client().request('annotation.remove', { ref: task, annotation_id: annotationId });
+      await this.host.steps().send('annotation.remove', { ref: task, annotation_id: annotationId });
     } catch (err) {
       if (toApiError(err).code === 'not_found' && this.isOn(task)) await this.refresh();
       throw err;
@@ -156,19 +156,19 @@ export class OpenMemory {
 
   /** `memory.add`. */
   add(fields: DocFields): Promise<MemoryDoc> {
-    return this.client().request<MemoryDoc>('memory.add', { ...fields });
+    return this.host.steps().send<MemoryDoc>('memory.add', { ...fields });
   }
 
   /** `memory.remove`; clears the selection if the removed doc was open. */
   async remove(id: string): Promise<void> {
-    await this.client().request('memory.remove', { id });
+    await this.host.steps().send('memory.remove', { id });
     if (this.isOnDoc(id)) this.clear();
   }
 
   /** `memory.update` of the revision that was read. The doc is read again before this resolves, and also when it turns out to have changed or gone. */
   async change(id: string, rev: number, changes: Partial<DocFields>): Promise<DocChanged> {
     try {
-      const changed = await this.client().request<DocChanged>('memory.update', { id, ...changes, expected_rev: rev });
+      const changed = await this.host.steps().send<DocChanged>('memory.update', { id, ...changes, expected_rev: rev });
       if (this.isOnDoc(id)) await this.refresh();
       return changed;
     } catch (err) {

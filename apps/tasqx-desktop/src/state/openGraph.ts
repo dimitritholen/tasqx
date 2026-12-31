@@ -7,6 +7,7 @@ import { samePicture } from './graphPicture';
 import { promoteEdge } from './graphPromote';
 import { ReadOrder } from './readOrder';
 import { landed } from './slice';
+import type { Steps } from './steps';
 import type { DashboardState, GraphSelection } from './store';
 
 /** What the open graph reads and changes of the store. */
@@ -14,6 +15,7 @@ export interface GraphHost {
   read: () => DashboardState;
   client: () => ApiClient | null;
   set: (patch: Partial<DashboardState>) => void;
+  steps: () => Steps;
 }
 
 /** What was read again and is not shown: a newer neighbourhood, or why there is none. */

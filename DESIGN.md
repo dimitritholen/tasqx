@@ -22776,8 +22776,10 @@ only when the undone step had one. The numbers of the next occurrence and of a n
 - *One at a time, in the order pressed.* Each waits for the answer to the one before it and for the writes
   that were out. A write waits in the same way for the presses before it: an undo names no step, so it would
   take that write. A press or a write that got no answer drops the presses behind it, because nobody knows
-  whether it went. A held key is one press.
-- *It stops at a step that cannot go back* and says that the key goes no further (D391).
+  whether it went. A held key is one press. Every write that makes a step takes its turn, on Notes, Memory,
+  Projects and Graph too. A yes to a question is asked for again when its turn comes. Closing the window asks
+  about a press that still waits.
+- *It stops at a step that cannot go back* and says that the key does not skip it (D391).
 - *Not while text has the focus* (D307), nor while a dialog, a question in the page or a menu is open.
 - *One line over the key strip says what the last change, undo or redo did*, in the words of the activity
   list. It is a row of the shell: it covers nothing, the rows above it keep their place, and the pane of a
@@ -22790,9 +22792,9 @@ only when the undone step had one. The numbers of the next occurrence and of a n
 - *Checks, a new blocker, a link and a removed note give no line*: undo never takes them back, and the pane
   says so before it removes one. A reopen, and a start that ends the claim of another, have a line without a
   button. When an undo comes in from anywhere, the app looks if that step is `undone` and takes the button away.
-- *A refusal is in the app's words*, because nobody there knows a step by its number. The later step that is in
-  the way comes as data, and `event.steps` says what it did. Every other reason is only a sentence for a
-  terminal, so there the line names the change and that it stays.
+- *A refusal is in the app's words, and says only what is always true*, because nobody there knows a step by its
+  number. After a later change it says that the task was changed again. Every other reason is only a sentence
+  for a terminal, so there the line says no more than that the change stays.
 - *An `undo` is one line per task in the activity list*: what it wrote beside itself has `undoes` and is left
   out, for a task and a clock as for a note (D389, D392), and the changes it took back of one task have one
   `step` (D396).
@@ -22805,6 +22807,8 @@ only when the undone step had one. The numbers of the next occurrence and of a n
 **Rejected: a notice over the screen, as for a refused press.** It moves the rows from under the pointer at every change.
 **Rejected: looking the step up in `event.steps` after the write.** It took a read of the task to know that nobody
 else wrote in between, and when that failed there was no line.
+**Rejected: naming the change that is in the way.** The refusal has only its number. What it did had to be worked out
+from `event.steps`, which was wrong for a step of two changes, and for a note that moved.
 **Rejected: the revision as the guard, as the board does.** It refuses as soon as anything else changed.
 
 **Limits.** A redo reads in the activity list as the change that was done again: only `steps.redoes` knows it (D394),

@@ -78,7 +78,7 @@ test('a refusal says why, changes nothing, and is not under the pane of a small 
   await expect(undo(page)).toBeVisible();
   world.app.cli('reopen', '4');
   await undo(page).click();
-  await expect(said(page)).toHaveText('Reopened #4 “Book the room” later, so this cannot be undone. Nothing was changed.');
+  await expect(said(page)).toHaveText('#4 was changed again after that, so this cannot be undone. Nothing was changed.');
   await expect(bar(page)).toHaveClass(/refused/);
   expect(statusOf(4)).toBe('pending');
   const dismiss = bar(page).getByRole('button', { name: 'Dismiss this message' });

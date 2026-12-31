@@ -186,9 +186,9 @@ line.
 line too. The line names the task that came back. In a text field these keys change only
 the text, and they do nothing while a question or a dialog is open.
 
-When something later stands on a change, it is not undone, and the line says what. `Ctrl Z`
-never skips your last change to undo an older one: when that change cannot be undone, the
-line says so and nothing changes.
+A change is not undone when the task was changed again after it in a way that stands on it,
+and the line says so. `Ctrl Z` never skips your last change to undo an older one: when that
+change cannot be undone, the line says so and nothing changes.
 
 There is no **Undo** button after you reopen a task, or start one that somebody else had
 claimed, because those cannot be undone. A check, a new blocker, a link and the removal of a

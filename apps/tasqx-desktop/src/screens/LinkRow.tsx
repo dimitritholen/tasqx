@@ -29,7 +29,7 @@ function stillSays(row: Neighbour, open: TaskDetail, other: TaskDetail): boolean
  */
 async function removeRow(desk: OpenTask, task: TaskDetail, row: Neighbour, still: Still): Promise<void> {
   if (row.kind === 'link') {
-    await desk.write(task.id, 'link.remove', { id: row.linkId });
+    await desk.write(task.id, 'link.remove', { id: row.linkId }, { still });
     return;
   }
   for (let refused = -1; ; ) {
