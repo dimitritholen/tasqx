@@ -76,10 +76,9 @@ pub(crate) fn run_modify(be: &mut Backend, ctx: &Ctx, args: ModifyArgs) -> CmdOu
     if set.is_empty() && tags.is_empty() {
         return Err(nothing_to_change(picked.none, typed.several()));
     }
-    let new = (&set, &tags[..]);
     match filter {
         None if picked.tasks().len() == 1 && !picked.has_range() => {
-            save_and_show(be, ctx, &picked.typed[0], new, asked)
+            save_and_show(be, ctx, &picked.typed[0], (set, &tags), asked)
         }
         filter => run_several(
             be,
@@ -117,12 +116,11 @@ fn save_and_show(
     be: &mut Backend,
     ctx: &Ctx,
     task: &str,
-    (set, tags): (&serde_json::Map<String, Value>, &[String]),
+    (mut set, tags): (serde_json::Map<String, Value>, &[String]),
     asked: Asked,
 ) -> CmdOutcome {
-    let result = save_one(be, task, (set, tags), asked)?;
+    let result = save_one(be, task, (&set, tags), asked)?;
     let task = with_saved_title(read_back_or_self(be, &result), &result);
-    let mut set = set.clone();
     if set.remove("move_due").is_some() {
         set.insert("due".into(), result["set"]["due"].clone());
     }
