@@ -223,10 +223,20 @@ const SELECT_KEYS: KeyHint[] = [
   { keys: 'mod+a', label: 'select all that the filter gives, on every page', sheet: true },
 ];
 
+/** What the keys do while several rows are selected. Esc is then the screen's, before it closes the pane. */
+const SEVERAL_KEYS: KeyHint[] = [
+  { keys: 'Esc', label: 'clear the selection', esc: true },
+  { keys: 'd', label: 'complete the selection', write: true },
+  { keys: '↵', label: 'change' },
+  { keys: '?', label: 'keys' },
+  ...SELECT_KEYS,
+];
+
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
  *  `chart`: the arrows of the chart that has the focus, last because the strip drops keys from the end. */
-export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
+export function screenKeys(screen: Screen, chart?: KeyHint[], isSeveral = false): KeyHint[] {
   if (chart) return [...screenKeys(screen), ...chart];
+  if (isSeveral) return SEVERAL_KEYS;
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },

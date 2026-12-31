@@ -126,8 +126,8 @@ export function KeysDialog({
           <ol className="keys-dialog-esc">
             <li>close the open dialog or palette</li>
             <li>leave the text field</li>
-            <li>close the pane</li>
-            <li>go back from several selected tasks to one, then clear the filter; on Graph clear the selection</li>
+            <li>go back from several selected tasks to one, or else close the pane</li>
+            <li>clear the filter, or on Graph the selection</li>
           </ol>
           <p className="keys-dialog-lede">One Esc does one of these, then stops. Closing a dialog, palette or pane puts focus back on what opened it.</p>
         </div>
