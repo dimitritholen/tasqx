@@ -96,6 +96,15 @@ describe('activityItems', () => {
     expect(activityItems([at('done', null), at('done', null, 'b')], 20)).toHaveLength(2);
   });
 
+  it('the next occurrence goes with the completion that made it, and an add of its own stays a line', () => {
+    const next = (from: string, task: string) => ({ ...at('add', 9, task), payload: { spawned_from: from } });
+    const [plain, repeating, own] = [at('done', 9), at('done', 9, 'b'), at('add', 8, 'd')];
+    expect(activityItems([plain, next('b', 'c'), repeating, own], 20).map((item) => item.events)).toEqual([[plain, repeating], [own]]);
+    // Its completion is not in the tail, so nothing else says that it was made.
+    const alone = next('gone', 'c');
+    expect(activityItems([alone, own], 20).map((item) => item.events)).toEqual([[alone], [own]]);
+  });
+
   it('does not mix kinds', () => {
     expect(activityItems([imported, imported, ev('import', null, 'note')], 20)).toHaveLength(2);
   });

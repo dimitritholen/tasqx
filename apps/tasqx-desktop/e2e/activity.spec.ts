@@ -39,10 +39,16 @@ test('a task that an undo took away has no link, and its row says so', async ({ 
   world.app.cli('add', 'Water the plants', '--due', 'tomorrow', '--repeat', 'every 3 days'); // #5
   world.app.cli('done', '5'); // makes #6
   await world.app.open(page);
+  const rows = activity(page).getByRole('listitem');
+  await expect(rows.first()).toContainText('Done #5');
+  // The next occurrence is part of that line (D397).
   const next = activity(page).getByRole('button', { name: 'Open #6' });
-  await expect(next).toHaveCount(1);
-  world.app.cli('undo');
-  await expect(activity(page).getByRole('listitem').filter({ hasText: 'a removed task' })).toHaveCount(1);
+  await expect(next).toHaveCount(0);
+  const { steps } = world.app.json<{ steps: { step: number }[] }>('undo', '--list');
+  // The list reads 20 events: with these and the undo, the completion is the first one that it leaves out.
+  for (let n = 0; n < 18; n += 1) world.app.cli('annotate', '1', `Note ${n}`);
+  world.app.cli('undo', String(steps[0]!.step));
+  await expect(rows.filter({ hasText: 'a removed task' })).toHaveCount(1);
   await expect(next).toHaveCount(0);
   await activity(page).getByRole('button', { name: 'Open #5' }).first().click();
   await expect(shown(page, 'Water the plants')).toBeVisible();
