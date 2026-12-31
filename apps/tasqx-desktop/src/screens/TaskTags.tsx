@@ -1,4 +1,5 @@
 import type { TaskDetail } from '../api/types';
+import { splitTags } from '../state/bulkChange';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { PaneAsk, useAsk } from './PaneAsk';
@@ -9,14 +10,6 @@ import { AddButton } from './paneParts';
 import { useWrites } from './paneWrites';
 
 /** The task's tags, added and removed one at a time (`tag.add`, `tag.remove`; #107). */
-
-/** `+a b` → `a`, `b`: a tag has no space in it, and the plus is how one is written. */
-export function splitTags(text: string): string[] {
-  return text
-    .split(/\s+/)
-    .map((tag) => tag.replace(/^\+/, ''))
-    .filter((tag) => tag !== '');
-}
 
 interface TagProps {
   tag: string;

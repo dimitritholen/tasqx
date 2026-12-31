@@ -105,6 +105,15 @@ describe('activityItems', () => {
     expect(activityItems([alone, own], 20).map((item) => item.events)).toEqual([[alone], [own]]);
   });
 
+  it('fields and tags that one step changed are one line, that names them all', () => {
+    const of = (id: number, op: string, payload: object) => ({ ...ev(op, payload as EventRow['payload']), entity_id: `t${id}`, step: 4 });
+    const both = (id: number) => [of(id, 'modify', { due: 'x', before: {}, after: {} }), of(id, 'tag.remove', { tags: [], removed: ['a'] }), of(id, 'tag.add', { tags: ['b'], added: ['b'] })];
+    const items = activityItems([...both(2), ...both(1)], 20);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.events).toHaveLength(2);
+    expect(activityLine(items[0]!.events[0]!, { ...NAMES, tasks: new Map([['t2', 2]]) }, ' and 1 more task').text).toBe('Changed #2 and 1 more task: tags, due');
+  });
+
   it('does not mix kinds', () => {
     expect(activityItems([imported, imported, ev('import', null, 'note')], 20)).toHaveLength(2);
   });

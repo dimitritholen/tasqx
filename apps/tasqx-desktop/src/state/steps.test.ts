@@ -55,7 +55,7 @@ it.each([
 
 it('says what was done to several tasks with their number', () => {
   const { it: made } = steps({});
-  for (const [method, text] of [['task.done', 'Done 3 tasks'], ['task.cancel', 'Cancelled 3 tasks']]) {
+  for (const [method, text] of [['task.done', 'Done 3 tasks'], ['task.cancel', 'Cancelled 3 tasks'], ['tag.add', 'Changed 3 tasks: tags']]) {
     made.wrote('task.bulk', { changes: [{ method, params: {} }] }, { result: { count: 3 }, step: 8 });
     expect(made.get()).toMatchObject({ text, step: 8, refused: false });
   }

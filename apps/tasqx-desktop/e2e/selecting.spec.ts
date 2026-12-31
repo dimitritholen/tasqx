@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, inspector, scratchApp, test } from './harness';
+import { expect, hold, inspector, scratchApp, test } from './harness';
 
 /** Several tasks at once against a real daemon: choosing them, the question, one step and its undo (D397). */
 
@@ -10,6 +10,7 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Hang the picture', '+wall'); // #7
   seed.cli('dep', '7', '5');
   seed.bulk(['Bulk 1', '+bulk'], Array.from({ length: 59 }, (_, at) => `Bulk ${at + 2}`)); // #8 to #67
+  seed.cli('init', 'house');
 });
 
 const grid = (page: Page) => page.getByRole('grid', { name: 'Tasks' });
@@ -72,6 +73,32 @@ test('a task that refuses is named, and the rest goes on without it', async ({ p
   expect([6, 7].map(statusOf)).toEqual(['pending', 'pending']);
 });
 
+test('fields and tags of several tasks change in one step, and one Undo takes back all of it', async ({ page }) => {
+  const read = (id: number) => world.app.json<{ project: string | null; due: string | null; tags: string[] }>('show', String(id));
+  await world.app.open(page, `${byTitle}%2Bwall&sel=6`);
+  await row(page, 'Hang the picture').click({ modifiers: ['ControlOrMeta'] });
+  await page.getByRole('button', { name: 'Change the 2 selected tasks' }).click();
+  await inspector(page).getByLabel('Project').selectOption('house');
+  await inspector(page).getByLabel('Due').fill('2027-03-05');
+  await inspector(page).getByLabel('Add tags').fill('+paint');
+  expect((await inspector(page).getByLabel('+wall').boundingBox())!.width).toBeLessThan(24);
+  await inspector(page).getByLabel('+wall').check();
+  await button(page, 'Change…').click();
+  for (const line of ['Change 2 tasks?', 'Project: house', 'Due: 2027-03-05', 'Add +paint', 'Remove +wall']) await expect(question(page)).toContainText(line);
+  expect(read(6).project).toBeNull();
+  await button(page, 'Change tasks').click();
+  await expect(said(page)).toHaveText('Changed 2 tasks: tags, project, due');
+  for (const id of [6, 7]) expect(read(id)).toMatchObject({ project: 'house', tags: ['paint'], due: expect.stringContaining('2027-03-05') });
+  // They have left the list of +wall, and so the selection.
+  await expect(count(page)).toBeEmpty();
+  await page.keyboard.press('g');
+  await page.keyboard.press('d');
+  await expect(page.locator('.activity-item').first()).toContainText(/Changed #\d and 1 more task: tags, due, project/);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.activity-item').first()).toContainText(/Undid a change to #\d and 1 more task/);
+  for (const id of [6, 7]) expect(read(id)).toMatchObject({ project: null, due: null, tags: ['wall'] });
+});
+
 test('Ctrl+A takes all pages of the filter, what leaves the list leaves the selection, and the question names twenty', async ({ page }) => {
   await world.app.open(page, `${byTitle}%40working%20%2Bbulk`);
   await row(page, 'Bulk 1').click();
@@ -106,4 +133,26 @@ test('at the smallest window the count and its buttons are on the screen, and th
   await expect(page.getByRole('button', { name: 'Clear the selection' })).toBeInViewport({ ratio: 1 });
   await change.click();
   await expect(button(page, /^Done/)).toBeInViewport({ ratio: 1 });
+  // Scrolled down, a line that says how many stays over the fields, under the button that closes the pane.
+  await button(page, 'Change…').scrollIntoViewIfNeeded();
+  await expect(inspector(page).locator('.pane-bar')).toBeInViewport({ ratio: 1 });
+  await expect(inspector(page).locator('.pane-bar')).toHaveText('2 tasks selected');
+  const left = (text: string) => inspector(page).getByText(text, { exact: true }).evaluate((node) => {
+    const words = document.createRange();
+    words.selectNodeContents(node);
+    return words.getBoundingClientRect().left;
+  });
+  expect(await left('Remove tags')).toBe(await left('Add tags'));
+});
+
+test('at the smallest window it is said too that all tasks are still being selected', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await world.app.open(page, `${byTitle}-bulk&sel=1`);
+  await page.keyboard.press('j');
+  const list = await hold(page, 'task.list');
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(count(page)).toHaveText('Selecting all…');
+  await expect(count(page)).toBeInViewport({ ratio: 1 });
+  list.release();
+  await expect(count(page)).toHaveText(/^All \d+ selected$/);
 });

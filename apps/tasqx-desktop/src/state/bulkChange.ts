@@ -1,0 +1,62 @@
+import { typedDate } from './due';
+
+/** A change of several tasks (D397): what the form asks for, and how the question says it. */
+
+export interface BulkChange {
+  method: 'task.done' | 'task.cancel' | 'task.modify' | 'tag.add' | 'tag.remove';
+  params: { set?: Record<string, string | null>; tags?: string[] };
+}
+
+/** Whom the form over the selection and its writes belong to. */
+export const BULK = 'task.bulk';
+
+export const DONE: BulkChange[] = [{ method: 'task.done', params: {} }];
+export const CANCEL: BulkChange[] = [{ method: 'task.cancel', params: {} }];
+
+/** What the form holds. Empty is what stays as it is; the tags to remove have a space between them. */
+export type BulkFields = Record<'project' | 'priority' | 'due' | 'add' | 'remove', string>;
+
+export const UNCHANGED: BulkFields = { project: '', priority: '', due: '', add: '', remove: '' };
+
+/** The choice that clears a field, which is another one than to leave it. */
+export const NONE = ' ';
+
+/** `+a b` → `a`, `b`: a tag has no space in it, and the plus is how one is written. */
+export function splitTags(text: string): string[] {
+  return text
+    .split(/\s+/)
+    .map((tag) => tag.replace(/^\+/, ''))
+    .filter((tag) => tag !== '');
+}
+
+/** What was chosen, as changes. The fields are last: an undo names the change that was written last. */
+export function changesOf({ project, priority, due, add, remove }: BulkFields, common: string[]): BulkChange[] {
+  const set: Record<string, string | null> = {};
+  if (project !== '') set['project'] = project.trim() || null;
+  if (priority !== '') set['priority'] = priority.trim() || null;
+  if (due.trim() !== '') set['due'] = due.trim().toLowerCase() === 'none' ? null : due.trim();
+  const added = splitTags(add);
+  // The selection may have changed since the tag was chosen.
+  const removed = splitTags(remove).filter((tag) => common.includes(tag));
+  return [
+    ...(added.length > 0 ? [{ method: 'tag.add' as const, params: { tags: added } }] : []),
+    ...(removed.length > 0 ? [{ method: 'tag.remove' as const, params: { tags: removed } }] : []),
+    ...(Object.keys(set).length > 0 ? [{ method: 'task.modify' as const, params: { set } }] : []),
+  ];
+}
+
+const FIELDS: Record<string, string> = { project: 'Project', priority: 'Priority', due: 'Due' };
+
+/** `Due: 2026-10-12` and `Add +a +b`: each change on a line. */
+export function changeLines(changes: BulkChange[]): string[] {
+  return changes.flatMap(({ method, params: { set = {}, tags = [] } }) =>
+    method === 'task.modify'
+      ? Object.entries(set).map(([field, value]) => `${FIELDS[field]}: ${value === null ? 'none' : field === 'due' ? typedDate(value) : value}`)
+      : tags.length > 0
+        ? [`${method === 'tag.add' ? 'Add' : 'Remove'} ${tags.map((tag) => `+${tag}`).join(' ')}`]
+        : [],
+  );
+}
+
+/** What was changed, by name: `tags, due`. */
+export const changedNames = (changes: BulkChange[]): string[] => [...new Set(changes.flatMap(({ params }) => (params.set === undefined ? ['tags'] : Object.keys(params.set))))];

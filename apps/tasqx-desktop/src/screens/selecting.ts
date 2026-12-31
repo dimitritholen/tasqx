@@ -7,6 +7,8 @@ import { isMac } from '../platform';
 import { usePane } from '../shell/pane';
 import { currentRoute } from '../shell/router';
 import { MOST, readListed } from '../state/bulk';
+import { BULK } from '../state/bulkChange';
+import { FORM } from '../state/paneFields';
 import type { Picked, Several } from '../state/selection';
 import { useStore } from '../state/store';
 import type { DashboardStore, RouteState } from '../state/store';
@@ -105,11 +107,16 @@ export function useKeptSelection({ filter, sort, sel }: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
   const { shown } = usePane();
-  const holds = useSeveral().at === 'several' && state.status === 'live';
+  const { at } = useSeveral();
+  const holds = at === 'several' && state.status === 'live';
 
   const order = sort.join();
   useEffect(() => () => store.task.several.endReading(), [filter, order, store]);
   useEffect(() => () => store.task.several.endAsking(), [filter, store]);
+  // What was typed for these tasks is for no others.
+  useEffect(() => {
+    if (at === 'none' && store.fields.hasForm(BULK)) store.fields.discard(BULK, FORM);
+  }, [at, store]);
   // Nobody sees a question whose pane is closed.
   useEffect(() => {
     if (!shown) store.task.several.endAsking();

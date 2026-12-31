@@ -125,7 +125,7 @@ it('choosing other tasks closes the question over the ones before, and takes no 
   await it.user.click(inPane('Cancel tasks'));
   await pause();
   await click(it, 4, 'Control');
-  expect(within(pane()).queryByRole('group')).toBeNull();
+  expect(within(pane()).queryByRole('group', { name: /tasks/ })).toBeNull();
   expect(row(4)).toHaveFocus();
 });
 

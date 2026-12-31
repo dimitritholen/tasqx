@@ -1,7 +1,8 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
 import { endless, readAllTasks, TASK_PAGE } from './allTasks';
-import type { BulkMethod, Picked } from './selection';
+import type { BulkChange } from './bulkChange';
+import type { Picked } from './selection';
 import type { RouteState } from './store';
 
 /** What a selection asks of the daemon (D397): what a filter gives, and one change on several tasks. */
@@ -9,7 +10,7 @@ import type { RouteState } from './store';
 /** As many as `task.list` gives in one call, and their revisions still fit in one `task.bulk`. */
 export const MOST = TASK_PAGE;
 
-const FIELDS = ['id', 'short_id', 'title', '_rev'];
+const FIELDS = ['id', 'short_id', 'title', 'tags', '_rev'];
 
 const inWords = (count: number): string => count.toLocaleString('en-US');
 
@@ -23,15 +24,16 @@ export function readListed(client: ApiClient, { filter, sort }: Pick<RouteState,
   });
 }
 
-/** The change on exactly these tasks, each at the revision that was read. */
-export const bulkParams = (method: BulkMethod, rows: Picked[]) => ({
+/** The changes on exactly these tasks, each at the revision that was read. */
+export const bulkParams = (changes: BulkChange[], rows: Picked[]) => ({
   tasks: rows.map(({ id, _rev }) => ({ ref: id, expected_rev: _rev })),
-  changes: [{ method, params: {} }],
+  changes,
 });
 
 interface RefusedTask {
   /** Null for one that was removed. */
   short_id: number | null;
+  code: string;
   message: string;
   data: { claimed_by?: string; current?: number; id?: string } | null;
 }
@@ -59,6 +61,9 @@ function reasonOf({ short_id: shortId, message, data }: RefusedTask): string {
 export function reasonsOf(err: unknown, rows: Picked[]): Reason[] | null {
   const refused = (toApiError(err).data?.['data'] as { refused?: RefusedTask[] } | null | undefined)?.refused;
   if (refused === undefined) return null;
+  // What cannot be read, as a date, is wrong with the change: each task says it, and none is to blame.
+  const unread = refused.find(({ code }) => code === 'bad_request');
+  if (unread !== undefined) throw new ApiError('bad_request', unread.message);
   const named = new Map<number | string | undefined, Picked>(rows.flatMap((row) => [[row.short_id, row], [row.id, row]]));
   const reasons = new Map<string, Picked[]>();
   for (const each of refused) {
@@ -71,23 +76,40 @@ export function reasonsOf(err: unknown, rows: Picked[]): Reason[] | null {
   return [...reasons].map(([why, tasks]) => ({ why, tasks }));
 }
 
-async function check(client: ApiClient, method: BulkMethod, rows: Picked[]): Promise<Reason[]> {
+interface Tried {
+  /** With the date it comes to: the yes can be of another day than the question. */
+  changes: BulkChange[];
+  reasons: Reason[];
+}
+
+/** What a bulk answers: for each task, what each change set. */
+interface BulkResult {
+  tasks: { results: { set?: Record<string, string | null> }[] }[];
+}
+
+const withDate = (changes: BulkChange[], { tasks: [task] }: BulkResult): BulkChange[] =>
+  changes.map((change, at) => {
+    const { set } = change.params;
+    return set?.['due'] == null ? change : { ...change, params: { set: { ...set, due: task!.results[at]!.set!['due']! } } };
+  });
+
+async function check(client: ApiClient, changes: BulkChange[], rows: Picked[]): Promise<Tried> {
   try {
-    await client.request('task.bulk', { ...bulkParams(method, rows), dry_run: true });
-    return [];
+    const result = await client.request<BulkResult>('task.bulk', { ...bulkParams(changes, rows), dry_run: true });
+    return { changes: withDate(changes, result), reasons: [] };
   } catch (err) {
     const reasons = reasonsOf(err, rows);
     if (reasons === null) throw err;
-    return reasons;
+    return { changes, reasons };
   }
 }
 
 /** Try the change without keeping it, on the tasks as `read` has them. Nobody saw them yet, so one that changed since is read again. */
-export async function tryBulk(client: ApiClient, method: BulkMethod, read: () => Promise<Picked[]>): Promise<{ rows: Picked[]; reasons: Reason[] }> {
+export async function tryBulk(client: ApiClient, changes: BulkChange[], read: () => Promise<Picked[]>): Promise<Tried & { rows: Picked[] }> {
   for (let left = TRIES - 1; ; left -= 1) {
     const rows = await read();
     // One task is not for a bulk: it is the open one then.
-    const reasons = rows.length < 2 ? [] : await check(client, method, rows);
-    if (left === 0 || !reasons.some(({ why }) => why === CHANGED)) return { rows, reasons };
+    const tried = rows.length < 2 ? { changes, reasons: [] } : await check(client, changes, rows);
+    if (left === 0 || !tried.reasons.some(({ why }) => why === CHANGED)) return { rows, ...tried };
   }
 }

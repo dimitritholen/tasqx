@@ -1,16 +1,16 @@
 import type { TaskRow } from '../api/types';
+import type { BulkChange } from './bulkChange';
 
 /**
  * Several tasks selected in the list, to change in one step (D397). One
  * selected task is the open one, which the address holds; this is empty then.
  */
 
-/** What is known of a selected task: enough to name it, and to refuse a change of what the reader has not seen. */
-export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | '_rev'>;
-export type BulkMethod = 'task.done' | 'task.cancel';
+/** What is known of a selected task: enough to name it, to say which tags all of them have, and to refuse a change of what the reader has not seen. */
+export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | 'tags' | '_rev'>;
 
 /** `reading` is all that the filter gives, on its way: until it is here nothing else happens to a task. `asking` is the question over the tasks. */
-type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; method: BulkMethod };
+type Stage = { at: 'none' | 'reading' | 'several' } | { at: 'asking'; changes: BulkChange[] };
 
 export type Several = Stage & {
   /** None, or at least two. While reading, what was selected before. */
@@ -117,9 +117,9 @@ export class Selection {
     return this.hold(kept(this.now.rows), this.now);
   }
 
-  ask(method: BulkMethod): void {
+  ask(changes: BulkChange[]): void {
     const { at, rows } = this.now;
-    if (at === 'several') this.hold(rows, { at: 'asking', method });
+    if (at === 'several') this.hold(rows, { at: 'asking', changes });
   }
 
   /** The question goes, the tasks stay. */
