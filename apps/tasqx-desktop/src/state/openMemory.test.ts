@@ -11,9 +11,10 @@ const doc = (title: string) => memoryDoc({ id: 'd1', title });
 function opened() {
   const store = new DashboardStore();
   const asks: { method: string; params: Record<string, unknown>; answer: (result: unknown) => Promise<void> }[] = [];
-  const client = {
+  const client: ApiClient = {
     supports: () => true,
     onLost: () => () => undefined,
+    ask: async (method: string, params: Record<string, unknown>) => ({ result: await client.request(method, params), step: null }),
     request: (method: string, params: Record<string, unknown>) =>
       method === 'link.list'
         ? Promise.resolve(NO_LINKS)

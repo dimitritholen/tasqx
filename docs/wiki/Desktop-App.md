@@ -159,7 +159,7 @@ Press `?` to see the keys of the screen you are on. These work everywhere:
 | Key | What it does |
 |---|---|
 | `Ctrl K` | Find a task, or run a command |
-| `Ctrl Z` | Undo your last change to a task. Press again for the one before it |
+| `Ctrl Z` | Undo your last change to a task. Press again for the one before it; it stops at one that cannot be undone |
 | `Ctrl Y` or `Ctrl Shift Z` | Redo what you undid last |
 | `g`, then a letter | Go to a screen, for example `g t` for Tasks |
 | `i` | Open or close the task pane |
@@ -179,15 +179,22 @@ task. With a form still open, `n` goes back to it and keeps what you typed.
 
 After a change to a task, a line at the bottom says what it did, with an **Undo** button
 that takes back that change, also when others came after it. The line goes away after 20
-seconds. `Ctrl Z` still works then, and on a Mac `⌘ Z`.
+seconds. `Ctrl Z` still works then, and on a Mac `⌘ Z`. A save that changed nothing gives no
+line.
 
 `Ctrl Z` takes back the last change you made to a task anywhere, so one from the command
 line too. The line names the task that came back. In a text field these keys change only
 the text, and they do nothing while a question or a dialog is open.
 
-When something later stands on a change, it is not undone, and the line says what. Reopening
-a task, a check, a new blocker, a link and the removal of a note cannot be undone. See
-[tasqx undo](Working-on-Tasks.md#tasqx-undo).
+When something later stands on a change, it is not undone, and the line says what. `Ctrl Z`
+never skips your last change to undo an older one: when that change cannot be undone, the
+line says so and nothing changes.
+
+There is no **Undo** button after you reopen a task, or start one that somebody else had
+claimed, because those cannot be undone. A check, a new blocker, a link and the removal of a
+note cannot be undone either, and have no line. The button also goes when the change is
+undone somewhere else. With a daemon older than the app there may be no line at all: update
+tasqx and restart its daemon. See [tasqx undo](Working-on-Tasks.md#tasqx-undo).
 
 ## Sync
 

@@ -39,6 +39,14 @@ export function fails(code: ErrorCode, message: string, data?: unknown): Scripte
   return new ScriptedFailure(code, message, data);
 }
 
+/** Make a scripted method answer that it wrote `step` (D396). */
+export class ScriptedStep {
+  constructor(
+    readonly step: number,
+    readonly result: unknown,
+  ) {}
+}
+
 /**
  * `(params) => result` when one method must answer two calls differently. A
  * Handler may return a Promise to hold its reply back — a test that needs to
@@ -110,7 +118,8 @@ export class ScriptedTransport extends FakeTransport {
       this.fail(id, value.code, value.message, value.data);
       return;
     }
-    this.pushLine(JSON.stringify({ tasqx: '1', id, ok: true, result: value }));
+    const answer = value instanceof ScriptedStep ? { result: value.result, step: value.step } : { result: value };
+    this.pushLine(JSON.stringify({ tasqx: '1', id, ok: true, ...answer }));
   }
 
   private fail(id: unknown, code: ErrorCode, message: string, data?: unknown): void {

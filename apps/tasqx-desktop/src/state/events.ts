@@ -46,6 +46,7 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
   const open = debounced(() => {
     if (subject !== null && store.getRoute().sel === subject) void store.task.refresh();
   });
+  const undone = debounced(() => void store.task.steps.recheck());
   const refresh = new Map(Object.entries(refreshers(controller, store)).map(([what, read]) => [what, debounced(read)]));
 
   function handle(event: EventFrame): void {
@@ -53,6 +54,7 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
     // here: the controller turns those into a resync.
     if (isSyncChangedEvent(event)) store.reads.stale('sync');
     if (!isTaskChangedEvent(event)) return;
+    if (event.data.op === 'undo') undone.call();
     for (const what of staleAfter(event.data) ?? []) {
       if (what === 'open' || (what === 'detail' && isBehind(store.getState(), event))) {
         subject = store.getRoute().sel;
@@ -61,6 +63,6 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
     }
   }
 
-  const offs = [controller.onEvent(handle), watchTurn(controller, store), open.cancel, ...[...refresh.values()].map((one) => one.cancel)];
+  const offs = [controller.onEvent(handle), watchTurn(controller, store), open.cancel, undone.cancel, ...[...refresh.values()].map((one) => one.cancel)];
   return () => offs.forEach((off) => off());
 }

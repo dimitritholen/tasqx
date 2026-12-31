@@ -1,19 +1,12 @@
 import { toCapabilities } from './capabilities';
-import {
-  ApiError,
-  maybeSaved,
-  parseFrame,
-  toApiError,
-  type Capabilities,
-  type ErrorCode,
-  type EventFrame,
-} from './envelope';
+import { ApiError, maybeSaved, parseFrame, toApiError } from './envelope';
+import type { Answer, Capabilities, ErrorCode, EventFrame } from './envelope';
 import type { Connected, Transport } from './transport';
 
 interface Pending {
   /** Whether it changes something: until it is answered, that may be saved or not. */
   write: boolean;
-  resolve(value: unknown): void;
+  resolve(answer: Answer<unknown>): void;
   reject(err: Error): void;
   deadline: ReturnType<typeof setTimeout>;
 }
@@ -30,7 +23,7 @@ const REPORT_DEADLINE_MS = 600_000;
 const LONG = new Set(['report.summary', 'memory.import', 'memory.refresh']);
 
 /** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
-const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|status|summary)$/;
+const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|status|steps|summary)$/;
 
 /** What a sync does is asked again on the next connection, so nobody has to check it. */
 const SHOWN_AGAIN = /^sync\./;
@@ -129,13 +122,18 @@ export class ApiClient {
   /** Register this connection for pushes, those about sync too (D379); the daemon acks, it sends no snapshot. An older one ignores `sync`. */
   async subscribe(): Promise<void> {
     const id = this.nextId();
-    const result = await this.send<{ subscribed?: boolean }>(id, { method: 'subscribe', id, params: { sync: true } });
+    const { result } = await this.send<{ subscribed?: boolean }>(id, { method: 'subscribe', id, params: { sync: true } });
     if (result?.subscribed !== true) {
       throw new ApiError('unavailable', 'desktop client: subscribe was not acknowledged');
     }
   }
 
   async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    return (await this.ask<T>(method, params)).result;
+  }
+
+  /** `request`, for who wants to know the step it wrote. */
+  async ask<T>(method: string, params: Record<string, unknown>): Promise<Answer<T>> {
     let sent = false;
     // The connection it goes out on: a write that gets no answer is of the store behind that one.
     const connection = this.nonce;
@@ -208,14 +206,14 @@ export class ApiClient {
   }
 
   /** The one writer. The pending entry exists before the line leaves. */
-  private send<T>(id: string, frame: Record<string, unknown>): Promise<T> {
+  private send<T>(id: string, frame: Record<string, unknown>): Promise<Answer<T>> {
     const method = String(frame['method']);
     const limit = LONG.has(method) ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
-    const pending = new Promise<T>((resolve, reject) => {
+    const pending = new Promise<Answer<T>>((resolve, reject) => {
       const deadline = setTimeout(() => {
         this.take(id)?.reject(new ApiError('internal', unanswered(method, limit), { unanswered: !READS.test(method) }));
       }, limit);
-      this.inflight.set(id, { write: !READS.test(method), resolve: (value) => resolve(value as T), reject, deadline });
+      this.inflight.set(id, { write: !READS.test(method), resolve: (answer) => resolve(answer as Answer<T>), reject, deadline });
     });
     for (const listener of [...this.writeListeners]) listener();
     // A line the transport could not hand over may still have reached the daemon.
@@ -276,7 +274,7 @@ export class ApiClient {
       this.droppedResponses += 1;
       return;
     }
-    if (frame.response.ok) pending.resolve(frame.response.result);
+    if (frame.response.ok) pending.resolve(frame.response);
     else pending.reject(ApiError.fromBody(frame.response.error));
   }
 

@@ -12,6 +12,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const STEPS = { ...NOTE_CAPABILITIES, methods: [...NOTE_CAPABILITIES.methods, 'event.steps'], params: { ...NOTE_CAPABILITIES.params, 'event.steps': ['limit'] } };
+
 describe('attachEvents', () => {
   it('re-reads the page and the counts for a change to a row, and not the open task it does not name', async () => {
     const { transport, store, detach } = await live();
@@ -48,6 +50,15 @@ describe('attachEvents', () => {
 
     expect(transport.countOf('report.summary')).toBe(1);
     expect(store.getState().summary.data.report?.groups.some((group) => group.status === 'active')).toBe(false);
+    detach();
+  });
+
+  it('an undo from elsewhere takes the Undo button of its step away', async () => {
+    const { transport, store, detach } = await live({ 'core.capabilities': STEPS, 'event.steps': { next: null, steps: [{ step: 4, state: 'undone' }] } });
+    store.task.steps.wrote('task.done', {}, { result: { short_id: 1 }, step: 4 });
+    transport.pushEvent({ entity: 'task', op: 'undo', short_id: 1, _rev: 10 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(store.task.steps.get()).toMatchObject({ text: 'Done #1', step: null });
     detach();
   });
 

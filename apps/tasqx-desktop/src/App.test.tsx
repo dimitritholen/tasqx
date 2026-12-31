@@ -160,6 +160,16 @@ describe('the command palette and the refresh key', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/tasks?filter=due.before%3Anow+%28due.before%3A0d+or+due.after%3A0d%29+%28status%3Apending+or+status%3Aactive+or+status%3Abacklog%29'));
   });
 
+  // With the days of yesterday it would be a filter of its own, and not this view.
+  it('a filter command counts its days from the day it is run', async () => {
+    const it = await live(baselineScript(PAGE));
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 });
+    await it.user.click(screen.getByRole('button', { name: 'Search' }));
+    await it.user.click(screen.getByRole('option', { name: 'Tasks: Done, last 7 days' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks?view=done-week'));
+    vi.useRealTimers();
+  });
+
   it('r and the toolbar button re-run the baseline while live', async () => {
     const it = await live(baselineScript(PAGE));
     it.transport.clearCalls();

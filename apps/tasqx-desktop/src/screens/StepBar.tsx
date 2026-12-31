@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MouseEvent } from 'react';
 
 import { restoreFocus, selectedRow } from '../shell/pane';
@@ -48,6 +48,25 @@ function useStay(said: StepSaid | null, dismiss: () => void) {
 }
 
 /**
+ * One button for one step: a press that began on it does not end on the Undo
+ * of the next message. When it goes with the focus on it, that stays in the bar.
+ */
+function UndoButton({ onGone, onClick }: { onGone: () => void; onClick: (event: MouseEvent) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const shown = button.current;
+    return () => {
+      if (shown !== null && document.activeElement === shown) onGone();
+    };
+  }, [onGone]);
+  return (
+    <Button buttonRef={button} size="sm" onClick={onClick}>
+      Undo
+    </Button>
+  );
+}
+
+/**
  * What the last change, undo or redo did, in a row of its own over the key
  * strip (D395): it covers nothing, and the rows above it do not move. The
  * status is there before its text, or a screen reader misses it.
@@ -58,6 +77,7 @@ export function StepBar() {
   const close = useRef<HTMLButtonElement>(null);
   useStepKeys(steps);
   const stay = useStay(said, steps.dismiss);
+  const toClose = useCallback(() => close.current?.focus(), []);
 
   // The button goes with the press, so the focus does not stay on it.
   function undo(event: MouseEvent, step: number): void {
@@ -69,11 +89,7 @@ export function StepBar() {
   return (
     <div className={cx('step-bar', said?.refused && 'step-bar-refused')} {...stay}>
       <div role="status">{said !== null && <p key={said.seq}>{said.text}</p>}</div>
-      {said !== null && said.step !== null && (
-        <Button size="sm" onClick={(event) => undo(event, said.step!)}>
-          Undo
-        </Button>
-      )}
+      {said !== null && said.step !== null && <UndoButton key={said.step} onGone={toClose} onClick={(event) => undo(event, said.step!)} />}
       {said !== null && (
         <Button
           buttonRef={close}

@@ -160,11 +160,18 @@ export type ActivityItem = { events: EventRow[]; more: boolean };
 /**
  * The tail as things the user did: a run of imports is one item (D328), and
  * what an `undo` wrote beside itself, marked `undoes`, is that undo (D389, D392).
+ * So is what else it took back of the same task in one step (D396).
  */
 export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
   const items: ActivityItem[] = [];
+  const undone = new Set<string>();
   for (const event of events) {
     if (word(event.payload, 'undoes') !== undefined) continue;
+    if (event.op === 'undo' && typeof event.step === 'number') {
+      const undo = `${event.step} ${event.entity_id}`;
+      if (undone.has(undo)) continue;
+      undone.add(undo);
+    }
     const last = items.at(-1)?.events;
     if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
     else items.push({ events: [event], more: false });

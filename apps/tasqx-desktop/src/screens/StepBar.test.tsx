@@ -3,7 +3,7 @@ import { afterEach, vi } from 'vitest';
 
 import { baselineScript, live } from '../test/harness';
 import type { Harness } from '../test/harness';
-import { EDIT_CAPABILITIES, fails, taskDetail, taskList, taskRow } from '../test/scripted';
+import { EDIT_CAPABILITIES, fails, ScriptedStep, taskDetail, taskList, taskRow } from '../test/scripted';
 import type { Script } from '../test/scripted';
 
 /** What the bar under every screen says of a change, an undo and a redo, and the keys for them (D395). */
@@ -23,7 +23,7 @@ async function tasks(script: Script = {}, hash = '#/tasks?sel=7'): Promise<Harne
     baselineScript(taskList([taskRow(TASK)]), {
       'core.capabilities': CAPABILITIES,
       'task.get': () => taskDetail({ ...TASK, _rev: rev }),
-      'task.done': () => ({ short_id: 7, _rev: ++rev }),
+      'task.done': () => (++rev, new ScriptedStep(4, { short_id: 7, title: 'Fix the login' })),
       'event.steps': { next: 4, steps: [{ step: 4, state: 'undoable', why: null, tasks: [TASK], events: [DONE] }] },
       'event.revert': UNDONE,
       ...script,
@@ -66,6 +66,34 @@ it('leaves the focus where it is, and keeps it in the bar for who undoes with th
   await it.user.keyboard('{Enter}');
   await settled('Undone');
   expect(within(bar()).getByRole('button', { name: 'Dismiss this message' })).toHaveFocus();
+});
+
+it('a press that began on the Undo of one message does not end on that of the next', async () => {
+  const it = await tasks({ 'task.start': new ScriptedStep(5, { short_id: 7, title: 'Fix the login' }) });
+  await finish(it);
+  const undo = () => within(bar()).getByRole('button', { name: 'Undo' });
+  const pressed = undo();
+  await it.user.pointer({ keys: '[MouseLeft>]', target: pressed });
+  act(() => it.store.task.steps.wrote('task.start', {}, { result: { short_id: 7 }, step: 5 }));
+  expect(undo()).not.toBe(pressed);
+  await it.user.pointer({ keys: '[/MouseLeft]', target: undo() });
+  expect(undoes(it)).toEqual([]);
+});
+
+it('keeps the focus in the bar when the next message comes while Undo has it', async () => {
+  const it = await tasks();
+  await finish(it);
+  within(bar()).getByRole('button', { name: 'Undo' }).focus();
+  act(() => it.store.task.steps.wrote('task.start', {}, { result: { short_id: 7 }, step: 5 }));
+  expect(within(bar()).getByRole('button', { name: 'Dismiss this message' })).toHaveFocus();
+});
+
+it('says what was done when the task cannot be read again after it', async () => {
+  const it = await tasks();
+  it.transport.script['task.get'] = fails('internal', 'the store is busy');
+  await finish(it);
+  await it.user.click(within(bar()).getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(undoes(it)).toEqual([{ step: 4 }]));
 });
 
 it('Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo, on another screen too, and a held key counts once', async () => {
@@ -115,7 +143,7 @@ it('a refusal says why and stays until it is closed; anything else goes after a 
   expect(said()).toBe('');
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await wait(60_000);
-  expect(said()).toBe('This cannot be undone: Done #7 “Fix the login”. Nothing was changed.');
+  expect(said()).toBe('This cannot be undone: Done #7 “Fix the login”. Nothing was changed. Ctrl+Z cannot go further back than this.');
   fireEvent.click(within(bar()).getByRole('button', { name: 'Dismiss this message' }));
   expect(said()).toBe('');
 });
