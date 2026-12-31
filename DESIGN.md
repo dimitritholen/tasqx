@@ -22817,7 +22817,7 @@ and `event.list` does not give that.
 **Where:** `apps/tasqx-desktop/src/state/{steps,openTask,activity}.ts`, `src/screens/StepBar.tsx`,
 `src/styles/step-bar.css`; tests beside them and in `e2e/undo.spec.ts`.
 
-### D397 — On Tasks several tasks can be selected, and completed or cancelled in one step (task #746; builds on D393, D395 and D396, extends D307 and D329)
+### D397 — On Tasks several tasks can be selected, and completed, cancelled or changed in one step (task #746; builds on D393, D395 and D396, extends D307 and D329)
 
 **Decision.**
 - *One selected task is the open one, as before, and in the address.* From the second on there is a selection
@@ -22848,8 +22848,16 @@ and `event.list` does not give that.
   is no question, and the line of D395 names the task and the reason.
 - *A refusal names its tasks, each reason once, and there is no yes.* A button beside each takes that one out of the
   selection.
+- *One form changes the project, the priority, the due date and the tags.* What is left alone stays as it is on each
+  task, and `none` clears a date. It goes to the same question, which has each change on a line, as one `task.bulk`.
+  What was typed goes with the selection it was typed for.
+- *The date is read once, before the question.* The trial answers what it comes to, and the yes sends that, also after
+  midnight. A date with a sign is refused, as in the CLI (D393). One that cannot be read is said once, as a fault of
+  the change and not of the tasks.
+- *Only a tag that all of them have can be removed*, as the daemon refuses the whole step for one task without it.
 - *It is one step*: one line that says "Done 3 tasks", with one Undo (D395), and one line in the activity list, also
-  for its undo. A next occurrence has no line beside the completion that made it.
+  for its undo. Fields and tags that one step changed are one line there: "Changed #3 and 2 more tasks: tags, due", also
+  for one task. A next occurrence has no line beside the completion that made it.
 - *A call with `dry_run` is a read for the client*: it does not hold the window, and without an answer there is nothing
   to check.
 - *A daemon without `task.bulk` lets you select*, and the pane says to update it.
@@ -22858,11 +22866,12 @@ and `event.list` does not give that.
 
 **Rejected: a line over the list for the count.** It moves the rows from under the pointer, as the notice of D395.
 **Rejected: one button that leaves out all that refuse.** Then something else happens than what was asked.
+**Rejected: every tag that some of them have, for removal.** It needs a rule for the tasks without it, and the daemon has none.
 **Rejected: the selection in the address.** Thousands of ids do not fit, and a link to a selection means nothing later.
 **Rejected: `d` on the open row while several are selected.** The reader sees a selection and changes one task.
 
 **Limits.** The activity list reads the last 20 events, so a larger step says "at least 19 more tasks".
 
-**Where:** `apps/tasqx-desktop/src/state/{selection,bulk}.ts`,
-`src/screens/{selecting,useTableKeys,useTaskKeys}.ts`, `src/screens/{SelectionPane,SelectionAsk}.tsx`; tests beside
+**Where:** `apps/tasqx-desktop/src/state/{selection,bulk,bulkChange}.ts`,
+`src/screens/{selecting,useTableKeys,useTaskKeys}.ts`, `src/screens/{SelectionPane,SelectionForm,SelectionAsk}.tsx`; tests beside
 them and in `e2e/selecting.spec.ts`.

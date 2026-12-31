@@ -1046,7 +1046,7 @@ its repository. Give the folder of the repository and press <strong>Check</stron
 a document of that repository: the one its source starts with, or, when its source
 names none, its project. A path whose first folder is gone too is left out.</p>
 <h2 id="wiki-desktop-app--selecting-several-tasks">Selecting several tasks</h2>
-<p>On Tasks you can select several tasks and complete or cancel them at once.</p>
+<p>On Tasks you can select several tasks and complete, cancel or change them at once.</p>
 <table class="grid"><thead><tr><th>With the mouse</th><th>With the keys</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>Ctrl</code> click</td><td data-label="With the keys"><code>Ctrl ↑</code> or <code>Ctrl ↓</code> to go there, then <code>Space</code></td><td>Add a task to the selection, or take it out</td></tr>
 <tr><td><code>Shift</code> click</td><td data-label="With the keys"><code>Shift ↑</code> or <code>Shift ↓</code></td><td>Select everything from the task you chose last</td></tr>
@@ -1058,10 +1058,13 @@ them has a check mark in the list; the open task keeps its edge on the left.</p>
 <p><code>Ctrl A</code> in a long list takes a moment. Until all tasks are there you cannot change any task;
 <code>Esc</code> stops it.</p>
 <p>Press <strong>Change</strong> beside the count, or Enter, to open the pane on the selection, and choose
-<strong>Done</strong> or <strong>Cancel tasks</strong> there. <code>d</code> in the list asks to complete all of them. The app first
+<strong>Done</strong> or <strong>Cancel tasks</strong> there. <code>d</code> asks to complete all of them. The app first
 shows which tasks it would change, and nothing changes before you say yes. When one of them
 cannot change, for example because something blocks it, it says which and why. Then nothing
 changes at all, until you take that task out of the selection.</p>
+<p>Under those buttons you can give all of them another project, priority or due date, and add or
+remove tags. Fill in only what has to change and press <strong>Change…</strong>. Type <code>none</code> as the due date
+to clear it. You can remove a tag only when all the selected tasks have it.</p>
 <p>It is one change: one <strong>Undo</strong>, or one <code>Ctrl Z</code>, brings all of them back.</p>
 <p>A task that leaves the list, because it was completed somewhere else or because you changed
 the filter, leaves the selection too. Another page or another order changes nothing. When you
