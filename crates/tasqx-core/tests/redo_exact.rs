@@ -147,16 +147,17 @@ fn a_completion_that_passed_checks_is_refused() {
     assert_eq!(kept, 0, "undo keeps the text of notes only");
 }
 
-/// What the tasks really got counts, not what was asked for.
+fn both_have_it() -> Engine {
+    let e = engine();
+    for title in ["a", "b"] {
+        ok(&e, "task.add", json!({ "title": title, "tags": ["old"] }));
+    }
+    e
+}
+
+/// What each task really got counts, not what was asked for.
 #[test]
-fn a_bulk_change_is_redone_only_when_its_tasks_changed_alike() {
-    let both_have_it = || {
-        let e = engine();
-        for title in ["a", "b"] {
-            ok(&e, "task.add", json!({ "title": title, "tags": ["old"] }));
-        }
-        e
-    };
+fn a_bulk_change_gives_each_task_the_tags_that_were_new_on_it() {
     let e = both_have_it();
     ok(&e, "task.bulk", bulk(&[1, 2], tag(&["old", "new"])));
     undo(&e);
@@ -172,16 +173,52 @@ fn a_bulk_change_is_redone_only_when_its_tasks_changed_alike() {
         );
     }
 
-    let e = both_have_it();
-    add(&e, "c");
-    ok(&e, "task.bulk", bulk(&[1, 3], tag(&["old", "new"])));
-    undo(&e);
-    refuses(&e, &["all of its tasks in the same way"]);
+    for tags in [&["old", "new"][..], &["old"]] {
+        let e = both_have_it();
+        add(&e, "c");
+        ok(&e, "task.bulk", bulk(&[1, 3], tag(tags)));
+        let was = [1, 3].map(|n| get(&e, n)["tags"].clone());
+        undo(&e);
+        redo(&e);
+        assert_eq!([1, 3].map(|n| get(&e, n)["tags"].clone()), was);
+        // The tag that #1 had before the step is not of the step.
+        undo(&e);
+        assert_eq!(get(&e, 1)["tags"], json!(["old"]));
+        assert_eq!(get(&e, 3)["tags"], json!([]));
+    }
+}
 
+/// Each task gets its own tags, and is still held to them.
+#[test]
+fn a_task_whose_tags_changed_since_is_refused() {
+    let add_old = |e: &Engine| {
+        add(e, "c");
+        ok(e, "task.bulk", bulk(&[1, 3], tag(&["old"])));
+        undo(e);
+    };
+    // It would get `old` from the step now.
     let e = both_have_it();
-    add(&e, "c");
-    ok(&e, "task.bulk", bulk(&[1, 3], tag(&["old"])));
+    add_old(&e);
+    as_agent(&e, "tag.remove", json!({ "ref": 1, "tags": ["old"] }));
+    refuses(&e, &["#1", "come out differently"]);
+    // It has `old` from somebody else now.
+    let e = both_have_it();
+    add_old(&e);
+    as_agent(&e, "tag.add", json!({ "ref": 3, "tags": ["old"] }));
+    refuses(&e, &["#3"]);
+}
+
+#[test]
+fn a_step_that_differs_in_anything_else_is_refused() {
+    let e = both_have_it();
+    let low = json!([{ "method": "task.modify", "params": { "set": { "priority": "L" } } }]);
+    ok(&e, "task.bulk", bulk(&[1, 2], low));
     undo(&e);
+    sql(
+        &e,
+        "UPDATE events SET payload = json_set(payload, '$.after.priority', 'H') \
+         WHERE op = 'modify' AND entity_id = (SELECT id FROM tasks WHERE short_id = 2)",
+    );
     refuses(&e, &["all of its tasks in the same way"]);
 }
 
