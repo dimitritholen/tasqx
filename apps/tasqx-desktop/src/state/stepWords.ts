@@ -104,10 +104,9 @@ export function undoneText({ changes }: Undone): string {
 }
 
 export function redoneText({ op, tasks, events }: Redone): string {
-  const taskOf = (id: string) => tasks.find((task) => task.id === id);
   const isPart = (event: EventRow) => event.op === op || (EDITS.has(op) && EDITS.has(event.op));
   const did = events.filter(isPart).flatMap((event) => {
-    const task = taskOf(event.entity_id);
+    const task = tasks.find(({ id }) => id === event.entity_id);
     return task === undefined ? [] : [{ op: event.op, payload: event.payload, task }];
   });
   if (did.length === 0) did.push({ op, payload: null, task: tasks[0]! });

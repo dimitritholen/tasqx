@@ -3,8 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import type { TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
 import { useStore } from '../state/store';
-import { choose, isModHeld } from './selecting';
-import type { Choice } from './selecting';
+import { choose, isModHeld, stretch } from './selecting';
 
 const STEPS: Record<string, number> = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
 
@@ -29,8 +28,8 @@ export function useTableKeys({ rows, rowRefs, multiple }: Table): (event: Keyboa
     if (by === undefined || (mod && event.key.length === 1)) return;
     event.preventDefault();
     const next = Math.max(0, Math.min(rows.length - 1, at + by));
-    const choice: Choice = shift ? 'range' : 'one';
-    if (!mod) choose(store, rows, next, choice, at);
+    if (!mod && shift) stretch(store, rows, next, at);
+    else if (!mod) choose(store, rows, next, 'one');
     rowRefs.current[next]?.focus();
   }
 
