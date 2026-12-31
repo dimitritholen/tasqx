@@ -138,6 +138,9 @@ On Tasks you can select several tasks and complete or cancel them at once.
 On a Mac, use `⌘` for `Ctrl`. The bar at the top says how many tasks are selected. Each of
 them has a check mark in the list; the open task keeps its edge on the left.
 
+`Ctrl A` in a long list takes a moment. Until all tasks are there you cannot change any task;
+`Esc` stops it.
+
 Press **Change** beside the count, or Enter, to open the pane on the selection, and choose
 **Done** or **Cancel tasks** there. `d` in the list asks to complete all of them. The app first
 shows which tasks it would change, and nothing changes before you say yes. When one of them

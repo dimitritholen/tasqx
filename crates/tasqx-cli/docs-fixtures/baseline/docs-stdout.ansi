@@ -1055,6 +1055,8 @@ names none, its project. A path whose first folder is gone too is left out.</p>
 </tbody></table>
 <p>On a Mac, use <code>⌘</code> for <code>Ctrl</code>. The bar at the top says how many tasks are selected. Each of
 them has a check mark in the list; the open task keeps its edge on the left.</p>
+<p><code>Ctrl A</code> in a long list takes a moment. Until all tasks are there you cannot change any task;
+<code>Esc</code> stops it.</p>
 <p>Press <strong>Change</strong> beside the count, or Enter, to open the pane on the selection, and choose
 <strong>Done</strong> or <strong>Cancel tasks</strong> there. <code>d</code> in the list asks to complete all of them. The app first
 shows which tasks it would change, and nothing changes before you say yes. When one of them
