@@ -126,7 +126,7 @@ names none, its project. A path whose first folder is gone too is left out.
 
 ## Selecting several tasks
 
-On Tasks you can select several tasks and complete or cancel them at once.
+On Tasks you can select several tasks and complete, cancel or change them at once.
 
 | With the mouse | With the keys | What it does |
 |---|---|---|
@@ -142,10 +142,14 @@ them has a check mark in the list; the open task keeps its edge on the left.
 `Esc` stops it.
 
 Press **Change** beside the count, or Enter, to open the pane on the selection, and choose
-**Done** or **Cancel tasks** there. `d` in the list asks to complete all of them. The app first
+**Done** or **Cancel tasks** there. `d` asks to complete all of them. The app first
 shows which tasks it would change, and nothing changes before you say yes. When one of them
 cannot change, for example because something blocks it, it says which and why. Then nothing
 changes at all, until you take that task out of the selection.
+
+Under those buttons you can give all of them another project, priority or due date, and add or
+remove tags. Fill in only what has to change and press **Change…**. Type `none` as the due date
+to clear it. You can remove a tag only when all the selected tasks have it.
 
 It is one change: one **Undo**, or one `Ctrl Z`, brings all of them back.
 
