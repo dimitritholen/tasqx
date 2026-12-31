@@ -19,13 +19,15 @@ interface RowProps {
   detail: TaskDetail | null | undefined;
   columns: number;
   isTabStop: boolean;
+  /** Whether it had the focus last, or is the nearest that is left (`useLastRow`). */
+  isLast: boolean;
   rowRef: Ref<HTMLDivElement>;
   onChoose: (event: MouseEvent<HTMLDivElement>) => void;
   onFocus: () => void;
   onBlur: () => void;
 }
 
-export function TaskTableRow({ row, now, rowIndex, isOpen, picked, detail, columns, isTabStop, rowRef, onChoose, onFocus, onBlur }: RowProps) {
+export function TaskTableRow({ row, now, rowIndex, isOpen, picked, detail, columns, isTabStop, isLast, rowRef, onChoose, onFocus, onBlur }: RowProps) {
   const due = dueCell(row, now);
   const opens = isOpen && detail !== undefined;
   return (
@@ -38,6 +40,7 @@ export function TaskTableRow({ row, now, rowIndex, isOpen, picked, detail, colum
       aria-current={(picked !== null && isOpen) || undefined}
       data-short-id={row.short_id}
       data-task-id={row.id}
+      data-last-row={isLast || undefined}
       tabIndex={isTabStop ? 0 : -1}
       // Shift with a press would select the text between the two rows.
       onMouseDown={(event) => event.shiftKey && event.preventDefault()}

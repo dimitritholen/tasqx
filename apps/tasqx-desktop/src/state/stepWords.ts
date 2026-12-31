@@ -14,7 +14,7 @@ type Payload = EventRow['payload'];
 type About = { short_id: number; title?: string };
 
 export interface Undone {
-  changes: { short_id: number; title: string; reverted: { op: string }; restored: { fields?: Payload; task?: number; removed_spawn?: number } | null }[];
+  changes: { short_id: number; title: string; reverted: { op: string }; restored: { fields?: Payload; removed?: string[]; task?: number; removed_spawn?: number } | null }[];
 }
 export interface Redone {
   step: number;
@@ -72,9 +72,13 @@ interface Did {
   task: About;
 }
 
+/** Whether it says that the task had all of the tags already. */
+const addedNothing = ({ op, payload }: Did): boolean => op === 'tag.add' && Array.isArray(payload?.['added']) && payload['added'].length === 0;
+
 /** The kinds of change in the order of the forms, tags first. The daemon has them by letter. */
 function editNames(did: Did[]): string[] {
-  const names = new Set(did.flatMap(({ op, payload }) => (op === 'modify' ? fieldNames(payload) : ['tags'])));
+  const names = new Set(did.flatMap((each) => (each.op === 'modify' ? fieldNames(each.payload) : addedNothing(each) ? [] : ['tags'])));
+  if (did.every(addedNothing)) names.add('tags');
   const known = ['tags', ...EDIT_FIELDS].filter((name) => names.delete(name));
   return [...known, ...names];
 }
@@ -83,7 +87,7 @@ function editNames(did: Did[]): string[] {
 function wholeStep(did: Did[]): string | null {
   const [newest] = did as [Did, ...Did[]];
   const count = new Set(did.map(({ task }) => task.short_id)).size;
-  if (did.length > 1 && did.every(({ op }) => EDITS.has(op))) {
+  if ((did.length > 1 || newest.op === 'modify') && did.every(({ op }) => EDITS.has(op))) {
     const names = editNames(did);
     return count > 1 ? `${severalLine('modify', count)}: ${names.join(', ')}` : sentence('modify', Object.fromEntries(names.map((name) => [name, true])), newest.task);
   }
@@ -97,20 +101,22 @@ function stepText(did: Did[], reached: number[]): string {
 }
 
 export function undoneText({ changes }: Undone): string {
-  const did = changes.map(({ reverted, restored, ...task }) => ({ op: reverted.op, payload: restored?.fields ?? null, task }));
+  const did = changes.map(({ reverted, restored, ...task }) => ({ op: reverted.op, payload: restored?.fields ?? { added: restored?.removed }, task }));
   // The task a note went back to, and the next occurrence that is gone again.
   const reached = changes.flatMap((each) => [each.short_id, each.restored?.task, each.restored?.removed_spawn]);
   return `Undone: ${stepText(did, reached.filter((id) => id !== undefined))}`;
 }
 
 export function redoneText({ op, tasks, events }: Redone): string {
-  const isPart = (event: EventRow) => event.op === op || (EDITS.has(op) && EDITS.has(event.op));
-  const did = events.filter(isPart).flatMap((event) => {
-    const task = tasks.find(({ id }) => id === event.entity_id);
-    return task === undefined ? [] : [{ op: event.op, payload: event.payload, task }];
+  const named = new Map(tasks.map((task) => [task.id, task]));
+  const did = events.flatMap(({ op: wrote, payload, entity_id: id }) => {
+    const task = named.get(id);
+    // The next occurrence is part of the completion that made it.
+    return task === undefined || payload?.['spawned_from'] !== undefined ? [] : [{ op: wrote, payload, task }];
   });
-  if (did.length === 0) did.push({ op, payload: null, task: tasks[0]! });
-  return `Redone: ${stepText(did.reverse(), tasks.map((each) => each.short_id))}`;
+  // An add that is done again is written as a reopen.
+  const isSaid = did.some((each) => each.op === op);
+  return `Redone: ${stepText(isSaid ? did.reverse() : [{ op, payload: null, task: tasks[0]! }], tasks.map((each) => each.short_id))}`;
 }
 
 /**

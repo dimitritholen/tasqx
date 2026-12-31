@@ -21,7 +21,7 @@ src/screens/MemoryList.tsx	lines	89	MemoryList
 src/screens/MemoryScreen.tsx	lines	73	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
 src/screens/NotesScreen.tsx	lines	82	NoteRows
-src/screens/TaskTable.tsx	lines	97	TaskTable
+src/screens/TaskTable.tsx	lines	96	TaskTable
 src/screens/TasksScreen.tsx	lines	73	TasksScreen
 src/shell/AppShell.tsx	file	407
 src/shell/AppShell.tsx	lines	279	AppShell
