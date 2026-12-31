@@ -133,10 +133,11 @@ test('at the smallest window the count and its buttons are on the screen, and th
   await expect(page.getByRole('button', { name: 'Clear the selection' })).toBeInViewport({ ratio: 1 });
   await change.click();
   await expect(button(page, /^Done/)).toBeInViewport({ ratio: 1 });
+  const title = inspector(page).getByText('2 tasks selected');
+  await expect(title.filter({ visible: true })).toHaveCount(1);
   // Scrolled down, a line that says how many stays over the fields, under the button that closes the pane.
   await button(page, 'Change…').scrollIntoViewIfNeeded();
-  await expect(inspector(page).locator('.pane-bar')).toBeInViewport({ ratio: 1 });
-  await expect(inspector(page).locator('.pane-bar')).toHaveText('2 tasks selected');
+  await expect(title).toBeInViewport({ ratio: 1 });
   const left = (text: string) => inspector(page).getByText(text, { exact: true }).evaluate((node) => {
     const words = document.createRange();
     words.selectNodeContents(node);

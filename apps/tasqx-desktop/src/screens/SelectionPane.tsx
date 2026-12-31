@@ -18,11 +18,8 @@ export function SelectionPane() {
   const title = now.at === 'reading' ? 'Selecting all…' : `${now.rows.length} tasks selected`;
   return (
     <>
-      <div className="pane-bar" aria-hidden="true">
-        <span className="pane-bar-title">{title}</span>
-      </div>
-      <header className="pane-h">
-        <h2 data-focus="title" tabIndex={-1}>
+      <header className="pane-h pane-selection-h">
+        <h2 className="pane-bar" data-focus="title" tabIndex={-1}>
           {title}
         </h2>
         {offered && now.at === 'several' && (

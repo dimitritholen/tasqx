@@ -54,13 +54,12 @@ export class Selection {
     this.put(NONE);
   }
 
-  /** One step back: from what is still being read or asked to what was selected, or else to one task. Whether there was one. */
+  /** One step back: from what is still being read or asked to what was selected. Whether there was one. */
   back(): boolean {
     const { at } = this.now;
-    if (at === 'several') this.clear();
     this.endReading();
     this.endAsking();
-    return at !== 'none';
+    return at === 'reading' || at === 'asking';
   }
 
   /** What is still being read is not wanted any more. */

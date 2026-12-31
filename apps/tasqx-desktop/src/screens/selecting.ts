@@ -47,6 +47,21 @@ function open(store: DashboardStore, shortId: number | null): void {
   setSelection(shortId);
 }
 
+/** The reader lets the selection go, and with it what was typed for it: only this and sending it ends that. */
+export function letGo(store: DashboardStore): void {
+  store.task.several.clear();
+  store.fields.discard(BULK, FORM);
+}
+
+/** Escape: one step back, and out of the selection as the last. Whether there was one. */
+export function stepBack(store: DashboardStore): boolean {
+  const { several } = store.task;
+  if (several.back()) return true;
+  if (several.get().at !== 'several') return false;
+  letGo(store);
+  return true;
+}
+
 /** One that is left is the open task, as after a click on it. */
 function openLast(store: DashboardStore, rows: Picked[]): void {
   if (rows.length === 1) open(store, rows[0]!.short_id);
@@ -107,16 +122,11 @@ export function useKeptSelection({ filter, sort, sel }: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
   const { shown } = usePane();
-  const { at } = useSeveral();
-  const holds = at === 'several' && state.status === 'live';
+  const holds = useSeveral().at === 'several' && state.status === 'live';
 
   const order = sort.join();
   useEffect(() => () => store.task.several.endReading(), [filter, order, store]);
   useEffect(() => () => store.task.several.endAsking(), [filter, store]);
-  // What was typed for these tasks is for no others.
-  useEffect(() => {
-    if (at === 'none' && store.fields.hasForm(BULK)) store.fields.discard(BULK, FORM);
-  }, [at, store]);
   // Nobody sees a question whose pane is closed.
   useEffect(() => {
     if (!shown) store.task.several.endAsking();

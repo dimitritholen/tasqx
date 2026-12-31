@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { ApiError } from '../api/envelope';
+import { NotSent } from '../state/paneFields';
 import { isTyping } from '../shell/shortcuts';
 import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
@@ -114,9 +115,6 @@ export interface PaneAskProps {
 /** Throws unless the question that was answered is open and still says what the answer was to. */
 export type Still = () => void;
 
-/** The question was closed before its write was sent: there is nothing to send, and nothing to say. */
-class TakenBack extends Error {}
-
 /** Holds a yes to the question it was given to: `yes` runs `send` with a `still` for the question as it is at the press. */
 function useYes({ ask, subject = '', done, send }: PaneAskProps): () => Promise<void> {
   const question = ask.question!;
@@ -127,15 +125,11 @@ function useYes({ ask, subject = '', done, send }: PaneAskProps): () => Promise<
   }, [question, subject]);
   return async () => {
     const still = () => {
-      if (open.current?.question !== question) throw new TakenBack();
+      if (open.current?.question !== question) throw new NotSent();
       if (open.current.subject !== subject) throw new ApiError('conflict', 'it changed since it was read');
     };
-    try {
-      const said = await send(still);
-      ask.finish(question, said === undefined ? done : said);
-    } catch (err) {
-      if (!(err instanceof TakenBack)) throw err;
-    }
+    const said = await send(still);
+    ask.finish(question, said === undefined ? done : said);
   };
 }
 

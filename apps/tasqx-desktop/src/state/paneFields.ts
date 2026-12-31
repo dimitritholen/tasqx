@@ -57,6 +57,9 @@ function editsAt({ paneText, forms }: DashboardState, key: string): Record<strin
   return typed !== undefined ? { text: typed.edit } : { ...forms[key]?.edits };
 }
 
+/** Taken back before it was sent: there is nothing to say of it, and what was typed stays. */
+export class NotSent extends Error {}
+
 export class PaneFields {
   /** The errors the client told of, the key each was kept under (null where one was kept already), and the store it went to. */
   private readonly heard = new WeakMap<ApiError, { key: string | null; to: Store }>();
@@ -162,6 +165,10 @@ export class PaneFields {
       this.setWrite(key, null, to);
       return true;
     } catch (err) {
+      if (err instanceof NotSent) {
+        this.setWrite(key, null, to);
+        return false;
+      }
       const error = toApiError(err);
       // Only the client knows whether a write left and got no answer; a read that failed did not write.
       const lost = this.heard.has(error);

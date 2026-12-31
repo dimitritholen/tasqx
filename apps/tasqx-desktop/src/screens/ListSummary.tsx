@@ -6,7 +6,7 @@ import { TasksSummary } from '../shell/ShellParts';
 import { useStore } from '../state/store';
 import { useLiveRead } from '../state/useLiveRead';
 import { Button } from '../ui/primitives';
-import { useSeveral } from './selecting';
+import { letGo, useSeveral } from './selecting';
 
 /** The overdue and the running tasks under a filter. */
 interface ListCounts {
@@ -25,7 +25,7 @@ async function loadCounts(client: ApiClient, filter: string): Promise<ListCounts
 
 /** How many are selected, with what a mouse needs to go on or to stop. The status is there before its text, or a screen reader misses it. */
 function SelectionLine({ total }: { total: number }) {
-  const { several } = useStore().store.task;
+  const { store } = useStore();
   const { at, rows } = useSeveral();
   const count = rows.length;
   const pane = usePane();
@@ -39,7 +39,7 @@ function SelectionLine({ total }: { total: number }) {
           <Button size="sm" aria-label={`Change the ${count} selected tasks`} aria-expanded={pane.shown} onClick={(event) => (pane.shown ? pane.close() : pane.open(event.currentTarget))}>
             Change
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Clear the selection" onClick={() => several.clear()}>
+          <Button size="sm" variant="ghost" aria-label="Clear the selection" onClick={() => letGo(store)}>
             Clear
           </Button>
         </>

@@ -13,13 +13,19 @@ export const BULK = 'task.bulk';
 export const DONE: BulkChange[] = [{ method: 'task.done', params: {} }];
 export const CANCEL: BulkChange[] = [{ method: 'task.cancel', params: {} }];
 
-/** What the form holds. Empty is what stays as it is; the tags to remove have a space between them. */
+/** What the form holds, as it is read back before the window closes. Empty is what stays as it is; the tags to remove have a space between them. */
 export type BulkFields = Record<'project' | 'priority' | 'due' | 'add' | 'remove', string>;
 
 export const UNCHANGED: BulkFields = { project: '', priority: '', due: '', add: '', remove: '' };
 
 /** The choice that clears a field, which is another one than to leave it. */
-export const NONE = ' ';
+export const NONE = 'none';
+
+/** A name is kept in quotes: no name reads as none, and the spaces in it stay. */
+export const quoted = (name: string): string => `“${name}”`;
+export const unquoted = (kept: string): string => kept.slice(1, -1);
+
+export const tickedTags = (kept: string): string[] => kept.split(' ').filter((tag) => tag !== '');
 
 /** `+a b` → `a`, `b`: a tag has no space in it, and the plus is how one is written. */
 export function splitTags(text: string): string[] {
@@ -32,12 +38,12 @@ export function splitTags(text: string): string[] {
 /** What was chosen, as changes. The fields are last: an undo names the change that was written last. */
 export function changesOf({ project, priority, due, add, remove }: BulkFields, common: string[]): BulkChange[] {
   const set: Record<string, string | null> = {};
-  if (project !== '') set['project'] = project.trim() || null;
-  if (priority !== '') set['priority'] = priority.trim() || null;
-  if (due.trim() !== '') set['due'] = due.trim().toLowerCase() === 'none' ? null : due.trim();
+  if (project !== '') set['project'] = project === NONE ? null : unquoted(project);
+  if (priority !== '') set['priority'] = priority === NONE ? null : priority;
+  if (due.trim() !== '') set['due'] = due.trim().toLowerCase() === NONE ? null : due.trim();
   const added = splitTags(add);
   // The selection may have changed since the tag was chosen.
-  const removed = splitTags(remove).filter((tag) => common.includes(tag));
+  const removed = tickedTags(remove).filter((tag) => common.includes(tag));
   return [
     ...(added.length > 0 ? [{ method: 'tag.add' as const, params: { tags: added } }] : []),
     ...(removed.length > 0 ? [{ method: 'tag.remove' as const, params: { tags: removed } }] : []),

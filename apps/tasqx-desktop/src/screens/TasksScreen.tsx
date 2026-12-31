@@ -16,7 +16,7 @@ import { SortField } from './SortField';
 import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
 import { NoMatch, StoreEmpty } from './TasksEmpty';
-import { useKeptSelection } from './selecting';
+import { stepBack, useKeptSelection } from './selecting';
 import { useNewTaskForm } from './useNewTaskForm';
 import { useTaskKeys } from './useTaskKeys';
 
@@ -96,7 +96,7 @@ export function TasksScreen() {
 
   // The last links of the Esc chain on this screen: a selection of several, then a filter that is not the default.
   const clearOne = useCallback(() => {
-    if (store.task.several.back()) return true;
+    if (stepBack(store)) return true;
     if (target.filter === DEFAULT_ROUTE.filter) return false;
     setFilter(DEFAULT_ROUTE.filter);
     return true;

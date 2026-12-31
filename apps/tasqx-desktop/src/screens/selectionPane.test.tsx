@@ -1,13 +1,12 @@
 import { act, screen, within } from '@testing-library/react';
 
 import { EDIT_CAPABILITIES, ScriptedStep } from '../test/scripted';
-import { bulks, BULK_CAPABILITIES, click, count, inPane, keys, many, pane, pause, question, row, selected, selecting } from '../test/selecting';
+import { bulks, BULK_CAPABILITIES, click, count, inPane, keys, many, pane, pause, question, refs, row, selected, selecting } from '../test/selecting';
 import { held } from '../test/pane';
 import { whatIsLost } from './lost';
 
 /** What the pane does with several tasks: it shows what would happen to which, and does it in one step (D397). */
 
-const refs = (...ids: number[]) => ids.map((id) => ({ ref: `uuid-${id}`, expected_rev: 1 }));
 const DONE = [{ method: 'task.done', params: {} }];
 
 /** Rows 1 to `upTo` selected, and the pane open on them. */
@@ -91,7 +90,7 @@ it('a task that changed after the question refuses the yes: nothing is written, 
   await it.user.click(inPane('I have read it'));
   await it.user.click(inPane('Mark done'));
   await pause();
-  expect(bulks(it, false).at(-1)!['tasks']).toEqual([refs(1)[0], { ref: 'uuid-2', expected_rev: 2 }]);
+  expect(bulks(it, false).at(-1)!['tasks']).toEqual([refs(1)[0], { ref: 2, expected_rev: 2 }]);
   expect(server.rows).toHaveLength(1);
 });
 

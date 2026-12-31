@@ -49,6 +49,27 @@
   box-shadow: inset 4px 0 0 var(--text-accent);
 }
 
+/* One title, which is the line that stays when the pane scrolls whole. */
+.pane-selection-h .pane-bar {
+  display: flex;
+}
+
+@container pane (max-height: 43em) {
+  .pane-selection-h {
+    display: contents;
+  }
+
+  .pane-selection-h .pane-bar {
+    margin: 0;
+    font: 600 var(--fs-body) / 1.3 var(--font-display);
+  }
+
+  .pane-selection-h .pane-actions,
+  .pane-selection-h .pane-paused {
+    margin: var(--space-3) var(--space-4) 0;
+  }
+}
+
 .pane-selection-hint {
   padding: var(--space-3) var(--space-4);
 }

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 
-import { BULK, changesOf, NONE, splitTags, UNCHANGED } from '../state/bulkChange';
+import { BULK, changesOf, NONE, quoted, tickedTags, UNCHANGED, unquoted } from '../state/bulkChange';
 import type { BulkChange, BulkFields } from '../state/bulkChange';
 import type { Picked } from '../state/selection';
 import { Field } from '../ui/primitives';
@@ -16,7 +16,7 @@ function commonTags(rows: Picked[]): string[] {
 }
 
 function RemoveTags({ common, value, onChange }: { common: string[]; value: string; onChange: (value: string) => void }) {
-  const chosen = splitTags(value);
+  const chosen = tickedTags(value);
   const toggle = (tag: string) => onChange((chosen.includes(tag) ? chosen.filter((each) => each !== tag) : [...chosen, tag]).join(' '));
   return (
     <fieldset className="check-field pane-remove-tags">
@@ -34,11 +34,12 @@ function RemoveTags({ common, value, onChange }: { common: string[]; value: stri
 /** What to change on all selected tasks. The question comes after it, so nothing is changed here. */
 export function SelectionForm({ rows, onAsk }: { rows: Picked[]; onAsk: (changes: BulkChange[]) => void }) {
   const { values, type } = useForm<keyof BulkFields>(BULK, 'a change to several tasks', UNCHANGED);
-  const projects = useProjectNames(values.project.trim());
+  const projects = useProjectNames(values.project === NONE ? '' : unquoted(values.project));
   const common = useMemo(() => commonTags(rows), [rows]);
   const changes = changesOf(values, common);
   const due = values.due.trim();
-  const isSigned = /^[+-]/.test(due);
+  // As `has_sign` of the core.
+  const isSigned = /(^|\s)[+-]/.test(due);
   const ready = changes.length > 0 && !isSigned;
   const change = (field: keyof BulkFields) => (event: { target: { value: string } }) => type(field, event.target.value);
 
@@ -54,7 +55,9 @@ export function SelectionForm({ rows, onAsk }: { rows: Picked[]; onAsk: (changes
           <option value="">Leave as it is</option>
           <option value={NONE}>None</option>
           {projects.map((name) => (
-            <option key={name}>{name}</option>
+            <option key={name} value={quoted(name)}>
+              {name}
+            </option>
           ))}
         </select>
       </Field>

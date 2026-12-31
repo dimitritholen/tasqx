@@ -160,12 +160,15 @@ it('Escape under a question goes back to the selection, wherever the focus is, a
   expect(count()).toBe('2 selected');
 });
 
-it('a task that is gone is named as it was, and never by its id', async () => {
+it.each([
+  ['no task with id uuid-2', { id: 'uuid-2' }],
+  ['no task with short_id 2', { short_id: 2 }],
+])('a task that is gone (%s) is named as it was, and never by its id', async (message, data) => {
   const { it } = await selecting(many(3));
   await click(it, 2, 'Control');
   await click(it, 3, 'Control');
   await keys(it, 'd');
-  it.transport.script['task.bulk'] = () => fails('not_found', 'nothing was changed: …', { refused: [{ short_id: null, code: 'not_found', message: 'no task with id uuid-2', data: { id: 'uuid-2' } }] });
+  it.transport.script['task.bulk'] = () => fails('not_found', 'nothing was changed: …', { refused: [{ short_id: null, code: 'not_found', message, data }] });
   await it.user.click(inPane('Mark done'));
   await pause();
   expect(question()).toHaveTextContent('This one refuses: no longer there.#2Task 2');
