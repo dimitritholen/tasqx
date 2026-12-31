@@ -17,9 +17,9 @@ export function SelectionPane() {
     <>
       <header className="pane-h">
         <h2 data-focus="title" tabIndex={-1}>
-          {now.rows.length} tasks selected
+          {now.at === 'reading' ? 'Selecting all…' : `${now.rows.length} tasks selected`}
         </h2>
-        {offered && now.at !== 'asking' && (
+        {offered && now.at === 'several' && (
           <div className="pane-actions" data-focus-group="selection">
             <Action label="Done" icon="check" letter="d" primary onPress={() => several.ask('task.done')} />
             <Action label="Cancel tasks" icon="close" onPress={() => several.ask('task.cancel')} />

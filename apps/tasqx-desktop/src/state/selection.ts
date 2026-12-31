@@ -54,12 +54,18 @@ export class Selection {
     this.put(NONE);
   }
 
-  /** One step back: from what is still being read to what was selected, or else to one task. Whether there was one. */
+  /** One step back: from what is still being read or asked to what was selected, or else to one task. Whether there was one. */
   back(): boolean {
-    const { at, rows } = this.now;
-    if (at === 'reading') this.choose(rows);
-    else if (at !== 'none') this.clear();
+    const { at } = this.now;
+    if (at === 'several') this.clear();
+    this.endReading();
+    this.endAsking();
     return at !== 'none';
+  }
+
+  /** What is still being read is not wanted any more. */
+  endReading(): void {
+    if (this.now.at === 'reading') this.choose(this.now.rows);
   }
 
   /** Add `row` or take it out. Each choice starts from `open` while nothing else is selected, and answers what is selected now. */

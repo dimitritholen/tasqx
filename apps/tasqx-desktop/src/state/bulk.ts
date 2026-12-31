@@ -1,6 +1,6 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
-import { readAllTasks, TASK_PAGE } from './allTasks';
+import { endless, readAllTasks, TASK_PAGE } from './allTasks';
 import type { BulkMethod, Picked } from './selection';
 import type { RouteState } from './store';
 
@@ -15,9 +15,10 @@ const inWords = (count: number): string => count.toLocaleString('en-US');
 
 /** Everything a filter gives, on all its pages. With `most`, more than that is refused before the rest is read. */
 export function readListed(client: ApiClient, { filter, sort }: Pick<RouteState, 'filter' | 'sort'>, most = Infinity): Promise<Picked[]> {
-  return readAllTasks(client, { filter, sort, fields: FIELDS }, (total) => {
-    if (total > most) {
-      throw new ApiError('bad_request', `This filter gives ${inWords(total)} tasks, and at most ${inWords(most)} can be selected at once. Nothing was selected.`);
+  return readAllTasks(client, { filter, sort, fields: FIELDS }, (page, offset) => {
+    if (endless(page, offset)) throw new ApiError('internal', 'The list could not be read to its end: the daemon gives the same page again.');
+    if (page.total > most) {
+      throw new ApiError('bad_request', `This filter gives ${inWords(page.total)} tasks, and at most ${inWords(most)} can be selected at once. Nothing was selected.`);
     }
   });
 }
@@ -32,7 +33,7 @@ interface RefusedTask {
   /** Null for one that was removed. */
   short_id: number | null;
   message: string;
-  data: { claimed_by?: string; current?: number } | null;
+  data: { claimed_by?: string; current?: number; id?: string } | null;
 }
 
 /** Why some tasks refuse: each reason once, with its tasks. */
@@ -47,7 +48,8 @@ const CHANGED = 'changed just now';
 const TRIES = 3;
 
 /** The reason of the core, without the flags and the commands of a terminal. */
-function reasonOf({ message, data }: RefusedTask): string {
+function reasonOf({ short_id: shortId, message, data }: RefusedTask): string {
+  if (shortId === null) return 'no longer there';
   if (data?.claimed_by !== undefined) return `${data.claimed_by} is working on it`;
   if (data?.current !== undefined) return CHANGED;
   return message.replace(/; (force:true|accept it first) .*$| \(only .*$/s, '').replace(/^cannot \w+ #\d+: /, '');
@@ -57,12 +59,12 @@ function reasonOf({ message, data }: RefusedTask): string {
 export function reasonsOf(err: unknown, rows: Picked[]): Reason[] | null {
   const refused = (toApiError(err).data?.['data'] as { refused?: RefusedTask[] } | null | undefined)?.refused;
   if (refused === undefined) return null;
-  const named = new Map<number | null, Picked>(rows.map((row) => [row.short_id, row]));
+  const named = new Map<number | string | undefined, Picked>(rows.flatMap((row) => [[row.short_id, row], [row.id, row]]));
   const reasons = new Map<string, Picked[]>();
   for (const each of refused) {
     const why = reasonOf(each);
     const tasks = reasons.get(why) ?? [];
-    const task = named.get(each.short_id);
+    const task = named.get(each.short_id ?? each.data?.id);
     if (task !== undefined) tasks.push(task);
     reasons.set(why, tasks);
   }

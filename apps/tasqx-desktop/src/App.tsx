@@ -201,8 +201,8 @@ function ConnectedApp() {
 
 function useScreenKeys(screen: Screen): KeyHint[] {
   const chart = useChartKeys();
-  const isSeveral = useSeveral().at !== 'none';
-  return screenKeys(screen, chart, isSeveral);
+  const { at } = useSeveral();
+  return screenKeys(screen, chart, at);
 }
 
 /** The pane of a screen. Keyed on the store by its caller: what it read is that store's (D336). */
@@ -226,7 +226,7 @@ function screenSummary({ screen, query }: Route, state: DashboardState, cards: C
  * is selected. Tasks and the dashboard open the selection in place instead.
  */
 function usePaneSubject(route: Route, state: DashboardState): boolean {
-  const isSeveral = useSeveral().rows.length > 0;
+  const isSeveral = useSeveral().at !== 'none';
   const { screen } = route;
   const key = paneKey(route, state);
   if (isSeveral) return true;
