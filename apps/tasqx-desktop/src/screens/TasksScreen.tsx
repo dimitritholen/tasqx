@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
 import { setLayout } from '../shell/layout';
 import { useEscapeFallback } from '../shell/pane';
-import { useShortcuts } from '../shell/shortcuts';
-import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { AppliesLater, isPageBehind } from './AppliesLater';
-import { FILTER_INPUT_ID, FilterField } from './FilterField';
+import { FilterField } from './FilterField';
 import { setFilter, setPage, setSelection, useScreenRoute } from './route';
-import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
 import { NewTaskForm } from './NewTaskForm';
 import { NewTaskNews } from './NewTaskNews';
@@ -20,6 +17,7 @@ import { StateLegend } from './StateLegend';
 import { TaskTable } from './TaskTable';
 import { NoMatch, StoreEmpty } from './TasksEmpty';
 import { useNewTaskForm } from './useNewTaskForm';
+import { useTaskKeys } from './useTaskKeys';
 
 /**
  * The backlog, filtered and ordered. Filter, sort, page and selection are the
@@ -31,29 +29,6 @@ import { useNewTaskForm } from './useNewTaskForm';
 export function pageLabel(offset: number, count: number, total: number): string {
   if (total === 0) return 'No tasks';
   return `${offset + 1}–${offset + count} of ${total}`;
-}
-
-/**
- * Row actions act on the selection only while focus is in the list or the
- * pane (D307): keys belong to the focused mode, so a d pressed on the sidebar
- * or a toolbar button completes nothing.
- */
-/**
- * Row commands (`d`, `s`) act on the selected task only where focus is on it
- * (D307): on its own row in the list, or in the pane while the pane shows that
- * task. Focus on another row, a header, the sidebar or a pane still loading
- * another task acts on nothing.
- */
-function rowActionsFocused(sel: number | null): boolean {
-  const active = document.activeElement;
-  if (sel === null || !(active instanceof HTMLElement)) return false;
-  const scope = active.closest('[data-row-actions]');
-  if (scope === null) return false;
-  const subject =
-    scope.getAttribute('role') === 'grid'
-      ? active.closest('[role="row"][data-short-id]')?.getAttribute('data-short-id')
-      : scope.querySelector('[data-task-subject]')?.getAttribute('data-task-subject');
-  return subject === String(sel);
 }
 
 /**
@@ -115,41 +90,7 @@ export function TasksScreen() {
   const page = target.page;
   const atStart = page === 0;
   const atEnd = taskPage.next_offset === null;
-  const sel = state.route.sel;
-  const bindings = useMemo<Binding[]>(
-    () => [
-      { keys: '[', run: () => !atStart && setPage(page - 1) },
-      { keys: ']', run: () => !atEnd && setPage(page + 1) },
-      {
-        keys: '/',
-        run: (event) => {
-          event.preventDefault();
-          document.getElementById(FILTER_INPUT_ID)?.focus();
-        },
-      },
-      { keys: 'n', run: () => (creating || (writable && canCreate)) && newTask() },
-      {
-        keys: 's',
-        run: () => {
-          if (!rowActionsFocused(sel) || pressPaneKey('s')) return;
-          const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
-          if (row === undefined || !writable) return;
-          void store.task.press(row, row.status === 'active' ? 'task.stop' : 'task.start');
-        },
-      },
-      {
-        keys: 'd',
-        run: () => {
-          if (!rowActionsFocused(sel) || pressPaneKey('d')) return;
-          const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
-          if (row === undefined || !writable) return;
-          void store.task.press(row, 'task.done');
-        },
-      },
-    ],
-    [atEnd, atStart, canCreate, creating, newTask, page, sel, state.tasks.data, store, writable],
-  );
-  useShortcuts(bindings);
+  useTaskKeys({ page, atEnd, newTask: creating || (writable && canCreate) ? newTask : null });
 
   // The last link of the Esc chain on this screen: a filter that is not the default is cleared.
   const clearFilter = useCallback(() => {
