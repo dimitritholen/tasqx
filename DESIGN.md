@@ -22718,6 +22718,10 @@ computer, keeps that time in the total of the task, and a report over a window d
 - *Always refused*: a `done` that passed checks, as the log has no evidence; a corrected token count, which is
   given again; a bulk step that did not change its tasks alike, by what was added and not by what was asked; a
   `modify` of a field the log lacks.
+- *One thing may differ between the tasks of a bulk step: `due`.* `move_due` (D393) gives each task a date of
+  its own, and moving dates and taking that back is an ordinary thing to do. `redo` hands each task the date
+  that its event has, through an entry of `task.bulk` that is not in the API, so nothing moves twice. The
+  comparison before the commit is as strict as for every step.
 - *Refused for what happened since*: a claim that it would end or renew (D392); a timer that it would stop and
   the step did not; a next occurrence that would be another, as after a new recurrence; a change on a note or a
   next occurrence that a redo gave a new id; a note that was removed for good; an `add` whose task somebody

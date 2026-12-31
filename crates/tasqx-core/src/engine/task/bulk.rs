@@ -22,6 +22,8 @@ const CHANGES: [(&str, &[&str]); 5] = [
 ];
 
 /// One entry of `changes`, read once for all tasks.
+type Set = serde_json::Map<String, Value>;
+
 enum Change {
     Modify(ModifyAsk),
     Done(Box<DoneAsk>),
@@ -124,13 +126,22 @@ impl Engine {
     /// All or nothing. Every task is tried, so the refusal names all that refuse
     /// and not only the first. `dry_run` does the same work and keeps none of it.
     pub fn task_bulk(&self, p: &Value) -> Result<Value, ApiError> {
-        let ask = bulk_ask(p)?;
+        self.run_bulk(&bulk_ask(p)?, &Set::new())
+    }
+
+    /// [`Engine::task_bulk`] for a `redo`, with the due date of each task by its
+    /// id in `dues`: a moved date is another one on each. The API has no such param.
+    pub(in crate::engine) fn task_bulk_with_dues(&self, p: &Value) -> Result<Value, ApiError> {
+        self.run_bulk(&bulk_ask(p)?, req_object(p, "dues")?)
+    }
+
+    fn run_bulk(&self, ask: &BulkAsk, dues: &Set) -> Result<Value, ApiError> {
         let tx = self.begin_mutation()?;
         let mut refused = Refused::default();
-        let tasks = self.bulk_tasks(&tx, &ask, &mut refused)?;
+        let tasks = self.bulk_tasks(&tx, ask, &mut refused)?;
         let mut rows = Vec::with_capacity(tasks.len());
         for task in &tasks {
-            match self.bulk_change(&tx, &ask.changes, task) {
+            match self.bulk_change(&tx, (&ask.changes, dues.get(&task.id)), task) {
                 Ok(row) => rows.push(row),
                 Err(e) => {
                     refused.add(Some(task.short_id), e)?;
@@ -188,14 +199,14 @@ impl Engine {
     fn bulk_change(
         &self,
         tx: &Transaction,
-        changes: &[Change],
+        (changes, due): (&[Change], Option<&Value>),
         task: &Task,
     ) -> Result<Value, ApiError> {
         let mut results = Vec::with_capacity(changes.len());
         for change in changes {
             // Again for each change: the one before it moved the revision.
             let now = self.task_by_id_on(tx, &task.id)?;
-            results.push(self.run_change(tx, now, change)?);
+            results.push(self.run_change(tx, now, (change, due))?);
         }
         let now = self.task_by_id_on(tx, &task.id)?;
         Ok(json!({
@@ -206,9 +217,20 @@ impl Engine {
         }))
     }
 
-    fn run_change(&self, tx: &Transaction, task: Task, change: &Change) -> Result<Value, ApiError> {
+    fn run_change(
+        &self,
+        tx: &Transaction,
+        task: Task,
+        (change, due): (&Change, Option<&Value>),
+    ) -> Result<Value, ApiError> {
         match change {
-            Change::Modify(ask) => self.modify_within(tx, &task, ask.clone()),
+            Change::Modify(ask) => {
+                let mut ask = ask.clone();
+                if let (Some(own), Some(shared)) = (due, ask.set.get_mut("due")) {
+                    shared.clone_from(own);
+                }
+                self.modify_within(tx, &task, ask)
+            }
             // Without the hints, which advise on the completion of one task.
             Change::Done(ask) => self.done_within(tx, task, ask).map(|(out, _)| out),
             Change::Cancel(ask) => self.cancel_within(tx, &task, ask),

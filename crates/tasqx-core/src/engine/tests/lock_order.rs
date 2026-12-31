@@ -6,6 +6,7 @@ const DELEGATES: &[(&str, &str)] = &[
     ("memory_import", "import_batch"),
     ("memory_refresh", "land_refresh"),
     ("task_add", "task_add_within"),
+    ("task_bulk", "run_bulk"),
     ("task_start", "task_start_via"),
 ];
 

@@ -91,11 +91,13 @@ done | task.bulk {"tasks":[{"ref":1},{"ref":3},{"ref":2}],"changes":[{"method":"
 tag.add | task.bulk {"tasks":[{"ref":1},{"ref":2}],"changes":[{"method":"task.modify","params":{"set":{"priority":"L"}}},{"method":"tag.add","params":{"tags":["many"]}}]} | back
 tag.add | task.bulk {"tasks":[{"ref":1},{"ref":7}],"changes":[{"method":"tag.add","params":{"tags":["old"]}}]} | back
 tag.add | task.bulk {"tasks":[{"ref":1},{"ref":6}],"changes":[{"method":"tag.add","params":{"tags":["old"]}}]} | refused: in the same way
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"task.modify","params":{"set":{"move_due":"1mo"}}}]} | back
+modify | task.bulk {"tasks":[{"ref":1},{"ref":8}],"changes":[{"method":"tag.add","params":{"tags":["old"]}},{"method":"task.modify","params":{"set":{"move_due":"1w"}}}]} | refused: in the same way
 tag.remove | task.bulk {"tasks":[{"ref":1},{"ref":7}],"changes":[{"method":"tag.remove","params":{"tags":["old"]}}]} | back
 "#;
 
 /// One of each: #1 has everything on it and waits on #2, #3 runs, #4 is a
-/// proposal, #5 waits for a day, #6 has nothing and #7 a tag.
+/// proposal, #5 waits for a day, #6 has nothing, #7 a tag and #8 a due date.
 fn stocked() -> Engine {
     clock(0);
     let e = engine();
@@ -112,6 +114,7 @@ fn stocked() -> Engine {
         json!({ "title": "waiting", "wait": "2031-01-01" }),
         json!({ "title": "plain" }),
         json!({ "title": "tagged", "tags": ["old"] }),
+        json!({ "title": "dated", "due": "2030-03-31" }),
     ] {
         ok(&e, "task.add", task);
     }

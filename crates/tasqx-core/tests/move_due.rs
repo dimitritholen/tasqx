@@ -110,6 +110,8 @@ fn it_is_one_step_and_the_event_has_the_date_and_not_the_offset() {
     // The end of March is lost in April, so only what was stored brings it back.
     ok(&e, "event.revert", json!({}));
     assert_eq!(due(&e), days);
+    ok(&e, "event.redo", json!({}));
+    assert_eq!(due(&e), ["2026-04-01", "2026-04-30"]);
 }
 
 /// The end of March, moved once more, would be the end of May.

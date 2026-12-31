@@ -1604,7 +1604,8 @@ again yourself. It never repeats:
 <li>a <code>done</code> that passed checks, because the history does not keep the evidence;</li>
 <li>a corrected token count;</li>
 <li>a change to several tasks that did not change each of them in the same way, such as a
-tag that one of them had already.</li>
+tag that one of them had already. Due dates that <code>--move-due</code> gave them do come back,
+each on its own task.</li>
 </ul>
 </li>
 <li>It also refuses when something is in the way now: it would end a claim, stop another
