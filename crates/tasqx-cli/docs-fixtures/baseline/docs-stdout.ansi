@@ -1093,7 +1093,7 @@ quarter.</p>
 <tr><td><code>g</code>, then a letter</td><td>Go to a screen, for example <code>g t</code> for Tasks</td></tr>
 <tr><td><code>i</code></td><td>Open or close the task pane</td></tr>
 <tr><td><code>r</code></td><td>Load again. When offline, try to connect now</td></tr>
-<tr><td><code>Esc</code></td><td>Close the dialog, leave the text field, close the pane, go back from several selected tasks to one, then clear the filter; on Graph clear the selection. One at a time</td></tr>
+<tr><td><code>Esc</code></td><td>Close the dialog, leave the text field, go back from several selected tasks to one, close the pane, then clear the filter; on Graph clear the selection. One at a time</td></tr>
 </tbody></table>
 <p>In a list, <code>j</code> and <code>k</code> move, <code>n</code> makes a new task, <code>s</code> starts or stops it, and
 <code>d</code> marks it done. A letter does nothing while you type in a text field or are on a

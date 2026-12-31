@@ -22834,13 +22834,18 @@ and `event.list` does not give that.
   and after events, one read at a time, and what is not in it leaves the selection. Another page or order changes
   nothing. Not while a question is open: there the revisions guard the yes. Another screen, or a task opened from
   somewhere else, ends it.
+- *One state says where it is*: none, all of the filter still being read, several, or asked about. While `Ctrl+A` is
+  read, `d` and `s` leave the open row alone. Closing the pane ends the question. The pane needs no open task for it.
+- *`Esc` takes it back before it closes the pane*, or drops a `Ctrl+A` that is still being read. The key strip says so,
+  and that `d` is of the selection.
 - *The pane asks before it changes anything.* `task.bulk` with `dry_run` tries it on the tasks as they are read right
   before. The question has the count and names twenty, as the CLI does (D393). The yes sends the same tasks and
-  revisions. If one of them changed, nothing is written and the question says how it is now.
+  revisions. If one of them changed, nothing is written and the question says how it is now. With one task left there
+  is no question, and the line of D395 names the task and the reason.
 - *A refusal names its tasks, each reason once, and there is no yes.* A button beside each takes that one out of the
   selection.
 - *It is one step*: one line that says "Done 3 tasks", with one Undo (D395), and one line in the activity list, also
-  for its undo.
+  for its undo. A next occurrence has no line beside the completion that made it.
 - *A call with `dry_run` is a read for the client*: it does not hold the window, and without an answer there is nothing
   to check.
 - *A daemon without `task.bulk` lets you select*, and the pane says to update it.
