@@ -68,3 +68,21 @@ it.each([
   expect([transport.countOf(method), transport.countOf('memory.get')]).toEqual([0, 1]);
   await controller.stop();
 });
+
+it('a dry run changes nothing: it is no write that is out, and one that gets no answer leaves nothing to check', async () => {
+  const { transport, controller } = connection();
+  transport.script['core.capabilities'] = { ...CAPABILITIES, methods: [...CAPABILITIES.methods, 'task.bulk'], params: { ...CAPABILITIES.params, 'task.bulk': ['dry_run'] } };
+  transport.script['task.bulk'] = () => new Promise(() => {});
+  await controller.start();
+  const { client } = controller;
+  const lost: string[] = [];
+  client.onLost((_, method) => lost.push(method));
+  const tried = refusal(client.request('task.bulk', { dry_run: true }));
+  expect(client.writesOut()).toBe(0);
+  const written = refusal(client.request('task.bulk', { dry_run: false }));
+  expect(client.writesOut()).toBe(1);
+  transport.pushClose('gone');
+  await Promise.all([tried, written]);
+  expect(lost).toEqual(['task.bulk']);
+  await controller.stop();
+});

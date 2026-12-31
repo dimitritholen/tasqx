@@ -1,10 +1,10 @@
 import type { ApiClient } from '../api/client';
-import { ApiError } from '../api/envelope';
+import { ApiError, toApiError } from '../api/envelope';
 import type { TaskListResult } from '../api/types';
-import type { Picked } from './selection';
+import type { BulkMethod, Picked } from './selection';
 import type { RouteState } from './store';
 
-/** What a selection asks of the daemon (D397): what a filter gives. */
+/** What a selection asks of the daemon (D397): what a filter gives, and one change on several tasks. */
 
 /** `task.list` gives no more rows in one call, and as many revisions still fit in one `task.bulk`. */
 export const MOST = 10_000;
@@ -24,5 +24,73 @@ export async function readListed(client: ApiClient, { filter, sort }: Pick<Route
     rows.push(...page.tasks);
     if (page.next_offset === null) return rows;
     offset = page.next_offset;
+  }
+}
+
+/** The change on exactly these tasks, each at the revision that was read. */
+export const bulkParams = (method: BulkMethod, rows: Picked[]) => ({
+  tasks: rows.map(({ id, _rev }) => ({ ref: id, expected_rev: _rev })),
+  changes: [{ method, params: {} }],
+});
+
+interface RefusedTask {
+  /** Null for one that was removed. */
+  short_id: number | null;
+  message: string;
+  data: { claimed_by?: string; current?: number } | null;
+}
+
+/** Why some tasks refuse: each reason once, with its tasks. */
+export interface Reason {
+  why: string;
+  tasks: Picked[];
+}
+
+const CHANGED = 'it changed just now';
+
+/** How often a task may change between the read and the check after it. */
+const TRIES = 3;
+
+/** The reason of the core, without the flags and the commands of a terminal. */
+function reasonOf({ message, data }: RefusedTask): string {
+  if (data?.claimed_by !== undefined) return `${data.claimed_by} is working on it`;
+  if (data?.current !== undefined) return CHANGED;
+  return message.replace(/; (force:true|accept it first) .*$| \(only .*$/s, '').replace(/^cannot \w+ #\d+: /, '');
+}
+
+/** What the daemon has against a change of `rows`, or null where `err` is no such refusal. */
+export function reasonsOf(err: unknown, rows: Picked[]): Reason[] | null {
+  const refused = (toApiError(err).data?.['data'] as { refused?: RefusedTask[] } | null | undefined)?.refused;
+  if (refused === undefined) return null;
+  const named = new Map<number | null, Picked>(rows.map((row) => [row.short_id, row]));
+  const reasons = new Map<string, Picked[]>();
+  for (const each of refused) {
+    const why = reasonOf(each);
+    const tasks = reasons.get(why) ?? [];
+    const task = named.get(each.short_id);
+    if (task !== undefined) tasks.push(task);
+    reasons.set(why, tasks);
+  }
+  return [...reasons].map(([why, tasks]) => ({ why, tasks }));
+}
+
+async function check(client: ApiClient, method: BulkMethod, rows: Picked[]): Promise<Reason[]> {
+  try {
+    await client.request('task.bulk', { ...bulkParams(method, rows), dry_run: true });
+    return [];
+  } catch (err) {
+    const reasons = reasonsOf(err, rows);
+    if (reasons === null) throw err;
+    return reasons;
+  }
+}
+
+/** Try the change without keeping it, on the tasks as `read` has them. Nobody saw them yet, so one that changed since is read again. */
+export async function tryBulk(client: ApiClient, method: BulkMethod, read: () => Promise<Picked[]>): Promise<{ rows: Picked[]; reasons: Reason[] }> {
+  for (let left = TRIES - 1; ; left -= 1) {
+    const rows = await read();
+    // One task is not for a bulk: it is the open one then.
+    const reasons = rows.length < 2 ? [] : await check(client, method, rows);
+    if (left === 0 || !reasons.some(({ why }) => why === CHANGED)) return { rows, reasons };
   }
 }

@@ -3,13 +3,26 @@ import { act, screen, within } from '@testing-library/react';
 import type { TaskRow } from '../api/types';
 import { baselineScript, live } from './harness';
 import type { Harness } from './harness';
-import { taskDetail, taskList, taskRow } from './scripted';
+import { EDIT_CAPABILITIES, fails, ScriptedStep, taskDetail, taskList, taskRow } from './scripted';
 import type { Script } from './scripted';
 
-/** What the tests of a selection of several tasks share: a daemon with a list of them. */
+/** What the tests of a selection of several tasks share: a daemon with a list of them that takes `task.bulk`. */
+
+export const BULK_CAPABILITIES = {
+  ...EDIT_CAPABILITIES,
+  methods: [...EDIT_CAPABILITIES.methods, 'task.bulk', 'event.revert', 'event.redo', 'event.steps'],
+  params: { ...EDIT_CAPABILITIES.params, 'task.bulk': ['tasks', 'changes', 'dry_run'], 'event.revert': ['step'], 'event.redo': [], 'event.steps': ['limit'] },
+};
 
 export interface Server {
   rows: TaskRow[];
+  /** What the daemon has against a change of a task, by its number. */
+  against: Map<number, { message: string; data?: unknown }>;
+}
+
+interface Entry {
+  ref: string;
+  expected_rev: number;
 }
 
 export const many = (count: number): TaskRow[] => Array.from({ length: count }, (_, at) => taskRow({ short_id: at + 1 }));
@@ -23,18 +36,33 @@ function listOf(server: Server, params: Record<string, unknown>) {
   return taskList(rows, { total: all.length, next_offset: next < all.length ? next : null });
 }
 
+function bulk(server: Server, params: Record<string, unknown>) {
+  const tasks = (params['tasks'] as Entry[]).map((entry) => ({ entry, row: server.rows.find((row) => row.id === entry.ref)! }));
+  const refused = tasks.flatMap(({ entry, row }) => {
+    const why = row._rev === entry.expected_rev ? server.against.get(row.short_id) : { message: 'expected_rev 1 but task is at rev 2', data: { current: row._rev } };
+    return why === undefined ? [] : [{ short_id: row.short_id, code: 'conflict', data: null, ...why }];
+  });
+  if (refused.length > 0) return fails('conflict', 'nothing was changed: …', { refused });
+  const result = { count: tasks.length, dry_run: params['dry_run'] === true, tasks: tasks.map(({ row }) => ({ short_id: row.short_id, title: row.title, _rev: row._rev + 1, results: [{}] })) };
+  if (params['dry_run'] === true) return result;
+  server.rows = server.rows.filter((row) => !tasks.some((task) => task.row === row));
+  return new ScriptedStep(4, result);
+}
+
 export async function selecting(rows: TaskRow[], hash = '#/tasks?sel=1', overrides: Script = {}): Promise<{ it: Harness; server: Server }> {
-  const server: Server = { rows };
+  const server: Server = { rows, against: new Map() };
   const base = baselineScript(taskList(rows));
   const counts = base['task.list'] as (params: Record<string, unknown>) => unknown;
   const it = await live(
     {
       ...base,
+      'core.capabilities': BULK_CAPABILITIES,
       'task.list': (params: Record<string, unknown>) => {
         const isOfList = params['limit'] !== 1 && ['@working', '+web', 'all'].includes(String(params['filter']));
         return isOfList ? listOf(server, params) : counts(params);
       },
       'task.get': (params: Record<string, unknown>) => taskDetail({ short_id: Number(String(params['ref']).replace(/^\D+/, '')) }),
+      'task.bulk': (params: Record<string, unknown>) => bulk(server, params),
       ...overrides,
     },
     hash,
@@ -51,6 +79,8 @@ export const row = (id: number) => document.querySelector<HTMLElement>(`[data-sh
 export const selected = () => [...document.querySelectorAll('[role="row"][aria-selected="true"]')].map((each) => Number(each.getAttribute('data-short-id')));
 export const count = () => screen.getByTestId('selection-count').textContent;
 export const pane = () => screen.getByRole('complementary', { name: 'Inspector' });
+export const question = () => within(pane()).getByRole('group', { name: /tasks/ });
+export const inPane = (name: string | RegExp) => within(pane()).getByRole('button', { name });
 
 export async function click(it: Harness, id: number, keys = ''): Promise<void> {
   if (keys !== '') await it.user.keyboard(`{${keys}>}`);
@@ -66,3 +96,4 @@ export async function keys(it: Harness, pressed: string): Promise<void> {
 
 /** The requests for everything the filter gives, to hold a selection against. */
 export const readsOfAll = (it: Harness) => it.transport.calls.filter(({ method, params }) => method === 'task.list' && (params['fields'] as string[] | undefined)?.includes('_rev') === true);
+export const bulks = (it: Harness, dry: boolean) => it.transport.calls.filter(({ method, params }) => method === 'task.bulk' && (params['dry_run'] === true) === dry).map(({ params }) => params);

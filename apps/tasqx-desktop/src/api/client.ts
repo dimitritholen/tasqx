@@ -24,12 +24,13 @@ const LONG = new Set(['report.summary', 'memory.import', 'memory.refresh']);
 
 /** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
 const READS = /^subscribe$|\.(capabilities|get|(\w+_)?list|query|search|status|steps|summary)$/;
+const isRead = (method: string, params: unknown): boolean => READS.test(method) || (params as { dry_run?: unknown }).dry_run === true;
 
 /** What a sync does is asked again on the next connection, so nobody has to check it. */
 const SHOWN_AGAIN = /^sync\./;
 
-const unanswered = (method: string, limit: number): string =>
-  `the daemon did not answer in ${limit / 1000} s; ${READS.test(method) ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
+const unanswered = (reads: boolean, limit: number): string =>
+  `the daemon did not answer in ${limit / 1000} s; ${reads ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
 
 /** Hears of a change that got no answer, before whoever sent it does. */
 export type LostListener = (error: ApiError, method: string, params: Record<string, unknown>, connection: string) => void;
@@ -144,7 +145,7 @@ export class ApiClient {
       return await this.send<T>(id, { tasqx: '1', id, method, params });
     } catch (err) {
       if (err instanceof ApiError) err.asked = said(method, params);
-      if (sent && !READS.test(method) && !SHOWN_AGAIN.test(method)) this.tellLost(toApiError(err), method, params, connection);
+      if (sent && !isRead(method, params) && !SHOWN_AGAIN.test(method)) this.tellLost(toApiError(err), method, params, connection);
       throw err;
     }
   }
@@ -208,12 +209,13 @@ export class ApiClient {
   /** The one writer. The pending entry exists before the line leaves. */
   private send<T>(id: string, frame: Record<string, unknown>): Promise<Answer<T>> {
     const method = String(frame['method']);
+    const reads = isRead(method, frame['params']);
     const limit = LONG.has(method) ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
     const pending = new Promise<Answer<T>>((resolve, reject) => {
       const deadline = setTimeout(() => {
-        this.take(id)?.reject(new ApiError('internal', unanswered(method, limit), { unanswered: !READS.test(method) }));
+        this.take(id)?.reject(new ApiError('internal', unanswered(reads, limit), { unanswered: !reads }));
       }, limit);
-      this.inflight.set(id, { write: !READS.test(method), resolve: (answer) => resolve(answer as Answer<T>), reject, deadline });
+      this.inflight.set(id, { write: !reads, resolve: (answer) => resolve(answer as Answer<T>), reject, deadline });
     });
     for (const listener of [...this.writeListeners]) listener();
     // A line the transport could not hand over may still have reached the daemon.
@@ -234,7 +236,7 @@ export class ApiClient {
 
   /** Refuse client-side a change while the view is not live, and what the daemon told us it does not have. */
   private gate(method: string, params: Record<string, unknown>): void {
-    if (this.paused && !READS.test(method)) throw new ApiError('unavailable', 'Changes are paused until the daemon answers; nothing was sent.');
+    if (this.paused && !isRead(method, params)) throw new ApiError('unavailable', 'Changes are paused until the daemon answers; nothing was sent.');
     if (this.capabilities === null) {
       if (method === 'core.capabilities') return;
       throw new ApiError(

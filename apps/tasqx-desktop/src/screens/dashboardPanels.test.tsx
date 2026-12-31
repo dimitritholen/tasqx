@@ -112,6 +112,18 @@ describe('DashboardScreen', () => {
     expect(panel('Activity')).toHaveTextContent('#530, #529');
   });
 
+  it('one step on several tasks is one line, and so is the undo of it', async () => {
+    const step = (op: string, at: number, id: number) => ({ ...event(`${op}${id}`, op, { short_id: id }), entity_id: `t${id}`, step: at });
+    const events = [...[7, 6, 5].map((id) => step('undo', 9, id)), step('done', 8, 7), step('done', 8, 6), step('stop', 7, 7)];
+    const it = await live(baselineScript(PAGE, { 'event.list': tail(events), 'task.get': (params: Record<string, unknown>) => taskRow({ short_id: Number(String(params['ref']).slice(1)) }) }));
+    await waitFor(() => expect(within(panel('Activity')).getAllByRole('listitem')).toHaveLength(3));
+    const lines = within(panel('Activity')).getAllByRole('listitem');
+    await waitFor(() => expect(lines[0]).toHaveTextContent('Undid a change to #7 and 2 more tasks'));
+    expect(lines[1]).toHaveTextContent('Done #7 and 1 more task');
+    expect(lines[2]).toHaveTextContent('Stopped #7');
+    expect(it.transport.countOf('task.bulk')).toBe(0);
+  });
+
   it('says so rather than showing an empty activity list', async () => {
     await live(baselineScript(PAGE));
     await waitFor(() => expect(panel('Activity')).toHaveTextContent('Nothing yet.'));

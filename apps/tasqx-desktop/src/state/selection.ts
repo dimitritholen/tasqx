@@ -7,14 +7,17 @@ import type { TaskRow } from '../api/types';
 
 /** What is known of a selected task: enough to name it, and to refuse a change of what the reader has not seen. */
 export type Picked = Pick<TaskRow, 'id' | 'short_id' | 'title' | '_rev'>;
+export type BulkMethod = 'task.done' | 'task.cancel';
 
 export interface Several {
   /** None, or at least two. */
   rows: Picked[];
   ids: ReadonlySet<string>;
+  /** What the reader is asked to say yes to. */
+  asking: BulkMethod | null;
 }
 
-const NONE: Several = { rows: [], ids: new Set() };
+const NONE: Several = { rows: [], ids: new Set(), asking: null };
 
 export class Selection {
   private now = NONE;
@@ -87,20 +90,30 @@ export class Selection {
         return read === undefined ? [] : [read._rev < row._rev ? row : read];
       });
     if (this.from !== null) this.from = { ...this.from, base: kept(this.from.base) };
-    return this.hold(kept(this.now.rows));
+    return this.hold(kept(this.now.rows), this.now.asking);
+  }
+
+  /** Take one task out from within the question, which then is about the rest. */
+  drop(id: string): void {
+    this.keep(this.now.rows.filter((row) => row.id !== id));
+  }
+
+  ask(asking: BulkMethod | null): void {
+    if (this.now.rows.length > 0 && this.now.asking !== asking) this.put({ ...this.now, asking });
   }
 
   private selected(open: Picked[]): Picked[] {
     return this.now.rows.length > 0 ? this.now.rows : open;
   }
 
+  /** A question was about the tasks selected before, so it goes. */
   private choose(rows: Picked[]): Picked[] {
     this.choice += 1;
-    return this.hold(rows);
+    return this.hold(rows, null);
   }
 
-  private hold(rows: Picked[]): Picked[] {
-    this.put(rows.length < 2 ? NONE : { rows, ids: new Set(rows.map(({ id }) => id)) });
+  private hold(rows: Picked[], asking: BulkMethod | null): Picked[] {
+    this.put(rows.length < 2 ? NONE : { rows, ids: new Set(rows.map(({ id }) => id)), asking });
     return rows;
   }
 
