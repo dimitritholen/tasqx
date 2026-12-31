@@ -396,6 +396,8 @@ pub(super) const MOVES: &[Typed] = &[
     ("modify 1-3 --move-due 1w", "would change 2 tasks", ""),
     ("modify 1 2 --move-due 1w", "nothing was changed: #2 has no due date to move", ""),
     ("modify 2 1-3 --move-due 1w --yes", "nothing was changed: #2 has no due date to move", ""),
+    ("modify 2 1-3 --move-due 1w", "nothing was changed: #2 has no due date to move", ""),
+    ("--json modify 2 1-3 --move-due 1w", "nothing was changed: #2 has no due date to move", ""),
     ("modify 2 --move-due 1w", "#2 has no due date to move", ""),
     ("modify 2 --move-due 1w --tag x", "#2 has no due date to move", ""),
     ("modify title:Paper --move-due 1w --yes", "there is no due date to move in 1 task", ""),

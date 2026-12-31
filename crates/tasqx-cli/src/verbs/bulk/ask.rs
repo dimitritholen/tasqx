@@ -51,6 +51,8 @@ pub(crate) fn run_found(
         && std::io::stdout().is_terminal()
         && std::io::stderr().is_terminal();
     if !how.yes && (how.json || !there) {
+        // What refuses says so here too: `--yes` would not change these tasks.
+        call_bulk(be, &entries(&found), changes, true)?;
         return Err(ApiError::bad_request(format!(
             "this would change {}, and there is nobody to ask here, so nothing was changed — add \
              --yes to do it without the question",
@@ -76,7 +78,7 @@ fn after_a_yes(
     (choice, found, changes): (&Choice, &Found, &[(&str, Value)]),
     ask: Option<Ask>,
 ) -> CmdOutcome {
-    let entries: Vec<_> = found.rows.iter().map(entry).collect();
+    let entries = entries(found);
     if let Some(ask) = ask {
         // The same changes, taken back: what refuses says so before the question.
         let tried = call_bulk(be, &entries, changes, true)?;
@@ -93,6 +95,10 @@ fn after_a_yes(
     let now = crate::clock::now();
     let text = render::several(ctx, &result, changes, found.first(), now);
     Ok((result, text))
+}
+
+fn entries(found: &Found) -> Vec<Value> {
+    found.rows.iter().map(entry).collect()
 }
 
 /// A number can be another task by the time of the yes, so the id goes along. One
