@@ -403,6 +403,9 @@ pub(super) const MOVES: &[Typed] = &[
     ("modify title:Paper --move-due 1w --yes", "there is no due date to move in 1 task", ""),
     ("modify 1 --move-due 1w --due friday", "not both", ""),
     ("modify 1 3 --move-due 1w --clear due", "not both", ""),
+    ("modify 1 3 --due +1w --move-due 1d", "not both", ""),
+    ("modify 1-3 --due +1w --move-due 1d", "not both", ""),
+    ("modify +old --due +1w --move-due 1d", "not both", ""),
     ("modify 1 3 --move-due tomorrow", "days, weeks, months or years", ""),
     ("modify 1 3 --due +1w", "`--move-due` moves each from its own date, or name the day itself if one day for all is meant: `tasqx modify 1 3 --due 2027-01-04`", "1.due=2027-01-04T00:00:00Z 3.due=2027-01-04T00:00:00Z"),
 ];

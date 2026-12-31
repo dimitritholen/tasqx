@@ -132,8 +132,16 @@ fn save_and_show(
 }
 
 fn asked_of(words: &[String], args: ModifyArgs) -> Result<Asked, ApiError> {
+    let parsed = sugar::parse_add(words, args.flags, sugar::ParseContext::Modify)?;
+    // Before a refusal suggests a command, which would have both in it too.
+    let due = parsed.due.is_some() || args.clear.iter().any(|f| f == "due");
+    if due && args.move_due.is_some() {
+        return Err(ApiError::bad_request(
+            "a due date is set or cleared, or moved with --move-due, not both",
+        ));
+    }
     Ok(Asked {
-        parsed: sugar::parse_add(words, args.flags, sugar::ParseContext::Modify)?,
+        parsed,
         move_due: args.move_due,
         clear: args.clear,
         expected_rev: args.expected_rev,
