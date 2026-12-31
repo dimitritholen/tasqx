@@ -240,10 +240,9 @@ any more.
 - It repeats the step exactly, or it changes nothing and says why. Then type the command
   again yourself. It never repeats:
   - a `done` that passed checks, because the history does not keep the evidence;
-  - a corrected token count;
-  - a change to several tasks that did not change each of them in the same way, such as a
-    tag that one of them had already. Due dates that `--move-due` gave them do come back,
-    each on its own task.
+  - a corrected token count.
+- After a change to several tasks, each task gets back what the change gave it: its own due
+  date after `--move-due`, and only the tags that it did not have before.
 - It also refuses when something is in the way now: it would end a claim, stop another
   timer, or make a different next task because you changed how often the task repeats.
 - A note comes back with its text, but as a new note with a new id.
